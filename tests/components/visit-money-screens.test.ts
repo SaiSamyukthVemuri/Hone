@@ -121,3 +121,27 @@ describe("refund status and the confirmation copy (operator, 27 Nov 2026)", () =
     expect(html).not.toMatch(/becomes due again/);
   });
 });
+
+// Codex P2 on #1827: a $100 bill with a $100 transfer still AWAITING confirmation is still owed ($100.00), not "$0.00". collectableCents excludes the reserved transfer and
+// is for payment LIMITS only; the figure shown as Balance due is owedCents (collectable plus the pending transfers).
+describe("Balance due counts a pending transfer", () => {
+  const pending: VisitLedger = {
+    bill: { id: "b", totalCents: 10000, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" },
+    cards: [], refunds: [],
+    externals: [{ kind: "external", id: "e1", method: "paid_e_transfer", amountCents: 10000, state: "pending_confirmation", at: "t", note: null }],
+  };
+  it("checkout shows Balance due $100.00 while the limit (collectable) stays $0", () => {
+    expect(visitBalance(pending)).toMatchObject({ collectableCents: 0, owedCents: 10000 });
+    expect(cell(checkout(pending), "split-collectable")).toBe("$100.00 CAD");
+  });
+  it("the visit summary block shows the same $100.00 when fed owedCents", () => {
+    const b = visitBalance(pending)!;
+    const html = renderToStaticMarkup(createElement(VisitMoneyBlock, { summary: visitMoneySummary(pending), currency: "cad", stillToCollectCents: b.owedCents }));
+    expect(cell(html, "visit-money-still_to_collect")).toBe("$100.00 CAD");
+  });
+  it("the page feeds the summary from owedCents, not collectableCents", () => {
+    const src = require("node:fs").readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8") as string;
+    expect(src).toMatch(/billedStillToCollectCents = [^\n]*owedCents/);
+    expect(src).not.toMatch(/billedStillToCollectCents = [^\n]*collectableCents/);
+  });
+});

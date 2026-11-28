@@ -202,7 +202,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
           <dt>Bill total</dt><dd className="text-right font-medium">{fmt(balance.totalCents)}</dd>
           {money.rows.map((r) => (<Fragment key={r.key}><dt data-testid={`money-${r.key}-label`}>{r.label}</dt><dd className="text-right font-medium" data-testid={`money-${r.key}`}>{fmt(r.cents)}</dd></Fragment>))}
           <dt className="font-semibold">{BALANCE_DUE_LABEL}</dt>
-          <dd className="text-right text-lg font-semibold" data-testid="split-collectable">{fmt(balance.collectableCents)}</dd>
+          <dd className="text-right text-lg font-semibold" data-testid="split-collectable">{fmt(balance.owedCents)}</dd>
         </dl>
       )}
       {balance && refundStatus ? <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="money-refund-status">{refundStatus}</p> : null}
@@ -211,7 +211,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       )}
       {balance && balance.pendingCents > 0 && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          {fmt(balance.pendingCents)} is reserved for a pending transfer. It stays owed until you confirm it.
+          {fmt(balance.pendingCents)} is awaiting confirmation (a pending transfer). It stays in Balance due until you confirm it.
         </p>
       )}
 
@@ -314,7 +314,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       )}
 
       {refundable.length > 0 && !unknown && (
-        <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.collectableCents : null}
+        <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null}
           onSubmit={async (v) => {
             setBusy(true);
             // One id per distinct refund (payment, amount, kind, reason): a lost answer keeps it, so asking again re-reads the one refund; a different refund never replays it.

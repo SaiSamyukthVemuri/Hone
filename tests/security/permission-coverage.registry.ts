@@ -657,7 +657,6 @@ export const RPC_NAMES: readonly string[] = [
   "get_studio_payment_settings_display",
   "get_visit_payment_position",
   "has_studio_permission",
-  "is_studio_owner",
   "import_legacy_waitlist_entry",
   "inspect_appointment_email_operation",
   "issue_scoped_new_client_waitlist_invitation",
@@ -870,8 +869,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   get_studio_payment_settings_display: "-usD",
   get_visit_payment_position: "-u-D",
   has_studio_permission: "-u-D",
-  // anon holds EXECUTE too (0001 revoked only PUBLIC; the platform default also grants anon). Acceptable: for anon it returns false (auth.uid() is null), and callers pass only the session studio.
-  is_studio_owner: "ausD",
   import_legacy_waitlist_entry: "--sD",
   inspect_appointment_email_operation: "ABSENT",
   issue_scoped_new_client_waitlist_invitation: "--sD",

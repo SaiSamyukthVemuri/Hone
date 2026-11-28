@@ -120,9 +120,11 @@ export async function loadAppointmentRepairStateAction(
   appointmentId: string,
 ): Promise<AppointmentRepairState> {
   let studioId: string;
+  let me: Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>["practitioner"];
   try {
-    const { studio } = await getCurrentPractitionerWithStudio();
+    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     studioId = studio.id;
+    me = practitioner;
   } catch {
     return { repairable: false, reason: REVERT_MESSAGES.not_a_member };
   }
@@ -179,7 +181,7 @@ export async function loadAppointmentRepairStateAction(
 
   // Split-payment money (live bill, ledger payment or split attempt) is not counted by the 0173/0177 blocking check until migration 0400; refuse the
   // same way here. Fails closed (an unreadable ledger is a refusal).
-  if (await visitHasSplitMoney(studioId, appointmentId)) {
+  if (await visitHasSplitMoney(studioId, appointmentId, me)) {
     return { repairable: false, reason: REVERT_MESSAGES.blocked_payment_state };
   }
 
@@ -225,10 +227,12 @@ export async function revertAppointmentOutcomeAction(
 ): Promise<RepairResult> {
   let studioId: string;
   let actorUserId: string | null;
+  let me: Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>["practitioner"];
   try {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     studioId = studio.id;
     actorUserId = practitioner.user_id;
+    me = practitioner;
   } catch {
     return { ok: false, error: GENERIC_FAILURE };
   }
@@ -247,7 +251,7 @@ export async function revertAppointmentOutcomeAction(
   const admin = createAdminClient();
   // Refuse BEFORE the command when the visit carries split-payment money: reverting it to `confirmed` would hide its payment controls (Codex P2
   // on #1827). Migration 0400 adds the same check in SQL; this stays as a second wall. Fails closed.
-  if (await visitHasSplitMoney(studioId, input.appointmentId)) {
+  if (await visitHasSplitMoney(studioId, input.appointmentId, me)) {
     return { ok: false, error: REVERT_MESSAGES.blocked_payment_state };
   }
   const { data, error } = await admin.rpc("revert_appointment_outcome", {
