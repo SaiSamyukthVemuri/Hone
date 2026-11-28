@@ -456,3 +456,21 @@ export function proportionalFeeReturn(args: { feeCents: number | null; chargeCen
  */
 export const keepsRefundForBilledVisit = (r: { legacy: boolean; attemptId: string | null }, billedAttemptIds: ReadonlySet<string>): boolean =>
   !r.legacy || (r.attemptId !== null && billedAttemptIds.has(r.attemptId));
+
+// ---------------------------------------------------------------------------
+// Does a visit carry split-payment money? (the outcome-repair refusal)
+// ---------------------------------------------------------------------------
+type ReadResult = { error?: unknown; data?: unknown };
+/**
+ * TRUE means REFUSE. The ledger tables are readable by the studio OWNER only (0393: RLS owner-select, no service_role grant), so an empty read from anyone
+ * else proves nothing. Therefore a missing or false ownership answer, a failed read, or a non-array answer is "refuse", and only an owner's successful,
+ * empty reads (live bill, visit-ledger payment, card attempt made for a bill) mean "no split money".
+ */
+export function splitMoneyFound(r: { owner: ReadResult; bill: ReadResult; external: ReadResult; card: ReadResult }): boolean {
+  if (r.owner.error || r.owner.data !== true) return true;
+  for (const x of [r.bill, r.external, r.card]) {
+    if (x.error || !Array.isArray(x.data)) return true;
+    if (x.data.length > 0) return true;
+  }
+  return false;
+}

@@ -66,14 +66,19 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
     expect(guard, "the guard must run in the revert action").toBeGreaterThan(-1);
     expect(guard, "and BEFORE the command").toBeLessThan(body.indexOf('rpc("revert_appointment_outcome"'));
     expect(body.slice(guard, body.indexOf('rpc("revert_appointment_outcome"'))).toContain("blocked_payment_state");
-    // the helper reads all three kinds of split money, scoped by studio and visit, and fails closed
+    // the helper reads the OWNER-ONLY ledger tables with the SESSION client (0393 grants them to no other role, service_role included), the card attempts
+    // with the service role, asks is_studio_owner, and decides through the pure splitMoneyFound (which fails closed); a throw is a refusal
     const lib = readFileSync("lib/billing/visit-payments.ts", "utf8");
     const h = lib.slice(lib.indexOf("export async function visitHasSplitMoney"));
     const hb = h.slice(0, h.indexOf("\n}\n"));
-    for (const t of ["visit_bills", "visit_external_payments", "payment_charge_attempts"]) expect(hb).toContain(`.from("${t}")`);
+    expect(hb).toMatch(/supabase\.from\("visit_bills"\)/);
+    expect(hb).toMatch(/supabase\.from\("visit_external_payments"\)/);
+    expect(hb).not.toMatch(/admin\.from\("visit_(bills|external_payments)"\)/);
+    expect(hb).toMatch(/admin\.from\("payment_charge_attempts"\)/);
+    expect(hb).toContain('rpc("is_studio_owner"');
     expect(hb).toMatch(/\.is\("superseded_at",\s*null\)/);
     expect(hb).toMatch(/\.not\("visit_bill_id",\s*"is",\s*null\)/);
-    expect(hb).toMatch(/if \(bill\.error \|\| ext\.error \|\| card\.error\) return true;/);
+    expect(hb).toContain("return splitMoneyFound(");
     expect(hb).toMatch(/catch \{\s*return true;/);
     const loader = ACTIONS_CODE.slice(ACTIONS_CODE.indexOf("export async function loadAppointmentRepairStateAction"));
     expect(loader.slice(0, loader.indexOf("\nexport "))).toContain("visitHasSplitMoney(");

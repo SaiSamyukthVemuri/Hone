@@ -69,7 +69,7 @@ const REVERT_MESSAGES: Record<string, string> = {
   blocked_linked_session:
     "A treatment record is linked to this appointment, so its outcome cannot be changed.",
   blocked_payment_state:
-    "A payment has already been processed for this appointment.",
+    "A payment, or a payment bill, already exists for this appointment, so its outcome cannot be changed here. Use Manage payments.",
   blocked_manual_fee:
     "A fee has already been charged for this appointment.",
   blocked_postcare_sent:

@@ -3,7 +3,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import { createClient } from "@/lib/supabase/server";
 import { readStudioLive } from "@/lib/billing/studio-live";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { aggregateRefundGaps, keepsRefundForBilledVisit } from "@/lib/billing/visit-payments-core";
+import { aggregateRefundGaps, keepsRefundForBilledVisit, splitMoneyFound } from "@/lib/billing/visit-payments-core";
 import type {
   ExternalMethod, LedgerBill, LedgerCard, LedgerExternal, LedgerRefund, LedgerReview, VisitCurrency, VisitLedger,
 } from "@/lib/billing/visit-payments-core";
@@ -38,20 +38,23 @@ export async function visitIsBilled(studioId: string, appointmentId: string): Pr
 }
 
 /**
- * Does this visit carry ANY split-payment money: a live bill, a payment in the visit ledger, or a card attempt made for a bill? Read with the service
- * role, scoped by studio and visit. The outcome-repair refusal uses it (the 0173/0177 blocking check does not count these tables until migration
- * 0400). FAILS CLOSED: a read that errors or throws answers true.
+ * Does this visit carry ANY split-payment money: a live bill, a payment in the visit ledger, or a card attempt made for a bill? TRUE means refuse.
+ * The ledger tables grant SELECT to the signed-in OWNER only (0393 revokes every role else, service_role included), so they are read with the SESSION
+ * client under that row-level security, and the caller must be the studio owner or the answer is "refuse" (an empty read by anyone else proves nothing).
+ * The card attempts table is readable by the service role. FAILS CLOSED: an error, a throw or a non-array answer is true. The decision is pure
+ * (`splitMoneyFound`), pinned by a unit test and, under the real grants, by tests/db/visit-split-money-grants.db.test.ts.
  */
 export async function visitHasSplitMoney(studioId: string, appointmentId: string): Promise<boolean> {
   try {
+    const supabase = await createClient();
     const admin = createAdminClient();
-    const [bill, ext, card] = await Promise.all([
-      admin.from("visit_bills").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).limit(1),
-      admin.from("visit_external_payments").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId).limit(1),
+    const [owner, bill, external, card] = await Promise.all([
+      supabase.rpc("is_studio_owner", { target_studio_id: studioId }),
+      supabase.from("visit_bills").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).limit(1),
+      supabase.from("visit_external_payments").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId).limit(1),
       admin.from("payment_charge_attempts").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId).not("visit_bill_id", "is", null).limit(1),
     ]);
-    if (bill.error || ext.error || card.error) return true;
-    return (bill.data?.length ?? 0) + (ext.data?.length ?? 0) + (card.data?.length ?? 0) > 0;
+    return splitMoneyFound({ owner, bill, external, card });
   } catch {
     return true;
   }

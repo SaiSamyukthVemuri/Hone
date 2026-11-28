@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import {
   canStartCharge, cardReduce, commandNote, historyLines, parseDollarsToCents, showCheckingStatus, unresolvedCardAttempt, visitBalance,
-  type CardPhase, type VisitLedger,
+  splitMoneyFound, type CardPhase, type VisitLedger,
 } from "@/lib/billing/visit-payments-core";
 
 const bill = { id: "b1", totalCents: 22500, currency: "cad" as const, referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "2026-11-27T10:00:00Z" };
@@ -260,5 +260,31 @@ describe("visitBalance: the room for a new card by tender mode ($100 bill, a $10
   });
   it("a test deployment in a LIVE studio: the test charge no longer counts against a new test card either", () => {
     expect(visitBalance({ bill: b100, cards: [testCard], externals: [], refunds: [], studioLive: true, cardAssumesLive: false })).toMatchObject({ collectableCents: 10000, cardCollectableCents: 10000 });
+  });
+});
+
+
+describe("splitMoneyFound: TRUE means refuse the outcome repair", () => {
+  const ok = { data: true };
+  const none = { data: [] };
+  const hit = { data: [{ id: "x" }] };
+  it("an owner with no split money anywhere: false (the repair may proceed)", () => {
+    expect(splitMoneyFound({ owner: ok, bill: none, external: none, card: none })).toBe(false);
+  });
+  it("a live bill, a ledger payment or a card attempt each refuse", () => {
+    expect(splitMoneyFound({ owner: ok, bill: hit, external: none, card: none })).toBe(true);
+    expect(splitMoneyFound({ owner: ok, bill: none, external: hit, card: none })).toBe(true);
+    expect(splitMoneyFound({ owner: ok, bill: none, external: none, card: hit })).toBe(true);
+  });
+  it("an erroring read, a non-array answer or a missing answer refuses (fails closed)", () => {
+    expect(splitMoneyFound({ owner: ok, bill: { error: { code: "42501" } }, external: none, card: none })).toBe(true);
+    expect(splitMoneyFound({ owner: ok, bill: none, external: { data: null }, card: none })).toBe(true);
+    expect(splitMoneyFound({ owner: ok, bill: none, external: none, card: { data: undefined } })).toBe(true);
+    expect(splitMoneyFound({ owner: ok, bill: none, external: none, card: { data: { length: 0 } } })).toBe(true);
+  });
+  it("a caller who is not the owner, or whose ownership cannot be read, never gets false (an empty read by a non-owner proves nothing)", () => {
+    expect(splitMoneyFound({ owner: { data: false }, bill: none, external: none, card: none })).toBe(true);
+    expect(splitMoneyFound({ owner: { data: null }, bill: none, external: none, card: none })).toBe(true);
+    expect(splitMoneyFound({ owner: { error: { message: "x" } }, bill: none, external: none, card: none })).toBe(true);
   });
 });
