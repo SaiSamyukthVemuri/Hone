@@ -525,12 +525,13 @@ function NoteForm({
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
   function applyTheirs(t: NoteDraftFields) {
     // Keep what the person typed visible until they dismiss it; adopt the other window's text.
-    setYourVersion(body);
+    // EVERY field the person had (body, areas and date), not only the body: the panel promises their version stays available until dismissed.
+    setYourVersion({ body, areas: areasText, occurredAt });
     if (t.body !== undefined) resetBody(t.body);
     if (t.areas) setAreasText(t.areas.join(", "));
     if (t.occurred_at) setOccurredAt(t.occurred_at);
   }
-  const [yourVersion, setYourVersion] = useState<string | null>(null);
+  const [yourVersion, setYourVersion] = useState<{ body: string; areas: string; occurredAt: string } | null>(null);
   // A superseded target is never autosaved, but the person can still edit the reopened text before choosing Keep as new note. Those edits are HELD
   // in the registry saver (never sent; they survive this editor unmounting) and are what the move carries.
   // The editor's CURRENT text, kept fresh every render, for the moment a failed Discard resumes (its closure is older than the typing).
@@ -647,7 +648,9 @@ function NoteForm({
       {yourVersion !== null && (
         <div className="rounded-md border border-neutral-300 p-2 text-xs" data-testid="note-draft-your-version">
           <p className="font-medium">Your version (not saved in the draft)</p>
-          <pre className="whitespace-pre-wrap">{yourVersion}</pre>
+          <pre className="whitespace-pre-wrap">{yourVersion.body}</pre>
+          {areaEnabled && yourVersion.areas.trim() !== "" && <p data-testid="note-draft-your-version-areas">Areas: {yourVersion.areas}</p>}
+          <p data-testid="note-draft-your-version-date">Date: {yourVersion.occurredAt}</p>
           <button type="button" onClick={() => setYourVersion(null)} className="min-h-[44px] underline">Dismiss</button>
         </div>
       )}

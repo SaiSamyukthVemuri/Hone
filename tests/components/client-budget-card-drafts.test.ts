@@ -196,3 +196,30 @@ describe("r4 (Codex P2): the budget card when drafts could not be loaded", () =>
     await act(async () => root.unmount());
   });
 });
+
+describe("r4 (Codex P2): the saved text stays in the box after a successful Save", () => {
+  it("after Save budget succeeds the notes box holds what was saved, not the text the card opened with (with autosave on and off)", async () => {
+    for (const withDrafts of [true, false]) {
+      const action = vi.fn(async () => ({ ok: true as const }));
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      await act(async () =>
+        root.render(createElement(ClientBudgetCard, {
+          clientId: C, initial: { budgetLevel: null, budgetNotes: "OPENED WITH" }, action: action as never,
+          ...(withDrafts ? { draft: null, draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 })) as never, discard: (async () => ({ ok: true })) as never, peek: (async () => ({ ok: true, draft: null })) as never } } : {}),
+        })),
+      );
+      const area = () => host.querySelector("textarea") as HTMLTextAreaElement;
+      expect(area().value).toBe("OPENED WITH");
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area(), "NEWLY SAVED TEXT");
+        area().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => { host.querySelector("form")!.requestSubmit(); });
+      expect(action).toHaveBeenCalledTimes(1);
+      expect(area().value).toBe("NEWLY SAVED TEXT");
+      await act(async () => root.unmount());
+    }
+  });
+});

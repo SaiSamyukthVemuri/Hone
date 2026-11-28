@@ -138,6 +138,9 @@ export function ClientBudgetCard({
       const r = await action(formData);
       if (!r.ok) return { status: "error", message: r.error };
       draft.settle(); // the save cleared the draft in its own transaction
+      // React resets an uncontrolled field to its DEFAULT after a successful form action. The default is the text the card opened with, so the saved
+      // text becomes the new default (and the field remounts on it) or the box would snap back to the old text right after "saved".
+      resetBudgetText(String(formData.get("budget_notes") ?? ""));
       return { status: "saved", at: Date.now() };
     },
     INITIAL_STATE,
