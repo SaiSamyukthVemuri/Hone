@@ -33,7 +33,7 @@ export function VisitActionRow({
 }) {
   return (
     <div data-testid="today-row-actions" className="order-1 flex min-w-0 basis-full flex-wrap items-start gap-2 lg:ml-[5.75rem]">
-      {checkout && <div className="grid min-w-0 max-w-full justify-items-start gap-2 [&>div]:max-w-48 [&>div>button]:self-start">{checkout}</div>}
+      {checkout && <div className="grid min-w-0 max-w-48 justify-items-start gap-2 [&>div>button]:self-start">{checkout}</div>}
       <div role="group" aria-label="Visit links" className="grid min-w-0 flex-[1_1_18rem] grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">
         <PendingLink href={rebookHref} data-testid="today-rebook" pendingLabel="Opening calendar…" className={VISIT_ACTION_CLASS}>
           Rebook
