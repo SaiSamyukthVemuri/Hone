@@ -108,6 +108,43 @@ describe("r4 (Insurance final1716): Discard buttons are disabled while discardin
   });
 });
 
+describe("r4 (Codex P2): the note editor is locked while its real Save is pending", () => {
+  it("body, date and areas are read-only and the status actions disabled from submit until the answer; a late edit is not queued; an ERROR unlocks", async () => {
+    vi.useFakeTimers();
+    let answer!: (r: unknown) => void;
+    const addAction = vi.fn(() => new Promise<unknown>((r) => (answer = r)));
+    const draft = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "STORED DRAFT TEXT" }, revision: 2, savedAt: "t", generation: G1 };
+    const save = vi.fn(async (_i: unknown) => ({ status: "ok", revision: 3, savedAt: "t", generation: G1 }));
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        createElement(ClinicalNotesSection, {
+          clientId: C, sections: [section([note(N1, null)])], addAction: addAction as never, reviseAction: noop,
+          drafts: [draft] as never, draftActions: { scope: "p:s", save: save as never, discard: (async () => ({ ok: true })) as never, peek: (async () => ({ ok: true, draft: null })) as never },
+        }),
+      ),
+    );
+    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => { host.querySelector("form")!.requestSubmit(); });
+    expect(addAction).toHaveBeenCalledTimes(1);
+    expect(ta.readOnly).toBe(true);
+    for (const el of host.querySelectorAll("input:not([type=hidden])")) if ((el as HTMLInputElement).type !== "submit") expect((el as HTMLInputElement).readOnly).toBe(true);
+    expect((button(host, "Discard draft") as HTMLButtonElement | undefined)?.disabled ?? true).toBe(true);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "EDIT MADE AFTER SUBMIT");
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(save.mock.calls.some((c) => JSON.stringify(c[0]).includes("EDIT MADE AFTER SUBMIT"))).toBe(false); // not taken into the draft
+    await act(async () => { answer({ ok: false, code: "error", error: "x" }); }); // the Save FAILED
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(false); // unlocked on error
+    vi.useRealTimers();
+    await act(async () => root.unmount());
+  });
+});
+
 describe("r4 (Insurance final1718): every action is disabled while Keep as new is moving the text", () => {
   it("Discard draft and Keep as new draft are disabled while the move's own discard is out, and enabled again once it ends", async () => {
     vi.useFakeTimers();

@@ -533,7 +533,9 @@ function NoteForm({
   const currentFields = useRef<NoteDraftFields>({ body, areas: parseAreas(areasText), occurred_at: occurredAt });
   currentFields.current = { body, areas: parseAreas(areasText), occurred_at: occurredAt };
   function touch(next: { body?: string; areasText?: string; occurredAt?: string }) {
-    if (!draftActions || draft.discarding || draft.moving) return;
+    // Locked while the real Save, a Discard or a move is out (see the inputs): an edit that still arrives would reach the saver but not the
+    // submitted FormData, and the settle that follows would delete it unseen.
+    if (!draftActions || draft.discarding || draft.moving || savePending) return;
     const fields: NoteDraftFields = {
       body: next.body ?? body,
       areas: parseAreas(next.areasText ?? areasText),
@@ -546,7 +548,7 @@ function NoteForm({
     setRestoredAt(null);
     draft.change(fields);
   }
-  const [state, formAction] = useActionState(
+  const [state, formAction, savePending] = useActionState(
     async (_prev: FormState, formData: FormData): Promise<FormState> => {
       const result = await action(formData);
       if (result.ok) {
@@ -586,7 +588,7 @@ function NoteForm({
         <textarea
           name="body"
           key={bodyKey}
-          readOnly={draft.moving || draft.discarding}
+          readOnly={draft.moving || draft.discarding || savePending}
           defaultValue={bodyInit}
           onChange={(e) => {
             setBody(e.target.value);
@@ -609,7 +611,7 @@ function NoteForm({
           <input
             type="date"
             name="occurred_at"
-            readOnly={draft.moving || draft.discarding}
+            readOnly={draft.moving || draft.discarding || savePending}
             value={occurredAt}
             onChange={(e) => {
               setOccurredAt(e.target.value);
@@ -625,7 +627,7 @@ function NoteForm({
             </span>
             <input
               type="text"
-              readOnly={draft.moving || draft.discarding}
+              readOnly={draft.moving || draft.discarding || savePending}
               value={areasText}
               onChange={(e) => {
                 setAreasText(e.target.value);
@@ -658,7 +660,7 @@ function NoteForm({
             if (t) applyTheirs(t);
           }}
           discardFailed={draft.discardFailed}
-          discarding={draft.discarding || draft.moving} // a Discard or a move is out: every action here is disabled
+          discarding={draft.discarding || draft.moving || savePending} // a Save, Discard or move is out: every action here is disabled
           onDiscard={async () => {
             if (!(await draft.discard())) {
               // Failed: the editor stays exactly as it was and the status says so. Text that reached the body in the one frame before the lock
