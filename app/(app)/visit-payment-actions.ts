@@ -259,6 +259,12 @@ export async function runSplitCardPaymentAction(formData: FormData): Promise<Spl
   if (row.data.status === "succeeded") return { outcome: "succeeded", state: await after() };
   if (row.data.status === "failed") return { outcome: "failed", message: "The card was not charged.", state: await after() };
 
+  // A prepared attempt that was NEVER SENT is new collection: with the rollout off it is not charged (Insurance P3 on #1827), same closed code as the screen. An attempt already
+  // sent to Stripe (pending_stripe) is re-checked whatever the rollout says: the card may already be charged and the owner must be able to learn that.
+  if (row.data.status !== "pending_stripe" && !(await splitPaymentsEnabled(who.studioId))) {
+    return { outcome: "failed", message: commandNote("split_payments_off").message, state: await after() };
+  }
+
   const f = new FormData();
   f.set("attempt_id", attemptId);
   f.set("confirm_charge", "true");
