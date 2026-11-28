@@ -121,3 +121,74 @@ describe("refund status and the confirmation copy (operator, 27 Nov 2026)", () =
     expect(html).not.toMatch(/becomes due again/);
   });
 });
+
+// Codex P2 on #1827: a $100 bill with a $100 transfer still AWAITING confirmation is still owed ($100.00), not "$0.00". collectableCents excludes the reserved transfer and
+// is for payment LIMITS only; the figure shown as Balance due is owedCents (collectable plus the pending transfers).
+describe("Balance due counts a pending transfer", () => {
+  const pending: VisitLedger = {
+    bill: { id: "b", totalCents: 10000, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" },
+    cards: [], refunds: [],
+    externals: [{ kind: "external", id: "e1", method: "paid_e_transfer", amountCents: 10000, state: "pending_confirmation", at: "t", note: null }],
+  };
+  it("checkout shows Balance due $100.00 while the limit (collectable) stays $0", () => {
+    expect(visitBalance(pending)).toMatchObject({ collectableCents: 0, owedCents: 10000 });
+    expect(cell(checkout(pending), "split-collectable")).toBe("$100.00 CAD");
+  });
+  it("the visit summary block shows the same $100.00 when fed owedCents", () => {
+    const b = visitBalance(pending)!;
+    const html = renderToStaticMarkup(createElement(VisitMoneyBlock, { summary: visitMoneySummary(pending), currency: "cad", stillToCollectCents: b.owedCents }));
+    expect(cell(html, "visit-money-still_to_collect")).toBe("$100.00 CAD");
+  });
+  it("the page feeds the summary from owedCents, not collectableCents", () => {
+    const src = require("node:fs").readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8") as string;
+    expect(src).toMatch(/billedStillToCollectCents = [^\n]*owedCents/);
+    expect(src).not.toMatch(/billedStillToCollectCents = [^\n]*collectableCents/);
+  });
+});
+
+describe("rollout off: an existing ledger and its recovery actions stay, new collection goes", () => {
+  const pend: VisitLedger = {
+    bill: { id: "b", totalCents: 10000, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" },
+    cards: [], refunds: [],
+    externals: [{ kind: "external", id: "e1", method: "paid_e_transfer", amountCents: 4000, state: "pending_confirmation", at: "t", note: null }],
+  };
+  const render = (collectionEnabled: boolean) => renderToStaticMarkup(createElement(SplitVisitPayments as never, { appointmentId: "a", currency: "cad", country: "CA", collectionEnabled, state: { ledger: pend, balance: visitBalance(pend) }, onChanged: () => undefined } as never));
+  it("with collection off the ledger and the transfer's confirm action are shown, and 'Add a payment' is not", () => {
+    const html = render(false);
+    expect(html).toContain('data-testid="split-history"');
+    expect(html).toContain('data-testid="split-pending-transfer"');
+    expect(html).not.toContain("Add a payment");
+  });
+  it("with collection on (the default) the form is offered as before", () => {
+    const html = renderToStaticMarkup(createElement(SplitVisitPayments as never, { appointmentId: "a", currency: "cad", country: "CA", state: { ledger: { ...pend, externals: [] }, balance: visitBalance({ ...pend, externals: [] }) }, onChanged: () => undefined } as never));
+    expect(html).toContain("Add a payment");
+  });
+  it("the checkout modal mounts the panel from the loaded bill, not from the rollout flag, and passes collectionEnabled", () => {
+    const src = require("node:fs").readFileSync("components/quick-checkout-modal.tsx", "utf8") as string;
+    expect(src).toMatch(/const splitBill = split\?\.state\?\.ledger\.bill/);
+    expect(src).toContain("collectionEnabled={");
+    expect(src).toMatch(/canOfferSplit =[\s\S]*split\?\.enabled/);
+  });
+});
+
+// Codex P2 on #1827: owedCents counts only RECEIVED money (succeeded live card, confirmed cash or transfer, plus succeeded price reductions). A card attempt that is ready,
+// not sent, or pending with Stripe, and a transfer awaiting confirmation, RESERVE room (collectable) but are still owed.
+describe("owedCents is received-money only; reservations reduce collectable, never owed", () => {
+  const bill = { id: "b", totalCents: 10000, currency: "cad" as const, referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" };
+  const card = (status: string) => ({ kind: "card", id: "c1", amountCents: 10000, status, at: "t", platformFeeCents: null }) as never;
+  it.each(["ready", "pending_stripe"])("a 100-dollar bill with a %s card attempt: 100 owed, 0 collectable", (status) => {
+    expect(visitBalance({ bill, cards: [card(status)], externals: [], refunds: [] })).toMatchObject({ owedCents: 10000, collectableCents: 0 });
+  });
+  it("a succeeded live card is received: $0 owed", () => {
+    expect(visitBalance({ bill, cards: [card("succeeded")], externals: [], refunds: [] })).toMatchObject({ owedCents: 0, collectableCents: 0 });
+  });
+  it("the earlier case still holds: a $100 transfer awaiting confirmation is $100 owed, $0 collectable", () => {
+    const ext = [{ kind: "external", id: "e1", method: "paid_e_transfer", amountCents: 10000, state: "pending_confirmation", at: "t", note: null }] as never;
+    expect(visitBalance({ bill, cards: [], externals: ext, refunds: [] })).toMatchObject({ owedCents: 10000, collectableCents: 0 });
+  });
+  it("cash confirmed $40 plus a ready $60 card: $60 owed, $0 collectable", () => {
+    const ext = [{ kind: "external", id: "e1", method: "paid_cash", amountCents: 4000, state: "confirmed", at: "t", note: null }] as never;
+    const c = { ...(card("ready") as object), amountCents: 6000 } as never;
+    expect(visitBalance({ bill, cards: [c], externals: ext, refunds: [] })).toMatchObject({ owedCents: 6000, collectableCents: 0 });
+  });
+});

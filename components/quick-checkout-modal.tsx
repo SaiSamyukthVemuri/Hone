@@ -162,7 +162,8 @@ export function QuickCheckoutModal({
 
   if (!open) return null;
 
-  const splitBill = split?.enabled ? split.state?.ledger.bill ?? null : null;
+  // An EXISTING bill is shown whatever the rollout says (its pending transfers, refund rechecks and reviews must stay reachable); only starting a bill and new collection need `enabled`.
+  const splitBill = split?.state?.ledger.bill ?? null;
   const splitActive = !loading && !!splitBill && !!split?.state;
   // Offered only where splitting is possible: switched on, a finished visit, and nothing recorded or charged yet.
   const canOfferSplit =
@@ -369,6 +370,7 @@ export function QuickCheckoutModal({
               currency={splitBill.currency}
               country={splitBill.currency === "usd" ? "US" : "CA"}
               state={split.state}
+              collectionEnabled={!!split.enabled}
               onChanged={(next) => setSplit((prev) => ({ enabled: prev?.enabled ?? true, state: next ?? prev?.state ?? null }))}
             />
           </div>

@@ -390,7 +390,8 @@ export default async function SessionDetailPage({
   const billedCurrency = billedLedger?.ok ? (billedLedger.ledger.bill?.currency ?? null) : null;
   // The same figure checkout shows as "Still to collect": $0.00 for a refunded, fully paid visit (a refund does not reopen a balance).
   const billedEntries = billedLedger?.ok ? historyLines(billedLedger.ledger) : undefined;
-  const billedStillToCollectCents = billedLedger?.ok ? (visitBalance(billedLedger.ledger)?.collectableCents ?? null) : null;
+  // Shown as "Balance due": what is still OWED, so a transfer awaiting confirmation counts (owedCents). collectableCents is for payment limits only (Codex P2 on #1827).
+  const billedStillToCollectCents = billedLedger?.ok ? (visitBalance(billedLedger.ledger)?.owedCents ?? null) : null;
 
   if (linkedAppointmentId) {
     const { data: apptRow, error: apptErr } = apptResult as NonNullable<typeof apptResult>;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  keptCents,
   FEE_NOT_RECORDED_COPY,
   NOT_COMPLETED_COPY,
   TOTAL_PAID_DEFINITION,
@@ -692,5 +693,23 @@ describe("Codex P2 (#1827): a card payment refunded BEFORE the split bill is not
     const inBill: StatementMoneyLine = line("refunded_card_session", 10000);
     const v = classifyVisit(bill100([inBill]));
     expect(v.state).toBe("paid");
+  });
+});
+
+describe("keptCents: money kept for the retained-spend figures (Codex P2 on #1827)", () => {
+  const L = (kind: string, cents: number) => ({ kind, cents }) as never;
+  it("$100 received and $40 returned by a split refund is $60 kept; the visit's own paidCents and state are unchanged", () => {
+    expect(keptCents({ paidCents: 10000, lines: [L("collected_cash", 10000), L("refunded_partial", 4000)] })).toBe(6000);
+  });
+  it("Insurance counter-case: a $100 card refunded the legacy way (refunded_card_session), then $100 cash on the bill with $40 refunded, is $60 kept, not $100", () => {
+    expect(keptCents({ paidCents: 10000, lines: [L("refunded_card_session", 10000), L("collected_cash", 10000), L("refunded_partial", 4000)] })).toBe(6000);
+  });
+  it("a full cash refund reads $0 kept, never $100, and never below zero", () => {
+    expect(keptCents({ paidCents: 10000, lines: [L("collected_cash", 10000), L("refunded_partial", 10000)] })).toBe(0);
+    expect(keptCents({ paidCents: 3000, lines: [L("collected_cash", 3000), L("refunded_partial", 5000)] })).toBe(0);
+  });
+  it("no refund, and a legacy full refund with no split rows, change nothing", () => {
+    expect(keptCents({ paidCents: 9000, lines: [L("collected_cash", 9000)] })).toBe(9000);
+    expect(keptCents({ paidCents: 0, lines: [L("refunded_card_session", 9000)] })).toBe(0);
   });
 });

@@ -39,10 +39,12 @@ export type SplitVisitPaymentsProps = {
   currency: VisitCurrency;
   country?: "CA" | "US" | null;
   state: SplitState;
+  /** False when the studio's split_payments rollout is off: an existing bill's ledger and its recovery actions (confirm or void a transfer, refund recheck, review acknowledgement) stay; new collection and new refunds (which the database refuses) are withdrawn. Default true. */
+  collectionEnabled?: boolean;
   onChanged: (next: SplitState | null) => void;
 };
 
-export function SplitVisitPayments({ appointmentId, currency, country, state, onChanged }: SplitVisitPaymentsProps) {
+export function SplitVisitPayments({ appointmentId, currency, country, state, onChanged, collectionEnabled = true }: SplitVisitPaymentsProps) {
   const { ledger, balance } = state;
   const [tender, setTender] = useState<Tender>("card");
   const [amount, setAmount] = useState("");
@@ -90,18 +92,21 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   // --- card -------------------------------------------------------------
   const runCard = useCallback(async (attemptId: string) => {
     let tries = 0;
+    // ONE generation per check, taken here: starting any later check bumps pollRef and so retires this whole loop, including a copy asleep between polls (Codex P2 on #1827).
+    // A loop that wakes up after that returns BEFORE calling the server, and every answer is bound to its attempt id so the reducer ignores one for a different attempt.
+    const gen = ++pollRef.current;
     const attempt = async (): Promise<void> => {
-      const mine = ++pollRef.current;
+      if (gen !== pollRef.current) return;
       try {
         const out = await runSplitCardPaymentAction(form({ attempt_id: attemptId }));
-        if (mine !== pollRef.current) return;
+        if (gen !== pollRef.current) return;
         if (out.state) onChanged(out.state);
-        if (out.outcome === "succeeded") { dispatch({ type: "result", outcome: "succeeded" }); setNote({ tone: "ok", message: "Card payment received." }); releaseAttempt(attemptId); setAmount(""); return; }
-        if (out.outcome === "failed") { dispatch({ type: "result", outcome: "failed", text: out.message }); setNote({ tone: "blocked", message: out.message }); releaseAttempt(attemptId); return; }
-        dispatch({ type: "result", outcome: "unknown" });
+        if (out.outcome === "succeeded") { dispatch({ type: "result", outcome: "succeeded", attemptId }); setNote({ tone: "ok", message: "Card payment received." }); releaseAttempt(attemptId); setAmount(""); return; }
+        if (out.outcome === "failed") { dispatch({ type: "result", outcome: "failed", text: out.message, attemptId }); setNote({ tone: "blocked", message: out.message }); releaseAttempt(attemptId); return; }
+        dispatch({ type: "result", outcome: "unknown", attemptId });
       } catch {
         // The connection dropped: we do NOT know whether Stripe took the charge. Never offer a second charge; ask again.
-        dispatch({ type: "lost_response" });
+        if (gen === pollRef.current) dispatch({ type: "lost_response", attemptId });
       }
       tries += 1;
       if (tries < POLL_MAX) await new Promise<void>((res) => setTimeout(res, POLL_MS)).then(attempt);
@@ -202,7 +207,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
           <dt>Bill total</dt><dd className="text-right font-medium">{fmt(balance.totalCents)}</dd>
           {money.rows.map((r) => (<Fragment key={r.key}><dt data-testid={`money-${r.key}-label`}>{r.label}</dt><dd className="text-right font-medium" data-testid={`money-${r.key}`}>{fmt(r.cents)}</dd></Fragment>))}
           <dt className="font-semibold">{BALANCE_DUE_LABEL}</dt>
-          <dd className="text-right text-lg font-semibold" data-testid="split-collectable">{fmt(balance.collectableCents)}</dd>
+          <dd className="text-right text-lg font-semibold" data-testid="split-collectable">{fmt(balance.owedCents)}</dd>
         </dl>
       )}
       {balance && refundStatus ? <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="money-refund-status">{refundStatus}</p> : null}
@@ -211,7 +216,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       )}
       {balance && balance.pendingCents > 0 && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          {fmt(balance.pendingCents)} is reserved for a pending transfer. It stays owed until you confirm it.
+          {fmt(balance.pendingCents)} is awaiting confirmation (a pending transfer). It stays in Balance due until you confirm it.
         </p>
       )}
 
@@ -288,7 +293,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         )}
       </ul>
 
-      {!unknown && (ownCollectable > 0 || cardCollectable > 0) && (
+      {!unknown && collectionEnabled && (ownCollectable > 0 || cardCollectable > 0) && (
         <fieldset className="flex flex-col gap-3" disabled={busy}>
           <legend className="text-sm font-semibold">Add a payment</legend>
           <div role="radiogroup" aria-label="How was it paid?" className="flex flex-wrap gap-2">
@@ -313,8 +318,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         </fieldset>
       )}
 
-      {refundable.length > 0 && !unknown && (
-        <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.collectableCents : null}
+      {refundable.length > 0 && !unknown && collectionEnabled && (
+        <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null}
           onSubmit={async (v) => {
             setBusy(true);
             // One id per distinct refund (payment, amount, kind, reason): a lost answer keeps it, so asking again re-reads the one refund; a different refund never replays it.

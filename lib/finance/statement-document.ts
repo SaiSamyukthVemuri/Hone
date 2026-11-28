@@ -322,6 +322,18 @@ function sumKinds(lines: readonly StatementMoneyLine[], kinds: readonly Statemen
 }
 const REFUNDED_KINDS: readonly StatementKind[] = ["refunded_card_session", "refunded_card_fee", "refunded_partial"];
 
+/**
+ * Money KEPT on a visit, for the retained-spend figures (lifetime and period spend, average paid, top spenders). `paidCents` is what was RECEIVED; every succeeded split refund
+ * (HON-122, `refunded_partial`) gave part of it back, so all of them are subtracted (Codex P2 on #1827: $100 received and $40 returned is $60 kept, not $100). The money read never
+ * emits a card's own full-refund line alongside that card's split rows (it nulls the card's refund columns when it has split rows), so a split refund is never also inside
+ * `paidCents`; and a legacy full card refund of a payment made BEFORE the bill is a different payment from the bill's cash, so it must not absorb a later split refund (Insurance
+ * counter-case: $100 card refunded the legacy way, then a $100 cash bill with $40 refunded is $60 kept). Never below zero. A reporting figure only: the visit's balance and
+ * state (`classifyVisit`) are unchanged, because a refund by itself never reopens a balance (Sam, 27 Nov 2026), and the itemised gross lines stay as they are.
+ */
+export function keptCents(d: Pick<DocumentVisit, "paidCents" | "lines">): number {
+  return Math.max(0, d.paidCents - sumKinds([...d.lines], ["refunded_partial"]));
+}
+
 /** ONE visit -> its state, reasons, flags and amounts. Pure. */
 export function classifyVisit(v: DocumentVisitInput): DocumentVisit {
   const fee = resolveRecordedFee(v.feeCandidates);

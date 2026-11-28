@@ -44,17 +44,19 @@ export async function visitIsBilled(studioId: string, appointmentId: string): Pr
  * The card attempts table is readable by the service role. FAILS CLOSED: an error, a throw or a non-array answer is true. The decision is pure
  * (`splitMoneyFound`), pinned by a unit test and, under the real grants, by tests/db/visit-split-money-grants.db.test.ts.
  */
-export async function visitHasSplitMoney(studioId: string, appointmentId: string): Promise<boolean> {
+export async function visitHasSplitMoney(studioId: string, appointmentId: string, practitioner: { role: string | null; active?: boolean | null; studio_id?: string | null }): Promise<boolean> {
+  // Ownership comes from the signed-in practitioner row getCurrentPractitionerWithStudio already loaded (the same fact the database owner helper reads), NOT from calling the
+  // anon-executable ownership function. The ledger tables are owner-only under RLS, so a non-owner reads empty: refuse unless the row positively says owner.
+  const isOwner = practitioner.role === "owner" && practitioner.active !== false && (practitioner.studio_id === undefined || practitioner.studio_id === null || practitioner.studio_id === studioId);
   try {
     const supabase = await createClient();
     const admin = createAdminClient();
-    const [owner, bill, external, card] = await Promise.all([
-      supabase.rpc("is_studio_owner", { target_studio_id: studioId }),
+    const [bill, external, card] = await Promise.all([
       supabase.from("visit_bills").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).limit(1),
       supabase.from("visit_external_payments").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId).limit(1),
       admin.from("payment_charge_attempts").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId).not("visit_bill_id", "is", null).limit(1),
     ]);
-    return splitMoneyFound({ owner, bill, external, card });
+    return splitMoneyFound({ owner: { data: isOwner }, bill, external, card });
   } catch {
     return true;
   }

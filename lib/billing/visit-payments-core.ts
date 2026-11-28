@@ -75,7 +75,7 @@ export type VisitBalance = {
   collectableCents: number;
   /** What a NEW CARD may take: a live deployment's card is a live row judged on real money (collectableCents); a test deployment's card is a TEST row, judged by the older rule (a test card counts against another test card until the studio is live). */
   cardCollectableCents: number;
-  /** Still owed in the sense of "not yet received": collectable plus the pending transfers. */
+  /** Still owed in the sense of "not yet received": the bill less RECEIVED money (confirmed cash or transfer, succeeded live card, succeeded price reductions). Reservations (a pending transfer, a ready or pending card) lower collectableCents, never this. */
   owedCents: number;
 };
 
@@ -106,7 +106,11 @@ function positionOf(l: VisitLedger, studioLive: boolean): (Omit<VisitBalance, "c
   const collectableCents = Math.max(0, l.bill.totalCents - confirmedCents - pendingCents - liveCardCents + reducedRealCents);
   // The ONE use of the live distinction: the room for a new TEST card (test_card_room_cents), so test lanes and trial studios cannot stack test payments past the bill.
   const testCardRoomCents = Math.max(0, l.bill.totalCents - confirmedCents - pendingCents - cardCents + reducedCents);
-  return { totalCents: l.bill.totalCents, confirmedCents, pendingCents, cardCents: liveCardCents, refundedCents, collectableCents, testCardRoomCents, owedCents: collectableCents + pendingCents };
+  // OWED counts RECEIVED money only: confirmed cash or transfer and a SUCCEEDED live card, plus succeeded price reductions (the bill already dropped). A pending transfer, a card that is
+  // ready or not yet sent, and a card still with Stripe RESERVE room (they lower collectableCents, the payment limit) but are not received, so they stay owed (Codex P2 on #1827).
+  const receivedCardCents = sum(l.cards.filter((c) => c.status === "succeeded" && c.test !== true).map((c) => c.amountCents));
+  const owedCents = Math.max(0, l.bill.totalCents - confirmedCents - receivedCardCents + reducedRealCents);
+  return { totalCents: l.bill.totalCents, confirmedCents, pendingCents, cardCents: liveCardCents, refundedCents, collectableCents, testCardRoomCents, owedCents };
 }
 
 export type HistoryLine = {
@@ -233,9 +237,10 @@ export type CardEvent =
   | { type: "submit" }
   | { type: "prepared"; attemptId: string }
   | { type: "prepare_refused"; text: string }
-  | { type: "result"; outcome: "succeeded" | "failed" | "unknown"; text?: string }
-  | { type: "lost_response" }
-  | { type: "status"; outcome: "succeeded" | "failed" | "unknown"; text?: string }
+  /** `attemptId` binds the answer to the attempt it is about: a result for a DIFFERENT attempt than the one in the state is ignored (a sleeping poll loop of an earlier attempt). */
+  | { type: "result"; outcome: "succeeded" | "failed" | "unknown"; text?: string; attemptId?: string }
+  | { type: "lost_response"; attemptId?: string }
+  | { type: "status"; outcome: "succeeded" | "failed" | "unknown"; text?: string; attemptId?: string }
   | { type: "restore"; attemptId: string }
   /** The ledger (re-read, or changed on another device) now says this attempt is no longer pending at Stripe. */
   | { type: "ledger_settled"; attemptId: string; status: "succeeded" | "failed" };
@@ -255,9 +260,12 @@ export function cardReduce(s: CardPhase, e: CardEvent): CardPhase {
     case "ledger_settled":
       if (s.phase !== "unknown" || s.attemptId !== e.attemptId) return s;
       return e.status === "succeeded" ? { phase: "succeeded", attemptId: e.attemptId } : { phase: "failed", attemptId: e.attemptId, message: "The card was not charged." };
-    case "lost_response": return s.phase === "charging" ? { phase: "unknown", attemptId: s.attemptId } : s;
+    case "lost_response":
+      if (e.attemptId !== undefined && s.phase !== "idle" && s.phase !== "preparing" && s.attemptId !== e.attemptId) return s;
+      return s.phase === "charging" ? { phase: "unknown", attemptId: s.attemptId } : s;
     case "result": case "status": {
       if (s.phase !== "charging" && s.phase !== "unknown") return s;
+      if (e.attemptId !== undefined && s.attemptId !== e.attemptId) return s;
       if (e.outcome === "succeeded") return { phase: "succeeded", attemptId: s.attemptId };
       if (e.outcome === "failed") return { phase: "failed", attemptId: s.attemptId, message: e.text ?? "The card was not charged." };
       return { phase: "unknown", attemptId: s.attemptId };

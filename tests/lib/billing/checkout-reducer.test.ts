@@ -248,3 +248,35 @@ describe("only a checking card refund waits for the ledger (Insurance P3)", () =
     expect(awaitFromAnswer([], "fp", { checking: true, refundId: "rf-1" })).toEqual([{ fp: "fp", refundId: "rf-1" }]);
   });
 });
+
+// Codex P2 on #1827: a sleeping poll loop for attempt A must not act on attempt B. Every result is bound to its attempt id; the reducer ignores one for a different attempt.
+describe("a result for a DIFFERENT attempt is ignored (sleeping poll loop)", () => {
+  const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const checkingB = { phase: "unknown", attemptId: B } as const;
+  it("A's success does not clear B's checking state or announce success", () => {
+    expect(cardReduce(checkingB, { type: "result", outcome: "succeeded", attemptId: A })).toEqual(checkingB);
+    expect(cardReduce(checkingB, { type: "status", outcome: "succeeded", attemptId: A })).toEqual(checkingB);
+  });
+  it("A's failure and A's lost response leave B alone too", () => {
+    expect(cardReduce(checkingB, { type: "result", outcome: "failed", attemptId: A })).toEqual(checkingB);
+    expect(cardReduce({ phase: "charging", attemptId: B }, { type: "lost_response", attemptId: A })).toEqual({ phase: "charging", attemptId: B });
+  });
+  it("the same attempt's result still applies", () => {
+    expect(cardReduce(checkingB, { type: "result", outcome: "succeeded", attemptId: B })).toEqual({ phase: "succeeded", attemptId: B });
+  });
+});
+
+describe("the poll loop is invalidated by generation, once per runCard", () => {
+  const src = readFileSync("components/split-visit-payments.tsx", "utf8");
+  const run = src.slice(src.indexOf("const runCard = useCallback"), src.indexOf("// A reload (or a second device)"));
+  it("takes its generation ONCE, before the loop, and every wake-up re-checks it before calling the server", () => {
+    expect(run).toMatch(/const gen = \+\+pollRef\.current;[\s\S]*const attempt = async/);
+    expect(run).not.toMatch(/const mine = \+\+pollRef\.current/);
+    const loop = run.slice(run.indexOf("const attempt = async"));
+    expect(loop.indexOf("gen !== pollRef.current")).toBeLessThan(loop.indexOf("runSplitCardPaymentAction("));
+  });
+  it("every dispatch from the loop names the attempt", () => {
+    for (const m of run.matchAll(/dispatch\(\{ type: "(result|lost_response)"[^}]*\}\)/g)) expect(m[0]).toContain("attemptId");
+  });
+});
