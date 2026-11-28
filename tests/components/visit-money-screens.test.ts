@@ -170,3 +170,25 @@ describe("rollout off: an existing ledger and its recovery actions stay, new col
     expect(src).toMatch(/canOfferSplit =[\s\S]*split\?\.enabled/);
   });
 });
+
+// Codex P2 on #1827: owedCents counts only RECEIVED money (succeeded live card, confirmed cash or transfer, plus succeeded price reductions). A card attempt that is ready,
+// not sent, or pending with Stripe, and a transfer awaiting confirmation, RESERVE room (collectable) but are still owed.
+describe("owedCents is received-money only; reservations reduce collectable, never owed", () => {
+  const bill = { id: "b", totalCents: 10000, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" };
+  const card = (status: string) => ({ kind: "card", id: "c1", amountCents: 10000, status, at: "t", platformFeeCents: null }) as never;
+  it.each(["ready", "pending_stripe"])("a 100-dollar bill with a %s card attempt: 100 owed, 0 collectable", (status) => {
+    expect(visitBalance({ bill, cards: [card(status)], externals: [], refunds: [] })).toMatchObject({ owedCents: 10000, collectableCents: 0 });
+  });
+  it("a succeeded live card is received: $0 owed", () => {
+    expect(visitBalance({ bill, cards: [card("succeeded")], externals: [], refunds: [] })).toMatchObject({ owedCents: 0, collectableCents: 0 });
+  });
+  it("the earlier case still holds: a $100 transfer awaiting confirmation is $100 owed, $0 collectable", () => {
+    const ext = [{ kind: "external", id: "e1", method: "paid_e_transfer", amountCents: 10000, state: "pending_confirmation", at: "t", note: null }] as never;
+    expect(visitBalance({ bill, cards: [], externals: ext, refunds: [] })).toMatchObject({ owedCents: 10000, collectableCents: 0 });
+  });
+  it("cash confirmed $40 plus a ready $60 card: $60 owed, $0 collectable", () => {
+    const ext = [{ kind: "external", id: "e1", method: "paid_cash", amountCents: 4000, state: "confirmed", at: "t", note: null }] as never;
+    const c = { ...(card("ready") as object), amountCents: 6000 } as never;
+    expect(visitBalance({ bill, cards: [c], externals: ext, refunds: [] })).toMatchObject({ owedCents: 6000, collectableCents: 0 });
+  });
+});

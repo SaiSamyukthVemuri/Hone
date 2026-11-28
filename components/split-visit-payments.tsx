@@ -92,18 +92,21 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   // --- card -------------------------------------------------------------
   const runCard = useCallback(async (attemptId: string) => {
     let tries = 0;
+    // ONE generation per check, taken here: starting any later check bumps pollRef and so retires this whole loop, including a copy asleep between polls (Codex P2 on #1827).
+    // A loop that wakes up after that returns BEFORE calling the server, and every answer is bound to its attempt id so the reducer ignores one for a different attempt.
+    const gen = ++pollRef.current;
     const attempt = async (): Promise<void> => {
-      const mine = ++pollRef.current;
+      if (gen !== pollRef.current) return;
       try {
         const out = await runSplitCardPaymentAction(form({ attempt_id: attemptId }));
-        if (mine !== pollRef.current) return;
+        if (gen !== pollRef.current) return;
         if (out.state) onChanged(out.state);
-        if (out.outcome === "succeeded") { dispatch({ type: "result", outcome: "succeeded" }); setNote({ tone: "ok", message: "Card payment received." }); releaseAttempt(attemptId); setAmount(""); return; }
-        if (out.outcome === "failed") { dispatch({ type: "result", outcome: "failed", text: out.message }); setNote({ tone: "blocked", message: out.message }); releaseAttempt(attemptId); return; }
-        dispatch({ type: "result", outcome: "unknown" });
+        if (out.outcome === "succeeded") { dispatch({ type: "result", outcome: "succeeded", attemptId }); setNote({ tone: "ok", message: "Card payment received." }); releaseAttempt(attemptId); setAmount(""); return; }
+        if (out.outcome === "failed") { dispatch({ type: "result", outcome: "failed", text: out.message, attemptId }); setNote({ tone: "blocked", message: out.message }); releaseAttempt(attemptId); return; }
+        dispatch({ type: "result", outcome: "unknown", attemptId });
       } catch {
         // The connection dropped: we do NOT know whether Stripe took the charge. Never offer a second charge; ask again.
-        dispatch({ type: "lost_response" });
+        if (gen === pollRef.current) dispatch({ type: "lost_response", attemptId });
       }
       tries += 1;
       if (tries < POLL_MAX) await new Promise<void>((res) => setTimeout(res, POLL_MS)).then(attempt);
