@@ -701,11 +701,11 @@ describe("keptCents: money kept for the retained-spend figures (Codex P2 on #182
   it("$100 received and $40 returned by a split refund is $60 kept; the visit's own paidCents and state are unchanged", () => {
     expect(keptCents({ paidCents: 10000, lines: [L("collected_cash", 10000), L("refunded_partial", 4000)] })).toBe(6000);
   });
-  it("a card payment refunded in full is outside paidCents already, so its split rows do not come off the cash again", () => {
-    expect(keptCents({ paidCents: 10000, lines: [L("collected_cash", 10000), L("refunded_card_session", 10000), L("refunded_partial", 10000)] })).toBe(10000);
+  it("Insurance counter-case: a $100 card refunded the legacy way (refunded_card_session), then $100 cash on the bill with $40 refunded, is $60 kept, not $100", () => {
+    expect(keptCents({ paidCents: 10000, lines: [L("refunded_card_session", 10000), L("collected_cash", 10000), L("refunded_partial", 4000)] })).toBe(6000);
   });
-  it("only the split refunds ABOVE a fully refunded card come off, and it never goes below zero", () => {
-    expect(keptCents({ paidCents: 10000, lines: [L("collected_cash", 10000), L("refunded_card_session", 10000), L("refunded_partial", 14000)] })).toBe(6000);
+  it("a full cash refund reads $0 kept, never $100, and never below zero", () => {
+    expect(keptCents({ paidCents: 10000, lines: [L("collected_cash", 10000), L("refunded_partial", 10000)] })).toBe(0);
     expect(keptCents({ paidCents: 3000, lines: [L("collected_cash", 3000), L("refunded_partial", 5000)] })).toBe(0);
   });
   it("no refund, and a legacy full refund with no split rows, change nothing", () => {
