@@ -61,14 +61,14 @@ describe("1. ONE action row, one size", () => {
     const html = actionRow(createElement(MarkAppointmentCompleteControl, {
       appointmentId: "planned", startsAt: "2099-08-01T10:00:00Z", buttonClassName: VISIT_ACTION_CLASS,
     }));
-    const [visit, navigation] = html.split('aria-label="Visit links"');
+    const [visit = "", navigation = ""] = html.split('aria-label="Visit links"');
     expect(visit).toContain('data-testid="mark-complete-not-started"');
     expect(visit).not.toContain('data-testid="today-rebook"');
     expect(navigation).toContain('data-testid="today-rebook"');
     expect(navigation).toContain('data-testid="today-consultation-notes"');
-    const reason = attr(tags(visit, /<p\b[^>]*>/g)[0], "id");
+    const reason = attr(tags(visit, /<p\b[^>]*>/g)[0] ?? "", "id");
     expect(reason).toBeTruthy();
-    expect(attr(tags(visit, /<button\b[^>]*>/g)[0], "aria-describedby")).toBe(reason);
+    expect(attr(tags(visit, /<button\b[^>]*>/g)[0] ?? "", "aria-describedby")).toBe(reason);
   });
 
   it("every action, Checkout included, wears the SAME class (same size, no oversized primary)", () => {
