@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
+import { listMessageIds } from "./helpers/mail";
 import { getE2eServiceId, getStudioTimezone, seedE2eClient, seedE2eStudio, sql } from "./helpers/seed";
 
 // HON-124 item 7, the calendar's Quick Book drawer (QuickBookDrawer.tsx): its buttons take the shared feedback. Each must show THREE distinct, measurable states
@@ -9,7 +10,8 @@ import { getE2eServiceId, getStudioTimezone, seedE2eClient, seedE2eStudio, sql }
 //   focus   : reached by Tab, it draws a ring (box-shadow) that rest does not
 // Walked in order on one drawer: Esc, the two client-source tabs, a client result row, Change, a time slot, Cancel and Book appointment. The picked slot is also
 // marked aria-pressed (not colour alone). "Add client" and "Use this service" need a new-client write / a visit history and are not opened here; they share buttonClasses.
-// Nothing is booked: every press is released off the control.
+// Nothing is booked: every press is released off the control. Afterwards the studio's appointments, text messages and calendar-sync outbox are counted again and the
+// client's mailbox is listed again: all unchanged (a booking would add an appointment, and queue an email, a text and a sync).
 // Each state is read after the 120-180ms transition has settled, or a half-finished hover would differ from the held press by itself.
 
 const T = 20_000;
@@ -47,11 +49,28 @@ async function focusRing(page: Page, row: Locator, label: string) {
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
 
-async function openDrawer(page: Page): Promise<{ drawer: Locator; clientName: string; serviceId: string }> {
+type Fixture = { studioId: string; clientEmail: string; mailBefore: string[]; before: Counts };
+type Counts = { appointments: number; sms: number; sync: number };
+
+const counts = async (studioId: string): Promise<Counts> => {
+  const n = async (table: string) => Number((await sql<{ n: string }>(`select count(*)::text as n from public.${table} where studio_id = $1`, [studioId]))[0].n);
+  return { appointments: await n("appointments"), sms: await n("sms_outbound_messages"), sync: await n("calendar_sync_outbox") };
+};
+
+/** Nothing was written: the same counts, and no email reached the client. */
+async function expectNothingWritten(f: Fixture) {
+  expect(await counts(f.studioId), "no appointment was booked and no text or calendar sync was queued").toEqual(f.before);
+  expect(await listMessageIds(f.clientEmail), "no email reached the client").toEqual(f.mailBefore);
+}
+
+async function openDrawer(page: Page): Promise<{ drawer: Locator; clientName: string; serviceId: string; fixture: Fixture }> {
   const seed = await seedE2eStudio();
   const serviceId = await getE2eServiceId(seed.studioId);
   const { clientId } = await seedE2eClient(seed);
   const [{ name }] = await sql<{ name: string }>("select name from public.clients where id = $1", [clientId]); // seedE2eClient names its own client
+  const clientEmail = `quickbook-client-${seed.runId}@harness.local`;
+  await sql("update public.clients set email = $2 where id = $1", [clientId, clientEmail]);
+  const fixture: Fixture = { studioId: seed.studioId, clientEmail, mailBefore: await listMessageIds(clientEmail), before: await counts(seed.studioId) };
   const tz = await getStudioTimezone(seed.studioId);
   // A day a week ahead: the seeded studio is open 06:00-22:00 every day, so every slot of it is in the future whatever time the run starts.
   const [{ day }] = await sql<{ day: string }>("select to_char((now() at time zone $1)::date + 7, 'YYYY-MM-DD') as day", [tz]);
@@ -67,11 +86,11 @@ async function openDrawer(page: Page): Promise<{ drawer: Locator; clientName: st
   }
   const drawer = page.getByRole("dialog", { name: "New appointment" });
   await expect(drawer).toBeVisible({ timeout: T });
-  return { drawer, clientName: name, serviceId };
+  return { drawer, clientName: name, serviceId, fixture };
 }
 
 async function walk(page: Page) {
-  const { drawer, clientName, serviceId } = await openDrawer(page);
+  const { drawer, clientName, serviceId, fixture } = await openDrawer(page);
 
   const close = drawer.getByRole("button", { name: "Close", exact: true });
   await threeStates(page, close, "Esc (Close)");
@@ -115,6 +134,7 @@ async function walk(page: Page) {
   await threeStates(page, book, "Book appointment");
   await focusRing(page, book, "Book appointment");
   await expect(drawer, "nothing was booked or closed by the presses").toBeVisible();
+  await expectNothingWritten(fixture);
 }
 
 test("desktop: the Quick Book drawer's buttons show hover, pressed and focus", async ({ page }) => {
@@ -131,7 +151,7 @@ test.describe("on a touch device", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
   test("the drawer's buttons are at least 44px tall where the pointer is coarse", async ({ page }) => {
-    const { drawer, clientName, serviceId } = await openDrawer(page);
+    const { drawer, clientName, serviceId, fixture } = await openDrawer(page);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "touch emulation must be in effect").toBe(true);
     const tall = async (l: Locator, label: string) =>
       expect(await l.evaluate((e) => (e as HTMLElement).offsetHeight), `${label}: at least 44px`).toBeGreaterThanOrEqual(44);
@@ -146,5 +166,6 @@ test.describe("on a touch device", () => {
     await tall(slots.first(), "time slot");
     await tall(drawer.getByRole("button", { name: "Cancel", exact: true }), "Cancel");
     await tall(drawer.getByRole("button", { name: /^Book appointment$/ }), "Book appointment");
+    await expectNothingWritten(fixture);
   });
 });
