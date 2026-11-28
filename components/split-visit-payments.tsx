@@ -66,6 +66,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   }, [pendingRefundIds]);
   const [phase, dispatch] = useReducer(cardReduce, { phase: "idle" } as CardPhase);
   const pollRef = useRef(0);
+  // A closed panel stops its poll loop at once: bumping the generation retires the loop, so it does not keep re-checking until POLL_MAX (Insurance P3 on #1827).
+  useEffect(() => () => { pollRef.current += 1; }, []);
   const fmt = (c: number) => formatMoney(c, currency);
   const ownCollectable = balance?.collectableCents ?? 0;
   const cardCollectable = balance?.cardCollectableCents ?? 0;
