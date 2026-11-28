@@ -658,7 +658,7 @@ function NoteForm({
             if (t) applyTheirs(t);
           }}
           discardFailed={draft.discardFailed}
-          discarding={draft.discarding}
+          discarding={draft.discarding || draft.moving} // a Discard or a move is out: every action here is disabled
           onDiscard={async () => {
             if (!(await draft.discard())) {
               // Failed: the editor stays exactly as it was and the status says so. Text that reached the body in the one frame before the lock

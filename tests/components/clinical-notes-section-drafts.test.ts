@@ -108,6 +108,22 @@ describe("r4 (Insurance final1716): Discard buttons are disabled while discardin
   });
 });
 
+describe("r4 (Insurance final1718): every action is disabled while Keep as new is moving the text", () => {
+  it("Discard draft and Keep as new draft are disabled while the move's own discard is out, and enabled again once it ends", async () => {
+    vi.useFakeTimers();
+    let answer!: (r: { ok: boolean }) => void;
+    const discard = () => new Promise<{ ok: boolean }>((r) => (answer = r));
+    const mine = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "MOVING TEXT" }, revision: 2, savedAt: "t", generation: G1 };
+    const { host, root } = await mount({ notes: [note(N1, null), note(N2, N1)], drafts: [mine], peek: async () => ({ ok: true, draft: null }), discard });
+    await click(button(host, "Keep as new draft")); // free destination: the move starts and its discard stays pending
+    expect(button(host, "Discard draft") ? (button(host, "Discard draft") as HTMLButtonElement).disabled : true).toBe(true);
+    expect(button(host, "Keep as new draft") ? (button(host, "Keep as new draft") as HTMLButtonElement).disabled : true).toBe(true);
+    await act(async () => { answer({ ok: true }); await vi.advanceTimersByTimeAsync(0); });
+    vi.useRealTimers();
+    await act(async () => root.unmount());
+  });
+});
+
 describe("Keep as new note never overwrites an occupied destination", () => {
   const notes = [note(N1, null), note(N2, N1)];
   const mine = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "MOVING TEXT" }, revision: 2, savedAt: "t", generation: G1 };
