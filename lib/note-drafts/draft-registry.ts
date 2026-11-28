@@ -142,6 +142,14 @@ export function seedEntry(key: NoteDraftKey, fields: NoteDraftFields, actions: D
 }
 
 /**
+ * The stored draft of this key was ended on the server (a confirmed Discard or move out of the older-note panel): end the registry entry too, so the
+ * retained text cannot come back through latestDraft or heldText and the unload guard stops counting it. A no-op when this tab holds no entry.
+ */
+export function settleKey(key: NoteDraftKey, scope: string): void {
+  peekEntry(key, scope)?.saver.settle();
+}
+
+/**
  * End every entry: stop every timer and retry, discard queued text, make any response that is still on its way inert. Called by the SIGN-OUT
  * action before it asks the server to sign out, on an identity or studio change seen on any read, and by the tests. It is an EVENT, never a
  * component unmount: React replays effect cleanups in Strict Mode without remounting, which would dispose savers that are still in use.

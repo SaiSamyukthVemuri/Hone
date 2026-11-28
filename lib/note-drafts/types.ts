@@ -52,6 +52,7 @@ export const DRAFT_COPY = {
   revised: "This note was revised since you started this draft. Your text is still here.",
   discard: "Discard draft",
   latestDraftPointer: "There's also a saved draft for the latest note — use Revise to open it.",
+  tooLong: "The two texts together are too long to keep as one note. Nothing has been changed; shorten one of them first.",
   olderNote: "A draft for an older note was found",
   budgetFound: "A saved draft of this budget was found. Reload the page to edit it.",
   discardFailed: "Couldn't discard the draft. It is still saved.",

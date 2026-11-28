@@ -25,9 +25,10 @@
 
 import { useActionState, useRef, useState } from "react";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
-import { heldText, latestDraft, seedEntry, type DraftActions } from "@/lib/note-drafts/draft-registry";
+import { heldText, latestDraft, seedEntry, settleKey, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { MAX_AREAS, MAX_TEXT } from "@/lib/note-drafts/sanitize";
 import { DRAFT_COPY, targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -241,6 +242,16 @@ function KindCard({
         return;
       }
     }
+    // Append can build a text no draft or note can hold: refuse BEFORE the source is ended, keeping the dialog and both texts.
+    if (choice === "append" && theirs) {
+      const src = api.latest();
+      const combined = [theirs.body, src?.body].filter((x) => x && x.length > 0).join("\n\n");
+      const areas = new Set([...(theirs.areas ?? []), ...(src?.areas ?? [])]);
+      if (combined.length > MAX_TEXT || areas.size > MAX_AREAS) {
+        setMoveNotice(DRAFT_COPY.tooLong);
+        return;
+      }
+    }
     setMoveBusy(true); // the destination editor is read-only while the server delete is awaited
     let text: NoteDraftFields | null;
     try {
@@ -323,8 +334,10 @@ function KindCard({
     setMoveNotice(null);
     try {
       const r = await draftActions.discard(d.key, draftActions.scope, d.generation);
-      if (r.ok) setOrphanGone((g) => [...g, d.key.target]);
-      else setMoveNotice(DRAFT_COPY.discardFailed);
+      if (r.ok) {
+        settleKey(d.key, draftActions.scope); // the server ended it: the retained edits must not live on in this tab
+        setOrphanGone((g) => [...g, d.key.target]);
+      } else setMoveNotice(DRAFT_COPY.discardFailed);
     } catch {
       setMoveNotice(DRAFT_COPY.discardFailed);
     }
@@ -342,6 +355,7 @@ function KindCard({
           const r = await actions.discard(d.key, actions.scope, d.generation);
           if (!r.ok) { setMoveNotice(DRAFT_COPY.discardFailed); return null; }
         } catch { setMoveNotice(DRAFT_COPY.discardFailed); return null; }
+        settleKey(d.key, actions.scope);
         setOrphanGone((g) => [...g, d.key.target]);
         return text;
       },
@@ -807,6 +821,7 @@ function NoteForm({
         <button
           type="button"
           onClick={onCancel}
+          disabled={savePending} // closing the editor mid-Save would let the Save's completion act on a reopened editor
           className="min-h-[44px] rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:text-neutral-300"
         >
           Cancel

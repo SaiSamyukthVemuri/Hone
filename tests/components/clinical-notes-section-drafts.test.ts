@@ -178,6 +178,47 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     expect(v).toContain("OLDER TEXT");
     await act(async () => root.unmount());
   });
+  it("Append that would exceed the note length limit is refused BEFORE the older draft is ended, with a fixed message", async () => {
+    const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "a".repeat(12000) }, revision: 1, savedAt: "t", generation: G1 };
+    const discard = vi.fn(async () => ({ ok: true }));
+    const { host, root } = await mount([note(N1, null)], [fresh, stored(OLD, "b".repeat(12000))], discard);
+    await click(button(host, "Keep as new note"));
+    await click(button(host, "Append"));
+    expect(discard).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("too long to keep as one note");
+    expect(host.querySelector('[data-testid="note-move-dialog"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="note-draft-orphan"]')).not.toBeNull();
+    await act(async () => root.unmount());
+  });
+  it("Discard of an older-note draft ends this tab's retained edits too: nothing of it is left in the registry", async () => {
+    const { latestDraft } = await import("@/lib/note-drafts/draft-registry");
+    const notes = [note(N1, null), note(N2, N1)];
+    const draft = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "ORIGINAL" }, revision: 2, savedAt: "t", generation: G1 };
+    const { host, root } = await mount(notes, [draft], async () => ({ ok: true }));
+    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "HELD EDIT"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(button(host, "Cancel"));
+    expect(latestDraft(draft.key as never, draft as never, "p:s")?.fields.body).toBe("HELD EDIT");
+    await click([...host.querySelectorAll('[data-testid="note-draft-orphan"] button')].find((x) => x.textContent?.trim() === "Discard draft"));
+    expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();
+    expect(latestDraft(draft.key as never, null, "p:s")).toBeNull(); // the retained edit does not come back
+    await act(async () => root.unmount());
+  });
+  it("Cancel is disabled while the final Save is pending, so its completion cannot act on a reopened editor", async () => {
+    let answer!: (r: unknown) => void;
+    const addAction = vi.fn(() => new Promise<unknown>((r) => (answer = r)));
+    const host2 = document.createElement("div");
+    document.body.appendChild(host2);
+    const root2 = createRoot(host2);
+    await act(async () => root2.render(createElement(ClinicalNotesSection, { clientId: C, sections: [section([note(N1, null)])], addAction: addAction as never, reviseAction: noop, drafts: [{ key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "TEXT" }, revision: 1, savedAt: "t", generation: G1 }] as never, draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 2, savedAt: "t", generation: G1 })) as never, discard: (async () => ({ ok: true })) as never, peek: (async () => ({ ok: true, draft: null })) as never } } as never)));
+    expect((button(host2, "Cancel") as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => { host2.querySelector("form")!.requestSubmit(); });
+    expect(addAction).toHaveBeenCalledTimes(1);
+    expect((button(host2, "Cancel") as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { answer({ ok: false, code: "error", error: "x" }); });
+    expect((button(host2, "Cancel") as HTMLButtonElement).disabled).toBe(false); // an ERROR unlocks
+    await act(async () => root2.unmount());
+  });
   it("the destination Add note editor is read-only while the move's server delete is awaited, then editable again", async () => {
     let release: (v: { ok: boolean }) => void = () => {};
     const gate = new Promise<{ ok: boolean }>((r) => { release = r; });
