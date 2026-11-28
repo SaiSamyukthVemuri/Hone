@@ -166,3 +166,33 @@ describe("r4 (Insurance final1716): budget Discard buttons are disabled while di
     await act(async () => root.unmount());
   });
 });
+
+describe("r4 (Codex P2): the budget card when drafts could not be loaded", () => {
+  it("shows the fixed notice, starts no autosave, names no generation, and the Save still goes through", async () => {
+    vi.useFakeTimers();
+    const action = vi.fn(async () => ({ ok: true as const }));
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(ClientBudgetCard, { clientId: C, initial: { budgetLevel: null, budgetNotes: "" }, action: action as never, draftsUnavailable: true })));
+    expect(host.querySelector('[data-testid="note-drafts-unavailable"]')?.textContent).toMatch(/Reload this page before you write/);
+    const area = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "some budget note");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect((host.querySelector('input[name="draft_generation"]') as HTMLInputElement).value).toBe("");
+    await act(async () => { host.querySelector("form")!.requestSubmit(); });
+    expect(action).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+    await act(async () => root.unmount());
+  });
+  it("a normal read shows no notice", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(ClientBudgetCard, { clientId: C, initial: { budgetLevel: null, budgetNotes: "" }, action: (async () => ({ ok: true as const })) as never })));
+    expect(host.querySelector('[data-testid="note-drafts-unavailable"]')).toBeNull();
+    await act(async () => root.unmount());
+  });
+});

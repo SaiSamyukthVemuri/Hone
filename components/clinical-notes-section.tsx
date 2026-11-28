@@ -26,7 +26,7 @@
 import { useActionState, useRef, useState } from "react";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { heldText, latestDraft, seedEntry, type DraftActions } from "@/lib/note-drafts/draft-registry";
-import { NoteDraftStatus } from "@/components/note-draft-status";
+import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
@@ -71,6 +71,8 @@ type Props = {
   // HON-130: the caller's own autosaved drafts for this client and the actions that save them. Omit both to disable autosave.
   drafts?: StoredNoteDraft[];
   draftActions?: DraftActions;
+  /** The page could not read the caller's saved drafts: a notice is shown and the page passes no draftActions, so no autosave begins. Saving still works. */
+  draftsUnavailable?: boolean;
 };
 
 const AREA_ENABLED_KINDS: ReadonlyArray<ClinicalNoteKind> = ["skin_hair_analysis"];
@@ -129,10 +131,12 @@ export function ClinicalNotesSection({
   printHref,
   drafts,
   draftActions,
+  draftsUnavailable = false,
 }: Props) {
   const compact = variant === "compact";
   return (
     <div className={compact ? "flex flex-col gap-4" : "flex flex-col gap-6"}>
+      {draftsUnavailable && <NoteDraftsUnavailableNotice />}
       {(profileHref || printHref) && (
         <div className="flex items-center justify-end gap-4 text-xs">
           {printHref && (

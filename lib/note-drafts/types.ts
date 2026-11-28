@@ -52,7 +52,14 @@ export const DRAFT_COPY = {
   revised: "This note was revised since you started this draft. Your text is still here.",
   discard: "Discard draft",
   discardFailed: "Couldn't discard the draft. It is still saved.",
+  unavailable: "Saved drafts couldn't be loaded, so autosave is off for now. Reload this page before you write, so a draft you can't see isn't overwritten. You can still save a note.",
 } as const;
+
+/**
+ * The page's read of the caller's own drafts. `unavailable` is NOT the same as "no drafts": the read failed, so an existing server draft may exist
+ * that the editors cannot see. They must not begin a new draft lifecycle on a key they cannot read (HON-130, Codex).
+ */
+export type NoteDraftLoad = { status: "ok"; drafts: StoredNoteDraft[] } | { status: "unavailable" };
 
 export function draftSavedLabel(hhmm: string): string {
   return `Draft saved ${hhmm}`;

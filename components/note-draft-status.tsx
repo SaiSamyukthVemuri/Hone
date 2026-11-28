@@ -11,6 +11,15 @@ function hhmm(iso: string | null): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+/** Shown instead of autosave when the page could not read the caller's saved drafts: fixed wording, never any draft text. */
+export function NoteDraftsUnavailableNotice() {
+  return (
+    <p role="status" data-testid="note-drafts-unavailable" className="rounded-md border border-neutral-300 px-3 py-2 text-xs text-neutral-700 dark:border-neutral-700 dark:text-neutral-300">
+      {DRAFT_COPY.unavailable}
+    </p>
+  );
+}
+
 // The honest draft states. "Draft saved" appears only after the server acknowledged that text; a failed save keeps the text and
 // says so in fixed wording (no draft text in any message). "Saved" is never used here: the clinical record is the Save button's job.
 export function NoteDraftStatus({

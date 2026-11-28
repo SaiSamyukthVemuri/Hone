@@ -30,7 +30,7 @@ describe("switch OFF (the default in every environment)", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
   it("load returns nothing and calls nothing", async () => {
-    expect(await loadNoteDrafts(C, S)).toEqual([]);
+    expect(await loadNoteDrafts(C, S)).toEqual({ status: "ok", drafts: [] });
     expect(rpc).not.toHaveBeenCalled();
   });
   it("discard still reaches the database: an author can always delete their own draft", async () => {

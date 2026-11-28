@@ -383,7 +383,7 @@ export default async function ClientCheatSheetPage({
     importedMemory,
     portalAccessEvents,
     overviewVisitAppointments,
-    noteDrafts,
+    noteDraftLoad,
   ] = await Promise.all([
     // PR #157: full appointment history joined to the linked session via the
     // PR #156 appointment_id FK. Rendered only by <ClientAppointmentTimeline>
@@ -474,8 +474,12 @@ export default async function ClientCheatSheetPage({
     // HON-130: this practitioner's own autosaved note drafts (author-only RLS; empty while the server-side switch is off). Treatment tab only.
     needsConsultationNotes
       ? loadNoteDrafts(client.id, studio.id)
-      : Promise.resolve([] as Awaited<ReturnType<typeof loadNoteDrafts>>),
+      : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
   ]);
+
+  // A failed draft read is NOT "no drafts": the editors then show a notice and start no autosave on keys they cannot read (the final Save still works).
+  const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
+  const draftsUnavailable = noteDraftLoad.status === "unavailable";
 
   // Pre-0246 SELECT * rows genuinely lack this field. Only that absent-field
   // shape uses legacy decoding; a present undefined/malformed snapshot refuses
@@ -1849,7 +1853,8 @@ export default async function ClientCheatSheetPage({
           addAction={addClinicalNoteAction}
           reviseAction={reviseClinicalNoteAction}
           drafts={noteDrafts}
-          draftActions={noteDraftsEnabledFor(studio.id) ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction, peek: peekNoteDraftAction } : undefined}
+          draftsUnavailable={draftsUnavailable}
+          draftActions={noteDraftsEnabledFor(studio.id) && !draftsUnavailable ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction, peek: peekNoteDraftAction } : undefined}
           printHref={`/clients/${client.id}/clinical-notes/print`}
         />
       )}
@@ -1885,7 +1890,8 @@ export default async function ClientCheatSheetPage({
             }}
             action={updateClientBudgetContextAction}
             draft={noteDrafts.find((d) => d.key.kind === "budget") ?? null}
-            draftActions={noteDraftsEnabledFor(studio.id) ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction, peek: peekNoteDraftAction } : undefined}
+            draftsUnavailable={draftsUnavailable}
+            draftActions={noteDraftsEnabledFor(studio.id) && !draftsUnavailable ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction, peek: peekNoteDraftAction } : undefined}
           />
         )}
 

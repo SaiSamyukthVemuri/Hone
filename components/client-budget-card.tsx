@@ -26,7 +26,7 @@
 import { useActionState, useRef, useState } from "react";
 import { latestDraft, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
-import { NoteDraftStatus } from "@/components/note-draft-status";
+import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import type { NoteDraftFields, NoteDraftKey, NoteDraftSaveResult, StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
 import {
@@ -77,9 +77,12 @@ export function ClientBudgetCard({
   action,
   draft: restored = null,
   draftActions,
+  draftsUnavailable = false,
 }: {
   draft?: StoredNoteDraft | null;
   draftActions?: DraftActions;
+  /** The page could not read the caller's saved drafts: a notice is shown and no draftActions are passed, so no autosave begins. Saving still works. */
+  draftsUnavailable?: boolean;
   clientId: string;
   initial: {
     budgetLevel: ClientBudgetLevel | null;
@@ -153,6 +156,7 @@ export function ClientBudgetCard({
       <input type="hidden" name="budget_level" value={level ?? ""} />
       {/* The draft lifecycle this Save ends (same transaction). Empty when autosave is off. */}
       <input type="hidden" name="draft_generation" value={draft.generation() ?? ""} />
+      {draftsUnavailable && <NoteDraftsUnavailableNotice />}
 
       <header className="flex flex-col gap-1">
         <h2

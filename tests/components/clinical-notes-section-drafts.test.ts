@@ -108,6 +108,39 @@ describe("r4 (Insurance final1716): Discard buttons are disabled while discardin
   });
 });
 
+describe("r4 (Codex P2): drafts that could not be loaded", () => {
+  const props = (extra: Record<string, unknown>) => ({ clientId: C, sections: [section([note(N1, null)])], addAction: noop, reviseAction: noop, ...extra });
+  it("with the notice on and NO draftActions: the fixed notice is shown, no autosave ever starts, and the form still saves (its Save is not blocked)", async () => {
+    vi.useFakeTimers();
+    const addAction = vi.fn(async () => ({ ok: false as const, code: "error" as const, error: "x" }));
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(ClinicalNotesSection, props({ addAction, draftsUnavailable: true }) as never)));
+    expect(host.querySelector('[data-testid="note-drafts-unavailable"]')?.textContent).toMatch(/Reload this page before you write/);
+    await click(button(host, "Add note") ?? [...host.querySelectorAll("button")].find((b) => /add/i.test(b.textContent ?? "")));
+    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "A new note");
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect((host.querySelector('input[name="draft_generation"]') as HTMLInputElement).value).toBe(""); // no lifecycle begun; the Save names none
+    await act(async () => { host.querySelector("form")!.requestSubmit(); });
+    expect(addAction).toHaveBeenCalledTimes(1); // clinical saving is never blocked by draft state
+    vi.useRealTimers();
+    await act(async () => root.unmount());
+  });
+  it("a normal (empty) read shows no notice", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(ClinicalNotesSection, props({ draftsUnavailable: false }) as never)));
+    expect(host.querySelector('[data-testid="note-drafts-unavailable"]')).toBeNull();
+    await act(async () => root.unmount());
+  });
+});
+
 describe("r4 (Codex P2): the note editor is locked while its real Save is pending", () => {
   it("body, date and areas are read-only and the status actions disabled from submit until the answer; a late edit is not queued; an ERROR unlocks", async () => {
     vi.useFakeTimers();
