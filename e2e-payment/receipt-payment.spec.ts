@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { loginAsOwner, loginByMagicLink } from "../e2e/helpers/flows";
+import { markResendLedger, readResendLedger } from "../e2e/helpers/resend-ledger";
+import { captureActionPosts, replayAction } from "./helpers/action-replay";
 import { seedE2eMember } from "../e2e/helpers/seed";
 import {
   seedEligiblePaymentWithLogin,
@@ -172,12 +174,28 @@ test.afterAll(async () => {
   }
 });
 
-test("receipt success: the charge sends one receipt automatically, and exactly one charge exists", async ({
+test("retrying a confirmed Canadian dashboard charge keeps one payment, one charge and one receipt", async ({
   page,
 }) => {
   const email = await setClientEmail(success, "success");
+  const jurisdiction = await adminQuery(
+    "select payment_country, payment_currency from public.studio_payment_jurisdictions where studio_id = $1",
+    [success.studioId],
+  );
+  expect(jurisdiction.rows).toEqual([{ payment_country: "CA", payment_currency: "cad" }]);
+  const mailStart = markResendLedger();
+  const posts = captureActionPosts(page);
   const attemptId = await chargeOnce(page, success);
   await settledReceiptStatus(success.sessionId, "sent");
+
+  // Replay the owner's actual confirmation after success, as on a lost response.
+  const confirmation = posts.find(({ body }) => body.includes("confirm_charge") && body.includes(attemptId));
+  expect(confirmation, "the dashboard submitted the final charge").toBeDefined();
+  expectExactlyOneCharge(success, attemptId);
+  const retry = await replayAction(page.request, confirmation!);
+  expect(retry.ok()).toBe(true);
+  const intent = effectsForAccount(success.connectedAccountId)[0].resultId;
+  expect(await retry.text()).toContain(`"stripePaymentIntentId":"${intent}"`);
 
   const [row] = await receiptRow(success.sessionId);
   expect(row.status).toBe("succeeded");
@@ -198,6 +216,8 @@ test("receipt success: the charge sends one receipt automatically, and exactly o
 
   expectExactlyOneCharge(success, attemptId);
   await expectOneSucceededAttempt(success);
+  const receipts = readResendLedger(mailStart).filter(message => message.to === email);
+  expect(receipts.map(message => message.mode)).toEqual(["success"]);
 });
 
 test("receipt success, non-owner view: NO Session payment region at all, and no receipt address or processor id reaches the browser", async ({
