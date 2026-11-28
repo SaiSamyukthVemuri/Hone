@@ -25,7 +25,7 @@
 // practitioner inside charting has just treated the client, so offering
 // "no-show" there would be nonsense.
 
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { markAppointmentCompleteAction } from "@/app/(app)/calendar/actions";
@@ -74,6 +74,7 @@ export function MarkAppointmentCompleteControl({
   checkout,
   buttonClassName,
 }: MarkAppointmentCompleteControlProps) {
+  const reasonId = useId();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -148,6 +149,7 @@ export function MarkAppointmentCompleteControl({
         type="button"
         data-testid="mark-appointment-complete"
         disabled={pending || !canComplete}
+        aria-describedby={!canComplete ? reasonId : undefined}
         onClick={openConfirm}
         title={
           canComplete
@@ -164,7 +166,7 @@ export function MarkAppointmentCompleteControl({
         {checkout ? "Checkout" : "Mark completed"}
       </button>
       {!canComplete && (
-        <p data-testid="mark-complete-not-started" className="text-xs text-neutral-500">
+        <p id={reasonId} data-testid="mark-complete-not-started" className="text-xs text-neutral-500">
           {notStartedHint}
         </p>
       )}
