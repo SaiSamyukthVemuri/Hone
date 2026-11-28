@@ -233,6 +233,9 @@ function KindCard({
     const text = await api.moveOut(); // ends the source draft (bounded) and returns the newest text, read AFTER the delete
     if (!text) return;
     let final = text;
+    // The destination editor can still be typed into while the dialog is open, so the snapshot taken when it opened may be stale: re-read the
+    // destination saver's NEWEST text now, so nothing typed since is lost to Append (and Replace says what it replaces).
+    if (theirs) theirs = heldText(destKey, draftActions.scope) ?? theirs;
     if (choice === "append" && theirs) {
       const both = [theirs.body, text.body].filter((x) => x && x.length > 0).join("\n\n");
       const areas = Array.from(new Set([...(theirs.areas ?? []), ...(text.areas ?? [])]));
@@ -295,7 +298,10 @@ function KindCard({
     openForm !== null &&
     latest !== null &&
     openTarget !== latest.id &&
-    (drafts ?? []).some((d) => d.key.kind === section.kind && d.key.target === latest.id) &&
+    // The registry's CURRENT state decides (a draft discarded or settled in the Revise editor is gone), the page-load list only supplies the stored copy.
+    (drafts ?? []).some(
+      (d) => d.key.kind === section.kind && d.key.target === latest.id && latestDraft(d.key, d, draftActions.scope) !== null,
+    ) &&
     !orphanGone.includes(latest.id);
   const shown = (d: StoredNoteDraft): NoteDraftFields => (draftActions ? latestDraft(d.key, d, draftActions.scope)?.fields ?? d.fields : d.fields);
   async function discardOrphan(d: StoredNoteDraft) {

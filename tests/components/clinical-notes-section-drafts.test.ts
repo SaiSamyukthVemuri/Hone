@@ -163,6 +163,30 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     expect(v).toContain("OLDER TEXT");
     await act(async () => root.unmount());
   });
+  it("text typed into the open Add note editor AFTER Keep as new note opened its dialog is kept by Append", async () => {
+    const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH" }, revision: 1, savedAt: "t", generation: G1 };
+    const { host, root } = await mount([note(N1, null)], [fresh, stored(OLD, "OLDER TEXT")], async () => ({ ok: true }));
+    await click(button(host, "Keep as new note"));
+    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "FRESH PLUS TYPED AFTER THE DIALOG OPENED"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(button(host, "Append"));
+    const v = (host.querySelector("textarea") as HTMLTextAreaElement).value;
+    expect(v).toContain("TYPED AFTER THE DIALOG OPENED");
+    expect(v).toContain("OLDER TEXT");
+    await act(async () => root.unmount());
+  });
+  it("the pointer line follows the registry: no pointer once the latest note's draft is gone there", async () => {
+    const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH" }, revision: 1, savedAt: "t", generation: G1 };
+    const { host, root } = await mount([note(N1, null)], [fresh, stored(N1, "LATEST REVISION"), stored(OLD, "OLDER")], async () => ({ ok: true }));
+    expect(host.querySelector('[data-testid="note-draft-latest-pointer"]')).not.toBeNull();
+    const { acquireEntry } = await import("@/lib/note-drafts/draft-registry");
+    const key = { clientId: C, kind: "consultation" as const, target: N1 };
+    const entry = acquireEntry(key, null, { scope: "p:s", save: (async () => ({ status: "ok" })) as never, discard: (async () => ({ ok: true })) as never, peek: (async () => ({ ok: true, draft: null })) as never }, () => {});
+    entry.saver.settle(); // the lifecycle ended in the Revise editor: nothing is held for this key any more
+    await click([...host.querySelectorAll('[data-testid="note-draft-orphan"] button')].find((x) => x.textContent?.trim() === "Discard draft")); // discarding the older-note draft re-renders the card
+    expect(host.querySelector('[data-testid="note-draft-latest-pointer"]')).toBeNull();
+    await act(async () => root.unmount());
+  });
   it("edits held after Cancel on a restored older-note draft are what the panel shows and what Keep as new note moves", async () => {
     const notes = [note(N1, null), note(N2, N1)]; // N1 already revised: its draft reopens as 'revised'
     const draft = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "ORIGINAL" }, revision: 2, savedAt: "t", generation: G1 };
