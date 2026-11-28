@@ -1323,7 +1323,7 @@ function AppointmentRow({
                   href={`/clients/${appt.client.id}`}
                   prefetch={false}
                   pendingLabel="Opening client…"
-                  className="z-10 min-w-0 max-w-full truncate text-sm font-medium leading-5 underline decoration-neutral-400 underline-offset-2 hover:decoration-current"
+                  className="z-10 min-h-11 min-w-11 max-w-full truncate py-3 text-sm font-medium leading-5 pointer-fine:min-h-0 pointer-fine:min-w-0 pointer-fine:py-0 underline decoration-neutral-400 underline-offset-2 hover:decoration-current"
                   data-testid="today-row-client-name"
                   title={clientLabel}
                 >

@@ -22,10 +22,10 @@ import { loginByMagicLink } from "./helpers/flows";
 const T = 15_000;
 const LONG_NAME = "Abcdefghij".repeat(9) + "Klmno"; // 95 characters, no break opportunity
 
-async function seedStudioWithLongName() {
+async function seedStudioWithName(name = LONG_NAME) {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
-  await sql(`update public.clients set name = $1 where id = $2`, [LONG_NAME, clientId]);
+  await sql(`update public.clients set name = $1 where id = $2`, [name, clientId]);
   // An intake awaiting review puts this client in Needs attention.
   await seedE2eIntake(seed.studioId, clientId, "submitted");
   // FIXED studio-local times, never "now + N hours": a relative offset crosses local midnight when CI runs late in the
@@ -100,7 +100,7 @@ for (const width of [320, 390]) {
     test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
 
     test(`owner: no sideways scroll, Needs attention and the Today rows stay inside the page`, async ({ page }) => {
-      const { seed } = await seedStudioWithLongName();
+      const { seed } = await seedStudioWithName();
       await loginByMagicLink(page, seed.ownerEmail);
       await page.goto("/dashboard");
       await expect(page.getByTestId("today-row-client-name").first()).toBeVisible({ timeout: T });
@@ -109,7 +109,7 @@ for (const width of [320, 390]) {
     });
 
     test(`practitioner: no sideways scroll with the same name on their own appointments`, async ({ page }) => {
-      const { seed, clientId, tz } = await seedStudioWithLongName();
+      const { seed, clientId, tz } = await seedStudioWithName();
       const member = await seedE2eMember(seed);
       await seedFutureAppointmentAt(seed.studioId, member.practitionerId, clientId, tz, "18:00");
       await loginByMagicLink(page, member.email);
@@ -120,15 +120,12 @@ for (const width of [320, 390]) {
   });
 }
 
-// AUTHORITATIVE TAP METHOD: `page.touchscreen.tap(x, y)` at the centre of the name link's bounding box, on a context with
-// hasTouch + isMobile at 390px. That dispatches real touch events at a coordinate, exactly what a finger does, so it also fails
-// if something overlays the name. An ad hoc probe that clicks an element handle or dispatches a synthetic event can miss a link
-// that a finger reaches; this spec is the reference and a probe that disagrees should be compared against it.
+// Physical coordinates exercise the profile link and the appointment overlay underneath.
 test.describe("tapping the appointment name on a 390px touch phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test("opens the client profile on every one of 5 taps across the rows", async ({ page }) => {
-    const { seed, clientId } = await seedStudioWithLongName();
+    const { seed, clientId } = await seedStudioWithName();
     await loginByMagicLink(page, seed.ownerEmail);
     await page.goto("/dashboard");
     const names = page.getByTestId("today-row-client-name");
@@ -143,7 +140,10 @@ test.describe("tapping the appointment name on a 390px touch phone", () => {
       await name.scrollIntoViewIfNeeded();
       const box = await name.boundingBox();
       if (!box) throw new Error(`tap ${tap}: the name has no box`);
-      await page.touchscreen.tap(box.x + Math.min(box.width / 2, 60), box.y + box.height / 2);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      const offsetY = [2, box.height / 2, box.height - 2][tap % 3];
+      await page.touchscreen.tap(box.x + Math.min(box.width / 2, 60), box.y + offsetY);
       await page.waitForURL(`**${href}`, { timeout: T });
       expect(new URL(page.url()).pathname, `tap ${tap}`).toBe(href);
       await page.goBack();
@@ -157,15 +157,20 @@ test.describe("dashboard navigation on a touch tablet", () => {
   test.use({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
 
   test("the practitioner can open the client's profile and return to the same appointment", async ({ page }) => {
-    const { seed, clientId, tz } = await seedStudioWithLongName();
+    const { seed, clientId, tz } = await seedStudioWithName("Li");
     const practitioner = await seedE2eMember(seed);
     const visit = await seedFutureAppointmentAt(seed.studioId, practitioner.practitionerId, clientId, tz, "18:00");
     await loginByMagicLink(page, practitioner.email);
     await page.goto("/dashboard");
     const row = page.locator(`[id="appointment-${visit}"]`);
     const name = row.getByTestId("today-row-client-name");
-    await expect(name).toHaveAccessibleName(LONG_NAME);
-    await name.tap();
+    await expect(name).toHaveAccessibleName("Li");
+    await name.scrollIntoViewIfNeeded();
+    const box = await name.boundingBox();
+    if (!box) throw new Error("Client profile link has no touch target");
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    await page.touchscreen.tap(box.x + box.width - 2, box.y + box.height - 2);
     await expect(page).toHaveURL(new RegExp(`/clients/${clientId}$`));
     await page.goBack();
     await expect(page).toHaveURL(/\/dashboard$/);

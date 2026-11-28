@@ -71,7 +71,7 @@ describe("long client names never widen the row (T-1: 22px horizontal scroll at 
     expect(page).toMatch(/min-w-0 max-w-full flex flex-wrap items-start gap-x-3/);
     // The li is a block in the list and the link already carries min-w-0 as a flex item of the row.
     expect(page).toMatch(/flex min-w-0 basis-full gap-3"/);
-    expect(page).toMatch(/min-w-0 max-w-full truncate text-sm font-medium leading-5/);
+    expect(page).toMatch(/min-w-11 max-w-full truncate/);
   });
   it("the truncated name carries the full name in a title", () => {
     expect(page).toMatch(/data-testid="today-row-client-name"\s*title=\{clientLabel\}/);
