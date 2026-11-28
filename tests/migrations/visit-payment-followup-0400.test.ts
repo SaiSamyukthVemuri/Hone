@@ -44,7 +44,19 @@ describe("0400 changes exactly what it says and nothing else", () => {
         .replace(/create or replace function/, "create function")
         .replace("  v_new_rank integer;\n  v_old_rank integer;\n", "")
         .replace(/    -- 0400\. ORDER BY[\s\S]*?      update public\.payment_refund_reviews/, "    if v_review.resolved_at is null and p_event_created >= v_review.stripe_event_created then\n      update public.payment_refund_reviews");
-    expect(strip(body(UP, "create or replace " + FLAG))).toBe(body(M0394, "create " + FLAG));
+    // The second 0400 block (terminal evidence kept when no review exists) replaces the 0394 early 'ignored' return and its three guards; put the 0394 text back to compare.
+    const orig = body(M0394, "create " + FLAG);
+    const tail0394 = orig.slice(orig.indexOf("  if p_stripe_refund_status in ('failed', 'canceled') then\n    return query select 'ignored'"), orig.indexOf("  insert into public.payment_refund_reviews (studio_id"));
+    const restoreTail = (s: string) => s.replace(/  -- 0400\. A FAILED or CANCELED event with no review yet[\s\S]*?(?<=\n)(?=  insert into public\.payment_refund_reviews \(studio_id, attempt_id, appointment_id, stripe_refund_id, stripe_refund_status, amount_cents, currency,\n\s+stripe_event_id, stripe_event_created, reason_code\)\n)/, () => tail0394);
+    expect(restoreTail(strip(body(UP, "create or replace " + FLAG)))).toBe(orig);
+  });
+  it("a terminal event with no review is stored CLOSED (no alert, no open review) unless Hone already knows the refund", () => {
+    const f = code(body(UP, "create or replace " + FLAG));
+    expect(f).toContain("set resolved_at = now(), closed_code = case p_stripe_refund_status when 'failed' then 'auto_failed' else 'auto_canceled' end");
+    expect(f).toContain("case p_stripe_refund_status when 'failed' then 'auto_failed' else 'auto_canceled' end");
+    const block = f.slice(f.lastIndexOf("if p_stripe_refund_status in ('failed', 'canceled') then"));
+    expect(block.slice(0, block.indexOf("return query select 'ignored'"))).not.toContain("ops_alerts");
+    expect(f.indexOf("a.refund_status = 'succeeded'")).toBeLessThan(f.lastIndexOf("if p_stripe_refund_status in ('failed', 'canceled') then"));
   });
   it("orders by (time, rank) and never lets an unsettled status replace a settled one", () => {
     const f = code(body(UP, "create or replace " + FLAG));

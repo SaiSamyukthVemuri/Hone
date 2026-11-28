@@ -82,21 +82,32 @@ begin
     end if;
     return query select 'already_flagged'::text, v_review.id; return;
   end if;
-  if p_stripe_refund_status in ('failed', 'canceled') then
-    return query select 'ignored'::text, null::uuid; return;
-  end if;
+  -- 0400. A FAILED or CANCELED event with no review yet (0394 returned 'ignored' and kept nothing) is stored below as an already-closed row when it is a refund made outside Hone, so
+  -- an OLDER pending event for the same refund arriving afterwards finds that row and cannot open a review that could never be acknowledged. The three "nothing to review" cases
+  -- (the whole payment already back, a refund Hone itself knows) keep returning as before for a terminal event: 'ignored'.
   if a.refund_status = 'succeeded' then
-    return query select 'covered'::text, null::uuid; return;           -- the whole payment is already back; nothing to acknowledge
+    return query select case when p_stripe_refund_status in ('failed', 'canceled') then 'ignored' else 'covered' end::text, null::uuid; return;
   end if;
   if exists (select 1 from public.payment_refunds r where r.stripe_refund_id = p_stripe_refund_id) or a.stripe_refund_id = p_stripe_refund_id then
-    return query select 'known'::text, null::uuid; return;
+    return query select case when p_stripe_refund_status in ('failed', 'canceled') then 'ignored' else 'known' end::text, null::uuid; return;
   end if;
   if p_hone_refund_id is not null and p_hone_refund_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     v_hone := p_hone_refund_id::uuid;
     if exists (select 1 from public.payment_refunds r where r.id = v_hone and r.attempt_id = a.id and r.studio_id = a.studio_id and not r.legacy
                   and r.status = 'pending_stripe' and r.amount_cents = p_amount_cents and r.currency = p_currency) then
-      return query select 'known'::text, null::uuid; return;
+      return query select case when p_stripe_refund_status in ('failed', 'canceled') then 'ignored' else 'known' end::text, null::uuid; return;
     end if;
+  end if;
+  if p_stripe_refund_status in ('failed', 'canceled') then
+    -- The 0393 guard opens every review unresolved, so the row is inserted and then closed in the same statement block (the same close the auto-close path makes).
+    insert into public.payment_refund_reviews (studio_id, attempt_id, appointment_id, stripe_refund_id, stripe_refund_status, amount_cents, currency,
+                                               stripe_event_id, stripe_event_created, reason_code)
+    values (a.studio_id, a.id, a.appointment_id, p_stripe_refund_id, p_stripe_refund_status, p_amount_cents, p_currency, p_event_id, p_event_created, p_reason_code)
+    returning id into v_id;
+    update public.payment_refund_reviews
+       set resolved_at = now(), closed_code = case p_stripe_refund_status when 'failed' then 'auto_failed' else 'auto_canceled' end
+     where id = v_id;
+    return query select 'ignored'::text, null::uuid; return;           -- nothing to review (no money moved); the closed row is only the memory of the terminal event
   end if;
   insert into public.payment_refund_reviews (studio_id, attempt_id, appointment_id, stripe_refund_id, stripe_refund_status, amount_cents, currency,
                                              stripe_event_id, stripe_event_created, reason_code)

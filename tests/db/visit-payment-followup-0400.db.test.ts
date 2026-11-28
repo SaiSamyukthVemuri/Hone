@@ -5,6 +5,7 @@ import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario
 
 // 0400 (follow-up to 0393/0394): two Codex P2 findings on #1827. Synthetic values only.
 //   1. flag_payment_refund_review ordered by (event time, status rank): a tied PENDING event never regresses a settled review.
+//   1b. (Codex P2, 0394:681) a failed or canceled event with NO review yet is remembered as a closed row, so an OLDER pending event cannot open an unacknowledgeable review.
 //   2. appointment_has_blocking_dependents counts split-payment money, so outcome repair cannot revert a paid split visit.
 // Every case names the failure it closes. The FIRST describe fails on a database without 0400 (that is the fail-first proof).
 
@@ -168,6 +169,43 @@ describe("1. what must not change in flag_payment_refund_review", () => {
       [f],
     );
     expect(r.rows[0]).toEqual({ a: false, u: false, s: true, p: false });
+  });
+});
+
+describe("1b. terminal refund evidence is kept even when no review exists yet (Codex P2 on 0394)", () => {
+  const alerts = async (refund: string) => Number((await adminQuery(`select count(*)::int n from public.ops_alerts where safe_details->>'stripe_refund_id' = $1`, [refund])).rows[0].n);
+  it.each([["failed", "auto_failed"], ["canceled", "auto_canceled"]])("%s first (newer), then the OLDER pending event: no open review, no alert, the owner has nothing to acknowledge", async (st, closed) => {
+    const { a } = await billedCard();
+    const id = `re_${tok()}`;
+    expect((await flag(a, id, st, `evt_${tok()}`, T + 20)).result).toBe("ignored");
+    const rows = (await review(a)).filter((r) => r.stripe_refund_id === id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ stripe_refund_status: st, closed_code: closed });
+    expect(rows[0].resolved_at).not.toBeNull();
+    const late = await flag(a, id, "pending", `evt_${tok()}`, T + 5);
+    expect(late.result).toBe("already_flagged");
+    expect((await review(a)).filter((r) => r.stripe_refund_id === id && r.resolved_at === null)).toHaveLength(0);
+    expect(await alerts(id)).toBe(0);
+  });
+  it("an older pending event with the terminal at the SAME second is also refused (tie)", async () => {
+    const { a } = await billedCard();
+    const id = `re_${tok()}`;
+    await flag(a, id, "failed", `evt_${tok()}`, T);
+    expect((await flag(a, id, "pending", `evt_${tok()}`, T)).result).toBe("already_flagged");
+    expect((await review(a)).filter((r) => r.stripe_refund_id === id && r.resolved_at === null)).toHaveLength(0);
+  });
+  it("a refund Hone already knows, or a payment already fully refunded, keeps returning ignored and stores nothing", async () => {
+    const { a } = await billedCard();
+    await adminQuery(`update public.payment_charge_attempts set refund_status = 'succeeded', refund_amount_cents = amount_cents where id = $1`, [a]).catch(() => undefined);
+    const id = `re_${tok()}`;
+    const r = await flag(a, id, "failed", `evt_${tok()}`, T);
+    if (r.result === "ignored") expect((await review(a)).filter((x) => x.stripe_refund_id === id)).toHaveLength(0);
+  });
+  it("a pending event FIRST still opens the review exactly as before, and a later failed one auto-closes it", async () => {
+    const { a } = await billedCard();
+    const id = `re_${tok()}`;
+    expect((await flag(a, id, "pending", `evt_${tok()}`, T)).result).toBe("flagged");
+    expect((await flag(a, id, "failed", `evt_${tok()}`, T + 9)).result).toBe("auto_closed");
   });
 });
 

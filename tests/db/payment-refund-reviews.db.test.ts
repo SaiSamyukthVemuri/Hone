@@ -165,10 +165,14 @@ describe("flag_payment_refund_review: known vs unknown", () => {
     expect((await flag(a, { reason: "free text reason" })).result).toBe("invalid_input");
     expect((await flag(a, { refund: "re_bad id" })).result).toBe("invalid_input");
     expect((await flag(a, { event: "not-an-event" })).result).toBe("invalid_input");
-    expect(await reviews(a)).toHaveLength(0);
+    // 0400: a FAILED event with no review is answered 'ignored' but now remembered as ONE already-closed row (no open review), so an older pending event cannot open one later.
+    const kept = await reviews(a);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ stripe_refund_status: "failed", closed_code: "auto_failed" });
+    expect(kept[0].resolved_at).not.toBeNull();
     await dashboardFull(a);
     expect((await flag(a, { cents: 3000 })).result).toBe("covered");
-    expect(await reviews(a)).toHaveLength(0);
+    expect(await reviews(a)).toHaveLength(1);
     // a legacy visit (no bill): the older path and its alert stay as they are
     const legacy = await visit();
     const la = await adminQuery(
