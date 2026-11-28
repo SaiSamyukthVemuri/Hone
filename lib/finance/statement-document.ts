@@ -322,6 +322,19 @@ function sumKinds(lines: readonly StatementMoneyLine[], kinds: readonly Statemen
 }
 const REFUNDED_KINDS: readonly StatementKind[] = ["refunded_card_session", "refunded_card_fee", "refunded_partial"];
 
+/**
+ * Money KEPT on a visit, for the retained-spend figures (lifetime and period spend, average paid, top spenders). `paidCents` is what was RECEIVED; a succeeded split refund
+ * (HON-122, `refunded_partial`) gave part of it back, so it is subtracted (Codex P2 on #1827: $100 received and $40 returned is $60 kept, not $100). Two things are NOT
+ * double counted: a card payment refunded in full is already outside `paidCents` (its `refunded_card_session` line), and its split refund rows add up to that same money, so only the part
+ * of the split refunds ABOVE it comes off. The result never goes below zero. This is a reporting figure only: the visit's balance and state (`classifyVisit`) are unchanged, because a
+ * refund by itself never reopens a balance (Sam, 27 Nov 2026), and the itemised gross lines stay as they are.
+ */
+export function keptCents(d: Pick<DocumentVisit, "paidCents" | "lines">): number {
+  const splitRefunded = sumKinds([...d.lines], ["refunded_partial"]);
+  const alreadyOutside = sumKinds([...d.lines], ["refunded_card_session"]);
+  return Math.max(0, d.paidCents - Math.max(0, splitRefunded - alreadyOutside));
+}
+
 /** ONE visit -> its state, reasons, flags and amounts. Pure. */
 export function classifyVisit(v: DocumentVisitInput): DocumentVisit {
   const fee = resolveRecordedFee(v.feeCandidates);
