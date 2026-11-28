@@ -64,6 +64,24 @@ test("visit card: one action row, yellow pins, blue reminder, last visit details
     // none of these actions lives outside the group
     await expect(row.getByTestId("today-consultation-notes")).toHaveCount(1);
     await expect(group.getByTestId("today-consultation-notes")).toHaveCount(1);
+    const links = group.getByRole("group", { name: "Visit links" });
+    const originalViewport = page.viewportSize();
+    for (const [width, height] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      const boxes = await links.getByRole("link").evaluateAll(elements => elements.map(element => {
+        const { x, y, right, bottom, height } = element.getBoundingClientRect();
+        return { x, y, right, bottom, height };
+      }));
+      for (const [index, box] of boxes.entries()) {
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.right).toBeLessThanOrEqual(width);
+        for (const other of boxes.slice(index + 1)) {
+          expect(box.right <= other.x || other.right <= box.x || box.bottom <= other.y || other.bottom <= box.y).toBe(true);
+        }
+      }
+    }
+    if (originalViewport) await page.setViewportSize(originalViewport);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });

@@ -4,11 +4,8 @@ import { buttonClasses } from "@/components/ui/button";
 
 // practitioner feedback (26 Nov), the dashboard visit card.
 //
-// ONE action row. Checkout / Mark completed (the `children` slot), Rebook, Chart, the next action (Open client,
-// Review and the rest), Consultation notes and Review intake all sit in the same flex-wrap group, each only where it is
-// available, and every one of them wears the SAME button look and size. At phone width the group wraps inside itself,
-// so the actions stay together instead of scattering across the card. No primary button is larger than its neighbours.
-//
+// Keep the financial status, completion control and its explanation together at the start of the group.
+// The visit links share a responsive grid so additional actions line up on narrow cards.
 // Every control is a link or the shared checkout entry, and the row sits OUTSIDE the row-body link, so nothing
 // interactive is nested in an anchor.
 //
@@ -35,32 +32,34 @@ export function VisitActionRow({
   intake: { href: string; label: string } | null;
 }) {
   return (
-    <div data-testid="today-row-actions" className="order-1 ml-[5.75rem] flex min-w-0 basis-full flex-wrap items-center gap-2">
-      {checkout}
-      <PendingLink href={rebookHref} data-testid="today-rebook" pendingLabel="Opening calendar…" className={VISIT_ACTION_CLASS}>
-        Rebook
-      </PendingLink>
-      {chartHref && (
-        <PendingLink href={chartHref} data-testid="today-chart" prefetch={false} pendingLabel="Opening chart…" className={VISIT_ACTION_CLASS}>
-          Chart
+    <div data-testid="today-row-actions" className="order-1 flex min-w-0 basis-full flex-wrap items-start gap-2 lg:ml-[5.75rem]">
+      {checkout && <div className="grid min-w-0 max-w-full justify-items-start gap-2 [&>div]:max-w-48 [&>div>button]:self-start">{checkout}</div>}
+      <div role="group" aria-label="Visit links" className="grid min-w-0 flex-[1_1_18rem] grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">
+        <PendingLink href={rebookHref} data-testid="today-rebook" pendingLabel="Opening calendar…" className={VISIT_ACTION_CLASS}>
+          Rebook
         </PendingLink>
-      )}
-      {nextAction && (
-        <PendingLink href={nextAction.href} data-testid="today-next-action" pendingLabel="Opening…" className={VISIT_ACTION_CLASS}>
-          {nextAction.label}
+        {chartHref && (
+          <PendingLink href={chartHref} data-testid="today-chart" prefetch={false} pendingLabel="Opening chart…" className={VISIT_ACTION_CLASS}>
+            Chart
+          </PendingLink>
+        )}
+        {nextAction && (
+          <PendingLink href={nextAction.href} data-testid="today-next-action" pendingLabel="Opening…" className={VISIT_ACTION_CLASS}>
+            {nextAction.label}
+          </PendingLink>
+        )}
+        {/* Consultation notes in ONE TAP from the Dashboard. It NAVIGATES to the canonical practitioner writer
+            (/clients/<id>?tab=treatment, client_clinical_notes) exactly as the appointment-side ConsultationNotesCard does.
+            No modal, no drawer, no second textarea, no second note action, no second clinical-note loader. */}
+        <PendingLink href={consultation.href} data-testid="today-consultation-notes" pendingLabel="Opening client…" className={VISIT_ACTION_CLASS}>
+          {consultation.label}
         </PendingLink>
-      )}
-      {/* Consultation notes in ONE TAP from the Dashboard. It NAVIGATES to the canonical practitioner writer
-          (/clients/<id>?tab=treatment, client_clinical_notes) exactly as the appointment-side ConsultationNotesCard does.
-          No modal, no drawer, no second textarea, no second note action, no second clinical-note loader. */}
-      <PendingLink href={consultation.href} data-testid="today-consultation-notes" pendingLabel="Opening client…" className={VISIT_ACTION_CLASS}>
-        {consultation.label}
-      </PendingLink>
-      {intake && (
-        <PendingLink href={intake.href} data-testid="today-review-intake" pendingLabel="Opening intake…" className={VISIT_ACTION_CLASS}>
-          {intake.label}
-        </PendingLink>
-      )}
+        {intake && (
+          <PendingLink href={intake.href} data-testid="today-review-intake" pendingLabel="Opening intake…" className={VISIT_ACTION_CLASS}>
+            {intake.label}
+          </PendingLink>
+        )}
+      </div>
     </div>
   );
 }
