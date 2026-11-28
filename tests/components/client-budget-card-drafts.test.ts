@@ -223,3 +223,18 @@ describe("r4 (Codex P2): the saved text stays in the box after a successful Save
     }
   });
 });
+
+describe("r4 (Codex P2): a budget draft is not invisible when the budget read failed", () => {
+  it("the unavailable card shows the saved draft's text read-only, with no form to save over", async () => {
+    const { ClientBudgetCardUnavailable } = await import("@/components/client-budget-card");
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const draft = { key: { clientId: C, kind: "budget", target: "current" }, fields: { budget_notes: "DRAFT BUDGET TEXT" }, revision: 2, savedAt: "t", generation: G1 };
+    await act(async () => root.render(createElement(ClientBudgetCardUnavailable, { draft: draft as never })));
+    expect(host.querySelector('[data-testid="budget-draft-unavailable"]')?.textContent).toContain("DRAFT BUDGET TEXT");
+    expect(host.querySelector("textarea")).toBeNull();
+    expect(host.querySelector("form")).toBeNull();
+    await act(async () => root.unmount());
+  });
+});

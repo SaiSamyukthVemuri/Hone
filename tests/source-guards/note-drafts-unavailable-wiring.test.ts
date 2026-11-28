@@ -16,3 +16,9 @@ describe("the client page treats a failed draft read as unavailable, not as no d
     expect(page.match(/noteDraftsEnabledFor\(studio\.id\) && !draftsUnavailable \?/g)?.length).toBe(2);
   });
 });
+
+describe("a budget draft is passed to the unavailable card too", () => {
+  it("ClientBudgetCardUnavailable receives the budget draft", () => {
+    expect(page).toMatch(/<ClientBudgetCardUnavailable draft=\{noteDrafts\.find\(\(d\) => d\.key\.kind === "budget"\) \?\? null\} \/>/);
+  });
+});

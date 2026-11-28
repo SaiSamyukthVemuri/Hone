@@ -28,7 +28,7 @@ import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { heldText, latestDraft, seedEntry, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
+import { DRAFT_COPY, targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import { formatClinicalDate } from "@/lib/clinical-notes/clinical-date";
@@ -206,6 +206,7 @@ function KindCard({
   const [notes, setNotes] = useState<ClinicalNoteWithAuthor[]>(
     withDerivedSupersede(section.notes),
   );
+  const [orphanGone, setOrphanGone] = useState<string[]>([]);
   const [total, setTotal] = useState(section.total);
   // A saved draft re-opens its editor on load (refresh / coming back), so the latest text is there without pressing Save.
   const initialOpen = (): OpenForm => {
@@ -272,6 +273,45 @@ function KindCard({
 
   const latest = deriveLatest(notes);
   const areaEnabled = AREA_ENABLED_KINDS.includes(section.kind);
+  // No loaded draft is ever silently invisible. A revision draft whose note is outside the loaded history window (or is an older note that has no Revise
+  // button) would never reach an editor, so its text is shown here with Keep as new note and Discard. The old note is not fetched.
+  const openTarget = openForm === null ? null : targetFor(section.kind, openForm.mode === "revise" ? openForm.note.id : null);
+  const orphans = draftActions
+    ? (drafts ?? []).filter(
+        (d) =>
+          d.key.kind === section.kind &&
+          d.key.target !== "new" &&
+          d.key.target !== openTarget &&
+          !orphanGone.includes(d.key.target) &&
+          (!notes.some((n) => n.id === d.key.target) || d.key.target !== latest?.id),
+      )
+    : [];
+  async function discardOrphan(d: StoredNoteDraft) {
+    if (!draftActions) return;
+    setMoveNotice(null);
+    try {
+      const r = await draftActions.discard(d.key, draftActions.scope, d.generation);
+      if (r.ok) setOrphanGone((g) => [...g, d.key.target]);
+      else setMoveNotice(DRAFT_COPY.discardFailed);
+    } catch {
+      setMoveNotice(DRAFT_COPY.discardFailed);
+    }
+  }
+  function keepOrphanAsNew(d: StoredNoteDraft) {
+    if (!draftActions) return;
+    const actions = draftActions;
+    void keepAsNewNote({
+      latest: () => d.fields,
+      moveOut: async () => {
+        try {
+          const r = await actions.discard(d.key, actions.scope, d.generation);
+          if (!r.ok) { setMoveNotice(DRAFT_COPY.discardFailed); return null; }
+        } catch { setMoveNotice(DRAFT_COPY.discardFailed); return null; }
+        setOrphanGone((g) => [...g, d.key.target]);
+        return d.fields;
+      },
+    });
+  }
   // History = every note except the current head, newest first.
   const history = sortNotes(notes).filter((n) => !latest || n.id !== latest.id);
 
@@ -345,6 +385,18 @@ function KindCard({
         />
       )}
 
+      {orphans.map((d) => (
+        <div key={d.key.target} className="rounded-md border border-neutral-300 p-3 text-xs" data-testid="note-draft-orphan">
+          <p className="font-medium">{DRAFT_COPY.olderNote}</p>
+          <pre className="whitespace-pre-wrap">{d.fields.body ?? ""}</pre>
+          {areaEnabled && d.fields.areas && d.fields.areas.length > 0 && <p>Areas: {d.fields.areas.join(", ")}</p>}
+          {d.fields.occurred_at && <p>Date: {d.fields.occurred_at}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="min-h-[44px] px-2 font-medium underline" onClick={() => keepOrphanAsNew(d)}>Keep as new note</button>
+            <button type="button" className="min-h-[44px] px-2 font-medium underline" onClick={() => void discardOrphan(d)}>{DRAFT_COPY.discard}</button>
+          </div>
+        </div>
+      ))}
       {moveNotice && (
         <p role="alert" className="text-xs text-red-700">
           {moveNotice}

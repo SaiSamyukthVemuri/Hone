@@ -27,7 +27,7 @@ import { useActionState, useRef, useState } from "react";
 import { latestDraft, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
-import type { NoteDraftFields, NoteDraftKey, NoteDraftSaveResult, StoredNoteDraft } from "@/lib/note-drafts/types";
+import { DRAFT_COPY, type NoteDraftFields, NoteDraftKey, NoteDraftSaveResult, StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
 import {
   CLIENT_BUDGET_LEVELS,
@@ -48,7 +48,7 @@ const INITIAL_STATE: BudgetCardActionState = { status: "idle" };
 // textarea, no chips and no Save button, because the whole hazard is a blank
 // editable form that a practitioner saves over their real data. Consultation
 // notes and Skin & hair analysis are separate cards and stay usable.
-export function ClientBudgetCardUnavailable() {
+export function ClientBudgetCardUnavailable({ draft = null }: { draft?: StoredNoteDraft | null }) {
   return (
     <section
       aria-labelledby="client-budget-heading"
@@ -67,6 +67,13 @@ export function ClientBudgetCardUnavailable() {
         Nothing has been changed. Any budget already saved for this client is
         still there. Reload the page to try again.
       </p>
+      {/* A saved draft is never silently invisible: its text is shown read-only (no form, so nothing can be saved over unseen data). */}
+      {draft && (
+        <div className="rounded-md border border-neutral-300 p-3 text-xs" data-testid="budget-draft-unavailable">
+          <p className="font-medium">{DRAFT_COPY.budgetFound}</p>
+          <pre className="whitespace-pre-wrap">{draft.fields.budget_notes ?? ""}</pre>
+        </div>
+      )}
     </section>
   );
 }

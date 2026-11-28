@@ -1897,7 +1897,7 @@ export default async function ClientCheatSheetPage({
 
       {activeTab === "treatment" &&
         budgetContext?.status === "unavailable" && (
-          <ClientBudgetCardUnavailable />
+          <ClientBudgetCardUnavailable draft={noteDrafts.find((d) => d.key.kind === "budget") ?? null} />
         )}
 
       {activeTab === "treatment" && (

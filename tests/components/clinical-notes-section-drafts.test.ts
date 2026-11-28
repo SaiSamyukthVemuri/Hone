@@ -108,6 +108,58 @@ describe("r4 (Insurance final1716): Discard buttons are disabled while discardin
   });
 });
 
+describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
+  const OLD = "88888888-8888-4888-8888-888888888888";
+  const mount = async (notes: ReturnType<typeof note>[], drafts: unknown[], discard: (...a: unknown[]) => Promise<{ ok: boolean }>) => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        createElement(ClinicalNotesSection, {
+          clientId: C, sections: [section(notes)], addAction: noop, reviseAction: noop, drafts: drafts as never,
+          draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 })) as never, discard: discard as never, peek: (async () => ({ ok: true, draft: null })) as never },
+        } as never),
+      ),
+    );
+    return { host, root };
+  };
+  const stored = (target: string, body: string) => ({ key: { clientId: C, kind: "consultation", target }, fields: { body }, revision: 3, savedAt: "t", generation: G2 });
+  it("a revision draft whose note is outside the loaded window shows its text with Keep as new note and Discard; Discard ends it and clears the panel", async () => {
+    const discard = vi.fn(async () => ({ ok: true }));
+    const { host, root } = await mount([note(N1, null)], [stored(OLD, "OLDER NOTE DRAFT TEXT")], discard);
+    const panel = host.querySelector('[data-testid="note-draft-orphan"]');
+    expect(panel?.textContent).toContain("A draft for an older note was found");
+    expect(panel?.textContent).toContain("OLDER NOTE DRAFT TEXT");
+    expect(button(host, "Keep as new note")).toBeTruthy();
+    await click(button(host, "Discard draft"));
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();
+    await act(async () => root.unmount());
+  });
+  it("a failed Discard keeps the panel and the text", async () => {
+    const { host, root } = await mount([note(N1, null)], [stored(OLD, "KEEP ME")], async () => ({ ok: false }));
+    await click(button(host, "Discard draft"));
+    expect(host.querySelector('[data-testid="note-draft-orphan"]')?.textContent).toContain("KEEP ME");
+    await act(async () => root.unmount());
+  });
+  it("Keep as new note ends the old draft and opens a new-note editor holding its text", async () => {
+    const discard = vi.fn(async () => ({ ok: true }));
+    const { host, root } = await mount([note(N1, null)], [stored(OLD, "MOVE ME")], discard);
+    await click(button(host, "Keep as new note"));
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("MOVE ME");
+    expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();
+    await act(async () => root.unmount());
+  });
+  it("no panel when the draft's note is the one being revised (it opens in the editor)", async () => {
+    const { host, root } = await mount([note(N1, null)], [stored(N1, "REVISING")], async () => ({ ok: true }));
+    expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("REVISING");
+    await act(async () => root.unmount());
+  });
+});
+
 describe("r4 (Codex P2): Use theirs keeps EVERY local field recoverable", () => {
   it("the 'Your version' panel holds the local body, areas AND date after Use theirs adopts the other window's draft", async () => {
     vi.useFakeTimers();
