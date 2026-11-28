@@ -320,8 +320,8 @@ describe("row hygiene", () => {
     const body = ROW.slice(linkStart, linkEnd);
     expect(linkEnd).toBeGreaterThan(linkStart);
     expect(body).not.toMatch(/<button|TodayPortalLinkButton|onClick/);
-    expect(body).toMatch(/<CardOnFilePill status=\{cardOnFile\} \/>/);
-    expect(body).toMatch(/<CurrentPill \/>/);
+    expect(ROW).toMatch(/<CardOnFilePill status=\{cardOnFile\} \/>/);
+    expect(ROW).toMatch(/<CurrentPill \/>/);
   });
 
   it("the secondary actions wrap instead of forming a wall of buttons", () => {

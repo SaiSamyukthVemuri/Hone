@@ -295,7 +295,7 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
   await expect(dashboardHeading).toBeVisible();
   const dashboardUrl = page.url();
 
-  // The live region exists and is empty before anything is pending.
+  // Each destination has its own acknowledgement.
   const liveRegion = cta.locator('[role="status"]');
   await expect(liveRegion).toBeAttached();
   await expect(liveRegion).toHaveText("");
@@ -530,19 +530,18 @@ async function provesTheRowBodyAcknowledges(
   await expect(dashboardHeading).toBeVisible();
   const dashboardUrl = page.url();
 
-  // The live region exists and is empty before anything is pending.
-  const liveRegion = row.locator('[role="status"]');
+  // Each destination has its own acknowledgement.
+  const appointmentLink = row.getByTestId("today-row-appointment-link");
+  const liveRegion = appointmentLink.locator('[role="status"]');
   await expect(liveRegion).toBeAttached();
   await expect(liveRegion).toHaveText("");
 
   const resting = await rowBodyGeometry(row);
-  // The row body is the flex container the label form could not serve, and its
-  // two children are the reason. If this ever stops being true the geometry
-  // comparison below would be comparing something else.
+  // Time and visit summary keep their two tracks while either sibling link is active.
   expect(resting.display).toBe("flex");
   expect(resting.inFlowCount).toBe(2);
 
-  await row.click();
+  await appointmentLink.click({ position: { x: 6, y: 6 } });
 
   await test.step("the row the finger is on acknowledges, before the appointment exists", async () => {
     await expect(tapAcknowledgement(row)).toBeVisible({ timeout: T });
@@ -566,7 +565,7 @@ async function provesTheRowBodyAcknowledges(
     // client's name and the caution line. The row still reads, and still names
     // itself to a screen reader.
     await expect(row).toContainText(client.name);
-    await expect(row).toHaveAccessibleName(new RegExp(client.name));
+    await expect(appointmentLink).toHaveAccessibleName(new RegExp(client.name));
 
     if (opts.whilePending) await opts.whilePending(page);
   });
@@ -648,7 +647,7 @@ test.describe("UI-01C row body — keyboard", () => {
     );
 
     await page.goto("/dashboard");
-    const row = page.getByTestId("today-row-body").first();
+    const row = page.getByTestId("today-row-appointment-link").first();
     await expect(row).toBeVisible({ timeout: T });
 
     await row.focus();

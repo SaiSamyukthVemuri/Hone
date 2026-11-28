@@ -13,8 +13,7 @@ import { loginByMagicLink } from "./helpers/flows";
 
 // ===========================================================================
 // #1308 phone fixes, proved in a browser (Sam, 2 Nov): an unbroken 95-character client name must not
-// widen the Dashboard at 320 or 390, and tapping the appointment name on a touch phone must reach the
-// appointment page every time. Not run locally (no stack here); Photos / CI own the run.
+// widen the Dashboard at 320 or 390, and tapping the client name must reach that client’s profile.
 // ===========================================================================
 // A page-level scrollWidth check cannot see overflow inside an overflow-hidden ancestor (the roster
 // clips its cards), so this ALSO asserts every link and card's right edge against its own container
@@ -121,15 +120,15 @@ for (const width of [320, 390]) {
   });
 }
 
-// AUTHORITATIVE TAP METHOD: `page.touchscreen.tap(x, y)` at the centre of the name span's bounding box, on a context with
+// AUTHORITATIVE TAP METHOD: `page.touchscreen.tap(x, y)` at the centre of the name link's bounding box, on a context with
 // hasTouch + isMobile at 390px. That dispatches real touch events at a coordinate, exactly what a finger does, so it also fails
 // if something overlays the name. An ad hoc probe that clicks an element handle or dispatches a synthetic event can miss a link
 // that a finger reaches; this spec is the reference and a probe that disagrees should be compared against it.
 test.describe("tapping the appointment name on a 390px touch phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test("reaches /calendar/<id> on every one of 5 taps across the rows", async ({ page }) => {
-    const { seed } = await seedStudioWithLongName();
+  test("opens the client profile on every one of 5 taps across the rows", async ({ page }) => {
+    const { seed, clientId } = await seedStudioWithLongName();
     await loginByMagicLink(page, seed.ownerEmail);
     await page.goto("/dashboard");
     const names = page.getByTestId("today-row-client-name");
@@ -139,19 +138,38 @@ test.describe("tapping the appointment name on a 390px touch phone", () => {
     for (let tap = 0; tap < 5; tap += 1) {
       const index = tap % rows;
       const name = page.getByTestId("today-row-client-name").nth(index);
-      const href = await page
-        .getByTestId("today-row-body")
-        .nth(index)
-        .evaluate((el) => (el as HTMLAnchorElement).getAttribute("href"));
-      expect(href, `tap ${tap}`).toMatch(/^\/calendar\/[0-9a-f-]{36}$/);
+      const href = `/clients/${clientId}`;
+      await expect(name).toHaveAttribute("href", href);
       await name.scrollIntoViewIfNeeded();
       const box = await name.boundingBox();
       if (!box) throw new Error(`tap ${tap}: the name has no box`);
       await page.touchscreen.tap(box.x + Math.min(box.width / 2, 60), box.y + box.height / 2);
       await page.waitForURL(`**${href}`, { timeout: T });
       expect(new URL(page.url()).pathname, `tap ${tap}`).toBe(href);
-      await page.goto("/dashboard");
+      await page.goBack();
+      await expect(page).toHaveURL(/\/dashboard$/);
       await expect(page.getByTestId("today-row-client-name").first()).toBeVisible({ timeout: T });
     }
+  });
+});
+
+test.describe("dashboard navigation on a touch tablet", () => {
+  test.use({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
+
+  test("the practitioner can open the client's profile and return to the same appointment", async ({ page }) => {
+    const { seed, clientId, tz } = await seedStudioWithLongName();
+    const practitioner = await seedE2eMember(seed);
+    const visit = await seedFutureAppointmentAt(seed.studioId, practitioner.practitionerId, clientId, tz, "18:00");
+    await loginByMagicLink(page, practitioner.email);
+    await page.goto("/dashboard");
+    const row = page.locator(`[id="appointment-${visit}"]`);
+    const name = row.getByTestId("today-row-client-name");
+    await expect(name).toHaveAccessibleName(LONG_NAME);
+    await name.tap();
+    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}$`));
+    await page.goBack();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await row.getByTestId("today-row-appointment-link").tap({ position: { x: 8, y: 8 } });
+    await expect(page).toHaveURL(new RegExp(`/calendar/${visit}$`));
   });
 });
