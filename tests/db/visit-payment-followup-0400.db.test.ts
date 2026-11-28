@@ -153,9 +153,6 @@ describe("1. what must not change in flag_payment_refund_review", () => {
 
   it("two DIFFERENT settled statuses at one instant keep the first and leave the review open for support", async () => {
     const { a } = await billedCard();
-    const id = `re_${tok()}`;
-    await flag(a, id, "failed", `evt_${tok()}`, T).catch(() => undefined);
-    // 'failed' on a NEW refund id is `ignored` (no row); open the review with a pending event first, then settle it two ways at one time.
     const id2 = `re_${tok()}`;
     await flag(a, id2, "succeeded", `evt_${tok()}`, T);
     expect((await flag(a, id2, "canceled", `evt_${tok()}`, T)).result).toBe("already_flagged");
@@ -194,12 +191,24 @@ describe("1b. terminal refund evidence is kept even when no review exists yet (C
     expect((await flag(a, id, "pending", `evt_${tok()}`, T)).result).toBe("already_flagged");
     expect((await review(a)).filter((r) => r.stripe_refund_id === id && r.resolved_at === null)).toHaveLength(0);
   });
-  it("a refund Hone already knows, or a payment already fully refunded, keeps returning ignored and stores nothing", async () => {
+  it("a payment already fully refunded: a failed event returns ignored and stores NOTHING for that refund", async () => {
     const { a } = await billedCard();
-    await adminQuery(`update public.payment_charge_attempts set refund_status = 'succeeded', refund_amount_cents = amount_cents where id = $1`, [a]).catch(() => undefined);
+    // The setup must succeed (no swallowed error): the attempt carries a full dashboard refund, as the 0394 review tests build it.
+    await adminQuery(
+      `update public.payment_charge_attempts set refund_status='succeeded', refund_amount_cents=amount_cents, stripe_refund_id=$2, stripe_refund_status='succeeded', stripe_refund_event_id=$3,
+         stripe_refund_event_created=extract(epoch from now())::bigint where id=$1`,
+      [a, `re_${tok()}`, `evt_${tok()}`],
+    );
     const id = `re_${tok()}`;
-    const r = await flag(a, id, "failed", `evt_${tok()}`, T);
-    if (r.result === "ignored") expect((await review(a)).filter((x) => x.stripe_refund_id === id)).toHaveLength(0);
+    expect((await flag(a, id, "failed", `evt_${tok()}`, T)).result).toBe("ignored");
+    expect((await review(a)).filter((x) => x.stripe_refund_id === id)).toHaveLength(0);
+  });
+  it("a refund the payment already records as its own (the attempt's stripe_refund_id): a failed event returns ignored and stores NOTHING", async () => {
+    const { a } = await billedCard();
+    const id = `re_${tok()}`;
+    await adminQuery(`update public.payment_charge_attempts set stripe_refund_id=$2 where id=$1`, [a, id]);
+    expect((await flag(a, id, "failed", `evt_${tok()}`, T)).result).toBe("ignored");
+    expect((await review(a)).filter((x) => x.stripe_refund_id === id)).toHaveLength(0);
   });
   it("a pending event FIRST still opens the review exactly as before, and a later failed one auto-closes it", async () => {
     const { a } = await billedCard();
