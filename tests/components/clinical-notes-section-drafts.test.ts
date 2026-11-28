@@ -178,6 +178,18 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     expect(v).toContain("OLDER TEXT");
     await act(async () => root.unmount());
   });
+  it("the destination Add note editor is read-only while the move's server delete is awaited, then editable again", async () => {
+    let release: (v: { ok: boolean }) => void = () => {};
+    const gate = new Promise<{ ok: boolean }>((r) => { release = r; });
+    const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH" }, revision: 1, savedAt: "t", generation: G1 };
+    const { host, root } = await mount([note(N1, null)], [fresh, stored(OLD, "OLDER TEXT")], () => gate);
+    await click(button(host, "Keep as new note"));
+    await click(button(host, "Append")); // the dialog's snapshot equals the editor text, so the move starts and awaits the delete
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(true);
+    await act(async () => { release({ ok: false }); await gate; }); // the delete failed: nothing moved, the editor unlocks
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(false);
+    await act(async () => root.unmount());
+  });
   it("Replace after text was typed since the dialog opened refreshes the dialog and needs a second confirm; nothing is lost on the first", async () => {
     const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH" }, revision: 1, savedAt: "t", generation: G1 };
     const discard = vi.fn(async () => ({ ok: true }));

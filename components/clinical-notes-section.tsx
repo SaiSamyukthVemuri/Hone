@@ -208,6 +208,7 @@ function KindCard({
   );
   const [orphanGone, setOrphanGone] = useState<string[]>([]);
   const [formEpoch, setFormEpoch] = useState(0);
+  const [moveBusy, setMoveBusy] = useState(false);
   const [total, setTotal] = useState(section.total);
   // A saved draft re-opens its editor on load (refresh / coming back), so the latest text is there without pressing Save.
   const initialOpen = (): OpenForm => {
@@ -240,7 +241,13 @@ function KindCard({
         return;
       }
     }
-    const text = await api.moveOut(); // ends the source draft (bounded) and returns the newest text, read AFTER the delete
+    setMoveBusy(true); // the destination editor is read-only while the server delete is awaited
+    let text: NoteDraftFields | null;
+    try {
+      text = await api.moveOut(); // ends the source draft (bounded) and returns the newest text, read AFTER the delete
+    } finally {
+      setMoveBusy(false);
+    }
     if (!text) return;
     let final = text;
     if (choice === "append" && theirs) {
@@ -410,6 +417,7 @@ function KindCard({
           onSaved={handleSaved}
           onCancel={() => setOpenForm(null)}
           onKeepAsNewNote={(api) => void keepAsNewNote(api)}
+          destinationLocked={moveBusy && openForm.mode === "add"}
         />
       )}
 
@@ -566,7 +574,10 @@ function NoteForm({
   onSaved,
   onCancel,
   onKeepAsNewNote,
+  destinationLocked = false,
 }: {
+  /** A Keep as new note move into THIS (Add note) editor is waiting on the server: it is read-only so nothing typed now is overwritten. */
+  destinationLocked?: boolean;
   restored: StoredNoteDraft | null;
   draftActions?: DraftActions;
   clientId: string;
@@ -621,7 +632,7 @@ function NoteForm({
   function touch(next: { body?: string; areasText?: string; occurredAt?: string }) {
     // Locked while the real Save, a Discard or a move is out (see the inputs): an edit that still arrives would reach the saver but not the
     // submitted FormData, and the settle that follows would delete it unseen.
-    if (!draftActions || draft.discarding || draft.moving || savePending) return;
+    if (!draftActions || draft.discarding || draft.moving || savePending || destinationLocked) return;
     const fields: NoteDraftFields = {
       body: next.body ?? body,
       areas: parseAreas(next.areasText ?? areasText),
@@ -674,7 +685,7 @@ function NoteForm({
         <textarea
           name="body"
           key={bodyKey}
-          readOnly={draft.moving || draft.discarding || savePending}
+          readOnly={draft.moving || draft.discarding || savePending || destinationLocked}
           defaultValue={bodyInit}
           onChange={(e) => {
             setBody(e.target.value);
@@ -697,7 +708,7 @@ function NoteForm({
           <input
             type="date"
             name="occurred_at"
-            readOnly={draft.moving || draft.discarding || savePending}
+            readOnly={draft.moving || draft.discarding || savePending || destinationLocked}
             value={occurredAt}
             onChange={(e) => {
               setOccurredAt(e.target.value);
@@ -713,7 +724,7 @@ function NoteForm({
             </span>
             <input
               type="text"
-              readOnly={draft.moving || draft.discarding || savePending}
+              readOnly={draft.moving || draft.discarding || savePending || destinationLocked}
               value={areasText}
               onChange={(e) => {
                 setAreasText(e.target.value);
@@ -748,7 +759,7 @@ function NoteForm({
             if (t) applyTheirs(t);
           }}
           discardFailed={draft.discardFailed}
-          discarding={draft.discarding || draft.moving || savePending} // a Save, Discard or move is out: every action here is disabled
+          discarding={draft.discarding || draft.moving || savePending || destinationLocked} // a Save, Discard or move is out: every action here is disabled
           onDiscard={async () => {
             if (!(await draft.discard())) {
               // Failed: the editor stays exactly as it was and the status says so. Text that reached the body in the one frame before the lock
