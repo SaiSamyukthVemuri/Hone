@@ -116,7 +116,6 @@ describe("Needs attention shows ONE count, in its heading, from the model the ow
     staffManaged: Promise.resolve(false),
     procedureActions: Promise.resolve({ detailGaps: [], recordsMissingDetails: 0, reviewedSessions: 0 }) as never,
     upcomingVisitClients: Promise.resolve(new Set<string>()) as never,
-    clientsNeedingAttention: Promise.resolve({ clients: [], totalClients: 0 }) as never,
     followUpAssistant: Promise.resolve({ items: [], totalFound: 0 }) as never,
     expiringSupplies: Promise.resolve([]) as never,
     isOwner: false,

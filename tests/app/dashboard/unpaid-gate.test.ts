@@ -33,7 +33,6 @@ const ok = {
   procedureActions: () =>
     Promise.resolve({ reviewedSessions: 0, incompleteRecords: 0, missingProbeLots: 0, aftercareNotMarked: 0, recordsMissingDetails: 0, detailGaps: [] }) as never,
   upcomingVisitClients: () => Promise.resolve(new Set<string>()) as never,
-  clientsNeedingAttention: () => Promise.resolve({ totalClients: 0, clients: [], scanCapped: false }) as never,
   followUpAssistant: () => Promise.resolve({ items: [], hasItems: false, totalFound: 0 }) as never,
   expiringSupplies: () => Promise.resolve([]) as never,
 };

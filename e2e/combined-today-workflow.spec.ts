@@ -113,6 +113,11 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
 
         const cautionText = await caution.first().innerText();
         expect(cautionText).toContain(CAUTION_NOTE);
+        const needsAttention = page.locator("section").filter({
+          has: page.getByRole("heading", { name: /^Needs attention/i }),
+        });
+        await expect(needsAttention).toHaveCount(1);
+        await expect(needsAttention.getByText("Reaction / watch", { exact: true })).toHaveCount(0);
 
         // The retired brief's labels are nowhere on the page.
         for (const gone of ["For next visit:", "Caution noted:", "Last recorded:"]) {

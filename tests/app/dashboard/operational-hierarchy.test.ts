@@ -552,7 +552,6 @@ describe("dashboard hierarchy — no new data loading", () => {
   // §7: a rearrangement must not make the page issue more queries. These are
   // the loaders whose results the moved components consume.
   it.each([
-    ["getClientsNeedingAttention", /getClientsNeedingAttention\(/g],
     ["getPracticeDashboardMetrics", /getPracticeDashboardMetrics\(/g],
     ["getMissingRecordsAssistant", /getMissingRecordsAssistant\(/g],
     ["getExpiringSterileItems", /getExpiringSterileItems\(/g],
