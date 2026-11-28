@@ -234,6 +234,8 @@ export const BROWSER_GROUPS = {
       "move-appointment-custom-time.spec.ts",
       "move-appointment-mobile-submit.spec.ts",
       "move-appointment-responsive.spec.ts",
+      // HON-124 item 7. The Move appointment dialog's buttons: hover, pressed, keyboard focus, tap size. Never confirms a move.
+      "move-dialog-feedback.spec.ts",
       "safe-willow-appointment-lifecycle.spec.ts",
       "create-plan-from-appointment.spec.ts",
       // P0 emergency: the new-client waitlist admission gate on the PUBLIC
@@ -303,6 +305,12 @@ export const BROWSER_GROUPS = {
       // #1424 own-calendar-first default, 1280/390 matrix (opt-in: self-skips unless CAL_OWN_FIRST_E2E=1, so a targeted lane lists it but runs nothing).
       "calendar-own-first.spec.ts",
       "calendar-day-layout.spec.ts",
+      // HON-124 item 7. Settings > Profile > Calendar feed buttons: hover, pressed, keyboard focus, tap size. Never makes or shows a feed link.
+      "calendar-feed-feedback.spec.ts",
+      // HON-124 item 7. The Quick Book drawer's buttons: hover, pressed, keyboard focus, tap size.
+      "quick-book-feedback.spec.ts",
+      // HON-124 item 7. The appointment page's links: hover, pressed, keyboard focus, tap size.
+      "appointment-detail-feedback.spec.ts",
       "calendar-day-layout-single.spec.ts",
       // HON-48 team day view: five synthetic practitioners in one-column-per-
       // practitioner layout, Los Angeles date boundaries, same-practitioner
