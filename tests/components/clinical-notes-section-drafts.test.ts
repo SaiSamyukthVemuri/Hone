@@ -178,6 +178,28 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     expect(v).toContain("OLDER TEXT");
     await act(async () => root.unmount());
   });
+  it("text typed into an EMPTY Add note editor while the destination lookup is pending makes the destination occupied (dialog), never overwritten", async () => {
+    let release!: (v: { ok: boolean; draft: null }) => void;
+    const gate = new Promise<{ ok: boolean; draft: null }>((r) => { release = r; });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(createElement(ClinicalNotesSection, {
+        clientId: C, sections: [section([note(N1, null)])], addAction: noop, reviseAction: noop,
+        drafts: [stored(OLD, "OLDER TEXT")] as never,
+        draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 })) as never, discard: (async () => ({ ok: true })) as never, peek: (() => gate) as never },
+      } as never)),
+    );
+    await click([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add note")); // an empty Add note editor opens beside the panel
+    await click(button(host, "Keep as new note")); // the lookup is now pending
+    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "TYPED WHILE LOOKING UP"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { release({ ok: true, draft: null }); await gate; });
+    expect(host.querySelector('[data-testid="note-move-dialog"]')?.textContent).toContain("TYPED WHILE LOOKING UP");
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("TYPED WHILE LOOKING UP"); // not overwritten, not remounted away
+    await act(async () => root.unmount());
+  });
   it("Append that would exceed the note length limit is refused BEFORE the older draft is ended, with a fixed message", async () => {
     const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "a".repeat(12000) }, revision: 1, savedAt: "t", generation: G1 };
     const discard = vi.fn(async () => ({ ok: true }));

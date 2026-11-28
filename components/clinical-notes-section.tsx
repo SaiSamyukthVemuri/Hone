@@ -295,6 +295,10 @@ function KindCard({
         return;
       }
     }
+    // The lookup is asynchronous: the person may have typed into the destination Add note editor while it was pending, and that text is in the saver,
+    // not on the server. Always compare the saver's CURRENT text after the lookup; any text there makes the destination occupied.
+    const live = heldText(destKey, draftActions.scope);
+    if (live && (live.body ?? "").length + (live.areas?.length ?? 0) > 0) theirs = live;
     if (theirs) {
       setMoveDialog({ mine, theirs, stored, api });
       return;
