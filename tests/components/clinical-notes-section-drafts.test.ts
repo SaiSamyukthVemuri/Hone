@@ -152,6 +152,17 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();
     await act(async () => root.unmount());
   });
+  it("a saved revision draft of the latest note shows one pointer line while another form is open", async () => {
+    const { host, root } = await mount([note(N1, null)], [stored(N1, "LATEST REVISION"), { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH" }, revision: 1, savedAt: "t", generation: G1 }], async () => ({ ok: true }));
+    expect(host.querySelector('[data-testid="note-draft-latest-pointer"]')?.textContent).toBe("There's also a saved draft for the latest note — use Revise to open it.");
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("FRESH");
+    await act(async () => root.unmount());
+  });
+  it("no pointer when that draft is the one open in the editor", async () => {
+    const { host, root } = await mount([note(N1, null)], [stored(N1, "REVISING")], async () => ({ ok: true }));
+    expect(host.querySelector('[data-testid="note-draft-latest-pointer"]')).toBeNull();
+    await act(async () => root.unmount());
+  });
   it("no panel when the draft's note is the one being revised (it opens in the editor)", async () => {
     const { host, root } = await mount([note(N1, null)], [stored(N1, "REVISING")], async () => ({ ok: true }));
     expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();

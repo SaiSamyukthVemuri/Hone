@@ -286,6 +286,14 @@ function KindCard({
           (!notes.some((n) => n.id === d.key.target) || d.key.target !== latest?.id),
       )
     : [];
+  // A saved revision draft of the LATEST note has no panel (Revise current opens it), but while another form is open nothing says it exists: one fixed pointer line.
+  const latestHasDraft =
+    draftActions !== undefined &&
+    openForm !== null &&
+    latest !== null &&
+    openTarget !== latest.id &&
+    (drafts ?? []).some((d) => d.key.kind === section.kind && d.key.target === latest.id) &&
+    !orphanGone.includes(latest.id);
   async function discardOrphan(d: StoredNoteDraft) {
     if (!draftActions) return;
     setMoveNotice(null);
@@ -385,6 +393,7 @@ function KindCard({
         />
       )}
 
+      {latestHasDraft && <p className="text-xs text-neutral-600 dark:text-neutral-400" data-testid="note-draft-latest-pointer">{DRAFT_COPY.latestDraftPointer}</p>}
       {orphans.map((d) => (
         <div key={d.key.target} className="rounded-md border border-neutral-300 p-3 text-xs" data-testid="note-draft-orphan">
           <p className="font-medium">{DRAFT_COPY.olderNote}</p>
