@@ -169,10 +169,27 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     await click(button(host, "Keep as new note"));
     const ta = host.querySelector("textarea") as HTMLTextAreaElement;
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "FRESH PLUS TYPED AFTER THE DIALOG OPENED"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(button(host, "Append")); // the destination changed since the dialog opened: the dialog refreshes and asks again, nothing moved yet
+    expect(host.querySelector('[data-testid="note-move-dialog"]')?.textContent).toContain("TYPED AFTER THE DIALOG OPENED");
+    expect(host.querySelector('[data-testid="note-draft-orphan"]')).not.toBeNull();
     await click(button(host, "Append"));
     const v = (host.querySelector("textarea") as HTMLTextAreaElement).value;
     expect(v).toContain("TYPED AFTER THE DIALOG OPENED");
     expect(v).toContain("OLDER TEXT");
+    await act(async () => root.unmount());
+  });
+  it("Replace after text was typed since the dialog opened refreshes the dialog and needs a second confirm; nothing is lost on the first", async () => {
+    const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH" }, revision: 1, savedAt: "t", generation: G1 };
+    const discard = vi.fn(async () => ({ ok: true }));
+    const { host, root } = await mount([note(N1, null)], [fresh, stored(OLD, "OLDER TEXT")], discard);
+    await click(button(host, "Keep as new note"));
+    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "TYPED LATER"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(button(host, "Replace"));
+    await click([...document.querySelectorAll("button")].filter((x) => x.textContent?.trim() === "Replace").pop());
+    expect(host.querySelector('[data-testid="note-move-dialog"]')?.textContent).toContain("TYPED LATER");
+    expect(discard).not.toHaveBeenCalled(); // the older draft was not ended by the unconfirmed first attempt
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("TYPED LATER");
     await act(async () => root.unmount());
   });
   it("the pointer line follows the registry: no pointer once the latest note's draft is gone there", async () => {

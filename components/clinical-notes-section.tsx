@@ -230,12 +230,19 @@ function KindCard({
   const destKey: NoteDraftKey = { clientId, kind: section.kind, target: "new" };
   async function finishMove(api: MoveApi, choice: "free" | "append" | "replace", theirs: NoteDraftFields | null, stored: StoredNoteDraft | null) {
     if (!draftActions) return;
+    // The destination editor can still be typed into while the dialog is open, so the snapshot the dialog shows may be stale. Compare the destination
+    // saver's NEWEST text with it BEFORE anything is ended: if it differs, show the new text and ask again, so the person confirms what is really there.
+    if (theirs) {
+      const now = heldText(destKey, draftActions.scope);
+      if (now && JSON.stringify(now) !== JSON.stringify(theirs)) {
+        setConfirmReplace(false);
+        setMoveDialog((d) => (d ? { ...d, theirs: now } : d));
+        return;
+      }
+    }
     const text = await api.moveOut(); // ends the source draft (bounded) and returns the newest text, read AFTER the delete
     if (!text) return;
     let final = text;
-    // The destination editor can still be typed into while the dialog is open, so the snapshot taken when it opened may be stale: re-read the
-    // destination saver's NEWEST text now, so nothing typed since is lost to Append (and Replace says what it replaces).
-    if (theirs) theirs = heldText(destKey, draftActions.scope) ?? theirs;
     if (choice === "append" && theirs) {
       const both = [theirs.body, text.body].filter((x) => x && x.length > 0).join("\n\n");
       const areas = Array.from(new Set([...(theirs.areas ?? []), ...(text.areas ?? [])]));
