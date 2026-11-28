@@ -207,6 +207,7 @@ function KindCard({
     withDerivedSupersede(section.notes),
   );
   const [orphanGone, setOrphanGone] = useState<string[]>([]);
+  const [formEpoch, setFormEpoch] = useState(0);
   const [total, setTotal] = useState(section.total);
   // A saved draft re-opens its editor on load (refresh / coming back), so the latest text is there without pressing Save.
   const initialOpen = (): OpenForm => {
@@ -241,6 +242,8 @@ function KindCard({
     // chose to append to or replace what it held (the same entry, so no conflict with itself).
     seedEntry(destKey, final, draftActions, choice === "free" ? null : stored);
     setMoveDialog(null);
+    // An Add note editor that is already mounted holds its own copy of the text: remount it so it starts from the destination saver's NEW text.
+    setFormEpoch((e) => e + 1);
     setOpenForm({ mode: "add" });
   }
   async function keepAsNewNote(api: MoveApi) {
@@ -294,6 +297,7 @@ function KindCard({
     openTarget !== latest.id &&
     (drafts ?? []).some((d) => d.key.kind === section.kind && d.key.target === latest.id) &&
     !orphanGone.includes(latest.id);
+  const shown = (d: StoredNoteDraft): NoteDraftFields => (draftActions ? latestDraft(d.key, d, draftActions.scope)?.fields ?? d.fields : d.fields);
   async function discardOrphan(d: StoredNoteDraft) {
     if (!draftActions) return;
     setMoveNotice(null);
@@ -308,15 +312,18 @@ function KindCard({
   function keepOrphanAsNew(d: StoredNoteDraft) {
     if (!draftActions) return;
     const actions = draftActions;
+    // The NEWEST text this tab holds for the older note (edits held after Cancel included), never just the stored copy.
+    const newest = () => latestDraft(d.key, d, actions.scope)?.fields ?? d.fields;
     void keepAsNewNote({
-      latest: () => d.fields,
+      latest: newest,
       moveOut: async () => {
+        const text = newest(); // read BEFORE the discard ends the entry, so edits made meanwhile are not lost
         try {
           const r = await actions.discard(d.key, actions.scope, d.generation);
           if (!r.ok) { setMoveNotice(DRAFT_COPY.discardFailed); return null; }
         } catch { setMoveNotice(DRAFT_COPY.discardFailed); return null; }
         setOrphanGone((g) => [...g, d.key.target]);
-        return d.fields;
+        return text;
       },
     });
   }
@@ -377,7 +384,7 @@ function KindCard({
 
       {openForm !== null && (
         <NoteForm
-          key={openForm.mode === "revise" ? openForm.note.id : "add"}
+          key={`${openForm.mode === "revise" ? openForm.note.id : "add"}:${formEpoch}`}
           clientId={clientId}
           kind={section.kind}
           placeholder={section.placeholder}
@@ -397,9 +404,9 @@ function KindCard({
       {orphans.map((d) => (
         <div key={d.key.target} className="rounded-md border border-neutral-300 p-3 text-xs" data-testid="note-draft-orphan">
           <p className="font-medium">{DRAFT_COPY.olderNote}</p>
-          <pre className="whitespace-pre-wrap">{d.fields.body ?? ""}</pre>
-          {areaEnabled && d.fields.areas && d.fields.areas.length > 0 && <p>Areas: {d.fields.areas.join(", ")}</p>}
-          {d.fields.occurred_at && <p>Date: {d.fields.occurred_at}</p>}
+          <pre className="whitespace-pre-wrap">{shown(d).body ?? ""}</pre>
+          {areaEnabled && shown(d).areas && shown(d).areas!.length > 0 && <p>Areas: {shown(d).areas!.join(", ")}</p>}
+          {shown(d).occurred_at && <p>Date: {shown(d).occurred_at}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className="min-h-[44px] px-2 font-medium underline" onClick={() => keepOrphanAsNew(d)}>Keep as new note</button>
             <button type="button" className="min-h-[44px] px-2 font-medium underline" onClick={() => void discardOrphan(d)}>{DRAFT_COPY.discard}</button>

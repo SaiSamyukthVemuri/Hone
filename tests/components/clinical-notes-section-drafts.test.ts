@@ -152,6 +152,32 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();
     await act(async () => root.unmount());
   });
+  it("Keep as new note then Append refreshes the Add note editor that is already open (it shows the merged text, not stale text)", async () => {
+    const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH TEXT" }, revision: 1, savedAt: "t", generation: G1 };
+    const { host, root } = await mount([note(N1, null)], [fresh, stored(OLD, "OLDER TEXT")], async () => ({ ok: true }));
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("FRESH TEXT");
+    await click(button(host, "Keep as new note"));
+    await click(button(host, "Append"));
+    const v = (host.querySelector("textarea") as HTMLTextAreaElement).value;
+    expect(v).toContain("FRESH TEXT");
+    expect(v).toContain("OLDER TEXT");
+    await act(async () => root.unmount());
+  });
+  it("edits held after Cancel on a restored older-note draft are what the panel shows and what Keep as new note moves", async () => {
+    const notes = [note(N1, null), note(N2, N1)]; // N1 already revised: its draft reopens as 'revised'
+    const draft = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "ORIGINAL" }, revision: 2, savedAt: "t", generation: G1 };
+    const discard = vi.fn(async () => ({ ok: true }));
+    const { host, root } = await mount(notes, [draft], discard);
+    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "EDITED AFTER RESTORE"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(button(host, "Cancel"));
+    const panel = host.querySelector('[data-testid="note-draft-orphan"]');
+    expect(panel?.textContent).toContain("EDITED AFTER RESTORE");
+    expect(panel?.textContent).not.toContain("ORIGINAL");
+    await click(button(host, "Keep as new note"));
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("EDITED AFTER RESTORE");
+    await act(async () => root.unmount());
+  });
   it("a saved revision draft of the latest note shows one pointer line while another form is open", async () => {
     const { host, root } = await mount([note(N1, null)], [stored(N1, "LATEST REVISION"), { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH" }, revision: 1, savedAt: "t", generation: G1 }], async () => ({ ok: true }));
     expect(host.querySelector('[data-testid="note-draft-latest-pointer"]')?.textContent).toBe("There's also a saved draft for the latest note — use Revise to open it.");
