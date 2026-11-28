@@ -145,3 +145,28 @@ describe("Balance due counts a pending transfer", () => {
     expect(src).not.toMatch(/billedStillToCollectCents = [^\n]*collectableCents/);
   });
 });
+
+describe("rollout off: an existing ledger and its recovery actions stay, new collection goes", () => {
+  const pend: VisitLedger = {
+    bill: { id: "b", totalCents: 10000, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" },
+    cards: [], refunds: [],
+    externals: [{ kind: "external", id: "e1", method: "paid_e_transfer", amountCents: 4000, state: "pending_confirmation", at: "t", note: null }],
+  };
+  const render = (collectionEnabled: boolean) => renderToStaticMarkup(createElement(SplitVisitPayments as never, { appointmentId: "a", currency: "cad", country: "CA", collectionEnabled, state: { ledger: pend, balance: visitBalance(pend) }, onChanged: () => undefined } as never));
+  it("with collection off the ledger and the transfer's confirm action are shown, and 'Add a payment' is not", () => {
+    const html = render(false);
+    expect(html).toContain('data-testid="split-history"');
+    expect(html).toContain('data-testid="split-pending-transfer"');
+    expect(html).not.toContain("Add a payment");
+  });
+  it("with collection on (the default) the form is offered as before", () => {
+    const html = renderToStaticMarkup(createElement(SplitVisitPayments as never, { appointmentId: "a", currency: "cad", country: "CA", state: { ledger: { ...pend, externals: [] }, balance: visitBalance({ ...pend, externals: [] }) }, onChanged: () => undefined } as never));
+    expect(html).toContain("Add a payment");
+  });
+  it("the checkout modal mounts the panel from the loaded bill, not from the rollout flag, and passes collectionEnabled", () => {
+    const src = require("node:fs").readFileSync("components/quick-checkout-modal.tsx", "utf8") as string;
+    expect(src).toMatch(/const splitBill = split\?\.state\?\.ledger\.bill/);
+    expect(src).toContain("collectionEnabled={");
+    expect(src).toMatch(/canOfferSplit =[\s\S]*split\?\.enabled/);
+  });
+});

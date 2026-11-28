@@ -41,13 +41,17 @@ async function finish(studioId: string, appointmentId: string, code: string, id:
 
 const refuse = (code: string): SplitActionResult => ({ ok: false, code, note: commandNote(code), state: null });
 
-/** Read the visit's split state (and whether the studio is switched on). Null state = not switched on or not readable. */
+/** Read the visit's split state and whether the studio is switched on for NEW bills and collection. A bill that already exists is returned either way. Null state = nothing to show or not readable. */
 export async function getSplitStateAction(appointmentId: string): Promise<{ enabled: boolean; state: SplitState | null }> {
   const who = await owner();
   if (!who || !UUID.test(appointmentId)) return { enabled: false, state: null };
-  if (!(await splitPaymentsEnabled(who.studioId))) return { enabled: false, state: null };
+  const enabled = await splitPaymentsEnabled(who.studioId);
   const load = await loadVisitLedger(who.studioId, appointmentId);
-  return { enabled: true, state: load.ok ? { ledger: load.ledger, balance: visitBalance(load.ledger) } : null };
+  const state = load.ok ? { ledger: load.ledger, balance: visitBalance(load.ledger) } : null;
+  // With the rollout OFF an EXISTING bill is still returned, so a pending transfer, a refund recheck or a review acknowledgement stays reachable; `enabled` gates only starting a
+  // bill and new collection (the database refuses those). No bill and rollout off: nothing to show.
+  if (!enabled && !state?.ledger.bill) return { enabled: false, state: null };
+  return { enabled, state };
 }
 
 /** Start splitting: creates the visit's one bill from its quote (idempotent). A changed total needs a reason and keeps the booked fee as evidence. */

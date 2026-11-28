@@ -39,10 +39,12 @@ export type SplitVisitPaymentsProps = {
   currency: VisitCurrency;
   country?: "CA" | "US" | null;
   state: SplitState;
+  /** False when the studio's split_payments rollout is off: an existing bill's ledger and its recovery actions (confirm or void a transfer, refund recheck, review acknowledgement) stay; new collection and new refunds (which the database refuses) are withdrawn. Default true. */
+  collectionEnabled?: boolean;
   onChanged: (next: SplitState | null) => void;
 };
 
-export function SplitVisitPayments({ appointmentId, currency, country, state, onChanged }: SplitVisitPaymentsProps) {
+export function SplitVisitPayments({ appointmentId, currency, country, state, onChanged, collectionEnabled = true }: SplitVisitPaymentsProps) {
   const { ledger, balance } = state;
   const [tender, setTender] = useState<Tender>("card");
   const [amount, setAmount] = useState("");
@@ -288,7 +290,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         )}
       </ul>
 
-      {!unknown && (ownCollectable > 0 || cardCollectable > 0) && (
+      {!unknown && collectionEnabled && (ownCollectable > 0 || cardCollectable > 0) && (
         <fieldset className="flex flex-col gap-3" disabled={busy}>
           <legend className="text-sm font-semibold">Add a payment</legend>
           <div role="radiogroup" aria-label="How was it paid?" className="flex flex-wrap gap-2">
@@ -313,7 +315,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         </fieldset>
       )}
 
-      {refundable.length > 0 && !unknown && (
+      {refundable.length > 0 && !unknown && collectionEnabled && (
         <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null}
           onSubmit={async (v) => {
             setBusy(true);

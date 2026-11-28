@@ -78,7 +78,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 
 import {
   confirmTransferAction, prepareSplitCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
-  startSplitBillAction, voidTransferAction, cancelSplitCardAttemptAction, refundCardPaymentAction, recheckCardRefundAction, resolveRefundReviewAction,
+  getSplitStateAction, startSplitBillAction, voidTransferAction, cancelSplitCardAttemptAction, refundCardPaymentAction, recheckCardRefundAction, resolveRefundReviewAction,
 } from "@/app/(app)/visit-payment-actions";
 
 const APPT = "22222222-2222-4222-8222-222222222222";
@@ -457,5 +457,29 @@ describe("the split bill is made at the reviewed fee (Codex P2)", () => {
     const out = await startSplitBillAction(form({ appointment_id: APPT, reference_fee_cents: "10000", final_amount_dollars: "eighty" }));
     expect(out).toMatchObject({ ok: false, code: "invalid_input" });
     expect(S.commandCalls).toEqual([]);
+  });
+});
+
+// Codex P2 on #1827: switching the rollout off (or removing the studio from the pilot) must not hide an EXISTING bill's ledger, or a pending transfer, refund recheck and
+// review acknowledgement become unreachable. The gate stays on starting new bills and new collection.
+describe("rollout off keeps an existing bill reachable", () => {
+  it("a studio with the rollout OFF and a bill still gets its ledger, with collection reported off", async () => {
+    S.enabled = false;
+    S.ledger = { bill: { id: "b", totalCents: 10000, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [],
+      externals: [{ kind: "external", id: "e1", method: "paid_e_transfer", amountCents: 10000, state: "pending_confirmation", at: "t", note: null }], refunds: [] };
+    const out = await getSplitStateAction(APPT);
+    expect(out.enabled).toBe(false);
+    expect(out.state?.ledger.externals).toHaveLength(1);
+  });
+  it("rollout OFF and NO bill: nothing to show (state null), so 'start a bill' stays hidden", async () => {
+    S.enabled = false;
+    S.ledger = { bill: null, cards: [], externals: [], refunds: [] };
+    expect(await getSplitStateAction(APPT)).toEqual({ enabled: false, state: null });
+  });
+  it("the recovery actions do not consult the rollout switch in the app: confirm still reaches the command with the rollout off", async () => {
+    S.enabled = false;
+    const out = await confirmTransferAction(form({ appointment_id: APPT, payment_id: PAY }));
+    expect(S.commandCalls.map((c) => c[0])).toEqual(["confirm_visit_external_payment"]);
+    expect(out.code).not.toBe("split_payments_off");
   });
 });
