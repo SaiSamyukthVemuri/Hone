@@ -37,6 +37,26 @@ export async function visitIsBilled(studioId: string, appointmentId: string): Pr
   }
 }
 
+/**
+ * Does this visit carry ANY split-payment money: a live bill, a payment in the visit ledger, or a card attempt made for a bill? Read with the service
+ * role, scoped by studio and visit. The outcome-repair refusal uses it (the 0173/0177 blocking check does not count these tables until migration
+ * 0400). FAILS CLOSED: a read that errors or throws answers true.
+ */
+export async function visitHasSplitMoney(studioId: string, appointmentId: string): Promise<boolean> {
+  try {
+    const admin = createAdminClient();
+    const [bill, ext, card] = await Promise.all([
+      admin.from("visit_bills").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).limit(1),
+      admin.from("visit_external_payments").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId).limit(1),
+      admin.from("payment_charge_attempts").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId).not("visit_bill_id", "is", null).limit(1),
+    ]);
+    if (bill.error || ext.error || card.error) return true;
+    return (bill.data?.length ?? 0) + (ext.data?.length ?? 0) + (card.data?.length ?? 0) > 0;
+  } catch {
+    return true;
+  }
+}
+
 const ccy = (v: unknown): VisitCurrency | null => (v === "cad" || v === "usd" ? v : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 

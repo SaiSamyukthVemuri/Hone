@@ -52,11 +52,31 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
     expect(ACTIONS_CODE).not.toMatch(/\.delete\(/);
   });
 
-  it("touches exactly two tables, both read-only, both via .select()", () => {
+  it("touches exactly two tables, both read-only, all via .select()", () => {
     const froms = (ACTIONS_CODE.match(/\.from\(\s*["'](\w+)["']\s*\)/g) ?? []).sort();
     expect(froms).toEqual(['.from("appointment_audit")', '.from("appointments")']);
     expect(ACTIONS_CODE).toContain('.select("created_at")');
     expect(ACTIONS_CODE).toContain('.select("status")');
+  });
+
+  it("a visit with a live split bill is refused BEFORE the revert command, and the loader explains it (Codex P2 on #1827)", () => {
+    const revert = ACTIONS_CODE.slice(ACTIONS_CODE.indexOf("export async function revertAppointmentOutcomeAction"));
+    const body = revert.slice(0, revert.indexOf("\nexport "));
+    const guard = body.indexOf("visitHasSplitMoney(");
+    expect(guard, "the guard must run in the revert action").toBeGreaterThan(-1);
+    expect(guard, "and BEFORE the command").toBeLessThan(body.indexOf('rpc("revert_appointment_outcome"'));
+    expect(body.slice(guard, body.indexOf('rpc("revert_appointment_outcome"'))).toContain("blocked_payment_state");
+    // the helper reads all three kinds of split money, scoped by studio and visit, and fails closed
+    const lib = readFileSync("lib/billing/visit-payments.ts", "utf8");
+    const h = lib.slice(lib.indexOf("export async function visitHasSplitMoney"));
+    const hb = h.slice(0, h.indexOf("\n}\n"));
+    for (const t of ["visit_bills", "visit_external_payments", "payment_charge_attempts"]) expect(hb).toContain(`.from("${t}")`);
+    expect(hb).toMatch(/\.is\("superseded_at",\s*null\)/);
+    expect(hb).toMatch(/\.not\("visit_bill_id",\s*"is",\s*null\)/);
+    expect(hb).toMatch(/if \(bill\.error \|\| ext\.error \|\| card\.error\) return true;/);
+    expect(hb).toMatch(/catch \{\s*return true;/);
+    const loader = ACTIONS_CODE.slice(ACTIONS_CODE.indexOf("export async function loadAppointmentRepairStateAction"));
+    expect(loader.slice(0, loader.indexOf("\nexport "))).toContain("visitHasSplitMoney(");
   });
 
   it("the repair-state loader is STUDIO-SCOPED before it reads the audit baseline", () => {
