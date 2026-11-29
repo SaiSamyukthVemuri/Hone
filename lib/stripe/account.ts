@@ -11,7 +11,7 @@ import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import type { PaymentCountry } from "@/lib/billing/payment-jurisdiction";
 import { inferStripeLivemode } from "./server";
-import { requireStripeForStudio, resolveStudioPlatform } from "./studio-platform";
+import { requireStripeForStudio, resolveStudioPlatform, stripeForStampedCountry, StripePlatformUnavailableError } from "./studio-platform";
 import { connectedAccountCreateParams, usAccountCreateParams } from "./account-create-params";
 import { dbErrorCode, stripeErrorFields, thrownErrorClass } from "@/lib/logging/error-class";
 
@@ -52,8 +52,6 @@ export async function createOrLoadConnectedAccountForStudio(
   studioId: string,
 ): Promise<CreateOrLoadResult> {
   const admin = createAdminClient();
-  // The studio's own platform account (HON-90): resolved from its verified jurisdiction row, never the CA client by default.
-  const stripe = await requireStripeForStudio(studioId, "existing_account");
   const livemode = inferStripeLivemode();
 
   const { data: claimRows, error: claimErr } = await admin.rpc(
@@ -117,6 +115,17 @@ export async function createOrLoadConnectedAccountForStudio(
       "Hone could not confirm the studio's payment country, so Stripe onboarding was not started.",
     );
   }
+
+  // HON-90 (Codex P2): the platform is chosen from THIS claim's stamped country, after the claim, so the Stripe client and the account
+  // payload come from one authoritative read. A lookup before the claim could see a different country than the one the claim stamps
+  // (set_studio_payment_jurisdiction can run in between for a studio with no provisioning history), which would create the account on
+  // one platform and bind it locally under the other. An unavailable platform refuses here, before any Stripe call.
+  const platform = stripeForStampedCountry(country);
+  if (!platform.ok) {
+    await markProvisioningFailed(admin, claim, "payment_platform_unavailable", "payment_platform_unavailable");
+    throw new StripePlatformUnavailableError(platform.reason);
+  }
+  const stripe = platform.stripe;
 
   // We own the claim. Call Stripe.accounts.create with the RPC-supplied
   // idempotency key so retries collapse on Stripe's side.

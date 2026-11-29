@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // #1035 Codex P1s 4352197742 (P1-A) and 4352197747 (P1-B), the account half.
 //
@@ -22,6 +22,11 @@ const h = vi.hoisted(() => ({
   claim: null as Record<string, unknown> | null,
   stamp: { data: { payment_country: "US" }, error: null } as { data: unknown; error: unknown },
   createCalls: [] as Array<Record<string, unknown>>,
+  createPlatforms: [] as string[],
+  v2Platforms: [] as string[],
+  clientsBuilt: [] as string[],
+  jurisdictionReads: 0,
+  claimError: null as null | { code: string; message: string },
   v2Calls: [] as Array<Record<string, unknown>>,
   retrieveThrows: false,
   order: [] as string[],
@@ -43,29 +48,40 @@ const h = vi.hoisted(() => ({
 // HON-90: the studio's platform is resolved from its verified jurisdiction row. These tests are about a Canadian studio, whose
 // resolution is the existing CA client (mocked below), so every assertion here is the Willow behaviour, unchanged.
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({
-  getStudioPaymentJurisdiction: async () => ({ ok: true, jurisdiction: { country: "CA", currency: "cad" } }),
+  getStudioPaymentJurisdiction: async () => {
+    h.jurisdictionReads += 1;
+    return { ok: true, jurisdiction: { country: "CA", currency: "cad" } };
+  },
 }));
-vi.mock("@/lib/stripe/server", () => ({
-  // Deliberately CA: a creator that still reads the deployment constant
-  // creates a CA account for the US-stamped claim below.
-  STRIPE_CONNECT_COUNTRY: "CA",
-  inferStripeLivemode: () => h.livemode,
-  getStripe: () => ({
-    accounts: {
-      create: async (params: Record<string, unknown>) => {
-        h.createCalls.push(params);
-        return h.createdAccount;
+vi.mock("@/lib/stripe/server", () => {
+  // One client per PLATFORM, each recording which platform an account was created on.
+  const mk = (platform: string) => {
+    h.clientsBuilt.push(platform);
+    return {
+      accounts: {
+        create: async (params: Record<string, unknown>) => {
+          h.createCalls.push(params);
+          h.createPlatforms.push(platform);
+          return h.createdAccount;
+        },
+        // The v1 view of a just-created account is the created Account; any other id is the status-refresh account.
+        retrieve: async (id: string) => {
+          h.order.push("retrieve");
+          if (h.retrieveThrows && id === h.createdAccount.id) throw new Error("read timed out");
+          return id === h.createdAccount.id ? h.createdAccount : h.retrieved;
+        },
       },
-      // The v1 view of a just-created account is the created Account; any other id is the status-refresh account.
-      retrieve: async (id: string) => {
-        h.order.push("retrieve");
-        if (h.retrieveThrows && id === h.createdAccount.id) throw new Error("read timed out");
-        return id === h.createdAccount.id ? h.createdAccount : h.retrieved;
-      },
-    },
-    v2: { core: { accounts: { create: async (params: Record<string, unknown>, options: Record<string, unknown>) => { h.v2Calls.push(params); h.v2Options.push(options); return { id: h.createdAccount.id }; } } } },
-  }),
-}));
+      v2: { core: { accounts: { create: async (params: Record<string, unknown>, options: Record<string, unknown>) => { h.v2Calls.push(params); h.v2Platforms.push(platform); h.v2Options.push(options); return { id: h.createdAccount.id }; } } } },
+    };
+  };
+  return {
+    // Deliberately CA: a creator that still reads the deployment constant creates a CA account for the US-stamped claim below.
+    STRIPE_CONNECT_COUNTRY: "CA",
+    inferStripeLivemode: () => h.livemode,
+    getStripe: () => mk("CA"),
+    getStripeFor: (platform: string) => mk(platform),
+  };
+});
 
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
@@ -90,6 +106,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       h.rpcCalls.push({ name, args });
       h.order.push(name);
       if (name === "create_or_claim_stripe_account_provisioning") {
+        if (h.claimError) return { data: null, error: h.claimError };
         return { data: [h.claim], error: null };
       }
       const r = h.rpc[name];
@@ -121,11 +138,20 @@ const RECORDED = {
 const rpcNames = () => h.rpcCalls.map((c) => c.name);
 const rpcCall = (name: string) => h.rpcCalls.find((c) => c.name === name);
 
+afterEach(() => { vi.unstubAllEnvs(); });
+
 beforeEach(() => {
   h.livemode = false;
   h.claim = { ...OWN_CLAIM };
   h.stamp = { data: { payment_country: "US" }, error: null };
   h.createCalls = [];
+  h.createPlatforms = [];
+  h.v2Platforms = [];
+  h.clientsBuilt = [];
+  h.jurisdictionReads = 0;
+  h.claimError = null;
+  vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_ca_platform");
+  vi.stubEnv("STRIPE_SECRET_KEY_US", "sk_test_us_platform");
   h.v2Calls = [];
   h.v2Options = [];
   h.retrieveThrows = false;
@@ -195,6 +221,59 @@ describe("P1-A: accounts.create uses the claim's stamped payment_country", () =>
     await createOrLoadConnectedAccountForStudio(STUDIO);
     expect(h.createCalls).toEqual([]);
     expect(h.reads).toEqual([]);
+  });
+});
+
+describe("HON-90 (Codex P2): the platform comes from the claim's stamped country, not from an earlier lookup", () => {
+  it("INTERLEAVING: the jurisdiction reads CA before the claim but the claim stamps US: the account is created on the US platform, once", async () => {
+    // The mocked jurisdiction lookup answers CA (what a pre-claim read would have seen); the claim stamps US.
+    h.stamp = { data: { payment_country: "US" }, error: null };
+    await createOrLoadConnectedAccountForStudio(STUDIO);
+    expect(h.v2Platforms).toEqual(["US"]);
+    expect(h.createPlatforms).toEqual([]); // the CA client never created anything
+    expect(h.v2Calls).toHaveLength(1);
+    expect(h.createCalls).toEqual([]);
+  });
+  it("INTERLEAVING, the other way: a CA stamp creates on the CA platform even though a lookup could have said US", async () => {
+    h.stamp = { data: { payment_country: "CA" }, error: null };
+    h.createdAccount = { id: "acct_new", country: "CA", default_currency: "cad" };
+    await createOrLoadConnectedAccountForStudio(STUDIO);
+    expect(h.createPlatforms).toEqual(["CA"]);
+    expect(h.v2Platforms).toEqual([]);
+  });
+  it("the create path does not read the studio's jurisdiction itself (the stamp is the only source)", async () => {
+    await createOrLoadConnectedAccountForStudio(STUDIO);
+    expect(h.jurisdictionReads).toBe(0);
+  });
+  it("the Stripe client is built only AFTER the claim and the stamp read succeed", async () => {
+    h.stamp = { data: null, error: null };
+    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toThrow();
+    expect(h.clientsBuilt).toEqual([]);
+  });
+  it("a failed claim: no stamp read, no client, no Stripe call, and a fixed refusal with no database text", async () => {
+    h.claimError = { code: "42501", message: "permission denied for table secret_detail" };
+    const err = await createOrLoadConnectedAccountForStudio(STUDIO).catch((e: Error) => e);
+    expect((err as Error).message).toBe("Could not start Stripe onboarding. Please try again.");
+    expect((err as Error).message).not.toMatch(/42501|secret_detail/);
+    expect(h.clientsBuilt).toEqual([]);
+    expect(h.createCalls).toEqual([]);
+    expect(h.v2Calls).toEqual([]);
+    expect(h.reads).toEqual([]);
+  });
+  it("an empty claim reply: no client and no Stripe call", async () => {
+    h.claim = null as unknown as Record<string, unknown>;
+    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toThrow("Could not start Stripe onboarding. Please try again.");
+    expect(h.clientsBuilt).toEqual([]);
+    expect(h.createCalls).toEqual([]);
+  });
+  it("a US stamp whose platform is not configured refuses with the platform error, marks the attempt failed, and never falls back to CA", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY_US", "");
+    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toMatchObject({ name: "StripePlatformUnavailableError", reason: "platform_not_configured" });
+    expect(h.clientsBuilt).toEqual([]);
+    expect(h.createCalls).toEqual([]);
+    expect(h.v2Calls).toEqual([]);
+    expect(rpcCall("mark_stripe_account_provisioning_failed")?.args).toMatchObject({ p_error_code: "payment_platform_unavailable" });
+    expect(rpcNames()).not.toContain("complete_stripe_account_provisioning");
   });
 });
 

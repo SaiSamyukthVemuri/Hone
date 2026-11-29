@@ -75,3 +75,22 @@ export async function requireStripeForStudio(studioId: string, purpose: Platform
   const stripe = getStripeFor("US");
   return stripe;
 }
+
+/**
+ * The Stripe client for a country that is ALREADY authoritative: the country a provisioning claim stamped (0214). Used only where the
+ * caller holds that stamp, so the platform and the payload of an account create can never come from two different reads of the studio's
+ * jurisdiction. No database read, no purpose: the stamp is the verified pair (CA/cad or US/usd). A refusal never falls back to the other
+ * platform.
+ */
+export function stripeForStampedCountry(
+  country: StripePlatform,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): { ok: true; stripe: Stripe } | { ok: false; reason: StudioPlatformRefusal } {
+  const route = routeStripePlatform({ country, currency: country === "CA" ? "cad" : "usd" }, env);
+  if (!route.ok) return { ok: false, reason: route.reason };
+  try {
+    return { ok: true, stripe: route.platform === "CA" ? getStripe() : getStripeFor("US") };
+  } catch {
+    return { ok: false, reason: "platform_not_configured" };
+  }
+}
