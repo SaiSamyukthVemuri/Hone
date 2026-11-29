@@ -548,8 +548,9 @@ function NoteForm({
     // EVERY field the person had (body, areas and date), not only the body: the panel promises their version stays available until dismissed.
     setYourVersion({ body, areas: areasText, occurredAt });
     if (t.body !== undefined) resetBody(t.body);
-    if (t.areas) setAreasText(t.areas.join(", "));
-    if (t.occurred_at) setOccurredAt(t.occurred_at);
+    // PRESENCE, not truthiness: the other window may have deliberately cleared a field ("" or no areas), and that clearing is adopted too.
+    if (t.areas !== undefined) setAreasText(t.areas.join(", "));
+    if (t.occurred_at !== undefined) setOccurredAt(t.occurred_at);
   }
   const [yourVersion, setYourVersion] = useState<{ body: string; areas: string; occurredAt: string } | null>(null);
   // The editor's CURRENT text, kept fresh every render, for the moment a failed Discard resumes (its closure is older than the typing).

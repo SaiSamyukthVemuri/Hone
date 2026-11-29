@@ -336,6 +336,45 @@ describe("r4 (Codex P2): Use theirs keeps EVERY local field recoverable", () => 
   });
 });
 
+describe("Codex P2 LaRJ: Use theirs applies a field the other window deliberately CLEARED", () => {
+  it("an adopted draft with an empty date and no areas empties the date and areas here too; the Save then does not record the old local date", async () => {
+    vi.useFakeTimers();
+    const theirs = { body: "THEIR BODY", areas: [] as string[], occurred_at: "" };
+    const save = vi.fn(async () => ({ status: "conflict", revision: 4, fields: theirs, savedAt: "t", generation: G2 }));
+    const stored = { key: { clientId: C, kind: "skin_hair_analysis", target: "new" }, fields: { body: "start" }, revision: 2, savedAt: "t", generation: G1 };
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        createElement(ClinicalNotesSection, {
+          clientId: C, sections: [{ kind: "skin_hair_analysis", label: "Skin and hair", description: "d", placeholder: "p", notes: [], total: 0 } as never],
+          addAction: noop, reviseAction: noop, drafts: [stored] as never,
+          draftActions: { scope: "p:s", save: save as never, discard: (async () => ({ ok: true })) as never },
+        }),
+      ),
+    );
+    const setValue = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => {
+      await act(async () => {
+        const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, v);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    await setValue(host.querySelector("textarea") as HTMLTextAreaElement, "LOCAL BODY");
+    await setValue(host.querySelector('input[placeholder="e.g. chin, upper lip"]') as HTMLInputElement, "chin, upper lip");
+    await setValue(host.querySelector('input[type="date"]') as HTMLInputElement, "2026-03-04");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+    await click(button(host, "Use theirs"));
+    await click([...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Use theirs").pop());
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("THEIR BODY");
+    expect((host.querySelector('input[type="date"]') as HTMLInputElement).value).toBe(""); // cleared over there, cleared here
+    expect((host.querySelector('input[placeholder="e.g. chin, upper lip"]') as HTMLInputElement).value).toBe("");
+    vi.useRealTimers();
+    await act(async () => root.unmount());
+  });
+});
+
 describe("r4 (Codex P2): drafts that could not be loaded", () => {
   const props = (extra: Record<string, unknown>) => ({ clientId: C, sections: [section([note(N1, null)])], addAction: noop, reviseAction: noop, ...extra });
   it("with the notice on and NO draftActions: the fixed notice is shown, no autosave ever starts, and the form still saves (its Save is not blocked)", async () => {

@@ -64,4 +64,43 @@ describe("a successful Discard resets the replacement view of the key", () => {
     expect(two.host.querySelector('[aria-pressed="true"]')).toBeNull(); // no level chip is left selected
     await act(async () => two.root.unmount());
   });
+
+  it("a REFUSED Discard leaves the replacement editor's text exactly as it was, and unlocked", async () => {
+    let answer!: (r: { ok: boolean }) => void;
+    const discard = (() => new Promise<{ ok: boolean }>((r) => (answer = r))) as never;
+    const note = { id: N1, client_id: C, studio_id: "s", practitioner_id: "p", kind: "consultation", body: "b", areas: [], occurred_at: "2026-11-01T00:00:00Z", created_at: "2026-11-01T00:00:00Z", supersedes_note_id: null, author_name: "P", is_superseded: false };
+    const draft = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "KEEP THIS TEXT" }, revision: 2, savedAt: "t", generation: G1 };
+    const props = { clientId: C, sections: [{ kind: "consultation", label: "Consultation", description: "d", placeholder: "p", notes: [note], total: 1 }], addAction: (async () => ({ ok: false, code: "error", error: "x" })) as never, reviseAction: (async () => ({ ok: false, code: "error", error: "x" })) as never, drafts: [draft], draftActions: { scope: "p:s", save, discard } };
+    const one = await render(createElement(ClinicalNotesSection, props as never));
+    await click(button(one.host, "Discard draft"));
+    await act(async () => one.root.unmount());
+    const two = await render(createElement(ClinicalNotesSection, props as never));
+    const ta = () => two.host.querySelector("textarea") as HTMLTextAreaElement;
+    expect(ta().readOnly).toBe(true);
+    await act(async () => { answer({ ok: false }); }); // the server refused
+    expect(ta().value).toBe("KEEP THIS TEXT");
+    expect(ta().readOnly).toBe(false);
+    await act(async () => two.root.unmount());
+  });
+
+  it("a Discard of the OLDER note's key (panel) leaves an open Add editor, and what is typed in it, untouched", async () => {
+    const N2 = "88888888-8888-4888-8888-888888888888";
+    const mk = (id: string, occurred: string) => ({ id, client_id: C, studio_id: "s", practitioner_id: "p", kind: "consultation", body: `body ${id}`, areas: [], occurred_at: occurred, created_at: occurred, supersedes_note_id: null, author_name: "P", is_superseded: false });
+    const discard = vi.fn(async () => ({ ok: true })) as never;
+    const older = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "OLDER NOTE DRAFT" }, revision: 2, savedAt: "t", generation: G1 };
+    const props = { clientId: C, sections: [{ kind: "consultation", label: "Consultation", description: "d", placeholder: "p", notes: [mk(N1, "2026-10-01T00:00:00Z"), mk(N2, "2026-11-01T00:00:00Z")], total: 2 }], addAction: (async () => ({ ok: false, code: "error", error: "x" })) as never, reviseAction: (async () => ({ ok: false, code: "error", error: "x" })) as never, drafts: [older], draftActions: { scope: "p:s", save, discard } };
+    const { host, root } = await render(createElement(ClinicalNotesSection, props as never));
+    await click(button(host, "Cancel")); // the reopened older-note editor is cancelled; its draft shows in the panel
+    await click(button(host, "Add note"));
+    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "MY ADD TEXT"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    const panelDiscard = [...host.querySelectorAll('[data-testid="note-draft-orphan"] button')].find((x) => x.textContent?.trim() === "Discard draft");
+    await click(panelDiscard);
+    await click(button(host, "Discard"));
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull(); // the older note's draft is gone
+    const still = host.querySelector("textarea") as HTMLTextAreaElement;
+    expect(still.value).toBe("MY ADD TEXT"); // the Add editor was not reset by the other key's Discard
+    await act(async () => root.unmount());
+  });
 });
