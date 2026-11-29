@@ -129,6 +129,9 @@ test("Find time: the 7-day window is stated and checked beside the field, weeks 
 
   // 6. Boundaries, in studio time. The studio is open on ONE weekday only, so the opening's date is known exactly.
   //    (From/Through and the headings are studio dates: the page's own `today`, never the browser's or the server's.)
+  // The preset counts from the search's own base date (today, in studio time: the From field's min), not from the custom From left by the 6-week step above.
+  // Read it here: From is only on the page in Custom mode.
+  const today = (await from.getAttribute("min"))!;
   const weekday = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
   const lastDay = addDays(start, 6);
   await sql("update public.studio_availability_default set is_open = (day_of_week = $2) where studio_id = $1", [studio.studioId, weekday(lastDay)]);
@@ -145,8 +148,6 @@ test("Find time: the 7-day window is stated and checked beside the field, weeks 
   await expect(heading(lastDay), "the day after the window is not shown").toHaveCount(0);
   // 6b. Next available, once: from the preset week (7 days out) it returns exactly the first open day in that window and no "Continue".
   await interval.selectOption("1");
-  // The preset counts from the search's own base date (today, in studio time: the From field's min), not from the custom From left by the 6-week step above.
-  const today = (await from.getAttribute("min"))!;
   const firstWindow = addDays(today, 7);
   const expected = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(firstWindow, i)).find((d) => weekday(d) === weekday(lastDay))!;
   await find.getByRole("button", { name: "Next available" }).click();
