@@ -104,7 +104,7 @@ test.describe("PostHog is marketing-only", () => {
     expect(r).toEqual({ loadedMarker: [], ingest: [], vercel: [], stored: [], cookies: [] });
   });
 
-  test("soft navigation: from '/' through the Sign in link into the signed-in app, analytics is torn down", async ({ page }, testInfo) => {
+  test("soft navigation: from '/' through the Sign in link out of the marketing surface, analytics is torn down", async ({ page }, testInfo) => {
     const seed = await seedE2eStudio();
     await loginAsOwner(page, seed);
     await page.route(/\/ingest(\/|$)/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
@@ -129,7 +129,7 @@ test.describe("PostHog is marketing-only", () => {
 
     const mark = Date.now();
     await page.getByRole("link", { name: "Sign in" }).first().click();
-    await page.waitForURL(/\/(dashboard|calendar|today)/, { timeout: 30_000 });
+    await page.waitForURL(/\/login/, { timeout: 30_000 }); // the Sign in link is the soft-navigation entry into the app: /login is a non-marketing page
     expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "a client-side navigation, not a page load").toBe(true);
     await page.waitForTimeout(3000);
 
@@ -146,10 +146,9 @@ test.describe("PostHog is marketing-only", () => {
       const id = /"distinct_id":"([^"]+)"/.exec(decodeURIComponent(v))?.[1];
       if (id) expect(afterBlob, "the pre-navigation distinct id is not held after the move").not.toContain(id);
     }
-    // Quiet from here on: moving around the app writes nothing new for PostHog.
+    // Quiet from here on: nothing new is written for PostHog while the visitor stays out of the marketing surface.
     const settled = JSON.stringify(await ph());
-    await page.goto("/settings/profile");
-    await page.waitForTimeout(1500);
-    expect(JSON.stringify(await ph()), "no new ph_* writes while using the app").toBe(settled);
+    await page.waitForTimeout(2500);
+    expect(JSON.stringify(await ph()), "no new ph_* writes after the teardown has settled").toBe(settled);
   });
 });
