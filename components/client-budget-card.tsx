@@ -171,7 +171,11 @@ export function ClientBudgetCard({
   return (
     <form
       action={formAction}
-      onSubmit={() => {
+      onSubmit={(e) => {
+        if (draftsUnavailable) {
+          e.preventDefault(); // drafts could not be read: a Save would end a draft nobody could see
+          return;
+        }
         draft.beginOp();
         setBusy(true);
       }}
@@ -320,19 +324,19 @@ export function ClientBudgetCard({
             Saved.
           </p>
         )}
-        <SaveButton busy={locked} />
+        <SaveButton busy={locked} blocked={draftsUnavailable} />
       </footer>
     </form>
   );
 }
 
-function SaveButton({ busy }: { busy: boolean }) {
+function SaveButton({ busy, blocked }: { busy: boolean; blocked: boolean }) {
   const { pending: submitting } = useFormStatus();
   const pending = submitting || busy;
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending || blocked} // blocked: drafts could not be read
       className="min-h-11 rounded-md bg-neutral-900 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
     >
       {pending ? "Saving…" : "Save budget"}
