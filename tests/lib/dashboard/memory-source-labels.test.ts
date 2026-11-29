@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { memorySourceLabels, studioDayLabel, type MemorySources } from "@/lib/dashboard/memory-source-labels";
+import { memorySourceLabels, studioDayKey, studioDayLabel, type MemorySources } from "@/lib/dashboard/memory-source-labels";
 import { compactSummary } from "@/lib/dashboard/today-treatment-summary";
 import { toDashboardPrepSummary, toDisclosureSummary } from "@/lib/dashboard/dashboard-prep-summary";
 import { buildTodayWorkflow, type TodayWorkflowInput } from "@/lib/dashboard/today-workflow";
@@ -151,5 +151,29 @@ describe("HON-10: a skipped latest visit on the same studio day is not excused",
     expect(memorySourceLabels({ latestAt: "2026-11-05T03:00:00Z", notes: { at: "2026-11-04T23:00:00Z", isLatest: false }, setup: null }, NOW, TZ).notes).toBe("Notes from 4 Nov");
     // 2026-11-05T03:00Z is 4 Nov in New York and 2026-11-05T15:00Z is 5 Nov: one UTC day, two studio days.
     expect(memorySourceLabels({ latestAt: "2026-11-05T15:00:00Z", notes: { at: "2026-11-05T03:00:00Z", isLatest: false }, setup: null }, NOW, TZ).notes).toBe("Notes from 4 Nov (the latest visit on 5 Nov has no notes)");
+  });
+});
+
+// HON-10 follow-up. "Same studio day" is decided on a DATE KEY (en-CA yyyy-mm-dd through the studio's Intl time zone), never on the label text, so a future
+// shorter or reworded label format cannot silently break it.
+describe("HON-10: the same-day check compares a studio date key", () => {
+  it("studioDayKey is yyyy-mm-dd in the STUDIO's calendar, null for an unusable date, and falls back to UTC for an unusable zone like the label does", () => {
+    expect(studioDayKey("2026-10-04T02:30:00Z", "America/New_York")).toBe("2026-10-03");
+    expect(studioDayKey("2026-10-04T02:30:00Z", "UTC")).toBe("2026-10-04");
+    expect(studioDayKey("2026-10-04T02:30:00Z", "Pacific/Auckland")).toBe("2026-10-04");
+    expect(studioDayKey("not-a-date", "UTC")).toBeNull();
+    expect(studioDayKey("2026-10-04T02:30:00Z", "Not/AZone")).toBe("2026-10-04");
+    expect(studioDayLabel("2026-10-04T02:30:00Z", NOW, "Not/AZone")).toBe("4 Oct");
+  });
+  const labelFor = (latestAt: string, at: string) => memorySourceLabels({ latestAt, notes: { at, isLatest: false }, setup: null }, NOW, TZ).notes;
+  it("FALL-BACK day (New York, 1 Nov 2026, 25 hours): 00:30 and 23:59 are one studio day although they are 24h29m apart; 00:00 the next morning is another", () => {
+    // 2026-11-01T04:30Z = 00:30 EDT; 2026-11-02T04:59Z = 23:59 EST (clocks went back at 06:00Z); 2026-11-02T05:00Z = 00:00 EST on 2 Nov.
+    expect(labelFor("2026-11-02T04:59:00Z", "2026-11-01T04:30:00Z")).toBe("Notes from 1 Nov");
+    expect(labelFor("2026-11-02T05:00:00Z", "2026-11-01T04:30:00Z")).toBe("Notes from 1 Nov (the latest visit on 2 Nov has no notes)");
+  });
+  it("SPRING-FORWARD day (New York, 8 Mar 2026, 23 hours): 00:00 and 23:59 are one studio day; 00:00 the next morning is another", () => {
+    // 2026-03-08T05:00Z = 00:00 EST; 2026-03-09T03:59Z = 23:59 EDT (clocks went forward at 07:00Z); 2026-03-09T04:00Z = 00:00 EDT on 9 Mar.
+    expect(labelFor("2026-03-09T03:59:00Z", "2026-03-08T05:00:00Z")).toBe("Notes from 8 Mar");
+    expect(labelFor("2026-03-09T04:00:00Z", "2026-03-08T05:00:00Z")).toBe("Notes from 8 Mar (the latest visit on 9 Mar has no notes)");
   });
 });
