@@ -23,7 +23,7 @@ describe("Team settings: the Front desk control reports its own progress", () =>
 
   it("Deactivate / Reactivate is a PendingButton inside the action's form, and no raw submit button survives", () => {
     expect(FRONT_DESK).toContain("<ReceptionistActiveForm action={setReceptionistActiveAction}");
-    expect(CONTROL).toMatch(/<form[\s\S]*<PendingButton variant="secondary" size="sm">[\s\S]*<\/PendingButton>[\s\S]*<\/form>/);
+    expect(CONTROL).toMatch(/<form[\s\S]*<PendingButton variant="secondary" size="sm" pending=\{pending\}>[\s\S]*<\/PendingButton>[\s\S]*<\/form>/);
     expect(FRONT_DESK).not.toMatch(/<button\b/);
     expect(CONTROL).not.toMatch(/<button\b/);
     expect(CONTROL).not.toContain('type="submit"');
