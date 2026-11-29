@@ -2,7 +2,7 @@
 
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
-import { redactVercelEvent } from "@/lib/analytics/vercel-url-redaction";
+import { marketingOnlyVercelEvent } from "@/lib/analytics/marketing-teardown";
 
 // PR #142. Shared client wrapper that mounts both Vercel Analytics
 // and Vercel Speed Insights together. Used by route-tree layouts
@@ -32,12 +32,11 @@ import { redactVercelEvent } from "@/lib/analytics/vercel-url-redaction";
 export function SafeAnalytics() {
   return (
     <>
-      {/* HIPAA-READY-01 G-07: these trees include the authenticated app,
-          /admin and /book, whose URLs carry record ids and the studio a
-          patient is booking with. Every event's URL passes the redaction
-          boundary first (lib/analytics/vercel-url-redaction.ts). */}
-      <Analytics beforeSend={redactVercelEvent} />
-      <SpeedInsights beforeSend={redactVercelEvent} />
+      {/* Mounted only on the public marketing pages (HON-124 item 6). Every event passes marketingOnlyVercelEvent: dropped unless the page
+          is a marketing page at send time (a script that outlives a client-side navigation sends nothing from the app), then URL-redacted
+          (HIPAA-READY-01 G-07, lib/analytics/vercel-url-redaction.ts) as a second line of defence. */}
+      <Analytics beforeSend={marketingOnlyVercelEvent} />
+      <SpeedInsights beforeSend={marketingOnlyVercelEvent} />
     </>
   );
 }

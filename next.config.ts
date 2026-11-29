@@ -19,7 +19,7 @@ import { localE2eBuildSentryOverrides } from "./lib/observability/e2e-build-sent
 // declared AFTER the global block in the returned array.
 //
 // Any new token-bearing public route MUST be added to this list
-// AND must not opt into SafeAnalytics (PR #142).
+// AND must stay off SafeAnalytics, which mounts on the public marketing pages only (PR #142, HON-124 item 6).
 // F-PRIV-001. This list used to be declared inline here. It now comes from the
 // single canonical registry, because a SECOND consumer needs exactly the same
 // families: the Sentry scrubber, which canonicalizes these credentials out of

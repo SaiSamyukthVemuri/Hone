@@ -159,8 +159,10 @@ describe("SafeAnalytics wiring", () => {
       path.resolve(__dirname, "../../../app/_components/SafeAnalytics.tsx"),
       "utf8",
     );
-    expect(src).toMatch(/<Analytics\s+beforeSend=\{redactVercelEvent\}\s*\/>/);
-    expect(src).toMatch(/<SpeedInsights\s+beforeSend=\{redactVercelEvent\}\s*\/>/);
+    // The wrapper drops anything off the marketing surface, then runs redactVercelEvent (lib/analytics/marketing-teardown.ts).
+    expect(src).toMatch(/<Analytics\s+beforeSend=\{marketingOnlyVercelEvent\}\s*\/>/);
+    expect(src).toMatch(/<SpeedInsights\s+beforeSend=\{marketingOnlyVercelEvent\}\s*\/>/);
+    expect(readFileSync(path.resolve(__dirname, "../../../lib/analytics/marketing-teardown.ts"), "utf8")).toMatch(/return redactVercelEvent\(event\)/);
     expect(src).not.toMatch(/<Analytics\s*\/>/);
     expect(src).not.toMatch(/<SpeedInsights\s*\/>/);
   });

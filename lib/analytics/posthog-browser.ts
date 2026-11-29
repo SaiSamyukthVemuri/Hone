@@ -10,8 +10,12 @@
 // posthog-js code is loaded lazily so non-marketing routes do not even fetch it.
 // `before_send` (guardBrowserEvent) stays as the backstop for what leaves.
 //
-// A visitor who lands on a marketing page and then navigates in-app keeps the id
-// that page created; nothing new is created off the marketing surface.
+// Soft navigation: a visitor can land on a marketing page and then move into the
+// app WITHOUT a page load. MarketingAnalytics unmounts on that move and calls
+// stopMarketingPostHog(): capture is opted out and the id is dropped (reset), so
+// the SDK stays loaded but silent and holds no identifier. Coming back to a
+// marketing page opts capture back in. Off the marketing surface nothing creates
+// an identifier (the init above never runs there).
 //
 // Clinical-data browser-event boundary (P1-ANALYTICS-01/-02). Full rationale +
 // pure, tested logic in lib/analytics/client-boundary.ts. Fail closed by
@@ -31,12 +35,19 @@ import {
 } from "@/lib/analytics/client-boundary";
 
 let started: Promise<void> | null = null;
+/** The initialised SDK, once it exists; null before init and when there is no token (local and CI lanes). */
+let client: { opt_out_capturing(): void; opt_in_capturing(): void; has_opted_out_capturing(): boolean; reset(): void } | null = null;
 
 /** Start PostHog once, and only when the current page is an exact marketing route. */
 export function initMarketingPostHog(): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve();
   if (!isMarketingPath(window.location.pathname)) return Promise.resolve();
-  if (started) return started;
+  if (started) {
+    // A return to the marketing surface after a teardown: capture on again.
+    return started.then(() => {
+      if (client && client.has_opted_out_capturing()) client.opt_in_capturing();
+    });
+  }
   started = import("posthog-js").then(({ default: posthog }) => {
     // Re-check after the async load: the visitor may have navigated off the marketing surface.
     if (!isMarketingPath(window.location.pathname)) {
@@ -47,6 +58,7 @@ export function initMarketingPostHog(): Promise<void> {
     // e2e/marketing-analytics-boundary.spec.ts uses as its positive control.
     const token = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
     if (!token) return;
+    client = posthog;
     posthog.init(token, {
       api_host: "/ingest",
       ui_host: "https://us.posthog.com",
@@ -82,4 +94,15 @@ export function initMarketingPostHog(): Promise<void> {
     });
   });
   return started;
+}
+
+/**
+ * The visitor has left the marketing surface by a client-side navigation: stop capturing and drop the identifier.
+ * Safe to call when PostHog never started (no token, or the SDK is still loading: it is awaited first).
+ */
+export async function stopMarketingPostHog(): Promise<void> {
+  if (started) await started.catch(() => undefined);
+  if (!client) return;
+  client.opt_out_capturing();
+  client.reset();
 }

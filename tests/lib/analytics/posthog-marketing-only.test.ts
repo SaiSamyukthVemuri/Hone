@@ -61,7 +61,9 @@ describe("PostHog starts only from the marketing surface", () => {
   });
 
   it("only MarketingAnalytics starts it, and only MarketingSurface mounts that", () => {
-    expect(importsOf(/posthog-browser["']/)).toEqual(["app/_components/marketing/MarketingAnalytics.tsx"]);
+    // MarketingAnalytics starts it; the soft-navigation teardown (lib/analytics/marketing-teardown.ts) stops it, and is itself called only by MarketingAnalytics and SafeAnalytics.
+    expect(importsOf(/posthog-browser["']/)).toEqual(["app/_components/marketing/MarketingAnalytics.tsx", "lib/analytics/marketing-teardown.ts"]);
+    expect(importsOf(/marketing-teardown["']/)).toEqual(["app/_components/SafeAnalytics.tsx", "app/_components/marketing/MarketingAnalytics.tsx"]);
     expect(importsOf(/\bMarketingAnalytics\b/).filter((p) => p !== "app/_components/marketing/MarketingAnalytics.tsx")).toEqual([
       "app/_components/marketing/primitives.tsx",
     ]);

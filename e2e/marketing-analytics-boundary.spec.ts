@@ -2,6 +2,9 @@ import { test, expect, type Page } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { seedE2eStudio, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { seedOperatorAuthUser } from "./helpers/seed";
+import { listMessageIds, waitForMagicLink } from "./helpers/mail";
+import { E2E_APP_ORIGIN } from "./helpers/local-env";
 
 // HON-124 item 6. PostHog starts only from the marketing surface. The signed-in app, /book, a token route and the portal must
 // not even LOAD the posthog-js code, must not request /ingest, and must hold no `ph_*` cookie or storage after load.
@@ -11,16 +14,27 @@ import { loginAsOwner } from "./helpers/flows";
 // marker below; on the old code it was in every route's JS, now only marketing pages fetch it (positive control: "/"). When a
 // token IS present (a production-like local build), the storage assertions are real as well.
 // Run against the old instrumentation-client.ts init, the non-marketing cases here fail on the marker.
+//
+// Vercel's two scripts (Web Analytics and Speed Insights) are checked the same way, by the requests the page makes for them (they 404 outside Vercel,
+// the request is what matters): none on the app, /admin, /book, the portal or a token route, and the positive control is the marketing home page.
+// The SOFT-NAVIGATION test starts on "/" and moves into the signed-in app with no page load: afterwards the scripts are gone from the document, nothing
+// is requested from /ingest or /_vercel/*, and no ph_* entry holds the id the marketing page created. Without a token the SDK never starts in this lane,
+// so the id half is only real on a build that has one; the script and request halves are real everywhere. Run with the teardown removed, it fails.
 
 const MARKER = "primary_window_exists";
+/** Vercel Web Analytics and Speed Insights requests (script and beacons). */
+const VERCEL_SCRIPT = /^\/_vercel\/(insights|speed-insights)(\/|$)/;
 
 async function observe(page: Page, url: string) {
   const loadedMarker: string[] = [];
   const ingest: string[] = [];
+  const vercel: string[] = [];
   // A production-like local run may carry a synthetic token: never let a PostHog request leave the machine.
   await page.route(/\/ingest(\/|$)/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
   page.on("request", (r) => {
-    if (/\/ingest(\/|$)/.test(new URL(r.url()).pathname)) ingest.push(r.method());
+    const path = new URL(r.url()).pathname;
+    if (/\/ingest(\/|$)/.test(path)) ingest.push(r.method());
+    if (VERCEL_SCRIPT.test(path)) vercel.push(path);
   });
   page.on("response", async (res) => {
     if (res.request().resourceType() !== "script" || !res.ok()) return;
@@ -34,24 +48,27 @@ async function observe(page: Page, url: string) {
   await page.waitForTimeout(3000);
   const stored = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((k) => /^ph_|posthog/i.test(k)));
   const cookies = (await page.context().cookies()).map((c) => c.name).filter((n) => /^ph_|posthog/i.test(n));
-  return { loadedMarker, ingest, stored, cookies };
+  return { loadedMarker, ingest, vercel, stored, cookies };
 }
 
 test.describe("PostHog is marketing-only", () => {
   test("positive control: a marketing page fetches the PostHog code", async ({ page }) => {
     const r = await observe(page, "/");
     expect(r.loadedMarker.length, "the marker probe must find the posthog-js bundle on a marketing page").toBeGreaterThan(0);
+    // Positive control for the Vercel probes below: a marketing page does request both scripts.
+    expect(r.vercel.some((p) => p.startsWith("/_vercel/insights")), "Web Analytics script requested on a marketing page").toBe(true);
+    expect(r.vercel.some((p) => p.startsWith("/_vercel/speed-insights")), "Speed Insights script requested on a marketing page").toBe(true);
   });
 
   test("/book/<slug> loads no PostHog code and stores nothing", async ({ page }) => {
     const seed = await seedE2eStudio();
     const r = await observe(page, `/book/${seed.slug}`);
-    expect(r).toEqual({ loadedMarker: [], ingest: [], stored: [], cookies: [] });
+    expect(r).toEqual({ loadedMarker: [], ingest: [], vercel: [], stored: [], cookies: [] });
   });
 
   test("a token route loads no PostHog code and stores nothing", async ({ page }) => {
     const r = await observe(page, "/cancel/syntheticfaketoken0123456789abcdef");
-    expect(r).toEqual({ loadedMarker: [], ingest: [], stored: [], cookies: [] });
+    expect(r).toEqual({ loadedMarker: [], ingest: [], vercel: [], stored: [], cookies: [] });
   });
 
   test("the signed-in app loads no PostHog code and stores no ph_* entry", async ({ page }) => {
@@ -60,7 +77,7 @@ test.describe("PostHog is marketing-only", () => {
     await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,'Synthetic Analytics Client','an-${seed.studioId.slice(0, 8)}@harness.local')`, [clientId, seed.studioId]);
     await loginAsOwner(page, seed);
     const r = await observe(page, `/clients/${clientId}`);
-    expect(r).toEqual({ loadedMarker: [], ingest: [], stored: [], cookies: [] });
+    expect(r).toEqual({ loadedMarker: [], ingest: [], vercel: [], stored: [], cookies: [] });
   });
 
   test("the portal loads no PostHog code and stores no ph_* entry", async ({ page }) => {
@@ -71,6 +88,68 @@ test.describe("PostHog is marketing-only", () => {
     await sql(`insert into public.client_portal_sessions (studio_id, client_id, session_token_hash, expires_at) values ($1,$2,$3, now() + interval '7 days')`, [seed.studioId, clientId, createHash("sha256").update(raw, "utf8").digest("hex")]);
     await page.context().addCookies([{ name: "hone_portal_session", value: raw, domain: "localhost", path: "/", httpOnly: true, secure: false, sameSite: "Lax" }]);
     const r = await observe(page, "/portal");
-    expect(r).toEqual({ loadedMarker: [], ingest: [], stored: [], cookies: [] });
+    expect(r).toEqual({ loadedMarker: [], ingest: [], vercel: [], stored: [], cookies: [] });
+  });
+
+  test("/admin loads no PostHog code, no Vercel script, and stores no ph_* entry", async ({ page }) => {
+    const { email } = await seedOperatorAuthUser();
+    await page.goto("/login");
+    await page.getByLabel("I am using my invited email address").check();
+    await page.locator("#login-email").fill(email);
+    const seen = await listMessageIds(email);
+    await page.getByRole("button", { name: /send magic link/i }).click();
+    await page.goto(await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen }));
+    const r = await observe(page, "/admin");
+    await expect(page.getByTestId("admin-nav"), "the operator really is on /admin").toBeVisible();
+    expect(r).toEqual({ loadedMarker: [], ingest: [], vercel: [], stored: [], cookies: [] });
+  });
+
+  test("soft navigation: from '/' through the Sign in link into the signed-in app, analytics is torn down", async ({ page }, testInfo) => {
+    const seed = await seedE2eStudio();
+    await loginAsOwner(page, seed);
+    await page.route(/\/ingest(\/|$)/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+    const requests: { at: number; path: string }[] = [];
+    page.on("request", (r) => {
+      const path = new URL(r.url()).pathname;
+      if (/\/ingest(\/|$)/.test(path) || VERCEL_SCRIPT.test(path)) requests.push({ at: Date.now(), path });
+    });
+    const ph = () => page.evaluate(() => ({
+      local: Object.entries(localStorage).filter(([k]) => /^ph_|posthog/i.test(k)),
+      session: Object.entries(sessionStorage).filter(([k]) => /^ph_|posthog/i.test(k)),
+      cookie: document.cookie.split("; ").filter((c) => /^ph_|posthog/i.test(c)),
+    }));
+    const vercelScripts = () => page.evaluate(() => document.head.querySelectorAll('script[src*="/_vercel/"]').length);
+
+    await page.goto("/", { waitUntil: "load" });
+    // On the marketing page the scripts are injected: the positive control for everything below.
+    await expect.poll(vercelScripts, { timeout: 15_000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(1500);
+    const before = await ph();
+    await page.evaluate(() => { (window as unknown as { __noReload: boolean }).__noReload = true; });
+
+    const mark = Date.now();
+    await page.getByRole("link", { name: "Sign in" }).first().click();
+    await page.waitForURL(/\/(dashboard|calendar|today)/, { timeout: 30_000 });
+    expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "a client-side navigation, not a page load").toBe(true);
+    await page.waitForTimeout(3000);
+
+    expect(await vercelScripts(), "the Vercel scripts are removed once the visitor is in the app").toBe(0);
+    const late = requests.filter((r) => r.at > mark + 500);
+    expect(late, "no /ingest or /_vercel request after the move into the app").toEqual([]);
+    // The identifier the marketing page created is gone (vacuous when this build has no token: then `before` is empty).
+    const after = await ph();
+    // Key names only (never values): shows whether this build had a token, i.e. whether the id check above was real.
+    await testInfo.attach("ph-keys", { contentType: "application/json", body: JSON.stringify({ before: { local: before.local.map(([k]) => k), session: before.session.map(([k]) => k), cookie: before.cookie.map((c) => c.split("=")[0]) }, after: { local: after.local.map(([k]) => k), session: after.session.map(([k]) => k), cookie: after.cookie.map((c) => c.split("=")[0]) } }) });
+    const idValues = [...before.local, ...before.session].map(([, v]) => v).concat(before.cookie.map((c) => c.split("=").slice(1).join("=")));
+    const afterBlob = JSON.stringify(after);
+    for (const v of idValues) {
+      const id = /"distinct_id":"([^"]+)"/.exec(decodeURIComponent(v))?.[1];
+      if (id) expect(afterBlob, "the pre-navigation distinct id is not held after the move").not.toContain(id);
+    }
+    // Quiet from here on: moving around the app writes nothing new for PostHog.
+    const settled = JSON.stringify(await ph());
+    await page.goto("/settings/profile");
+    await page.waitForTimeout(1500);
+    expect(JSON.stringify(await ph()), "no new ph_* writes while using the app").toBe(settled);
   });
 });
