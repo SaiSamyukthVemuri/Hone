@@ -337,8 +337,10 @@ describe("r4 (Codex P2): Use theirs keeps EVERY local field recoverable", () => 
 });
 
 describe("Codex P2 LaRJ: Use theirs applies a field the other window deliberately CLEARED", () => {
-  it("an adopted draft with an empty date and no areas empties the date and areas here too; the Save then does not record the old local date", async () => {
+  it("an adopted draft with an empty date and no areas empties the date and areas here too; the final Save then SUBMITS the blank date (never the old local one)", async () => {
     vi.useFakeTimers();
+    const sent: FormData[] = [];
+    const addAction = vi.fn(async (fd: FormData) => { sent.push(fd); return { ok: false as const, code: "error" as const, error: "stop" }; });
     const theirs = { body: "THEIR BODY", areas: [] as string[], occurred_at: "" };
     const save = vi.fn(async () => ({ status: "conflict", revision: 4, fields: theirs, savedAt: "t", generation: G2 }));
     const stored = { key: { clientId: C, kind: "skin_hair_analysis", target: "new" }, fields: { body: "start" }, revision: 2, savedAt: "t", generation: G1 };
@@ -349,7 +351,7 @@ describe("Codex P2 LaRJ: Use theirs applies a field the other window deliberatel
       root.render(
         createElement(ClinicalNotesSection, {
           clientId: C, sections: [{ kind: "skin_hair_analysis", label: "Skin and hair", description: "d", placeholder: "p", notes: [], total: 0 } as never],
-          addAction: noop, reviseAction: noop, drafts: [stored] as never,
+          addAction: addAction as never, reviseAction: noop, drafts: [stored] as never,
           draftActions: { scope: "p:s", save: save as never, discard: (async () => ({ ok: true })) as never },
         }),
       ),
@@ -370,6 +372,13 @@ describe("Codex P2 LaRJ: Use theirs applies a field the other window deliberatel
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("THEIR BODY");
     expect((host.querySelector('input[type="date"]') as HTMLInputElement).value).toBe(""); // cleared over there, cleared here
     expect((host.querySelector('input[placeholder="e.g. chin, upper lip"]') as HTMLInputElement).value).toBe("");
+    // The final Save carries what is on screen: a blank date (the server's add_client_clinical_note then records today via coalesce(p_occurred_at, now())),
+    // and no areas; it never carries the old local date "2026-03-04" the person had typed before adopting the other window's version.
+    await act(async () => { host.querySelector("form")!.requestSubmit(); });
+    expect(addAction).toHaveBeenCalledTimes(1);
+    expect(sent[0].get("occurred_at")).toBe("");
+    expect(sent[0].get("areas")).toBe("[]");
+    expect(sent[0].get("body")).toBe("THEIR BODY");
     vi.useRealTimers();
     await act(async () => root.unmount());
   });
