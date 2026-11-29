@@ -87,8 +87,9 @@ async function nextStudioSortOrder(studioId: string): Promise<{ ok: true; value:
 
 const OWNER_ONLY_MESSAGE = "Only the studio owner can change services.";
 
+// The gate every exported action calls first, before any Supabase client (pinned by tests/migrations/0339-owner-only-services-and-consent-template-writes.test.ts).
 // Returns the refusal instead of throwing it: production redacts a thrown message to a generic Next.js string.
-async function ownerOrFailure(): Promise<{ ok: true; studioId: string } | { ok: false; error: string }> {
+async function assertOwner(): Promise<{ ok: true; studioId: string } | { ok: false; error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return { ok: false, error: OWNER_ONLY_MESSAGE };
   return { ok: true, studioId: studio.id };
@@ -99,7 +100,7 @@ const DURATION_INVALID = "Enter a duration between 5 and 480 minutes, then save 
 const COLOR_INVALID = "Choose a calendar colour from the list, then save again.";
 
 export async function createServiceAction(formData: FormData): Promise<ActionResult> {
-  const owner = await ownerOrFailure();
+  const owner = await assertOwner();
   if (!owner.ok) return owner;
   const { studioId } = owner;
   const name = nullable(formData.get("name"));
@@ -139,7 +140,7 @@ export async function createServiceAction(formData: FormData): Promise<ActionRes
 }
 
 export async function updateServiceAction(formData: FormData): Promise<ActionResult> {
-  const owner = await ownerOrFailure();
+  const owner = await assertOwner();
   if (!owner.ok) return owner;
   const { studioId } = owner;
   const id = trimmed(formData.get("id"));
@@ -226,7 +227,7 @@ export async function moveServiceAction(input: {
   // message rather than an error boundary that discards the page state.
   let studioId: string;
   try {
-    const owner = await ownerOrFailure();
+    const owner = await assertOwner();
     if (!owner.ok) return { ok: false, error: owner.error };
     studioId = owner.studioId;
   } catch {
@@ -270,7 +271,7 @@ export async function moveServiceAction(input: {
 export async function toggleServiceActiveAction(
   formData: FormData,
 ): Promise<ActionResult> {
-  const owner = await ownerOrFailure();
+  const owner = await assertOwner();
   if (!owner.ok) return owner;
   const { studioId } = owner;
   const id = trimmed(formData.get("id"));
