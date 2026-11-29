@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 295,
-    "last": "0398_studio_portal_presentations.sql",
-    "sha256": "53b6b329c842685d7975b14b054b442da7205262490e9bf85e4e3246b98b2fc8"
+    "count": 296,
+    "last": "0400_visit_payment_followup.sql",
+    "sha256": "65a706ff7efb88ec125e7073b6dec75ae3d7f9d7cf82554213818a0d7e776d5a"
   },
   "public": {
     "tables": [
