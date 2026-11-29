@@ -91,7 +91,36 @@ export const FOCUS_RING =
  * CSS-only marker classes defined in app/globals.css, which is also where
  * `prefers-reduced-motion` collapses them to 1ms. No animation library.
  */
+/**
+ * The feedback an app navigation row gives (the primary nav, the phone menu's rows, the Business menu and its rows). One definition, so the three steps
+ * cannot drift apart per surface: HOVER (a mouse), PRESSED (a finger or a held key, where :hover never fires on touch) and the keyboard FOCUS ring. Each
+ * step is a distinct fill, so the press is visible on both input methods. A row marking the current page keeps its own fill and takes NAV_ROW_FOCUS alone, so it is still reachable by keyboard with a visible ring.
+ */
+export const NAV_ROW_FOCUS = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset";
+export const NAV_ROW_FEEDBACK = cx(
+  "hover:bg-neutral-100 active:bg-neutral-200 dark:hover:bg-neutral-900 dark:active:bg-neutral-800",
+  NAV_ROW_FOCUS,
+);
+
+/** NAV_ROW_FEEDBACK for a row that sits on a DARK bar (the admin header): the same hover, pressed and focus steps, as lighter fills on the dark ground. The shared focus ring (--color-focus-ring) is neutral-900, the colour of that bar, so it would be invisible there; this row draws a white inset ring instead. */
+export const NAV_ROW_FEEDBACK_ON_DARK = cx(
+  "hover:bg-neutral-800 hover:text-white active:bg-neutral-700 active:text-white",
+  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset",
+);
+
+/** The same three steps for a small text link (a footer link): a hover underline as well as the colour, so the cue is not colour alone. */
+export const TEXT_LINK_FEEDBACK = cx(
+  "rounded-sm hover:text-neutral-900 hover:underline active:text-neutral-950 dark:hover:text-neutral-100 dark:active:text-white",
+  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
+);
+
 export const PRESS_TRANSITION = "hone-transition-press";
+
+/**
+ * A whole logbook row that is a disclosure (<summary>): a mouse hover tints it, a press darkens it, and a keyboard focus draws an inset ring. The ring is INSET because
+ * these rows sit in an `overflow-hidden` rounded card, which would clip an outer ring.
+ */
+export const DISCLOSURE_ROW_FEEDBACK = cx("hover:bg-surface-sunken active:bg-line", NAV_ROW_FOCUS, PRESS_TRANSITION);
 export const UI_TRANSITION = "hone-transition-ui";
 
 /** Disabled/pending look, spelled once. 168 of 191 existing sites use opacity-50. */
