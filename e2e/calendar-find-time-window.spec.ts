@@ -145,7 +145,9 @@ test("Find time: the 7-day window is stated and checked beside the field, weeks 
   await expect(heading(lastDay), "the day after the window is not shown").toHaveCount(0);
   // 6b. Next available, once: from the preset week (7 days out) it returns exactly the first open day in that window and no "Continue".
   await interval.selectOption("1");
-  const firstWindow = addDays(start, 7);
+  // The preset counts from the search's own base date (today, in studio time: the From field's min), not from the custom From left by the 6-week step above.
+  const today = (await from.getAttribute("min"))!;
+  const firstWindow = addDays(today, 7);
   const expected = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(firstWindow, i)).find((d) => weekday(d) === weekday(lastDay))!;
   await find.getByRole("button", { name: "Next available" }).click();
   const results = find.getByRole("region", { name: "Available times" });
