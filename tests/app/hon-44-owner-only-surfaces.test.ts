@@ -12,10 +12,17 @@ const read = (p: string) => readFileSync(path.resolve(__dirname, "../..", p), "u
 
 describe("dashboard roster", () => {
   const src = read("app/(app)/dashboard/page.tsx");
+  // The read may be wrapped in the HON-109 timing span, but only INSIDE the owner branch: the owner-only ternary stays outermost and still picks the read.
   it("never loads payment state for a non-owner", () => {
     expect(src).toMatch(
-      /const paymentStatesPromise = settleLater\(\s*isOwner\s*\?\s*getAppointmentPaymentStates\([^)]*\)\s*:\s*Promise\.resolve\(new Map<string, AppointmentPaymentState>\(\)\)/,
+      /const paymentStatesPromise = settleLater\(\s*isOwner\s*\?\s*(?:timed\("dashboard\.payment-states",\s*\(\)\s*=>\s*)?getAppointmentPaymentStates\([^)]*\)\)?\s*:\s*Promise\.resolve\(new Map<string, AppointmentPaymentState>\(\)\)/,
     );
+  });
+  it("times the owner-only reads on the owner branch only, so a non-owner records no ~0 ms span", () => {
+    for (const [span, read] of [["payment-states", "getAppointmentPaymentStates"], ["readiness", "getNewClientReadiness"], ["practice-metrics", "getPracticeDashboardMetrics"]] as const) {
+      expect(src, span).toMatch(new RegExp(`isOwner\\s*\\?\\s*timed\\("dashboard\\.${span}",\\s*\\(\\)\\s*=>\\s*${read}\\(`));
+      expect(src, span).not.toMatch(new RegExp(`timed\\("dashboard\\.${span}",\\s*\\(\\)\\s*=>\\s*isOwner`));
+    }
   });
   it("renders the checkout cell for the owner only, from a server-derived flag", () => {
     expect(src).toMatch(/const isOwner = practitioner\.role === "owner";/);
@@ -31,7 +38,8 @@ describe("appointment detail page", () => {
     expect(src).toMatch(/const showManualFeeCard =\s*isOwner && \(data\.status === "cancelled" \|\| data\.status === "no_show"\);/);
   });
   it("loads checkout payment state and renders the Payment section only for the owner", () => {
-    expect(src).toMatch(/const checkoutPaymentState =\s*isOwner && typedStatus === "completed"/);
+    // Owner-only is unchanged; the state read now keeps the whole map so the billed marker travels with it (Manage payments).
+    expect(src).toMatch(/const checkoutStates =\s*isOwner && typedStatus === "completed"/);
     expect(src).toMatch(/\{isOwner && typedStatus === "completed" && \(/);
   });
 });
