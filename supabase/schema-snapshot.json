@@ -3,7 +3,7 @@
   "migrations": {
     "count": 295,
     "last": "0401_client_note_drafts_budget_stale_save.sql",
-    "sha256": "dec61eb0d82dffeb3a9a30a448fba66c6a76ad043a7ee3728b20cfdefda35b54"
+    "sha256": "c8d2d14a47e80041b682c8c0c4a83527aec1fe579bc2e1c5c8c3d12b03e29c5f"
   },
   "public": {
     "tables": [

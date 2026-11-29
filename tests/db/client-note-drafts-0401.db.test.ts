@@ -60,7 +60,7 @@ describe("0401: the budget clear trigger leaves a live draft of a DIFFERENT gene
     expect((await adminQuery(`select budget_notes from public.client_budget_context where client_id = $1`, [a.clientId])).rows[0].budget_notes).toBe("n");
     expect((await row()).generation).toBe(h);
   });
-  it("a Save naming a generation that is neither the live H nor in ended_generations leaves H's text and live state, and still saves the record", async () => {
+  it("a Save naming a generation that is neither the live H nor in ended_generations leaves H's text, generation and revision, remembers the submitted one as ended, and still saves the record", async () => {
     await reset();
     const h = randomUUID();
     const unknown = randomUUID();
@@ -72,9 +72,39 @@ describe("0401: the budget clear trigger leaves a live draft of a DIFFERENT gene
     expect(after.fields).toEqual({ budget_notes: "H text" });
     expect(after.generation).toBe(h);
     expect(after.cleared_at).toBeNull();
-    expect(after.revision).toBe(before.revision); // the live row was not touched at all
-    expect(after.ended_generations ?? []).not.toContain(unknown);
+    expect(after.revision).toBe(before.revision); // text, generation and revision are untouched
+    expect(after.ended_generations).toContain(unknown); // only the submitted (now saved) generation is remembered as ended
     expect((await adminQuery(`select budget_notes from public.client_budget_context where client_id = $1`, [a.clientId])).rows[0].budget_notes).toBe("n");
+  });
+  it("Codex P2: G and H start before either autosaves; H lands first, G's Save preserves H, H is then saved: a late G autosave at revision 0 is refused", async () => {
+    await reset();
+    const [g, h] = [randomUUID(), randomUUID()];
+    expect((await draft({ budget_notes: "H first" }, 0, h)).status).toBe("ok"); // H reaches the database first
+    await finalSave(g); // G's final Save arrives before G's first autosave
+    expect((await row()).fields).toEqual({ budget_notes: "H first" });
+    expect((await row()).ended_generations).toContain(g);
+    await finalSave(h); // H is then saved too
+    expect((await row()).fields).toBeNull();
+    const late = await draft({ budget_notes: "G text, already saved" }, 0, g); // the delayed first autosave of G
+    expect(late.status).toBe("cleared");
+    const r = await row();
+    expect(r.fields).toBeNull();
+    expect(r.cleared_at).not.toBeNull();
+  });
+  it("the remembered set stays at 8: remembering the submitted generation keeps the newest 8 and drops the oldest", async () => {
+    await reset();
+    const h = randomUUID();
+    await draft({ budget_notes: "live" }, 0, h);
+    const old = Array.from({ length: 8 }, () => randomUUID());
+    await adminQuery(`update public.client_note_drafts set ended_generations = $1::uuid[] where client_id = $2 and practitioner_id = $3 and kind = 'budget'`, [old, a.clientId, a.practitionerId]);
+    const g = randomUUID();
+    await finalSave(g);
+    const r = await row();
+    expect(r.fields).toEqual({ budget_notes: "live" });
+    expect(r.ended_generations).toHaveLength(8);
+    expect(r.ended_generations[7]).toBe(g);
+    expect(r.ended_generations).not.toContain(old[0]);
+    expect(r.ended_generations).toEqual(expect.arrayContaining(old.slice(1)));
   });
   it("the function keeps its definer, pinned search_path and no privilege for public, anon, authenticated or service_role", async () => {
     const f = (await adminQuery(`select p.prosecdef, p.proconfig::text as cfg, p.proacl::text as acl from pg_proc p where p.oid = 'public.client_note_drafts_clear_on_budget()'::regprocedure`)).rows[0];
