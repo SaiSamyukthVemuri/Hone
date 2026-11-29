@@ -868,21 +868,29 @@ function TimeField({
 // being thrown into a page-level error. PendingButton reads the form's pending state (a function action keeps useFormStatus working).
 function RemoveRowForm({ action, id }: { action: (fd: FormData) => Promise<ActionResult>; id: string }) {
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
   return (
     <form
-      action={async (fd: FormData) => {
+      // The server action stays attached directly (the post still reaches it before hydration or without JS); with JS the handler prevents that post and reads the result.
+      action={action as unknown as (fd: FormData) => Promise<void>}
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (pending) return;
+        setPending(true);
         setError(null);
         try {
-          const result = await action(fd);
+          const result = await action(new FormData(event.currentTarget));
           if (!result.ok) setError(result.error);
         } catch (e) {
           setError(actionFailureMessage(e));
+        } finally {
+          setPending(false);
         }
       }}
       className="flex flex-col items-end gap-1"
     >
       <input type="hidden" name="id" value={id} />
-      <PendingButton variant="secondary" size="sm">
+      <PendingButton variant="secondary" size="sm" pending={pending}>
         Remove
       </PendingButton>
       {error ? (
