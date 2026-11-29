@@ -362,6 +362,20 @@ describe("0402 (Codex P1): the owning platform is recorded right after the bindi
     h.updateThrows = true;
     await expect(createOrLoadConnectedAccountForStudio(STUDIO)).resolves.toMatchObject({ stripeAccountId: "acct_new" });
   });
+  it("the failed-write logs carry a fixed event and a code or class only: no account id, no studio id", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const mode of ["error", "throw"] as const) {
+      spy.mockClear();
+      h.updateError = mode === "error" ? { code: "42501" } : null;
+      h.updateThrows = mode === "throw";
+      await createOrLoadConnectedAccountForStudio(STUDIO);
+      const lines = spy.mock.calls.map((c) => c.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")).filter((l) => /record_account_platform/.test(l));
+      expect(lines, mode).toHaveLength(1);
+      expect(lines[0]).not.toMatch(/acct_/);
+      expect(lines[0]).not.toContain(STUDIO);
+      expect(lines[0]).not.toMatch(/stripeAccountId|studioId/);
+    }
+  });
   it("the write comes AFTER complete_stripe_account_provisioning", async () => {
     await createOrLoadConnectedAccountForStudio(STUDIO);
     const completeAt = h.rpcCalls.findIndex((c) => c.name === "complete_stripe_account_provisioning");

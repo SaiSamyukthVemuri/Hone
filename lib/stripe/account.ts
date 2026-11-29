@@ -216,10 +216,11 @@ export async function createOrLoadConnectedAccountForStudio(
       .eq("stripe_account_id", accountId)
       .is("stripe_platform", null);
     if (platformErr) {
-      logInternalStripeError("record_account_platform_failed", { code: dbErrorCode(platformErr), studioId, stripeAccountId: accountId });
+      // Fixed event name and a code only: no studio or account id (a NULL platform is safe by design, so no repair id is needed).
+      logInternalStripeError("record_account_platform_failed", { code: dbErrorCode(platformErr) });
     }
   } catch (platformErr) {
-    logInternalStripeError("record_account_platform_threw", { errorClass: thrownErrorClass(platformErr), studioId, stripeAccountId: accountId });
+    logInternalStripeError("record_account_platform_threw", { errorClass: thrownErrorClass(platformErr) });
   }
 
   // #1035 P1-B. Bound now, so the record can find the settings row. The
