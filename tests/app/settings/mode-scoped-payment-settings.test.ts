@@ -29,7 +29,9 @@ function read(rel: string): string {
 // below (its platform-summary read IS current-mode scoped).
 // lib/stripe/studio-platform.ts asks only WHETHER the studio has a connected account in any mode (HON-90): an account that predates jurisdiction
 // rows keeps resolving to the CA platform whichever mode it is in. It reads one id column, limit 1, and returns a boolean.
-const BOTH_MODE_READERS = ["lib/payments/admin-payment-status.ts", "lib/stripe/studio-platform.ts"];
+// Also lib/billing/studio-live.ts: it asks ONLY whether a LIVE-mode row with an account id EXISTS (the app's copy of 0394 studio_has_gone_live), a row-existence probe that is
+// deliberately about the live mode regardless of the deployment's own mode; it never reads an account id out.
+const BOTH_MODE_READERS = ["lib/payments/admin-payment-status.ts", "lib/stripe/studio-platform.ts", "lib/billing/studio-live.ts"];
 
 const TABLE_READERS = [
   "app/portal/payment-method-actions.ts",

@@ -20,6 +20,12 @@ export type ServiceRoleAllowlistEntry = {
 
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "lib/portal/presentation-server.ts",
+    purpose: "Render only published client portal copy for an enrolled studio.",
+    why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only its published copy.",
+    scopeGuard: "portalRedesignEnrolled(studioId)",
+  },
+  {
     path: "lib/audit/governed-writes.ts",
     purpose: "SEC-003: only the existing archive/unarchive and owner-export audit emissions after direct member INSERT closure.",
     why: "Internal server-only existing archive/unarchive and owner-export writers. Session getUser and exact active actor/user/studio checks precede service-client construction; archive additionally checks exact client via RLS and export requires owner plus bounded registry metadata. Final membership FOR UPDATE and hardcoded audit insertion are in two explicit narrow service-only 0242 commands under their same existing trusted non-runtime owner. Owner/context/ACL and runtime MEMBER/SET assumptions are checked fail-closed;0178 keeps service_role SELECT-only on practitioner identity, with no new UPDATE grant. There is no separate app-read/direct-INSERT authority decision. Missing/refused/malformed commands fail closed, no old API/table fallback. New command EXECUTE capability needs explicit source/ACL approval; no user/table grants. No generic caller-supplied action/entity/actor metadata. Export refuses bytes on failure; archive failures, including thrown audit reads/transport, return the curated best-effort refusal so committed state/revalidation/redirect survive.",
@@ -304,6 +310,30 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
+    path: "app/(app)/visit-payment-actions.ts",
+    purpose: "Authenticated OWNER server action (split payments, HON-123).",
+    why: "Service-role reads the visit's card attempts and writes the prepared attempt row (the card wall in 0394 caps its amount under the visit lock); the studio comes from getCurrentPractitionerWithStudio() and every query is scoped to that studio.id.",
+    scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
+    path: "lib/billing/visit-payments.ts",
+    purpose: "Split-payments read helper (HON-123).",
+    why: "Service-role reads the rollout switch and the visit's card attempts, which the owner session cannot read through RLS; invoked only by owner actions and always scoped to the caller-supplied studio_id and appointment_id.",
+    scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "lib/billing/payment-partial-refund.ts",
+    purpose: "Partial card refund runner (HON-122).",
+    why: "Service-role reads the refunded attempt and records Stripe's outcome through finish_payment_refund (service_role only); the refund row is read by the owner action under RLS first and every query is scoped to that row's studio_id.",
+    scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "lib/billing/refund-review-flag.ts",
+    purpose: "Webhook refund-review flag for a split-payment card payment (HON-122).",
+    why: "Service-role calls flag_payment_refund_review (service_role only), called from the signed Stripe webhook after the event is bound to its attempt; the database derives the studio and currency from the ATTEMPT (never the caller) and decides under the visit lock.",
+    scopeGuard: "p_attempt_id",
+  },
+  {
     path: "app/(app)/settings/availability/actions.ts",
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
@@ -490,6 +520,27 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "verifyCancellationToken",
   },
   {
+    path: "app/actions/demo.ts",
+    purpose:
+      "LEAD-ALERT-01 (#826) public /demo request: the sole caller of record_platform_demo_request (0213), which saves the demo request and its operator alert intent in one transaction; then schedules deliverPlatformLeadAlert after the response.",
+    why: "Unauthenticated public surface with no session. The command is service_role-only (EXECUTE revoked from public/anon/authenticated) so that a client cannot create alert intents directly and bypass the form's rate limit. The action validates name and email, runs the shared limiter BEFORE the call, and passes exactly the columns the form always saved; the browser supplies only those bounded fields and never a recipient, status or id.",
+    scopeGuard: "record_platform_demo_request",
+  },
+  {
+    path: "app/actions/waitlist.ts",
+    purpose:
+      "LEAD-ALERT-01 (#826) public early-access signup: the sole caller of record_platform_early_access_signup (0213), which saves the address and its operator alert intent together, or reports a duplicate and creates nothing; then schedules deliverPlatformLeadAlert after the response.",
+    why: "Unauthenticated public surface with no session. The command is service_role-only so a client cannot create alert intents directly; the action normalizes and validates the address and rate-limits BEFORE the call. A duplicate still reads as success, so the answer is no membership oracle. The browser supplies one address and nothing else.",
+    scopeGuard: "record_platform_early_access_signup",
+  },
+  {
+    path: "lib/platform-leads/alert-delivery.ts",
+    purpose:
+      "LEAD-ALERT-01 (#826) operator lead-alert worker: claims, settles, expires, records configuration blockers on and requeues platform_lead_alerts through the 0213 service_role-only commands, after the saving action's response and from the CRON_SECRET-gated sweep.",
+    why: "platform_lead_alerts grants nothing to anon/authenticated and only SELECT to service_role; every write is a 0213 definer command granted to service_role alone. The worker runs with no user session (after() and cron), never writes a lead, takes the recipient only from server env allowlisted against ADMIN_EMAILS, and logs ids and codes only.",
+    scopeGuard: "claim_platform_lead_alert",
+  },
+  {
     path: "app/book/[slug]/waitlist-actions.ts",
     purpose:
       "WAIT-02 public new-client waitlist join — the sole caller of join_new_client_waitlist (migration 0185), reached since 0210 through join_new_client_waitlist_with_phone_and_sms_answer (the successor of 0208's join_new_client_waitlist_with_sms_answer), which wraps 0204's guarded join, requires a sendable phone and records the visitor's explicit SMS answer on the entry it creates; and, with the same server-built client after the commit, the sole caller of claim_waitlist_join_ack_sms (0210) through lib/waitlist/delivery/join-ack-sms.ts.",
@@ -594,14 +645,14 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "app/portal/verify/[token]/actions.ts",
-    purpose: "Public, unauthenticated token-scoped route/query.",
-    why: "No session; the bearer signed/hashed token is verified (hashToken) and resolves the exact appointment/intake/portal row. Scope comes from the verified token, so service-role is required.",
+    purpose: "Consume a fresh client sign-in proof or request a replacement email.",
+    why: "A hashed bearer token identifies a studio/client pair. Sign-in also requires the current normalized email, active client and studio, an unexpired link and a successful atomic single-use claim. Recovery only sends to the registered mailbox on that same active studio/client record. Both public login rate limits apply and the browser cannot choose a recipient.",
     scopeGuard: "hashToken",
   },
   {
     path: "app/portal/verify/[token]/page.tsx",
-    purpose: "Public, unauthenticated token-scoped route/query.",
-    why: "No session; the bearer signed/hashed token is verified (hashToken) and resolves the exact appointment/intake/portal row. Scope comes from the verified token, so service-role is required.",
+    purpose: "Read-only check of a client portal email link.",
+    why: "The hash identifies the linked studio/client pair server-side. Direct entry requires a matching active session and active client. Otherwise only a valid sign-in POST form or a generic recovery surface is rendered.",
     scopeGuard: "hashToken",
   },
   {
