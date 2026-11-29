@@ -11,7 +11,6 @@ import {
   NOTE_DRAFT_KINDS,
   type NoteDraftFields,
   type NoteDraftKey,
-  type NoteDraftKind,
   type NoteDraftSaveResult,
 } from "@/lib/note-drafts/types";
 import { sanitizeDraftFields } from "@/lib/note-drafts/sanitize";

@@ -60,6 +60,27 @@ describe("a draft of a note that already has its revision", () => {
   });
 });
 
+describe("a Revise editor whose note gets revised elsewhere while it is open", () => {
+  it("a save answered 'cleared' at revision 0 switches the editor to read-only Discard-only mode: no dead Keep as new draft", async () => {
+    vi.useFakeTimers();
+    const latestNote = note(N1, null); // N1 is the latest note: Revise current opens normally
+    const save = vi.fn(async () => ({ status: "cleared", revision: 0 }));
+    const { host, root } = await mount({ notes: [latestNote], drafts: [], save });
+    await click(button(host, "Revise current"));
+    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "TYPED BEFORE THE REFUSAL"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(save).toHaveBeenCalled();
+    expect(host.textContent).toMatch(/revised/i);
+    expect(button(host, "Keep as new draft")).toBeUndefined();
+    expect(button(host, "Discard draft")).toBeTruthy();
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(true);
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("TYPED BEFORE THE REFUSAL");
+    vi.useRealTimers();
+    await act(async () => root.unmount());
+  });
+});
+
 describe("r4 (Codex P2): the note editor is locked while a Discard is pending", () => {
   it("text typed after clicking Discard is refused (read-only, edits ignored); a FAILED discard leaves the editor and its text unchanged and still sending", async () => {
     vi.useFakeTimers();
@@ -136,6 +157,9 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     expect(panel?.textContent).toContain("OLDER NOTE DRAFT TEXT");
     expect(button(host, "Keep as new note")).toBeUndefined(); // moving text between notes is not offered
     await click(button(host, "Discard draft"));
+    expect(discard).not.toHaveBeenCalled(); // asks first: this text can't be kept anywhere else
+    expect(host.textContent).toContain("Discard this draft?");
+    await click(button(host, "Discard"));
     expect(discard).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();
     await act(async () => root.unmount());
@@ -153,6 +177,7 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     const { host, root } = await mount(notes, [draft], async () => ({ ok: true }));
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("ORIGINAL");
     await click(button(host, "Discard draft"));
+    await click(button(host, "Discard"));
     await click(button(host, "Cancel"));
     expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull(); // the page-load list must not bring it back
     expect(host.textContent).not.toContain("ORIGINAL");
@@ -167,6 +192,7 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     await click(button(host, "Cancel")); // the editor made an entry; the panel now shows the registry's text
     expect(host.querySelector('[data-testid="note-draft-orphan"]')?.textContent).toContain("ORIGINAL");
     await click([...host.querySelectorAll('[data-testid="note-draft-orphan"] button')].find((x) => x.textContent?.trim() === "Discard draft"));
+    await click(button(host, "Discard"));
     expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();
     expect(latestDraft(draft.key as never, null, "p:s")).toBeNull();
     await act(async () => root.unmount());
@@ -177,6 +203,7 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     const panelDiscard = () => [...host.querySelectorAll('[data-testid="note-draft-orphan"] button')].find((x) => x.textContent?.trim() === "Discard draft") as HTMLButtonElement;
     expect((button(host, "Add note") as HTMLButtonElement).disabled).toBe(false);
     await click(panelDiscard());
+    await click(button(host, "Discard")); // confirm
     expect((button(host, "Add note") as HTMLButtonElement).disabled).toBe(true);
     expect(panelDiscard().disabled).toBe(true);
     await act(async () => { answer({ ok: false }); });

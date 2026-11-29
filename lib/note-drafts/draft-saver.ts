@@ -14,6 +14,8 @@ export type DraftState = {
   savedAt: string | null;
   /** The other window's draft, set only while phase is "conflict". */
   theirs: NoteDraftFields | null;
+  /** The server refused this key because the note it revises already has its revision (a cleared answer at revision 0): the draft can no longer be saved. */
+  targetRevised?: boolean;
 };
 
 export type DraftSend = (fields: NoteDraftFields, expectedRevision: number, generation: string) => Promise<NoteDraftSaveResult>;
@@ -220,7 +222,7 @@ export class DraftSaver {
         // target itself has its revision: only a NEW note can hold the text.
         this.revision = result.revision;
         this.pending = this.pending ?? fields;
-        this.set({ phase: "cleared", theirs: null });
+        this.set({ phase: "cleared", theirs: null, targetRevised: result.revision === 0 });
       }
     } else if (result.status === "gone") {
       // The stored draft no longer exists (saved, discarded or expired elsewhere): write ours as a new one.
@@ -297,7 +299,7 @@ export class DraftSaver {
     this.generation = this.mint();
     this.revision = 0;
     this.theirGeneration = null;
-    this.set({ phase: "idle", savedAt: null, theirs: null });
+    this.set({ phase: "idle", savedAt: null, theirs: null, targetRevised: false });
   }
 
   hasUnsavedWork(): boolean {

@@ -25,6 +25,7 @@
 
 import { useActionState, useRef, useState } from "react";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { latestDraft, settleKey, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { DRAFT_COPY, targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
@@ -208,6 +209,7 @@ function KindCard({
   // ONE busy flag for the whole card (Save, Discard, the older-note Discard): while it is set every draft control and input is disabled, so no
   // two operations can overlap and none can act on a state another one is about to change.
   const [busy, setBusy] = useState(false);
+  const [confirmOrphan, setConfirmOrphan] = useState<StoredNoteDraft | null>(null);
   const [total, setTotal] = useState(section.total);
   // A saved draft re-opens its editor on load (refresh / coming back), so the latest text is there without pressing Save.
   const initialOpen = (): OpenForm => {
@@ -353,10 +355,22 @@ function KindCard({
           {areaEnabled && shown(d).areas && shown(d).areas!.length > 0 && <p>Areas: {shown(d).areas!.join(", ")}</p>}
           {shown(d).occurred_at && <p>Date: {shown(d).occurred_at}</p>}
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} className="min-h-[44px] px-2 font-medium underline" onClick={() => void discardOrphan(d)}>{DRAFT_COPY.discard}</button>
+            <button type="button" disabled={busy} className="min-h-[44px] px-2 font-medium underline" onClick={() => setConfirmOrphan(d)}>{DRAFT_COPY.discard}</button>
           </div>
         </div>
       ))}
+      <ConfirmDialog
+        open={confirmOrphan !== null}
+        title={DRAFT_COPY.discardConfirmTitle}
+        description={DRAFT_COPY.discardConfirmBody}
+        confirmLabel="Discard"
+        onConfirm={() => {
+          const d = confirmOrphan;
+          setConfirmOrphan(null);
+          if (d) void discardOrphan(d);
+        }}
+        onCancel={() => setConfirmOrphan(null)}
+      />
       {notice && (
         <p role="alert" className="text-xs text-red-700">
           {notice}
@@ -503,7 +517,8 @@ function NoteForm({
   const draft = useNoteDraft(draftKey, restored, draftActions ?? NO_DRAFT_ACTIONS, Boolean(draftActions));
   // The note being revised already HAS a revision (written since this draft was): no draft of it can be saved again, so it is not autosaved and the
   // reopened editor says so, with Keep as new note, instead of presenting the text as a plain restore.
-  const revised = mode === "revise" && Boolean(revising?.is_superseded);
+  // ...or the server said so (cleared at revision 0: another window saved a revision since this tab opened the note).
+  const revised = (mode === "revise" && Boolean(revising?.is_superseded)) || draft.state.targetRevised === true;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
   function applyTheirs(t: NoteDraftFields) {
     // Keep what the person typed visible until they dismiss it; adopt the other window's text.

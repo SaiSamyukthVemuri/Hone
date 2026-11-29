@@ -49,6 +49,7 @@ export function NoteDraftStatus({
   onDiscard: () => void;
 }) {
   const [confirmTheirs, setConfirmTheirs] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   let line: string | null = null;
   let tone = "text-neutral-500";
   if (state.phase === "saving") line = DRAFT_COPY.saving;
@@ -91,9 +92,20 @@ export function NoteDraftStatus({
               Keep as new draft
             </button>
           )}
-          <button type="button" disabled={busy} onClick={onDiscard} className="min-h-[44px] px-2 font-medium underline">
+          <button type="button" disabled={busy} onClick={revised ? () => setConfirmDiscard(true) : onDiscard} className="min-h-[44px] px-2 font-medium underline">
             {DRAFT_COPY.discard}
           </button>
+          <ConfirmDialog
+            open={confirmDiscard}
+            title={DRAFT_COPY.discardConfirmTitle}
+            description={DRAFT_COPY.discardConfirmBody}
+            confirmLabel="Discard"
+            onConfirm={() => {
+              setConfirmDiscard(false);
+              onDiscard();
+            }}
+            onCancel={() => setConfirmDiscard(false)}
+          />
         </>
       )}
       {state.phase === "conflict" && (

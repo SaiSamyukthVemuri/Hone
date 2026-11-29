@@ -51,6 +51,8 @@ export const DRAFT_COPY = {
   cleared: "This note was saved in another window. Your text is still here.",
   revised: "This note was revised since you started this draft, so the draft can no longer be saved. You can copy your text or discard the draft.",
   discard: "Discard draft",
+  discardConfirmTitle: "Discard this draft?",
+  discardConfirmBody: "This draft can no longer be saved or kept anywhere else. Copy your text first if you need it.",
   latestDraftPointer: "There's also a saved draft for the latest note — use Revise to open it.",
   olderNote: "A draft for an older note was found",
   budgetFound: "A saved draft of this budget was found. Reload the page to edit it.",
