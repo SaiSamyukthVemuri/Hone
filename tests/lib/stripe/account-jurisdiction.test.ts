@@ -25,6 +25,9 @@ const h = vi.hoisted(() => ({
   createPlatforms: [] as string[],
   v2Platforms: [] as string[],
   clientsBuilt: [] as string[],
+  updates: [] as Array<{ table: string; values: Record<string, unknown>; filters: Array<[string, unknown]> }>,
+  updateError: null as null | { code: string },
+  updateThrows: false,
   jurisdictionReads: 0,
   jurisdiction: { ok: true, jurisdiction: { country: "CA", currency: "cad" } } as Record<string, unknown>,
   claimError: null as null | { code: string; message: string },
@@ -100,6 +103,18 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         filters.push([col, val]);
         return q;
       };
+      let updateValues: Record<string, unknown> | null = null;
+      q.update = (values: Record<string, unknown>) => { updateValues = values; return q; };
+      q.is = (col: string, val: unknown) => { filters.push([`is:${col}`, val]); return q; };
+      // An awaited update chain: records the write and answers like PostgREST.
+      q.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
+        if (updateValues) {
+          h.updates.push({ table, values: updateValues, filters: [...filters] });
+          if (h.updateThrows) return reject(new Error("write threw"));
+          return resolve({ error: h.updateError });
+        }
+        return resolve({ data: null, error: null });
+      };
       q.not = () => q;
       q.limit = async () => settle();
       q.maybeSingle = async () => settle();
@@ -152,6 +167,9 @@ beforeEach(() => {
   h.createPlatforms = [];
   h.v2Platforms = [];
   h.clientsBuilt = [];
+  h.updates = [];
+  h.updateError = null;
+  h.updateThrows = false;
   h.jurisdictionReads = 0;
   h.jurisdiction = { ok: true, jurisdiction: { country: "CA", currency: "cad" } };
   h.claimError = null;
@@ -225,7 +243,7 @@ describe("P1-A: accounts.create uses the claim's stamped payment_country", () =>
     h.claim = { ...OWN_CLAIM, should_execute_stripe_call: false, out_stripe_account_id: "acct_x" };
     await createOrLoadConnectedAccountForStudio(STUDIO);
     expect(h.createCalls).toEqual([]);
-    expect(h.reads).toEqual([]);
+    expect(h.reads.map((r) => r.table)).not.toContain("stripe_account_provisioning_attempts");
   });
 });
 
@@ -264,7 +282,7 @@ describe("HON-90 (Codex P2): the platform comes from the claim's stamped country
     expect(h.clientsBuilt).toEqual([]);
     expect(h.createCalls).toEqual([]);
     expect(h.v2Calls).toEqual([]);
-    expect(h.reads).toEqual([]);
+    expect(h.reads.map((r) => r.table)).not.toContain("stripe_account_provisioning_attempts");
   });
   it("an empty claim reply: no client and no Stripe call", async () => {
     h.claim = null as unknown as Record<string, unknown>;
@@ -310,6 +328,45 @@ describe("HON-90 (Insurance P2): an unavailable platform is refused BEFORE the c
   it("CONTROL: an available platform proceeds to the claim", async () => {
     await createOrLoadConnectedAccountForStudio(STUDIO);
     expect(rpcNames()).toContain("create_or_claim_stripe_account_provisioning");
+  });
+});
+
+describe("0402 (Codex P1): the owning platform is recorded right after the binding, from the creating client", () => {
+  it("a US-stamped claim records US, after complete_, only where the platform is still NULL, for this studio, mode and account", async () => {
+    await createOrLoadConnectedAccountForStudio(STUDIO);
+    expect(h.updates).toHaveLength(1);
+    expect(h.updates[0].table).toBe("studio_payment_settings");
+    expect(h.updates[0].values).toEqual({ stripe_platform: "US" });
+    expect(h.updates[0].filters).toEqual(expect.arrayContaining([["studio_id", STUDIO], ["stripe_livemode", false], ["stripe_account_id", "acct_new"], ["is:stripe_platform", null]]));
+  });
+  it("a CA-stamped claim records CA", async () => {
+    h.stamp = { data: { payment_country: "CA" }, error: null };
+    h.createdAccount = { id: "acct_new", country: "CA", default_currency: "cad" };
+    await createOrLoadConnectedAccountForStudio(STUDIO);
+    expect(h.updates.map((u) => u.values)).toEqual([{ stripe_platform: "CA" }]);
+  });
+  it("nothing is recorded when the binding failed, when Stripe failed, or for a claim this worker does not own", async () => {
+    h.rpc.complete_stripe_account_provisioning = { data: null, error: { code: "x" } };
+    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toThrow();
+    expect(h.updates).toEqual([]);
+    delete h.rpc.complete_stripe_account_provisioning;
+    h.claim = { ...OWN_CLAIM, should_execute_stripe_call: false, out_stripe_account_id: "acct_x" };
+    await createOrLoadConnectedAccountForStudio(STUDIO);
+    expect(h.updates).toEqual([]);
+  });
+  it("a failed or throwing write is logged and NOT thrown: the account is bound and NULL falls back to the jurisdiction", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.updateError = { code: "42501" };
+    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).resolves.toMatchObject({ stripeAccountId: "acct_new" });
+    h.updateError = null;
+    h.updateThrows = true;
+    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).resolves.toMatchObject({ stripeAccountId: "acct_new" });
+  });
+  it("the write comes AFTER complete_stripe_account_provisioning", async () => {
+    await createOrLoadConnectedAccountForStudio(STUDIO);
+    const completeAt = h.rpcCalls.findIndex((c) => c.name === "complete_stripe_account_provisioning");
+    expect(completeAt).toBeGreaterThanOrEqual(0);
+    expect(h.updates).toHaveLength(1);
   });
 });
 

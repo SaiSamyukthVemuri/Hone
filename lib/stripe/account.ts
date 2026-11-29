@@ -204,6 +204,24 @@ export async function createOrLoadConnectedAccountForStudio(
     );
   }
 
+  // 0402 (Codex P1): record WHICH PLATFORM owns the account, right after the binding exists, from the client that created it (never from a
+  // later lookup of the studio's country). A failed write is logged and not thrown: the account is bound and a NULL platform falls back to the
+  // studio's verified jurisdiction, which is the platform it was created on. Only a NULL is written, so a recorded owner is never overwritten.
+  try {
+    const { error: platformErr } = await admin
+      .from("studio_payment_settings")
+      .update({ stripe_platform: platform.platform })
+      .eq("studio_id", studioId)
+      .eq("stripe_livemode", livemode)
+      .eq("stripe_account_id", accountId)
+      .is("stripe_platform", null);
+    if (platformErr) {
+      logInternalStripeError("record_account_platform_failed", { code: dbErrorCode(platformErr), studioId, stripeAccountId: accountId });
+    }
+  } catch (platformErr) {
+    logInternalStripeError("record_account_platform_threw", { errorClass: thrownErrorClass(platformErr), studioId, stripeAccountId: accountId });
+  }
+
   // #1035 P1-B. Bound now, so the record can find the settings row. The
   // account exists and is bound whatever happens here, so a failure (including
   // a reply that stored nothing) is reported as unconfirmed rather than thrown: the eligibility verdict and the

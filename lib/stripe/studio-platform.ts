@@ -21,38 +21,80 @@ import { routeStripePlatform, type PlatformRefusal, type StripePlatform } from "
 
 export type PlatformPurpose = "new_money" | "existing_account";
 
-export type StudioPlatformRefusal = PlatformRefusal | "read_failed" | "missing" | "invalid";
+export type StudioPlatformRefusal = PlatformRefusal | "read_failed" | "missing" | "invalid" | "platform_mismatch";
 
 export type StudioPlatform = { ok: true; platform: StripePlatform } | { ok: false; reason: StudioPlatformRefusal };
 
-/** Whether the studio has a connected account in ANY mode (a test and a live account are two rows of one studio). */
-async function studioHasConnectedAccount(studioId: string): Promise<boolean | "read_failed"> {
+/**
+ * The studio's connected-account binding, read from studio_payment_settings (one row per account MODE).
+ *   "read_failed"       the read itself failed
+ *   { bound: false }    no account in any mode
+ *   { bound: true, recorded }  an account exists; `recorded` is the platform that OWNS it (0402 stripe_platform), or null when none was
+ *                       recorded (an account created by this code that crashed before recording it; never a legacy one, 0402 backfilled those to CA)
+ *   "conflict"          the rows record two different platforms: refused, never guessed
+ */
+type AccountBinding = "read_failed" | "conflict" | { bound: false } | { bound: true; recorded: StripePlatform | null };
+
+async function readAccountBinding(studioId: string): Promise<AccountBinding> {
   try {
     const admin = createAdminClient();
     const { data, error } = await admin
       .from("studio_payment_settings")
-      .select("stripe_account_id")
+      .select("stripe_account_id, stripe_platform")
       .eq("studio_id", studioId)
       .not("stripe_account_id", "is", null)
-      .limit(1);
+      .limit(10);
     if (error) return "read_failed";
-    return Array.isArray(data) && data.length > 0;
+    const rows = (Array.isArray(data) ? data : []) as Array<{ stripe_platform?: unknown }>;
+    if (rows.length === 0) return { bound: false };
+    const recorded = new Set<StripePlatform>();
+    for (const r of rows) {
+      if (r.stripe_platform === "CA" || r.stripe_platform === "US") recorded.add(r.stripe_platform);
+      else if (r.stripe_platform != null) return "read_failed"; // a value the check constraint forbids: do not guess
+    }
+    if (recorded.size > 1) return "conflict";
+    return { bound: true, recorded: recorded.size === 1 ? [...recorded][0] : null };
   } catch {
     return "read_failed";
   }
 }
 
+/**
+ * HON-90 (Codex P1): WHICH PLATFORM OWNS AN EXISTING ACCOUNT is a fact recorded when the account was created (studio_payment_settings
+ * .stripe_platform, migration 0402), NOT something derived from the studio's business country. Before #1821 every account, whatever the
+ * studio's country, was created on the CA platform, so a US-stamped studio can hold a CA-owned account; routing it by its country would send
+ * the account id through credentials that do not own it. 0402 backfilled every existing account to CA; an account created by this code records
+ * its creating client's platform right after the binding. A NULL recorded platform falls back to the studio's verified jurisdiction.
+ *
+ *   existing_account  (servicing: refresh, onboarding, dashboard, card-on-file, refund, reconcile, cancel) uses the RECORDED platform when
+ *                     there is one, else the jurisdiction (and CA for a studio with an account but no row, as before).
+ *   new_money         still REQUIRES a verified jurisdiction row, and refuses ("platform_mismatch") when the recorded owner is a different
+ *                     platform from the one the studio's country selects: new money is never sent to an account through the wrong platform.
+ */
 export async function resolveStudioPlatform(
   studioId: string,
   purpose: PlatformPurpose,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<StudioPlatform> {
   const read = await getStudioPaymentJurisdiction(studioId);
-  if (read.ok) return routeStripePlatform({ country: read.jurisdiction.country, currency: read.jurisdiction.currency }, env);
-  if (read.reason === "missing" && purpose === "existing_account") {
-    const has = await studioHasConnectedAccount(studioId);
-    if (has === true) return { ok: true, platform: "CA" };
-    if (has === "read_failed") return { ok: false, reason: "read_failed" };
+  const binding = await readAccountBinding(studioId);
+  if (binding === "read_failed") return { ok: false, reason: "read_failed" };
+  if (binding === "conflict") return { ok: false, reason: "platform_mismatch" };
+  const recorded = binding.bound ? binding.recorded : null;
+
+  const routeOwner = (owner: StripePlatform): StudioPlatform =>
+    routeStripePlatform({ country: owner, currency: owner === "CA" ? "cad" : "usd" }, env);
+
+  if (read.ok) {
+    const byCountry = routeStripePlatform({ country: read.jurisdiction.country, currency: read.jurisdiction.currency }, env);
+    if (!recorded) return byCountry;
+    if (purpose === "existing_account") return routeOwner(recorded);
+    // new_money: the studio's country and the account's owner must agree.
+    if (read.jurisdiction.country !== recorded) return { ok: false, reason: "platform_mismatch" };
+    return byCountry;
+  }
+  if (read.reason === "missing" && purpose === "existing_account" && binding.bound) {
+    return routeOwner(recorded ?? "CA");
   }
   return { ok: false, reason: read.reason };
 }
@@ -85,16 +127,16 @@ export async function requireStripeForStudio(studioId: string, purpose: Platform
 export function stripeForStampedCountry(
   country: StripePlatform,
   env: Readonly<Record<string, string | undefined>> = process.env,
-): { ok: true; stripe: Stripe } | { ok: false; reason: StudioPlatformRefusal } {
+): { ok: true; stripe: Stripe; platform: StripePlatform } | { ok: false; reason: StudioPlatformRefusal } {
   const route = routeStripePlatform({ country, currency: country === "CA" ? "cad" : "usd" }, env);
   if (!route.ok) return { ok: false, reason: route.reason };
   try {
     if (route.platform === "CA") {
       const stripe = getStripe();
-      return { ok: true, stripe };
+      return { ok: true, stripe, platform: "CA" };
     }
     const stripe = getStripeFor("US");
-    return { ok: true, stripe };
+    return { ok: true, stripe, platform: "US" };
   } catch {
     return { ok: false, reason: "platform_not_configured" };
   }

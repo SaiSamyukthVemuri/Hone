@@ -31,7 +31,9 @@ function read(rel: string): string {
 // rows keeps resolving to the CA platform whichever mode it is in. It reads one id column, limit 1, and returns a boolean.
 // Also lib/billing/studio-live.ts: it asks ONLY whether a LIVE-mode row with an account id EXISTS (the app's copy of 0394 studio_has_gone_live), a row-existence probe that is
 // deliberately about the live mode regardless of the deployment's own mode; it never reads an account id out.
-const BOTH_MODE_READERS = ["lib/payments/admin-payment-status.ts", "lib/stripe/studio-platform.ts", "lib/billing/studio-live.ts"];
+// And lib/stripe/webhook-platform.ts (0402): on the US route only, it reads which platform(s) the studio's accounts are RECORDED as owned by (stripe_platform), in every mode, to
+// decide whether an event belongs on that route. It reads no account id out and returns a verdict string.
+const BOTH_MODE_READERS = ["lib/payments/admin-payment-status.ts", "lib/stripe/studio-platform.ts", "lib/billing/studio-live.ts", "lib/stripe/webhook-platform.ts"];
 
 const TABLE_READERS = [
   "app/portal/payment-method-actions.ts",
