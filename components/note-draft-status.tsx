@@ -1,8 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { reloadPage } from "@/lib/note-drafts/reload-page";
-import { useAnyUnsavedText } from "@/lib/note-drafts/unsaved-text";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DRAFT_COPY, draftRestoredLabel, draftSavedLabel } from "@/lib/note-drafts/types";
 import type { DraftState } from "@/lib/note-drafts/draft-saver";
@@ -15,23 +13,9 @@ function hhmm(iso: string | null): string {
 
 /** Shown instead of autosave when the page could not read the caller's saved drafts: fixed wording, never any draft text. */
 export function NoteDraftsUnavailableNotice() {
-  const unsaved = useAnyUnsavedText();
-  const [confirmReload, setConfirmReload] = useState(false);
   return (
     <p role="status" data-testid="note-drafts-unavailable" className="rounded-md border border-neutral-300 px-3 py-2 text-xs text-neutral-700 dark:border-neutral-700 dark:text-neutral-300">
-      {DRAFT_COPY.unavailable}{" "}
-      <button type="button" onClick={() => (unsaved ? setConfirmReload(true) : reloadPage())} className="min-h-[44px] px-2 font-medium underline">{DRAFT_COPY.reload}</button>
-      <ConfirmDialog
-        open={confirmReload}
-        title={DRAFT_COPY.reloadConfirmTitle}
-        description={DRAFT_COPY.reloadConfirmBody}
-        confirmLabel={DRAFT_COPY.reloadConfirm}
-        onConfirm={() => {
-          setConfirmReload(false);
-          reloadPage();
-        }}
-        onCancel={() => setConfirmReload(false)}
-      />
+      {DRAFT_COPY.unavailable}
     </p>
   );
 }

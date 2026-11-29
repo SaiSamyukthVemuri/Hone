@@ -23,11 +23,10 @@
 // This component must NOT be imported by any client-portal, public-booking,
 // email, or SMS surface. It is authenticated practitioner UI only.
 
-import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { discardKey, latestDraft, subscribeSaved, type DraftActions } from "@/lib/note-drafts/draft-registry";
-import { setEditorUnsaved } from "@/lib/note-drafts/unsaved-text";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { DRAFT_COPY, targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
@@ -72,7 +71,7 @@ type Props = {
   // HON-130: the caller's own autosaved drafts for this client and the actions that save them. Omit both to disable autosave.
   drafts?: StoredNoteDraft[];
   draftActions?: DraftActions;
-  /** The page could not read the caller's saved drafts: a notice with a Reload control is shown, the page passes no draftActions (no autosave) and Save is DISABLED, because a Save would end a draft nobody could see. */
+  /** The page could not read the caller's saved drafts: a notice is shown and the page passes no draftActions, so no autosave begins. Saving still works. */
   draftsUnavailable?: boolean;
 };
 
@@ -168,7 +167,6 @@ export function ClinicalNotesSection({
           reviseAction={reviseAction}
           drafts={drafts}
           draftActions={draftActions}
-          draftsUnavailable={draftsUnavailable}
         />
       ))}
     </div>
@@ -195,7 +193,6 @@ function KindCard({
   reviseAction,
   drafts,
   draftActions,
-  draftsUnavailable,
 }: {
   clientId: string;
   section: ClinicalNoteSectionData;
@@ -204,7 +201,6 @@ function KindCard({
   reviseAction: ClinicalNoteAction;
   drafts?: StoredNoteDraft[];
   draftActions?: DraftActions;
-  draftsUnavailable: boolean;
 }) {
   const [notes, setNotes] = useState<ClinicalNoteWithAuthor[]>(
     withDerivedSupersede(section.notes),
@@ -358,7 +354,6 @@ function KindCard({
           action={openForm.mode === "revise" ? reviseAction : addAction}
           restored={(drafts ?? []).find((d) => d.key.kind === section.kind && d.key.target === targetFor(section.kind, openForm.mode === "revise" ? openForm.note.id : null)) ?? null}
           draftActions={draftActions}
-          saveBlocked={draftsUnavailable}
           onSaved={handleSaved}
           onCancel={() => setOpenForm(null)}
           busy={busy}
@@ -495,7 +490,6 @@ function NoteForm({
   action,
   restored,
   draftActions,
-  saveBlocked,
   onSaved,
   onCancel,
   busy,
@@ -506,8 +500,6 @@ function NoteForm({
   onBusy: (busy: boolean) => void;
   restored: StoredNoteDraft | null;
   draftActions?: DraftActions;
-  /** Drafts could not be read: no Save (button or Enter) may run, since its clear trigger would end a draft that was never shown. */
-  saveBlocked: boolean;
   clientId: string;
   kind: ClinicalNoteKind;
   placeholder: string;
@@ -549,15 +541,6 @@ function NoteForm({
   // ...or the server said so (cleared at revision 0: another window saved a revision since this tab opened the note).
   // Locked by the card's busy flag OR by an operation an earlier mount of this editor left out on the key's registry entry (a tab switch mid-Save).
   const locked = busy || draft.opBusy;
-  // Typed text no Save has recorded (the Reload in the drafts-unavailable notice asks before throwing it away).
-  const unsavedId = useId();
-  const startBody = mode === "revise" && revising ? revising.body : "";
-  const startAreas = revising ? revising.areas.join(", ") : "";
-  const hasUnsaved = body.trim() !== startBody.trim() || areasText.trim() !== startAreas.trim();
-  useEffect(() => {
-    setEditorUnsaved(unsavedId, hasUnsaved);
-    return () => setEditorUnsaved(unsavedId, false);
-  }, [unsavedId, hasUnsaved]);
   const revised = (mode === "revise" && Boolean(revising?.is_superseded)) || draft.state.targetRevised === true;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
   function applyTheirs(t: NoteDraftFields) {
@@ -608,11 +591,7 @@ function NoteForm({
   return (
     <form
       action={formAction}
-      onSubmit={(e) => {
-        if (saveBlocked) {
-          e.preventDefault();
-          return;
-        }
+      onSubmit={() => {
         draft.beginOp();
         onBusy(true);
       }}
@@ -765,19 +744,19 @@ function NoteForm({
         >
           Cancel
         </button>
-        <SaveButton mode={mode} busy={locked} blocked={saveBlocked} />
+        <SaveButton mode={mode} busy={locked} />
       </div>
     </form>
   );
 }
 
-function SaveButton({ mode, busy, blocked }: { mode: "add" | "revise"; busy: boolean; blocked: boolean }) {
+function SaveButton({ mode, busy }: { mode: "add" | "revise"; busy: boolean }) {
   const { pending: submitting } = useFormStatus();
   const pending = submitting || busy;
   return (
     <button
       type="submit"
-      disabled={pending || blocked} // blocked: drafts could not be read, so the label stays "Save note" and the button cannot run
+      disabled={pending}
       className="min-h-[44px] rounded-md bg-neutral-900 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
     >
       {pending
