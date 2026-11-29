@@ -177,6 +177,9 @@ export function LogElectrolysisEntryForm({
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    // CLINICAL: once an answer was lost or unverified the entry MAY have saved, so a second press (Enter in a field included, which bypasses the
+    // disabled button) must not add it again. The guard lives here, not only on the button.
+    if (needsReload || pending) return;
     setError(null);
     if (state.areas.length === 0) {
       setError("Area is required.");
@@ -215,6 +218,8 @@ export function LogElectrolysisEntryForm({
         setSavedLabel(pickSavedLabel());
         window.setTimeout(() => setSavedLabel(null), 1500);
       } catch (err) {
+        // The request may have reached the server before the answer was lost: lock Add as the unverified case does.
+        setNeedsReload(true);
         setError(actionFailureMessage(err, "Could not add the entry, and it may not have saved. Check the session before adding it again."));
       }
     });
