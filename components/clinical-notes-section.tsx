@@ -23,10 +23,10 @@
 // This component must NOT be imported by any client-portal, public-booking,
 // email, or SMS surface. It is authenticated practitioner UI only.
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { latestDraft, settleKey, type DraftActions } from "@/lib/note-drafts/draft-registry";
+import { discardKey, latestDraft, subscribeSaved, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { DRAFT_COPY, targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
@@ -260,11 +260,12 @@ function KindCard({
     setNotice(null);
     setBusy(true);
     try {
-      const r = await draftActions.discard(d.key, draftActions.scope, d.generation);
-      if (r.ok) {
-        settleKey(d.key, draftActions.scope); // the server ended it: the retained edits must not live on in this tab
-        setOrphanGone((g) => [...g, d.key.target]);
-      } else setNotice(DRAFT_COPY.discardFailed);
+      // Through the key's registry entry: busy on the ENTRY for the whole Discard (an editor remounted meanwhile stays read-only) and the entry's
+      // CURRENT generation named at this moment, never the page-load copy `d.generation` (another tab may have ended it and this tab gone on as a new one).
+      // On success the entry has already ended: the retained edits cannot live on in this tab.
+      const ok = await discardKey(d.key, d, draftActions);
+      if (ok) setOrphanGone((g) => [...g, d.key.target]);
+      else setNotice(DRAFT_COPY.discardFailed);
     } catch {
       setNotice(DRAFT_COPY.discardFailed);
     } finally {
@@ -274,7 +275,7 @@ function KindCard({
   // History = every note except the current head, newest first.
   const history = sortNotes(notes).filter((n) => !latest || n.id !== latest.id);
 
-  function handleSaved(note: ClientClinicalNote, authorName: string | null) {
+  function handleSaved(note: ClientClinicalNote, authorName: string | null, savedTarget?: string) {
     setNotes((prev) => {
       // Merge the verified note in, labelled with the author the server
       // verified (the signed-in practitioner). Recompute supersede flags.
@@ -285,8 +286,21 @@ function KindCard({
       return withDerivedSupersede(merged);
     });
     setTotal((t) => t + 1);
-    setOpenForm(null);
+    // A Save published by the registry closes only the editor of ITS draft; a different form the person opened since stays as it is.
+    setOpenForm((cur) => (savedTarget === undefined || cur === null || targetFor(section.kind, cur.mode === "revise" ? cur.note.id : null) === savedTarget ? null : cur));
   }
+  // A Save that finished is published through the registry (see publishSaved): this card applies it whichever mount started the Save, so a card
+  // remounted by a tab switch while the Save was out learns the result instead of keeping an editor with the submitted text.
+  const handleSavedRef = useRef(handleSaved);
+  handleSavedRef.current = handleSaved;
+  const scope = draftActions?.scope;
+  useEffect(() => {
+    if (!scope) return;
+    return subscribeSaved(scope, clientId, section.kind, (e) => {
+      if (e.key.kind !== section.kind) return;
+      handleSavedRef.current(e.note as ClientClinicalNote, e.authorName, e.key.target);
+    });
+  }, [scope, clientId, section.kind]);
 
   return (
     <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800 md:p-5">
@@ -552,7 +566,9 @@ function NoteForm({
         const result = await action(formData);
         if (result.ok) {
           draft.settle(); // the save already cleared the draft in its own transaction
-          onSaved(result.note, result.author_name);
+          // With autosave on the result goes through the registry (every mounted card for this client and kind applies it once); with it off there
+          // is no entry and the Save is applied directly.
+          if (!draftActions || draft.reportSaved(result.note, result.author_name) === 0) onSaved(result.note, result.author_name);
           return { status: "idle" };
         }
         return { status: "error", code: result.code, message: result.error };

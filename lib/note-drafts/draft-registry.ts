@@ -35,6 +35,8 @@ export type DraftEntry = {
    */
   busy: boolean;
   busyListeners: Set<() => void>;
+  /** The Discard in flight for this entry, shared by every caller (the editor and the older-note panel): a second caller gets THAT run's answer. */
+  discardRun: Promise<boolean> | null;
 };
 
 /** Mark an operation of this entry started or ended, and tell every editor attached to it. */
@@ -77,7 +79,7 @@ function enterScope(scope: string): void {
 }
 
 function createEntry(key: NoteDraftKey, restored: StoredNoteDraft | null, actions: DraftActions): DraftEntry {
-  const entry: DraftEntry = { key, writer: crypto.randomUUID(), scope: actions.scope, actions, saver: undefined as unknown as DraftSaver, busy: false, busyListeners: new Set() };
+  const entry: DraftEntry = { key, writer: crypto.randomUUID(), scope: actions.scope, actions, saver: undefined as unknown as DraftSaver, busy: false, busyListeners: new Set(), discardRun: null };
   entry.saver = new DraftSaver({
     initialRevision: restored?.revision ?? 0,
     generation: restored?.generation,
@@ -90,10 +92,10 @@ function createEntry(key: NoteDraftKey, restored: StoredNoteDraft | null, action
 }
 
 /**
- * The entry for this key: attach to the existing one, or create it (continuing from the server's stored draft, if any). On the server it returns
- * a private, DISPOSED entry that is never stored, so a render can never hand one practitioner's entry to another.
+ * The entry for this key WITHOUT attaching a listener (get or create). An editor attaches with acquireEntry; the older-note panel, which owns no saver
+ * state of its own, only needs the entry to read its generation and to run an operation on it. On the server it returns an inert, disposed entry.
  */
-export function acquireEntry(key: NoteDraftKey, restored: StoredNoteDraft | null, actions: DraftActions, onState: (s: DraftState) => void): DraftEntry {
+export function entryFor(key: NoteDraftKey, restored: StoredNoteDraft | null, actions: DraftActions): DraftEntry {
   if (!inBrowser()) {
     const inert = createEntry(key, restored, actions);
     inert.saver.dispose();
@@ -107,8 +109,81 @@ export function acquireEntry(key: NoteDraftKey, restored: StoredNoteDraft | null
     entries.set(idOf(key), entry);
   }
   entry.actions = actions;
-  entry.saver.setListener(onState);
   return entry;
+}
+
+/**
+ * The entry for this key: attach to the existing one, or create it (continuing from the server's stored draft, if any). On the server it returns
+ * a private, DISPOSED entry that is never stored, so a render can never hand one practitioner's entry to another.
+ */
+export function acquireEntry(key: NoteDraftKey, restored: StoredNoteDraft | null, actions: DraftActions, onState: (s: DraftState) => void): DraftEntry {
+  const entry = entryFor(key, restored, actions);
+  if (inBrowser()) entry.saver.setListener(onState);
+  return entry;
+}
+
+/**
+ * End the stored draft of this entry. THE one Discard sequence (the editor and the older-note panel both run it): busy on the ENTRY for the whole
+ * run, so an editor remounted meanwhile stays read-only; stop sending and wait for any request in flight; name the entry's CURRENT generation read
+ * NOW (never a copy captured when a view rendered); on the server's confirmation settle, otherwise resume sending. TRUE only when confirmed.
+ */
+export function discardEntry(entry: DraftEntry, onPhase?: (discarding: boolean) => void): Promise<boolean> {
+  if (entry.discardRun) return entry.discardRun;
+  const run = (async (): Promise<boolean> => {
+    onPhase?.(true);
+    setEntryBusy(entry, true);
+    try {
+      await entry.saver.quiesce();
+      let ok = false;
+      try {
+        ok = (await entry.actions.discard(entry.key, entry.scope, entry.saver.currentGeneration())).ok;
+      } catch {
+        ok = false;
+      }
+      if (ok) {
+        entry.saver.settle();
+        return true;
+      }
+      entry.saver.resume();
+      return false;
+    } finally {
+      onPhase?.(false);
+      setEntryBusy(entry, false);
+    }
+  })();
+  entry.discardRun = run;
+  void run.finally(() => {
+    if (entry.discardRun === run) entry.discardRun = null;
+  });
+  return run;
+}
+
+/** Discard a draft that has no open editor (the older-note panel): through the key's entry, created from the page's copy when this tab holds none. */
+export function discardKey(key: NoteDraftKey, restored: StoredNoteDraft | null, actions: DraftActions): Promise<boolean> {
+  return discardEntry(entryFor(key, restored, actions));
+}
+
+// A real Save that finished is published per (scope, client, kind), so EVERY card mounted for that client and kind applies it once, whichever mount
+// started the Save: a card remounted by a tab switch while the Save was out learns the result instead of unlocking with the submitted text.
+export type SavedNote = { key: NoteDraftKey; note: unknown; authorName: string | null };
+const savedListeners = new Map<string, Set<(e: SavedNote) => void>>();
+const savedId = (scope: string, clientId: string, kind: string) => `${scope}|${clientId}|${kind}`;
+export function subscribeSaved(scope: string, clientId: string, kind: string, fn: (e: SavedNote) => void): () => void {
+  const id = savedId(scope, clientId, kind);
+  let set = savedListeners.get(id);
+  if (!set) savedListeners.set(id, (set = new Set()));
+  set.add(fn);
+  return () => {
+    set.delete(fn);
+    if (set.size === 0 && savedListeners.get(id) === set) savedListeners.delete(id);
+  };
+}
+/** Deliver a finished Save to the cards subscribed for its client and kind. Returns how many received it (0 when no card is mounted). */
+export function publishSaved(scope: string, e: SavedNote): number {
+  const set = savedListeners.get(savedId(scope, e.key.clientId, e.key.kind));
+  if (!set) return 0;
+  for (const fn of [...set]) fn(e);
+  return set.size;
 }
 
 /** The live entry for this key under this identity, without creating one (a read; the identity is compared here too). */
