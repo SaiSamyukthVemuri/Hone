@@ -211,10 +211,16 @@ test("a transfer confirmed settles the bill and nothing is charged", async ({ pa
     expect(box.x + box.width, `${label}: not past the right edge`).toBeLessThanOrEqual(viewport.width);
     expect(box.y, `${label}: not above the viewport`).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height, `${label}: not below the viewport`).toBeLessThanOrEqual(viewport.height);
+    // "Inside the wrapper" is the box, not only the DOM nesting: a clipped or overflowing control would sit outside it, left or right.
+    const wrapperBox = (await wrapper.boundingBox())!;
+    expect(box.x, `${label}: not left of the wrapper`).toBeGreaterThanOrEqual(wrapperBox.x - 0.5);
+    expect(box.x + box.width, `${label}: not right of the wrapper`).toBeLessThanOrEqual(wrapperBox.x + wrapperBox.width + 0.5);
   }
   const manageBox = (await wrapper.getByRole("button", { name: "Manage payments", exact: true }).boundingBox())!;
   expect(manageBox.height, "Manage payments is at least 44px tall").toBeGreaterThanOrEqual(44);
   expect(manageBox.width, "Manage payments is at least 44px wide").toBeGreaterThanOrEqual(44);
+  // Tappable means not covered: a trial click does every actionability check (including that nothing else receives the click at its centre) and clicks nothing.
+  await wrapper.getByRole("button", { name: "Manage payments", exact: true }).click({ trial: true, timeout: 5_000 });
 });
 
 test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still refundable", async ({ page }, testInfo) => {
