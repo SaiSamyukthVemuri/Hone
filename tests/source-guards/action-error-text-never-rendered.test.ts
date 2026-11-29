@@ -17,8 +17,6 @@ const NOT_YET_CONVERTED: Record<string, string> = {
   "app/(app)/settings/availability/TimedBlocksSection.tsx": "B-group fallback catch (actions return errors); convert in the fallback-catch PR",
   "app/(app)/calendar/TimedBlockEditDrawer.tsx": "B-group fallback catch (actions return errors); convert in the fallback-catch PR",
   "app/(app)/settings/calendar/StudioDisplayPreferencesForm.tsx": "B-group fallback catch; its action also returns 'Failed to update display preferences: <code>'",
-  // payments: held until #1821 (Stripe onboarding rework) merges
-  "app/(app)/settings/payments/PaymentsSettings.tsx": "payments PR: waits for #1821 onboarding rework",
   // client cards and logging forms: PR-3 (prop actions typed Promise<void>, so they can only throw)
   "components/add-pricing-form.tsx": "client cards PR-3: action is Promise<void>",
   "components/client-pinned-notes-card.tsx": "client cards PR-3: actions are Promise<void>/unknown",
