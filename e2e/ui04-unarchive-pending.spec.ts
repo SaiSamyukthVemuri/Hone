@@ -256,3 +256,45 @@ test.describe("UI-04 on a touch device", () => {
     expect(h).toBeGreaterThanOrEqual(44);
   });
 });
+
+// HON-124 item 20 / Insurance P1 on #1838. A successful unarchive REDIRECTS to the client page, and the unarchive form now runs the action from its own
+// handler (so it can show a refusal sentence). Next rejects the action promise with the redirect so the RedirectBoundary navigates; the form must let
+// that reach the boundary. Per surface this asserts the redirect actually lands (URL and the client's heading), that nothing surfaced as an unhandled
+// redirect error, and that exactly ONE server-action POST left per click (an attached action plus a handler must not dispatch twice).
+for (const surface of ["archived list", "client edit page"] as const) {
+  test(`unarchive from the ${surface} lands on the client page, with one POST and no unhandled redirect`, async ({ page }) => {
+    const { clientId } = await seedArchivedClient(page);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e?.message ?? e)));
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    let actionPosts = 0;
+    page.on("request", (r) => { if (r.method() === "POST" && r.headers()["next-action"]) actionPosts += 1; });
+
+    await page.goto(surface === "archived list" ? "/clients?view=archived" : `/clients/${clientId}/edit`);
+    const btn = surface === "archived list" ? listUnarchive(page).first() : editUnarchive(page);
+    await expect(btn).toBeVisible({ timeout: T });
+    await btn.click();
+
+    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}$`), { timeout: T });
+    await expect(page.getByTestId("client-profile-header").getByRole("heading", { level: 1 })).toBeVisible({ timeout: T });
+    expect((await sql<{ archived_at: string | null }>(`select archived_at from public.clients where id = $1`, [clientId]))[0]?.archived_at).toBeNull();
+    expect(actionPosts, "one server-action POST per click").toBe(1);
+    expect(errors.filter((e) => /NEXT_REDIRECT/.test(e)), "no unhandled redirect error").toEqual([]);
+  });
+}
+
+// The Codex P2 claim itself, in a browser: with JS off there is no handler, so the form's own post must reach the attached server action.
+test.describe("unarchive without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+  for (const surface of ["archived list", "client edit page"] as const) {
+    test(`the ${surface} form still posts to the server action`, async ({ page }) => {
+      const { clientId } = await seedArchivedClient(page);
+      await page.goto(surface === "archived list" ? "/clients?view=archived" : `/clients/${clientId}/edit`);
+      const btn = surface === "archived list" ? listUnarchive(page).first() : editUnarchive(page);
+      await expect(btn).toBeVisible({ timeout: T });
+      await btn.click();
+      await expect(page).toHaveURL(new RegExp(`/clients/${clientId}$`), { timeout: T });
+      expect((await sql<{ archived_at: string | null }>(`select archived_at from public.clients where id = $1`, [clientId]))[0]?.archived_at).toBeNull();
+    });
+  }
+});
