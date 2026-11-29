@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { acquireEntry, setEntryBusy, type DraftActions, type DraftEntry } from "./draft-registry";
+import { acquireEntry, discardEntry, publishSaved, setEntryBusy, type DraftActions, type DraftEntry } from "./draft-registry";
 import type { DraftState } from "./draft-saver";
 import type { NoteDraftFields, NoteDraftKey, StoredNoteDraft } from "./types";
 
@@ -22,7 +22,6 @@ export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null
   /** True while a Discard is out: the editor is read-only and edits are ignored, so text typed now can neither be queued nor wiped by the settle. */
   const [discarding, setDiscarding] = useState(false);
   const discardingRef = useRef(false);
-  const discardRun = useRef<Promise<boolean> | null>(null);
   const [entry] = useState<DraftEntry | null>(() => (enabled ? acquireEntry(key, restored, actions, () => undefined) : null));
   if (entry) entry.actions = actions;
   const saver = entry?.saver ?? null;
@@ -87,6 +86,7 @@ export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null
       generation: () => null as string | null,
       settle: () => undefined,
       discard: async () => true,
+      reportSaved: () => 0,
     };
   }
 
@@ -115,40 +115,22 @@ export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null
      * End the stored draft. Stops sending first and waits for any request in flight, so a late save cannot recreate the draft. TRUE only when
      * the server confirmed; on failure the queued text is kept and sending resumes, and `discardFailed` says so.
      */
-    discard: (): Promise<boolean> => {
-      // Re-entry: a second Discard while one is out gets THAT one's answer (same promise); it never starts a second request or an early unlock.
-      if (discardRun.current) return discardRun.current;
-      const run = (async (): Promise<boolean> => {
+    discard: async (): Promise<boolean> => {
+      // The sequence lives on the ENTRY (discardEntry), shared with the older-note panel; a second Discard gets the running one's answer.
       discardingRef.current = true;
-      setDiscarding(true);
-      setEntryBusy(entry, true);
       try {
-        await saver.quiesce();
-        let ok = false;
-        try {
-          ok = (await entry.actions.discard(key, entry.scope, saver.currentGeneration())).ok;
-        } catch {
-          ok = false;
-        }
-        if (ok) {
-          saver.settle();
-          setDiscardFailed(false);
-          return true;
-        }
-        saver.resume();
-        setDiscardFailed(true);
-        return false;
+        const ok = await discardEntry(entry, (d) => {
+          discardingRef.current = d;
+          setDiscarding(d);
+        });
+        setDiscardFailed(!ok);
+        return ok;
       } finally {
         discardingRef.current = false;
         setDiscarding(false);
-        setEntryBusy(entry, false);
       }
-      })();
-      discardRun.current = run;
-      void run.finally(() => {
-        if (discardRun.current === run) discardRun.current = null;
-      });
-      return run;
     },
+    /** The real Save returned its verified note: publish it so EVERY card mounted for this client and kind applies it (this one, or a replacement mounted meanwhile). */
+    reportSaved: (note: unknown, authorName: string | null): number => publishSaved(entry.scope, { key, note, authorName }),
   };
 }
