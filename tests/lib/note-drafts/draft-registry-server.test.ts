@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { acquireEntry, latestDraft, seedEntry, type DraftActions } from "@/lib/note-drafts/draft-registry";
+import { acquireEntry, latestDraft, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import type { NoteDraftKey } from "@/lib/note-drafts/types";
 
 // HON-130 (Codex P1 on #1879): module state on the server is shared by every request of an instance. The registry must never be read or written while
@@ -31,8 +31,4 @@ describe("draft registry without a browser", () => {
     expect(latestDraft(key, stored, "practitioner-b:studio-1")).toEqual({ fields: { body: "from the server" }, revision: 3, savedAt: "t", unsaved: false });
   });
 
-  it("seedEntry does nothing on the server", () => {
-    seedEntry(key, { body: "x" }, actions("practitioner-a:studio-1"));
-    expect(latestDraft(key, null, "practitioner-a:studio-1")).toBeNull();
-  });
 });

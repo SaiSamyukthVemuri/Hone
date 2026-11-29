@@ -24,7 +24,7 @@ export type DraftSaverOptions = {
   initialRevision?: number;
   /** The draft lifecycle this saver writes under (a restored draft's own, else a new one). Every send names it. */
   generation?: string;
-  /** Mints the generation of the NEXT lifecycle (after a Save, a Discard, a move, or Keep as new). */
+  /** Mints the generation of the NEXT lifecycle (after a Save, a Discard, or Keep as new). */
   newGeneration?: () => string;
   debounceMs?: number;
   /** Retry delays after a failed save, then repeats the last. */
@@ -43,11 +43,6 @@ export class DraftSaver {
   private pending: NoteDraftFields | null = null;
   /** The fields of the request currently in flight (so a timed-out unmount can still hold them). */
   private inFlightFields: NoteDraftFields | null = null;
-  /**
-   * Text edited on a key that can no longer be saved (a note that already has its revision): HELD here, never sent, so it survives the editor
-   * unmounting (a section or client switch) and is what Keep as new carries. Cleared by settle() (Save or Discard).
-   */
-  private held: NoteDraftFields | null = null;
   /** Quiesced for a discard: nothing new is sent until resume() or settle(). */
   private paused = false;
   private inFlight = false;
@@ -141,20 +136,9 @@ export class DraftSaver {
     return fields ? { fields, revision: this.revision } : null;
   }
 
-  /** The newest text this saver knows of (acknowledged or not; held edits are the newest of all). */
+  /** The newest text this saver knows of (acknowledged or not). */
   latestFields(): NoteDraftFields | null {
-    return this.held ?? this.pending ?? this.inFlightFields ?? this.lastAcked;
-  }
-
-  /** Keep edits that must NOT be sent (see `held`). */
-  hold(fields: NoteDraftFields) {
-    if (this.disposed) return;
-    this.held = fields;
-  }
-
-  /** The held edits, or null. */
-  heldFields(): NoteDraftFields | null {
-    return this.held;
+    return this.pending ?? this.inFlightFields ?? this.lastAcked;
   }
 
   /** Stop sending and wait for an in-flight request to finish, keeping the queued text. Pair with resume() or settle(). */
@@ -277,9 +261,7 @@ export class DraftSaver {
   }
 
   /**
-   * Cleared by another window: keep our text as a draft again. Continues from the tombstone's revision. When the cleared key was a REVISION
-   * of a note that now has its revision, the caller moves the text to a NEW-note key instead (see `retarget` in the hook): this saver is
-   * then disposed and the new key's saver starts from revision 0.
+   * Cleared by another window: keep our text as a draft again, as a new lifecycle on the same key.
    */
   keepAsNew() {
     if (this.state.phase !== "cleared") return;
@@ -309,7 +291,6 @@ export class DraftSaver {
     this.lastAcked = null;
     // The text of a request still in flight is what the real Save just recorded (or what the person discarded): hide it from unsavedWork() and
     // latestFields() NOW, or reopening the form before the reply arrives would restore already-saved text. The reply itself is dropped by run().
-    this.held = null;
     this.inFlightFields = null;
     this.clear();
     // The next typing is a NEW draft lifecycle: a new generation and expected revision 0 (the server begins it on the tombstone).
@@ -320,7 +301,7 @@ export class DraftSaver {
   }
 
   hasUnsavedWork(): boolean {
-    return this.held != null || this.pending != null || this.inFlight || this.state.phase === "error" || this.state.phase === "conflict" || this.state.phase === "cleared";
+    return this.pending != null || this.inFlight || this.state.phase === "error" || this.state.phase === "conflict" || this.state.phase === "cleared";
   }
 
   dispose() {

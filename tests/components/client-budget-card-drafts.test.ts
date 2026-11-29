@@ -238,3 +238,23 @@ describe("r4 (Codex P2): a budget draft is not invisible when the budget read fa
     await act(async () => root.unmount());
   });
 });
+
+describe("one busy flag: Discard cannot run while Save budget is pending", () => {
+  it("Discard draft (and the chips and the notes) are disabled from submit until the answer; a press then sends no discard; an ERROR unlocks", async () => {
+    let answer!: (r: unknown) => void;
+    const action = vi.fn(() => new Promise<unknown>((r) => (answer = r)));
+    const discard = vi.fn(async () => ({ ok: true }));
+    const stored = { key, fields: { budget_level: "somewhat_limited", budget_notes: "n" }, revision: 2, savedAt: "t", generation: G1 };
+    const { host, root } = await mount(stored, async () => ({ status: "ok", revision: 3, savedAt: "t", generation: G1 }), discard, action);
+    expect((btn(host, "Discard draft") as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => { host.querySelector("form")!.requestSubmit(); });
+    expect(action).toHaveBeenCalledTimes(1);
+    expect((btn(host, "Discard draft") as HTMLButtonElement).disabled).toBe(true);
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(true);
+    await act(async () => { btn(host, "Discard draft")?.click(); });
+    expect(discard).not.toHaveBeenCalled(); // a late discard would reset the text to its pre-save values
+    await act(async () => { answer({ ok: false, error: "x" }); });
+    expect((btn(host, "Discard draft") as HTMLButtonElement).disabled).toBe(false); // an error unlocks
+    await act(async () => root.unmount());
+  });
+});

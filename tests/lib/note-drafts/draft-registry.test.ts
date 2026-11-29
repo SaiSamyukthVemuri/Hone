@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { acquireEntry, endIdentity, heldText, latestDraft, resetDraftRegistry, seedEntry, type DraftActions } from "@/lib/note-drafts/draft-registry";
+import { acquireEntry, endIdentity, latestDraft, resetDraftRegistry, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import type { NoteDraftKey, NoteDraftSaveResult, StoredNoteDraft } from "@/lib/note-drafts/types";
 
 // HON-130 (Codex on #1879): the saver outlives the editor, so text typed during an outage is held for the remount, a reopened form shows the
@@ -56,18 +56,6 @@ describe("draft registry", () => {
     expect(latestDraft(key, null, SCOPE_A)).toBeNull();
   });
 
-  it("r4 (Codex P2): edits held for a superseded target survive the editor unmounting and are what a reopened editor and a move start from", async () => {
-    const send = vi.fn(async () => ok(1));
-    const first = acquireEntry(key, null, actions(send), () => undefined);
-    first.saver.hold({ body: "edited on the revised note" });
-    await first.saver.flush(); // the unmount flush
-    const again = acquireEntry(key, null, actions(send), () => undefined); // a section or client switch, then back
-    expect(again.saver).toBe(first.saver);
-    expect(latestDraft(key, stored(2, "the page's older text"), SCOPE_A)).toMatchObject({ fields: { body: "edited on the revised note" } });
-    expect(heldText(key, SCOPE_A)).toEqual({ body: "edited on the revised note" });
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(send).not.toHaveBeenCalled(); // never sent to the superseded target
-  });
 
   it("once an entry exists it is the ONLY answer: a settled (saved or discarded) draft is not brought back by the page's stale prop", () => {
     const entry = acquireEntry(key, stored(2, "old"), actions(async () => ok(3)), () => undefined);
@@ -76,13 +64,6 @@ describe("draft registry", () => {
     expect(latestDraft(key, stored(9, "written elsewhere later"), SCOPE_A)).toBeNull(); // the entry decides; a reload is what reads the server again
   });
 
-  it("seedEntry holds text for a NEW key and sends it from revision 0 (Keep as new note)", async () => {
-    const save = vi.fn(async () => ok(1));
-    const newKey: NoteDraftKey = { ...key, target: "new" };
-    seedEntry(newKey, { body: "moved text" }, actions(save));
-    await vi.advanceTimersByTimeAsync(1500);
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({ key: newKey, fields: { body: "moved text" }, expectedRevision: 0, generation: expect.stringMatching(/^[0-9a-f-]{36}$/) }));
-  });
 
   // ---- Privacy: the registry must not outlive an identity ----
 
@@ -143,14 +124,13 @@ describe("draft registry", () => {
     expect(save).toHaveBeenCalledTimes(2); // the background retry is still alive
   });
 
-  it("the identity is compared on READ too: a different scope asking via latestDraft or heldText ends the earlier identity's entries", async () => {
+  it("the identity is compared on READ too: a different scope asking via latestDraft ends the earlier identity's entries", async () => {
     const save = vi.fn(async () => ({ status: "error" }) as NoteDraftSaveResult);
     const a = acquireEntry(key, null, actions(save, SCOPE_A), () => undefined);
     a.saver.change({ body: "A's text" });
-    expect(heldText(key, SCOPE_A)).toEqual({ body: "A's text" });
-    expect(heldText(key, SCOPE_B)).toBeNull(); // another identity reads: A's entries are ended, nothing is returned
-    expect(latestDraft(key, null, SCOPE_B)).toBeNull();
-    expect(heldText(key, SCOPE_A)).toBeNull(); // and A's text is gone from the registry
+    expect(latestDraft(key, null, SCOPE_A)?.fields).toEqual({ body: "A's text" });
+    expect(latestDraft(key, null, SCOPE_B)).toBeNull(); // another identity reads: A's entries are ended, nothing is returned
+    expect(latestDraft(key, null, SCOPE_A)).toBeNull(); // and A's text is gone from the registry
     await vi.advanceTimersByTimeAsync(300_000);
     expect(save).not.toHaveBeenCalled();
   });

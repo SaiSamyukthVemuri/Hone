@@ -25,10 +25,8 @@
 
 import { useActionState, useRef, useState } from "react";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
-import { heldText, latestDraft, seedEntry, settleKey, type DraftActions } from "@/lib/note-drafts/draft-registry";
+import { latestDraft, settleKey, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
-import { ConfirmDialog } from "@/components/confirm-dialog";
-import { MAX_AREAS, MAX_TEXT } from "@/lib/note-drafts/sanitize";
 import { DRAFT_COPY, targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -208,8 +206,9 @@ function KindCard({
     withDerivedSupersede(section.notes),
   );
   const [orphanGone, setOrphanGone] = useState<string[]>([]);
-  const [formEpoch, setFormEpoch] = useState(0);
-  const [moveBusy, setMoveBusy] = useState(false);
+  // ONE busy flag for the whole card (Save, Discard, the older-note Discard): while it is set every draft control and input is disabled, so no
+  // two operations can overlap and none can act on a state another one is about to change.
+  const [busy, setBusy] = useState(false);
   const [total, setTotal] = useState(section.total);
   // A saved draft re-opens its editor on load (refresh / coming back), so the latest text is there without pressing Save.
   const initialOpen = (): OpenForm => {
@@ -224,87 +223,7 @@ function KindCard({
   };
   const [openForm, setOpenForm] = useState<OpenForm>(initialOpen);
   const [historyOpen, setHistoryOpen] = useState(!compact);
-  // Keep as new note: the destination (a NEW note's draft) may already hold text. It is never overwritten silently.
-  type MoveApi = { latest: () => NoteDraftFields | null; moveOut: () => Promise<NoteDraftFields | null> };
-  const [moveDialog, setMoveDialog] = useState<null | { mine: NoteDraftFields; theirs: NoteDraftFields; stored: StoredNoteDraft | null; api: MoveApi }>(null);
-  const [moveNotice, setMoveNotice] = useState<string | null>(null);
-  const [confirmReplace, setConfirmReplace] = useState(false);
-  const destKey: NoteDraftKey = { clientId, kind: section.kind, target: "new" };
-  async function finishMove(api: MoveApi, choice: "free" | "append" | "replace", theirs: NoteDraftFields | null, stored: StoredNoteDraft | null) {
-    if (!draftActions) return;
-    // The destination editor can still be typed into while the dialog is open, so the snapshot the dialog shows may be stale. Compare the destination
-    // saver's NEWEST text with it BEFORE anything is ended: if it differs, show the new text and ask again, so the person confirms what is really there.
-    if (theirs) {
-      const now = heldText(destKey, draftActions.scope);
-      if (now && JSON.stringify(now) !== JSON.stringify(theirs)) {
-        setConfirmReplace(false);
-        setMoveDialog((d) => (d ? { ...d, theirs: now } : d));
-        return;
-      }
-    }
-    // Append can build a text no draft or note can hold: refuse BEFORE the source is ended, keeping the dialog and both texts.
-    if (choice === "append" && theirs) {
-      const src = api.latest();
-      const combined = [theirs.body, src?.body].filter((x) => x && x.length > 0).join("\n\n");
-      const areas = new Set([...(theirs.areas ?? []), ...(src?.areas ?? [])]);
-      if (combined.length > MAX_TEXT || areas.size > MAX_AREAS) {
-        setMoveNotice(DRAFT_COPY.tooLong);
-        return;
-      }
-    }
-    setMoveBusy(true); // the destination editor is read-only while the server delete is awaited
-    let text: NoteDraftFields | null;
-    try {
-      text = await api.moveOut(); // ends the source draft (bounded) and returns the newest text, read AFTER the delete
-    } finally {
-      setMoveBusy(false);
-    }
-    if (!text) return;
-    let final = text;
-    if (choice === "append" && theirs) {
-      const both = [theirs.body, text.body].filter((x) => x && x.length > 0).join("\n\n");
-      const areas = Array.from(new Set([...(theirs.areas ?? []), ...(text.areas ?? [])]));
-      final = { ...text, body: both, ...(areas.length ? { areas } : {}), occurred_at: theirs.occurred_at ?? text.occurred_at };
-    }
-    // A NEW lifecycle (new generation, expected revision 0) when the destination was free; the destination's OWN lifecycle when the person
-    // chose to append to or replace what it held (the same entry, so no conflict with itself).
-    seedEntry(destKey, final, draftActions, choice === "free" ? null : stored);
-    setMoveDialog(null);
-    // An Add note editor that is already mounted holds its own copy of the text: remount it so it starts from the destination saver's NEW text.
-    setFormEpoch((e) => e + 1);
-    setOpenForm({ mode: "add" });
-  }
-  async function keepAsNewNote(api: MoveApi) {
-    if (!draftActions) return;
-    const mine = api.latest();
-    if (!mine) return;
-    setMoveNotice(null);
-    let theirs: NoteDraftFields | null = heldText(destKey, draftActions.scope);
-    let stored: StoredNoteDraft | null = null;
-    if (!theirs) {
-      try {
-        const peeked = await draftActions.peek(destKey, draftActions.scope);
-        if (!peeked.ok) {
-          setMoveNotice("Couldn't check where to keep this text. It is still here; try again.");
-          return;
-        }
-        stored = peeked.draft;
-        theirs = stored?.fields ?? null;
-      } catch {
-        setMoveNotice("Couldn't check where to keep this text. It is still here; try again.");
-        return;
-      }
-    }
-    // The lookup is asynchronous: the person may have typed into the destination Add note editor while it was pending, and that text is in the saver,
-    // not on the server. Always compare the saver's CURRENT text after the lookup; any text there makes the destination occupied.
-    const live = heldText(destKey, draftActions.scope);
-    if (live && (live.body ?? "").length + (live.areas?.length ?? 0) > 0) theirs = live;
-    if (theirs) {
-      setMoveDialog({ mine, theirs, stored, api });
-      return;
-    }
-    await finishMove(api, "free", null, null);
-  }
+  const [notice, setNotice] = useState<string | null>(null);
 
   const latest = deriveLatest(notes);
   const areaEnabled = AREA_ENABLED_KINDS.includes(section.kind);
@@ -318,7 +237,9 @@ function KindCard({
           d.key.target !== "new" &&
           d.key.target !== openTarget &&
           !orphanGone.includes(d.key.target) &&
-          (!notes.some((n) => n.id === d.key.target) || d.key.target !== latest?.id),
+          (!notes.some((n) => n.id === d.key.target) || d.key.target !== latest?.id) &&
+          // The registry is the ONLY owner once this tab has an entry: a draft this tab discarded or saved is gone, whatever the page-load list says.
+          latestDraft(d.key, d, draftActions.scope) !== null,
       )
     : [];
   // A saved revision draft of the LATEST note has no panel (Revise current opens it), but while another form is open nothing says it exists: one fixed pointer line.
@@ -332,38 +253,22 @@ function KindCard({
       (d) => d.key.kind === section.kind && d.key.target === latest.id && latestDraft(d.key, d, draftActions.scope) !== null,
     ) &&
     !orphanGone.includes(latest.id);
-  const shown = (d: StoredNoteDraft): NoteDraftFields => (draftActions ? latestDraft(d.key, d, draftActions.scope)?.fields ?? d.fields : d.fields);
+  const shown = (d: StoredNoteDraft): NoteDraftFields => (draftActions ? latestDraft(d.key, d, draftActions.scope)?.fields ?? {} : {});
   async function discardOrphan(d: StoredNoteDraft) {
-    if (!draftActions) return;
-    setMoveNotice(null);
+    if (!draftActions || busy) return;
+    setNotice(null);
+    setBusy(true);
     try {
       const r = await draftActions.discard(d.key, draftActions.scope, d.generation);
       if (r.ok) {
         settleKey(d.key, draftActions.scope); // the server ended it: the retained edits must not live on in this tab
         setOrphanGone((g) => [...g, d.key.target]);
-      } else setMoveNotice(DRAFT_COPY.discardFailed);
+      } else setNotice(DRAFT_COPY.discardFailed);
     } catch {
-      setMoveNotice(DRAFT_COPY.discardFailed);
+      setNotice(DRAFT_COPY.discardFailed);
+    } finally {
+      setBusy(false);
     }
-  }
-  function keepOrphanAsNew(d: StoredNoteDraft) {
-    if (!draftActions) return;
-    const actions = draftActions;
-    // The NEWEST text this tab holds for the older note (edits held after Cancel included), never just the stored copy.
-    const newest = () => latestDraft(d.key, d, actions.scope)?.fields ?? d.fields;
-    void keepAsNewNote({
-      latest: newest,
-      moveOut: async () => {
-        const text = newest(); // read BEFORE the discard ends the entry, so edits made meanwhile are not lost
-        try {
-          const r = await actions.discard(d.key, actions.scope, d.generation);
-          if (!r.ok) { setMoveNotice(DRAFT_COPY.discardFailed); return null; }
-        } catch { setMoveNotice(DRAFT_COPY.discardFailed); return null; }
-        settleKey(d.key, actions.scope);
-        setOrphanGone((g) => [...g, d.key.target]);
-        return text;
-      },
-    });
   }
   // History = every note except the current head, newest first.
   const history = sortNotes(notes).filter((n) => !latest || n.id !== latest.id);
@@ -404,6 +309,7 @@ function KindCard({
           <button
             type="button"
             onClick={() => setOpenForm({ mode: "add" })}
+            disabled={busy}
             className="min-h-[44px] rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
           >
             Add note
@@ -412,6 +318,7 @@ function KindCard({
             <button
               type="button"
               onClick={() => setOpenForm({ mode: "revise", note: latest })}
+              disabled={busy}
               className="min-h-[44px] rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-800 hover:border-neutral-500 dark:border-neutral-700 dark:text-neutral-200"
             >
               Revise current
@@ -422,7 +329,7 @@ function KindCard({
 
       {openForm !== null && (
         <NoteForm
-          key={`${openForm.mode === "revise" ? openForm.note.id : "add"}:${formEpoch}`}
+          key={openForm.mode === "revise" ? openForm.note.id : "add"}
           clientId={clientId}
           kind={section.kind}
           placeholder={section.placeholder}
@@ -434,8 +341,8 @@ function KindCard({
           draftActions={draftActions}
           onSaved={handleSaved}
           onCancel={() => setOpenForm(null)}
-          onKeepAsNewNote={(api) => void keepAsNewNote(api)}
-          destinationLocked={moveBusy && openForm.mode === "add"}
+          busy={busy}
+          onBusy={setBusy}
         />
       )}
 
@@ -447,48 +354,15 @@ function KindCard({
           {areaEnabled && shown(d).areas && shown(d).areas!.length > 0 && <p>Areas: {shown(d).areas!.join(", ")}</p>}
           {shown(d).occurred_at && <p>Date: {shown(d).occurred_at}</p>}
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="min-h-[44px] px-2 font-medium underline" onClick={() => keepOrphanAsNew(d)}>Keep as new note</button>
-            <button type="button" className="min-h-[44px] px-2 font-medium underline" onClick={() => void discardOrphan(d)}>{DRAFT_COPY.discard}</button>
+            <button type="button" disabled={busy} className="min-h-[44px] px-2 font-medium underline" onClick={() => void discardOrphan(d)}>{DRAFT_COPY.discard}</button>
           </div>
         </div>
       ))}
-      {moveNotice && (
+      {notice && (
         <p role="alert" className="text-xs text-red-700">
-          {moveNotice}
+          {notice}
         </p>
       )}
-      {moveDialog && (
-        <div role="dialog" aria-label="A new note draft already exists" className="flex flex-col gap-2 rounded-md border border-neutral-300 p-3 text-xs" data-testid="note-move-dialog">
-          <p className="font-medium">A draft of a new note already exists. Nothing has been changed yet.</p>
-          <p>Text you are moving</p>
-          <pre className="whitespace-pre-wrap">{moveDialog.mine.body ?? ""}</pre>
-          <p>Text already in the new note draft</p>
-          <pre className="whitespace-pre-wrap">{moveDialog.theirs.body ?? ""}</pre>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="min-h-[44px] px-2 font-medium underline" onClick={() => setMoveDialog(null)}>
-              Cancel
-            </button>
-            <button type="button" className="min-h-[44px] px-2 font-medium underline" onClick={() => void finishMove(moveDialog.api, "append", moveDialog.theirs, moveDialog.stored)}>
-              Append
-            </button>
-            <button type="button" className="min-h-[44px] px-2 font-medium underline" onClick={() => setConfirmReplace(true)}>
-              Replace
-            </button>
-            <ConfirmDialog
-              open={confirmReplace}
-              title="Replace the new note draft?"
-              description="The draft's current text will be lost. Both texts stay on screen above until you confirm."
-              confirmLabel="Replace"
-              onConfirm={() => {
-                setConfirmReplace(false);
-                void finishMove(moveDialog.api, "replace", moveDialog.theirs, moveDialog.stored);
-              }}
-              onCancel={() => setConfirmReplace(false)}
-            />
-          </div>
-        </div>
-      )}
-
       {history.length > 0 && (
         <div className="border-t border-neutral-100 pt-2 dark:border-neutral-900">
           <button
@@ -591,11 +465,12 @@ function NoteForm({
   draftActions,
   onSaved,
   onCancel,
-  onKeepAsNewNote,
-  destinationLocked = false,
+  busy,
+  onBusy,
 }: {
-  /** A Keep as new note move into THIS (Add note) editor is waiting on the server: it is read-only so nothing typed now is overwritten. */
-  destinationLocked?: boolean;
+  /** The card's one busy flag: an operation (Save, Discard) is out, so every input and control is disabled. */
+  busy: boolean;
+  onBusy: (busy: boolean) => void;
   restored: StoredNoteDraft | null;
   draftActions?: DraftActions;
   clientId: string;
@@ -607,8 +482,6 @@ function NoteForm({
   action: ClinicalNoteAction;
   onSaved: (note: ClientClinicalNote, authorName: string | null) => void;
   onCancel: () => void;
-  /** A revision's draft cannot stay (the note was revised since): move the text to a NEW note instead. The parent checks the destination first. */
-  onKeepAsNewNote?: (api: { latest: () => NoteDraftFields | null; moveOut: () => Promise<NoteDraftFields | null> }) => void;
 }) {
   const router = useRouter();
   const draftKey: NoteDraftKey = { clientId, kind, target: targetFor(kind, mode === "revise" && revising ? revising.id : null) };
@@ -642,36 +515,34 @@ function NoteForm({
     if (t.occurred_at) setOccurredAt(t.occurred_at);
   }
   const [yourVersion, setYourVersion] = useState<{ body: string; areas: string; occurredAt: string } | null>(null);
-  // A superseded target is never autosaved, but the person can still edit the reopened text before choosing Keep as new note. Those edits are HELD
-  // in the registry saver (never sent; they survive this editor unmounting) and are what the move carries.
   // The editor's CURRENT text, kept fresh every render, for the moment a failed Discard resumes (its closure is older than the typing).
   const currentFields = useRef<NoteDraftFields>({ body, areas: parseAreas(areasText), occurred_at: occurredAt });
   currentFields.current = { body, areas: parseAreas(areasText), occurred_at: occurredAt };
   function touch(next: { body?: string; areasText?: string; occurredAt?: string }) {
-    // Locked while the real Save, a Discard or a move is out (see the inputs): an edit that still arrives would reach the saver but not the
-    // submitted FormData, and the settle that follows would delete it unseen.
-    if (!draftActions || draft.discarding || draft.moving || savePending || destinationLocked) return;
+    // Locked while any operation is out (see the inputs): an edit that still arrives would reach the saver but not the submitted FormData, and the
+    // settle that follows would delete it unseen. A revised note's draft is read-only: it is never autosaved.
+    if (!draftActions || busy || revised) return;
     const fields: NoteDraftFields = {
       body: next.body ?? body,
       areas: parseAreas(next.areasText ?? areasText),
       occurred_at: next.occurredAt ?? occurredAt,
     };
-    if (revised) {
-      draft.hold(fields);
-      return;
-    }
     setRestoredAt(null);
     draft.change(fields);
   }
-  const [state, formAction, savePending] = useActionState(
+  const [state, formAction] = useActionState(
     async (_prev: FormState, formData: FormData): Promise<FormState> => {
-      const result = await action(formData);
-      if (result.ok) {
-        draft.settle(); // the save already cleared the draft in its own transaction
-        onSaved(result.note, result.author_name);
-        return { status: "idle" };
+      try {
+        const result = await action(formData);
+        if (result.ok) {
+          draft.settle(); // the save already cleared the draft in its own transaction
+          onSaved(result.note, result.author_name);
+          return { status: "idle" };
+        }
+        return { status: "error", code: result.code, message: result.error };
+      } finally {
+        onBusy(false);
       }
-      return { status: "error", code: result.code, message: result.error };
     },
     INITIAL_FORM_STATE,
   );
@@ -679,6 +550,7 @@ function NoteForm({
   return (
     <form
       action={formAction}
+      onSubmit={() => onBusy(true)}
       className="flex flex-col gap-3 rounded-md border border-neutral-300 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-950"
     >
       <input type="hidden" name="client_id" value={clientId} />
@@ -703,7 +575,7 @@ function NoteForm({
         <textarea
           name="body"
           key={bodyKey}
-          readOnly={draft.moving || draft.discarding || savePending || destinationLocked}
+          readOnly={busy || revised}
           defaultValue={bodyInit}
           onChange={(e) => {
             setBody(e.target.value);
@@ -726,7 +598,7 @@ function NoteForm({
           <input
             type="date"
             name="occurred_at"
-            readOnly={draft.moving || draft.discarding || savePending || destinationLocked}
+            readOnly={busy || revised}
             value={occurredAt}
             onChange={(e) => {
               setOccurredAt(e.target.value);
@@ -742,7 +614,7 @@ function NoteForm({
             </span>
             <input
               type="text"
-              readOnly={draft.moving || draft.discarding || savePending || destinationLocked}
+              readOnly={busy || revised}
               value={areasText}
               onChange={(e) => {
                 setAreasText(e.target.value);
@@ -771,21 +643,22 @@ function NoteForm({
           onRetry={draft.retry}
           onKeepMine={draft.keepMine}
           revised={revised}
-          onKeepAsNew={mode === "revise" && onKeepAsNewNote ? () => onKeepAsNewNote({ latest: draft.latest, moveOut: draft.moveOut }) : draft.keepAsNew}
+          onKeepAsNew={draft.keepAsNew}
           onUseTheirs={() => {
             const t = draft.useTheirs();
             if (t) applyTheirs(t);
           }}
           discardFailed={draft.discardFailed}
-          discarding={draft.discarding || draft.moving || savePending || destinationLocked} // a Save, Discard or move is out: every action here is disabled
+          busy={busy} // an operation is out: every action here is disabled
           onDiscard={async () => {
-            if (!(await draft.discard())) {
+            onBusy(true);
+            const ok = await draft.discard().finally(() => onBusy(false));
+            if (!ok) {
               // Failed: the editor stays exactly as it was and the status says so. Text that reached the body in the one frame before the lock
               // rendered never reached the saver (edits are ignored while a Discard is out): hand the CURRENT text over now, so it is sent and the
               // unload guard knows about it.
               const cur = currentFields.current;
-              if (revised) draft.hold(cur);
-              else if (JSON.stringify(cur) !== JSON.stringify(draft.latest())) draft.change(cur);
+              if (!revised && JSON.stringify(cur) !== JSON.stringify(draft.latest())) draft.change(cur);
               return;
             }
             setRestoredAt(null);
@@ -825,19 +698,20 @@ function NoteForm({
         <button
           type="button"
           onClick={onCancel}
-          disabled={savePending} // closing the editor mid-Save would let the Save's completion act on a reopened editor
+          disabled={busy} // closing the editor mid-operation would let its completion act on a reopened editor
           className="min-h-[44px] rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:text-neutral-300"
         >
           Cancel
         </button>
-        <SaveButton mode={mode} />
+        <SaveButton mode={mode} busy={busy} />
       </div>
     </form>
   );
 }
 
-function SaveButton({ mode }: { mode: "add" | "revise" }) {
-  const { pending } = useFormStatus();
+function SaveButton({ mode, busy }: { mode: "add" | "revise"; busy: boolean }) {
+  const { pending: submitting } = useFormStatus();
+  const pending = submitting || busy;
   return (
     <button
       type="submit"

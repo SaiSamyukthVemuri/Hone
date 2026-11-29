@@ -9,7 +9,6 @@ import type { NoteDraftFields, NoteDraftKey, StoredNoteDraft } from "./types";
 // Unmounting DETACHES: a flush that fails (or conflicts, or is cleared) leaves the text held in the saver for the remount, and the failure is shown
 // there. A React Strict Mode replay (mount, unmount, mount) is therefore a no-op. A flush is never treated as a save unless it says so.
 const FLUSH_TIMEOUT_MS = 5000;
-const MOVE_DISCARD_TIMEOUT_MS = 8000;
 
 const IDLE: DraftState = { phase: "idle", savedAt: null, theirs: null };
 
@@ -20,8 +19,6 @@ const IDLE: DraftState = { phase: "idle", savedAt: null, theirs: null };
 export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null, actions: DraftActions, enabled = true) {
   const [state, setState] = useState<DraftState>(IDLE);
   const [discardFailed, setDiscardFailed] = useState(false);
-  /** True while Keep as new note moves the text to another key: the editor is read-only so nothing is typed into a key that is being closed. */
-  const [moving, setMoving] = useState(false);
   /** True while a Discard is out: the editor is read-only and edits are ignored, so text typed now can neither be queued nor wiped by the settle. */
   const [discarding, setDiscarding] = useState(false);
   const discardingRef = useRef(false);
@@ -64,10 +61,8 @@ export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null
     return {
       state: IDLE,
       discardFailed: false,
-      moving: false,
       discarding: false,
       change,
-      hold: (_fields: NoteDraftFields) => undefined,
       flush: async () => true,
       retry: () => undefined,
       keepMine: () => undefined,
@@ -76,7 +71,6 @@ export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null
       latest: () => null as NoteDraftFields | null,
       /** The draft generation the real Save must name; null when autosave is off. */
       generation: () => null as string | null,
-      moveOut: async () => null as NoteDraftFields | null,
       settle: () => undefined,
       discard: async () => true,
     };
@@ -85,56 +79,17 @@ export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null
   return {
     state,
     discardFailed,
-    moving,
     discarding,
     change,
-    /** Edits on a superseded target: kept in the registry saver (survive an unmount), never sent, carried by Keep as new. */
-    hold: (fields: NoteDraftFields) => {
-      if (discardingRef.current) return;
-      saver.hold(fields);
-    },
     flush: () => saver.flush(),
     retry: () => saver.retry(),
     keepMine: () => saver.keepMine(),
     keepAsNew: () => saver.keepAsNew(),
     useTheirs: () => saver.useTheirs(),
-    /** The newest text of this key (acknowledged or not), for moving it to another key. */
+    /** The newest text of this key (acknowledged or not). */
     latest: () => saver.latestFields(),
     /** The draft generation the real Save must name, so the SAME transaction ends exactly this draft. */
     generation: (): string | null => saver.currentGeneration(),
-    /**
-     * Move this key's text to ANOTHER key (Keep as new note): stop sending, end THIS lifecycle on the server (its generation; live rows only), then
-     * settle. Returns the newest text, or null when there is none. A failed delete is ignored on purpose: the text is not lost (the caller seeds
-     * the new key with it) and a live row can only linger until it expires.
-     */
-    moveOut: async (): Promise<NoteDraftFields | null> => {
-      setMoving(true);
-      try {
-        await saver.quiesce();
-        const generation = saver.currentGeneration();
-        // The delete has no deadline of its own: bound it, and fall through to carrying the text if it does not answer.
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          await Promise.race([
-            entry.actions.discard(key, entry.scope, generation),
-            new Promise<void>((resolve) => {
-              timer = setTimeout(resolve, MOVE_DISCARD_TIMEOUT_MS);
-            }),
-          ]);
-        } catch {
-          // ignored, see above
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
-        // Read the text AFTER the await and immediately before settle(): anything typed while the delete was out is held in the saver, and
-        // settle() clears it, so reading earlier would seed the new form with stale text (silent loss).
-        const fields = saver.latestFields();
-        saver.settle();
-        return fields;
-      } finally {
-        setMoving(false);
-      }
-    },
     /** The real record was saved (its transaction already ended the draft): stop sending; the next typing is a NEW lifecycle. */
     settle: () => {
       saver.settle();

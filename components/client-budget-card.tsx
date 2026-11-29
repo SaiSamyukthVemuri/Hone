@@ -115,6 +115,8 @@ export function ClientBudgetCard({
     setBudgetInit(next);
     setNotesKey((k) => k + 1);
   }
+  // ONE busy flag for the card (Save, Discard): while it is set every control and input is disabled, so the two can never overlap.
+  const [busy, setBusy] = useState(false);
   const draft = useNoteDraft(draftKey, restored, draftActions ?? { scope: "none", save: async () => ({ status: "error" }), discard: async () => ({ ok: false }), peek: async () => ({ ok: false, draft: null }) }, Boolean(draftActions));
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
   // Use theirs replaces the card with the other window's draft: what the person had typed stays on screen here until they dismiss it.
@@ -131,24 +133,28 @@ export function ClientBudgetCard({
   function touch(next: { level?: ClientBudgetLevel | null; notes?: string }) {
     // While the real Save is pending the card is locked (below). An edit that still arrives (a script, an assistive tool) is not taken: it would
     // reach the draft but not the submitted FormData, and the settle that follows a successful Save would then delete it unseen.
-    if (!draftActions || savePending || draft.discarding) return;
+    if (!draftActions || busy) return;
     setRestoredAt(null);
     const l = next.level !== undefined ? next.level : level;
     draft.change({ budget_level: l ?? "", budget_notes: next.notes ?? budgetText });
   }
 
-  const [state, formAction, savePending] = useActionState(
+  const [state, formAction] = useActionState(
     async (
       _prev: BudgetCardActionState,
       formData: FormData,
     ): Promise<BudgetCardActionState> => {
-      const r = await action(formData);
-      if (!r.ok) return { status: "error", message: r.error };
-      draft.settle(); // the save cleared the draft in its own transaction
-      // React resets an uncontrolled field to its DEFAULT after a successful form action. The default is the text the card opened with, so the saved
-      // text becomes the new default (and the field remounts on it) or the box would snap back to the old text right after "saved".
-      resetBudgetText(String(formData.get("budget_notes") ?? ""));
-      return { status: "saved", at: Date.now() };
+      try {
+        const r = await action(formData);
+        if (!r.ok) return { status: "error", message: r.error };
+        draft.settle(); // the save cleared the draft in its own transaction
+        // React resets an uncontrolled field to its DEFAULT after a successful form action. The default is the text the card opened with, so the saved
+        // text becomes the new default (and the field remounts on it) or the box would snap back to the old text right after "saved".
+        resetBudgetText(String(formData.get("budget_notes") ?? ""));
+        return { status: "saved", at: Date.now() };
+      } finally {
+        setBusy(false);
+      }
     },
     INITIAL_STATE,
   );
@@ -156,6 +162,7 @@ export function ClientBudgetCard({
   return (
     <form
       action={formAction}
+      onSubmit={() => setBusy(true)}
       aria-labelledby="client-budget-heading"
       className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
     >
@@ -194,7 +201,7 @@ export function ClientBudgetCard({
                 key={value}
                 type="button"
                 aria-pressed={selected}
-                disabled={savePending || draft.discarding}
+                disabled={busy}
                 onClick={() => chooseLevel(selected ? null : value)}
                 // min-h-11 == 44px: the iPad/phone touch-target floor.
                 className={
@@ -212,7 +219,7 @@ export function ClientBudgetCard({
           <div>
             <button
               type="button"
-              disabled={savePending || draft.discarding}
+              disabled={busy}
               onClick={() => chooseLevel(null)}
               className="text-xs text-neutral-500 underline underline-offset-2 hover:text-neutral-900 dark:hover:text-neutral-100"
             >
@@ -233,7 +240,7 @@ export function ClientBudgetCard({
           id="client-budget-notes"
           name="budget_notes"
           key={notesKey}
-          readOnly={savePending || draft.discarding}
+          readOnly={busy}
           defaultValue={notesInit}
           onChange={(e) => {
             setBudgetText(e.target.value);
@@ -264,7 +271,7 @@ export function ClientBudgetCard({
           onKeepMine={draft.keepMine}
           onKeepAsNew={draft.keepAsNew}
           discardFailed={draft.discardFailed}
-          discarding={draft.discarding}
+          busy={busy}
           onUseTheirs={() => {
             const t = draft.useTheirs();
             if (t) {
@@ -276,7 +283,9 @@ export function ClientBudgetCard({
             }
           }}
           onDiscard={async () => {
-            if (!(await draft.discard())) {
+            setBusy(true);
+            const ok = await draft.discard().finally(() => setBusy(false));
+            if (!ok) {
               // Failed: the card stays exactly as it was and the status says so. Text that reached the form in the one frame before the lock
               // rendered never reached the saver (edits are ignored while a Discard is out): hand the CURRENT values over so they are sent.
               const cur = currentFields.current;
@@ -301,14 +310,15 @@ export function ClientBudgetCard({
             Saved.
           </p>
         )}
-        <SaveButton />
+        <SaveButton busy={busy} />
       </footer>
     </form>
   );
 }
 
-function SaveButton() {
-  const { pending } = useFormStatus();
+function SaveButton({ busy }: { busy: boolean }) {
+  const { pending: submitting } = useFormStatus();
+  const pending = submitting || busy;
   return (
     <button
       type="submit"

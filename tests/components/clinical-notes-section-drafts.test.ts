@@ -45,12 +45,16 @@ const click = async (el: Element | undefined | null) => { await act(async () => 
 const button = (host: HTMLElement, text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
 describe("a draft of a note that already has its revision", () => {
-  it("reopens as 'the note was revised' with Keep as new note, never as a plain restore, and is not autosaved", async () => {
+  it("reopens as 'the note was revised': read-only text with Discard only (nothing to move), never a plain restore, and is not autosaved", async () => {
     const notes = [note(N1, null), note(N2, N1)]; // N1 was revised by N2
     const draft = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "my old revision text" }, revision: 2, savedAt: "2026-11-02T10:00:00Z", generation: G1 };
     const { host, root, save } = await mount({ notes, drafts: [draft], peek: async () => ({ ok: true, draft: null }) });
     expect(host.textContent).toMatch(/revised/i);
-    expect(button(host, "Keep as new draft")).toBeTruthy();
+    expect(button(host, "Keep as new draft")).toBeUndefined();
+    expect(button(host, "Keep as new note")).toBeUndefined();
+    expect(button(host, "Discard draft")).toBeTruthy();
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(true); // the text can be read and copied, not edited
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("my old revision text");
     expect(host.textContent).not.toMatch(/Draft restored/i);
     expect(save).not.toHaveBeenCalled();
     await act(async () => root.unmount());
@@ -125,13 +129,13 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     return { host, root };
   };
   const stored = (target: string, body: string) => ({ key: { clientId: C, kind: "consultation", target }, fields: { body }, revision: 3, savedAt: "t", generation: G2 });
-  it("a revision draft whose note is outside the loaded window shows its text with Keep as new note and Discard; Discard ends it and clears the panel", async () => {
+  it("a revision draft whose note is outside the loaded window shows its text with Discard only; Discard ends it and clears the panel", async () => {
     const discard = vi.fn(async () => ({ ok: true }));
     const { host, root } = await mount([note(N1, null)], [stored(OLD, "OLDER NOTE DRAFT TEXT")], discard);
     const panel = host.querySelector('[data-testid="note-draft-orphan"]');
     expect(panel?.textContent).toContain("A draft for an older note was found");
     expect(panel?.textContent).toContain("OLDER NOTE DRAFT TEXT");
-    expect(button(host, "Keep as new note")).toBeTruthy();
+    expect(button(host, "Keep as new note")).toBeUndefined(); // moving text between notes is not offered
     await click(button(host, "Discard draft"));
     expect(discard).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();
@@ -143,87 +147,42 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     expect(host.querySelector('[data-testid="note-draft-orphan"]')?.textContent).toContain("KEEP ME");
     await act(async () => root.unmount());
   });
-  it("Keep as new note ends the old draft and opens a new-note editor holding its text", async () => {
-    const discard = vi.fn(async () => ({ ok: true }));
-    const { host, root } = await mount([note(N1, null)], [stored(OLD, "MOVE ME")], discard);
-    await click(button(host, "Keep as new note"));
-    expect(discard).toHaveBeenCalledTimes(1);
-    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("MOVE ME");
-    expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();
+  it("P2: a restored superseded-note draft discarded in its editor stays gone after Cancel: no panel, nothing to recreate it", async () => {
+    const { latestDraft } = await import("@/lib/note-drafts/draft-registry");
+    const notes = [note(N1, null), note(N2, N1)]; // N1 was revised by N2: its draft reopens in the editor
+    const draft = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "ORIGINAL" }, revision: 2, savedAt: "t", generation: G1 };
+    const { host, root } = await mount(notes, [draft], async () => ({ ok: true }));
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("ORIGINAL");
+    await click(button(host, "Discard draft"));
+    await click(button(host, "Cancel"));
+    expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull(); // the page-load list must not bring it back
+    expect(host.textContent).not.toContain("ORIGINAL");
+    expect(latestDraft(draft.key as never, null, "p:s")).toBeNull();
     await act(async () => root.unmount());
   });
-  it("Keep as new note then Append refreshes the Add note editor that is already open (it shows the merged text, not stale text)", async () => {
-    const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH TEXT" }, revision: 1, savedAt: "t", generation: G1 };
-    const { host, root } = await mount([note(N1, null)], [fresh, stored(OLD, "OLDER TEXT")], async () => ({ ok: true }));
-    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("FRESH TEXT");
-    await click(button(host, "Keep as new note"));
-    await click(button(host, "Append"));
-    const v = (host.querySelector("textarea") as HTMLTextAreaElement).value;
-    expect(v).toContain("FRESH TEXT");
-    expect(v).toContain("OLDER TEXT");
-    await act(async () => root.unmount());
-  });
-  it("text typed into the open Add note editor AFTER Keep as new note opened its dialog is kept by Append", async () => {
-    const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH" }, revision: 1, savedAt: "t", generation: G1 };
-    const { host, root } = await mount([note(N1, null)], [fresh, stored(OLD, "OLDER TEXT")], async () => ({ ok: true }));
-    await click(button(host, "Keep as new note"));
-    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "FRESH PLUS TYPED AFTER THE DIALOG OPENED"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
-    await click(button(host, "Append")); // the destination changed since the dialog opened: the dialog refreshes and asks again, nothing moved yet
-    expect(host.querySelector('[data-testid="note-move-dialog"]')?.textContent).toContain("TYPED AFTER THE DIALOG OPENED");
-    expect(host.querySelector('[data-testid="note-draft-orphan"]')).not.toBeNull();
-    await click(button(host, "Append"));
-    const v = (host.querySelector("textarea") as HTMLTextAreaElement).value;
-    expect(v).toContain("TYPED AFTER THE DIALOG OPENED");
-    expect(v).toContain("OLDER TEXT");
-    await act(async () => root.unmount());
-  });
-  it("text typed into an EMPTY Add note editor while the destination lookup is pending makes the destination occupied (dialog), never overwritten", async () => {
-    let release!: (v: { ok: boolean; draft: null }) => void;
-    const gate = new Promise<{ ok: boolean; draft: null }>((r) => { release = r; });
-    const host = document.createElement("div");
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    await act(async () =>
-      root.render(createElement(ClinicalNotesSection, {
-        clientId: C, sections: [section([note(N1, null)])], addAction: noop, reviseAction: noop,
-        drafts: [stored(OLD, "OLDER TEXT")] as never,
-        draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 })) as never, discard: (async () => ({ ok: true })) as never, peek: (() => gate) as never },
-      } as never)),
-    );
-    await click([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add note")); // an empty Add note editor opens beside the panel
-    await click(button(host, "Keep as new note")); // the lookup is now pending
-    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "TYPED WHILE LOOKING UP"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { release({ ok: true, draft: null }); await gate; });
-    expect(host.querySelector('[data-testid="note-move-dialog"]')?.textContent).toContain("TYPED WHILE LOOKING UP");
-    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("TYPED WHILE LOOKING UP"); // not overwritten, not remounted away
-    await act(async () => root.unmount());
-  });
-  it("Append that would exceed the note length limit is refused BEFORE the older draft is ended, with a fixed message", async () => {
-    const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "a".repeat(12000) }, revision: 1, savedAt: "t", generation: G1 };
-    const discard = vi.fn(async () => ({ ok: true }));
-    const { host, root } = await mount([note(N1, null)], [fresh, stored(OLD, "b".repeat(12000))], discard);
-    await click(button(host, "Keep as new note"));
-    await click(button(host, "Append"));
-    expect(discard).not.toHaveBeenCalled();
-    expect(host.textContent).toContain("too long to keep as one note");
-    expect(host.querySelector('[data-testid="note-move-dialog"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="note-draft-orphan"]')).not.toBeNull();
-    await act(async () => root.unmount());
-  });
-  it("Discard of an older-note draft ends this tab's retained edits too: nothing of it is left in the registry", async () => {
+  it("Discard from the older-note panel also ends this tab's registry entry: nothing of it is left", async () => {
     const { latestDraft } = await import("@/lib/note-drafts/draft-registry");
     const notes = [note(N1, null), note(N2, N1)];
     const draft = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "ORIGINAL" }, revision: 2, savedAt: "t", generation: G1 };
     const { host, root } = await mount(notes, [draft], async () => ({ ok: true }));
-    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "HELD EDIT"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
-    await click(button(host, "Cancel"));
-    expect(latestDraft(draft.key as never, draft as never, "p:s")?.fields.body).toBe("HELD EDIT");
+    await click(button(host, "Cancel")); // the editor made an entry; the panel now shows the registry's text
+    expect(host.querySelector('[data-testid="note-draft-orphan"]')?.textContent).toContain("ORIGINAL");
     await click([...host.querySelectorAll('[data-testid="note-draft-orphan"] button')].find((x) => x.textContent?.trim() === "Discard draft"));
     expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();
-    expect(latestDraft(draft.key as never, null, "p:s")).toBeNull(); // the retained edit does not come back
+    expect(latestDraft(draft.key as never, null, "p:s")).toBeNull();
+    await act(async () => root.unmount());
+  });
+  it("one busy flag: while the older-note panel's Discard is out, Add note, its own Discard and the editor controls are all disabled; a failure unlocks", async () => {
+    let answer!: (r: { ok: boolean }) => void;
+    const { host, root } = await mount([note(N1, null)], [stored(OLD, "OLDER")], () => new Promise<{ ok: boolean }>((r) => (answer = r)));
+    const panelDiscard = () => [...host.querySelectorAll('[data-testid="note-draft-orphan"] button')].find((x) => x.textContent?.trim() === "Discard draft") as HTMLButtonElement;
+    expect((button(host, "Add note") as HTMLButtonElement).disabled).toBe(false);
+    await click(panelDiscard());
+    expect((button(host, "Add note") as HTMLButtonElement).disabled).toBe(true);
+    expect(panelDiscard().disabled).toBe(true);
+    await act(async () => { answer({ ok: false }); });
+    expect((button(host, "Add note") as HTMLButtonElement).disabled).toBe(false);
+    expect(panelDiscard().disabled).toBe(false);
     await act(async () => root.unmount());
   });
   it("Cancel is disabled while the final Save is pending, so its completion cannot act on a reopened editor", async () => {
@@ -241,32 +200,6 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     expect((button(host2, "Cancel") as HTMLButtonElement).disabled).toBe(false); // an ERROR unlocks
     await act(async () => root2.unmount());
   });
-  it("the destination Add note editor is read-only while the move's server delete is awaited, then editable again", async () => {
-    let release: (v: { ok: boolean }) => void = () => {};
-    const gate = new Promise<{ ok: boolean }>((r) => { release = r; });
-    const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH" }, revision: 1, savedAt: "t", generation: G1 };
-    const { host, root } = await mount([note(N1, null)], [fresh, stored(OLD, "OLDER TEXT")], () => gate);
-    await click(button(host, "Keep as new note"));
-    await click(button(host, "Append")); // the dialog's snapshot equals the editor text, so the move starts and awaits the delete
-    expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(true);
-    await act(async () => { release({ ok: false }); await gate; }); // the delete failed: nothing moved, the editor unlocks
-    expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(false);
-    await act(async () => root.unmount());
-  });
-  it("Replace after text was typed since the dialog opened refreshes the dialog and needs a second confirm; nothing is lost on the first", async () => {
-    const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH" }, revision: 1, savedAt: "t", generation: G1 };
-    const discard = vi.fn(async () => ({ ok: true }));
-    const { host, root } = await mount([note(N1, null)], [fresh, stored(OLD, "OLDER TEXT")], discard);
-    await click(button(host, "Keep as new note"));
-    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "TYPED LATER"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
-    await click(button(host, "Replace"));
-    await click([...document.querySelectorAll("button")].filter((x) => x.textContent?.trim() === "Replace").pop());
-    expect(host.querySelector('[data-testid="note-move-dialog"]')?.textContent).toContain("TYPED LATER");
-    expect(discard).not.toHaveBeenCalled(); // the older draft was not ended by the unconfirmed first attempt
-    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("TYPED LATER");
-    await act(async () => root.unmount());
-  });
   it("the pointer line follows the registry: no pointer once the latest note's draft is gone there", async () => {
     const fresh = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH" }, revision: 1, savedAt: "t", generation: G1 };
     const { host, root } = await mount([note(N1, null)], [fresh, stored(N1, "LATEST REVISION"), stored(OLD, "OLDER")], async () => ({ ok: true }));
@@ -277,21 +210,6 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     entry.saver.settle(); // the lifecycle ended in the Revise editor: nothing is held for this key any more
     await click([...host.querySelectorAll('[data-testid="note-draft-orphan"] button')].find((x) => x.textContent?.trim() === "Discard draft")); // discarding the older-note draft re-renders the card
     expect(host.querySelector('[data-testid="note-draft-latest-pointer"]')).toBeNull();
-    await act(async () => root.unmount());
-  });
-  it("edits held after Cancel on a restored older-note draft are what the panel shows and what Keep as new note moves", async () => {
-    const notes = [note(N1, null), note(N2, N1)]; // N1 already revised: its draft reopens as 'revised'
-    const draft = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "ORIGINAL" }, revision: 2, savedAt: "t", generation: G1 };
-    const discard = vi.fn(async () => ({ ok: true }));
-    const { host, root } = await mount(notes, [draft], discard);
-    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "EDITED AFTER RESTORE"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
-    await click(button(host, "Cancel"));
-    const panel = host.querySelector('[data-testid="note-draft-orphan"]');
-    expect(panel?.textContent).toContain("EDITED AFTER RESTORE");
-    expect(panel?.textContent).not.toContain("ORIGINAL");
-    await click(button(host, "Keep as new note"));
-    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("EDITED AFTER RESTORE");
     await act(async () => root.unmount());
   });
   it("a saved revision draft of the latest note shows one pointer line while another form is open", async () => {
@@ -419,132 +337,6 @@ describe("r4 (Codex P2): the note editor is locked while its real Save is pendin
     expect(save.mock.calls.some((c) => JSON.stringify(c[0]).includes("EDIT MADE AFTER SUBMIT"))).toBe(false); // not taken into the draft
     await act(async () => { answer({ ok: false, code: "error", error: "x" }); }); // the Save FAILED
     expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(false); // unlocked on error
-    vi.useRealTimers();
-    await act(async () => root.unmount());
-  });
-});
-
-describe("r4 (Insurance final1718): every action is disabled while Keep as new is moving the text", () => {
-  it("Discard draft and Keep as new draft are disabled while the move's own discard is out, and enabled again once it ends", async () => {
-    vi.useFakeTimers();
-    let answer!: (r: { ok: boolean }) => void;
-    const discard = () => new Promise<{ ok: boolean }>((r) => (answer = r));
-    const mine = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "MOVING TEXT" }, revision: 2, savedAt: "t", generation: G1 };
-    const { host, root } = await mount({ notes: [note(N1, null), note(N2, N1)], drafts: [mine], peek: async () => ({ ok: true, draft: null }), discard });
-    await click(button(host, "Keep as new draft")); // free destination: the move starts and its discard stays pending
-    expect(button(host, "Discard draft") ? (button(host, "Discard draft") as HTMLButtonElement).disabled : true).toBe(true);
-    expect(button(host, "Keep as new draft") ? (button(host, "Keep as new draft") as HTMLButtonElement).disabled : true).toBe(true);
-    await act(async () => { answer({ ok: true }); await vi.advanceTimersByTimeAsync(0); });
-    vi.useRealTimers();
-    await act(async () => root.unmount());
-  });
-});
-
-describe("Keep as new note never overwrites an occupied destination", () => {
-  const notes = [note(N1, null), note(N2, N1)];
-  const mine = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "MOVING TEXT" }, revision: 2, savedAt: "t", generation: G1 };
-  const theirs = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "ALREADY HERE" }, revision: 4, savedAt: "t", generation: G2 };
-
-  it("shows BOTH texts with Cancel / Append / Replace, writes nothing, and ends nothing until a choice", async () => {
-    const { host, root, save, discard, peek } = await mount({ notes, drafts: [mine], peek: async () => ({ ok: true, draft: theirs }) });
-    await click(button(host, "Keep as new draft"));
-    expect(peek).toHaveBeenCalledTimes(1); // the destination is checked on the server
-    const dialog = host.querySelector('[data-testid="note-move-dialog"]');
-    expect(dialog?.textContent).toContain("MOVING TEXT");
-    expect(dialog?.textContent).toContain("ALREADY HERE");
-    for (const label of ["Cancel", "Append", "Replace"]) expect(button(host, label)).toBeTruthy();
-    expect(discard).not.toHaveBeenCalled();
-    expect(save).not.toHaveBeenCalled();
-    await click(button(host.querySelector('[data-testid="note-move-dialog"]') as HTMLElement, "Cancel")); // the dialog's own Cancel, not the editor's
-    expect(host.querySelector('[data-testid="note-move-dialog"]')).toBeNull();
-    expect(discard).not.toHaveBeenCalled();
-    await act(async () => root.unmount());
-  });
-
-  it("Append keeps both texts in the destination's own lifecycle; the source draft is ended", async () => {
-    const { host, root, discard } = await mount({ notes, drafts: [mine], peek: async () => ({ ok: true, draft: theirs }) });
-    await click(button(host, "Keep as new draft"));
-    await click(button(host, "Append"));
-    expect(discard).toHaveBeenCalledWith({ clientId: C, kind: "consultation", target: N1 }, "p:s", G1);
-    const text = (host.querySelector("textarea") as HTMLTextAreaElement).value;
-    expect(text).toContain("ALREADY HERE");
-    expect(text).toContain("MOVING TEXT");
-    await act(async () => root.unmount());
-  });
-
-  it("a destination that cannot be checked blocks the move and keeps the text (fail closed)", async () => {
-    const { host, root, discard } = await mount({ notes, drafts: [mine], peek: async () => ({ ok: false, draft: null }) });
-    await click(button(host, "Keep as new draft"));
-    expect(host.textContent).toMatch(/Couldn't check where to keep this text/);
-    expect(discard).not.toHaveBeenCalled();
-    expect(host.querySelector('[data-testid="note-move-dialog"]')).toBeNull();
-    await act(async () => root.unmount());
-  });
-
-  it("r4 P2b: edits typed into the revised editor BEFORE Keep as new note are what moves, not the text the editor opened with", async () => {
-    vi.useFakeTimers();
-    const { host, root, save } = await mount({ notes, drafts: [mine], peek: async () => ({ ok: true, draft: null }) });
-    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
-    await act(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-      set.call(ta, "EDITED after reopening");
-      ta.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await click(button(host, "Keep as new draft"));
-    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
-    const call = save.mock.calls.map((c) => c[0] as { key: { target: string }; fields: { body?: string } }).find((c) => c.key.target === "new");
-    expect(call?.fields.body).toBe("EDITED after reopening");
-    vi.useRealTimers();
-    await act(async () => root.unmount());
-  });
-
-  it("r4 (Codex P2): edits typed into the revised editor survive switching away (unmount) and back, and Keep as new still carries them", async () => {
-    vi.useFakeTimers();
-    const first = await mount({ notes, drafts: [mine], peek: async () => ({ ok: true, draft: null }) });
-    const ta = first.host.querySelector("textarea") as HTMLTextAreaElement;
-    await act(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-      set.call(ta, "EDITED before switching section");
-      ta.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => first.root.unmount()); // a section or client switch
-    const { host, root, save } = await mount({ notes, drafts: [mine], peek: async () => ({ ok: true, draft: null }) });
-    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("EDITED before switching section");
-    await click(button(host, "Keep as new draft"));
-    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
-    const bodies = save.mock.calls.map((c) => c[0] as { key: { target: string }; fields: { body?: string } }).filter((c) => c.key.target === "new").map((c) => c.fields.body);
-    expect(bodies).toContain("EDITED before switching section");
-    vi.useRealTimers();
-    await act(async () => root.unmount());
-  });
-
-  it("r4 (Codex P2): after a SUCCESSFUL Discard of a superseded-target draft, Keep as new does not carry the discarded edits", async () => {
-    vi.useFakeTimers();
-    const { host, root, save } = await mount({ notes, drafts: [mine], peek: async () => ({ ok: true, draft: null }) });
-    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
-    await act(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-      set.call(ta, "EDITED then discarded");
-      ta.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await click(button(host, "Discard draft") ?? button(host, "Discard"));
-    expect(host.textContent).not.toMatch(/EDITED then discarded/);
-    await click(button(host, "Keep as new draft"));
-    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
-    const bodies = save.mock.calls.map((c) => c[0] as { key: { target: string }; fields: { body?: string } }).filter((c) => c.key.target === "new").map((c) => c.fields.body);
-    expect(bodies).not.toContain("EDITED then discarded");
-    vi.useRealTimers();
-    await act(async () => root.unmount());
-  });
-
-  it("a free destination moves straight away as a NEW lifecycle (expected revision 0, a different generation)", async () => {
-    vi.useFakeTimers();
-    const { host, root, save } = await mount({ notes, drafts: [mine], peek: async () => ({ ok: true, draft: null }) });
-    await click(button(host, "Keep as new draft"));
-    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
-    const call = save.mock.calls.map((c) => c[0] as { key: { target: string }; expectedRevision: number; generation: string }).find((c) => c.key.target === "new");
-    expect(call?.expectedRevision).toBe(0);
-    expect(call?.generation).not.toBe(G1);
     vi.useRealTimers();
     await act(async () => root.unmount());
   });

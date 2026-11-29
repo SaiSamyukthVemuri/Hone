@@ -9,7 +9,7 @@ import type { NoteDraftFields, NoteDraftKey, NoteDraftSaveResult, StoredNoteDraf
 // replay (attach, detach, attach is a no-op), a section or client switch during an outage (the saver keeps the text and keeps retrying), and a
 // remount (it re-attaches to the SAME saver and shows its newest text, not the page's older `drafts` prop).
 //
-// An entry ends only by: (a) its lifecycle ending (the real Save, Discard or a move: the saver mints a NEW generation and the entry goes on
+// An entry ends only by: (a) its lifecycle ending (the real Save or Discard: the saver mints a NEW generation and the entry goes on
 // as the next lifecycle), (b) the identity changing (endIdentity(): sign-out, or a different practitioner/studio seen on any read), (c) unload.
 // Autosave OFF creates no entry and no saver at all; the server never renders through this module (browser only).
 export type DraftActions = {
@@ -20,7 +20,7 @@ export type DraftActions = {
   scope: string;
   save: (input: { key: NoteDraftKey; fields: NoteDraftFields; expectedRevision: number; writer: string; scope: string; generation: string }) => Promise<NoteDraftSaveResult>;
   discard: (key: NoteDraftKey, scope: string, generation: string) => Promise<{ ok: boolean }>;
-  /** Read the caller's own live draft of ONE key from the server (a move checks its destination here). `ok` false means it could not be checked. */
+  /** Read the caller's own live draft of ONE key from the server. `ok` false means it could not be checked. */
   peek: (key: NoteDraftKey, scope: string) => Promise<{ ok: boolean; draft: StoredNoteDraft | null }>;
 };
 
@@ -115,8 +115,6 @@ export function latestDraft(key: NoteDraftKey, fromServer: StoredNoteDraft | nul
   const server = fromServer ? { fields: fromServer.fields, revision: fromServer.revision, savedAt: fromServer.savedAt as string | null, unsaved: false } : null;
   const entry = peekEntry(key, scope);
   if (!entry) return server;
-  const held = entry.saver.heldFields(); // edits on a superseded target: the newest text, never sent
-  if (held) return { fields: held, revision: entry.saver.currentRevision(), savedAt: null, unsaved: true };
   const unsaved = entry.saver.unsavedWork();
   if (unsaved) return { fields: unsaved.fields, revision: unsaved.revision, savedAt: null, unsaved: true };
   const latest = entry.saver.latestFields();
@@ -124,25 +122,8 @@ export function latestDraft(key: NoteDraftKey, fromServer: StoredNoteDraft | nul
   return { fields: latest, revision: entry.saver.currentRevision(), savedAt: entry.saver.snapshot().savedAt ?? server?.savedAt ?? null, unsaved: false };
 }
 
-/** The text this tab holds for a key (acknowledged or not), or null: used to see whether a move's destination is occupied. Compares identity. */
-export function heldText(key: NoteDraftKey, scope: string): NoteDraftFields | null {
-  return peekEntry(key, scope)?.saver.latestFields() ?? null;
-}
-
 /**
- * Start a NEW draft under `key` holding text that could not stay under its old key (Keep as new note). The destination is a NEW lifecycle: a new
- * generation and expected revision 0. It never overwrites: when the key already holds text the caller must have chosen (Append or Replace)
- * BEFORE calling, and `replaceWith` carries the chosen text.
- */
-export function seedEntry(key: NoteDraftKey, fields: NoteDraftFields, actions: DraftActions, restored: StoredNoteDraft | null = null): void {
-  if (!inBrowser()) return;
-  // `restored` is the destination's own stored draft when the person chose to Append to or Replace it: the write then continues THAT lifecycle.
-  const entry = acquireEntry(key, restored, actions, () => undefined);
-  entry.saver.change(fields);
-}
-
-/**
- * The stored draft of this key was ended on the server (a confirmed Discard or move out of the older-note panel): end the registry entry too, so the
+ * The stored draft of this key was ended on the server (a confirmed Discard from the older-note panel): end the registry entry too, so the
  * retained text cannot come back through latestDraft or heldText and the unload guard stops counting it. A no-op when this tab holds no entry.
  */
 export function settleKey(key: NoteDraftKey, scope: string): void {
