@@ -132,6 +132,11 @@ for (const screen of SCREENS) {
         const checkout = page.getByRole("dialog");
         await expect(checkout.getByLabel("Final fee", { exact: true })).toHaveValue("75.50");
         await expect(checkout.getByText("Balance remaining $25.25 CAD", { exact: true })).toBeVisible();
+        // The fixed checkout backdrop must cover the viewport even on the compact dashboard action row.
+        const backdrop = checkout.locator("..");
+        const bounds = await backdrop.boundingBox();
+        expect(bounds?.x).toBe(0);
+        expect(bounds?.width).toBe(await page.evaluate(() => document.documentElement.clientWidth));
         const receipts = () => sql(
           `select method, reference_fee_cents, quoted_amount_cents, amount_cents from public.appointment_settlements where appointment_id = $1 order by recorded_at`,
           [appointmentId],
