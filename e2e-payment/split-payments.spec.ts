@@ -193,6 +193,54 @@ test("a transfer confirmed settles the bill and nothing is charged", async ({ pa
   await expect(page.getByRole("button", { name: "Manage payments", exact: true })).toHaveCount(1);
   expect(pis()).toHaveLength(0);
   expect(await attempts()).toHaveLength(0);
+
+  // A billed visit on a phone: the badge and "Manage payments" sit inside the dashboard's narrow checkout wrapper (max-w-48) and must stay seen and tappable there.
+  const viewport = { width: 375, height: 667 };
+  await page.setViewportSize(viewport);
+  await page.goto("/dashboard");
+  const wrapper = page.getByTestId("today-row-actions").locator(":scope > div.max-w-48");
+  await expect(wrapper, "the checkout wrapper holds the billed entry").toHaveCount(1);
+  for (const [label, control] of [
+    ["the Paid badge", wrapper.getByTestId("appointment-payment-paid")],
+    ["Manage payments", wrapper.getByRole("button", { name: "Manage payments", exact: true })],
+  ] as const) {
+    await expect(control, `${label} is visible inside the wrapper`).toBeVisible();
+    await control.scrollIntoViewIfNeeded();
+    const box = (await control.boundingBox())!;
+    expect(box.x, `${label}: not off the left edge`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `${label}: not past the right edge`).toBeLessThanOrEqual(viewport.width);
+    expect(box.y, `${label}: not above the viewport`).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height, `${label}: not below the viewport`).toBeLessThanOrEqual(viewport.height);
+    // "Inside the wrapper" is the box, not only the DOM nesting: a clipped or overflowing control would sit outside it, left or right.
+    const wrapperBox = (await wrapper.boundingBox())!;
+    expect(box.x, `${label}: not left of the wrapper`).toBeGreaterThanOrEqual(wrapperBox.x - 0.5);
+    expect(box.x + box.width, `${label}: not right of the wrapper`).toBeLessThanOrEqual(wrapperBox.x + wrapperBox.width + 0.5);
+  }
+  const manageBox = (await wrapper.getByRole("button", { name: "Manage payments", exact: true }).boundingBox())!;
+  expect(manageBox.height, "Manage payments is at least 44px tall").toBeGreaterThanOrEqual(44);
+  expect(manageBox.width, "Manage payments is at least 44px wide").toBeGreaterThanOrEqual(44);
+  // Tappable means not covered: at the centre AND 4px inside each corner, the element hit must be the button (or inside it). A partial overlay over one corner still covers part of the tap target.
+  // On failure the report names only the covering element's tag and test id, never its markup, so nothing from the page reaches the CI log.
+  const manage = wrapper.getByRole("button", { name: "Manage payments", exact: true });
+  const hits = await manage.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const inset = 4;
+    const points: [string, number, number][] = [
+      ["centre", r.x + r.width / 2, r.y + r.height / 2],
+      ["top-left", r.x + inset, r.y + inset],
+      ["top-right", r.right - inset, r.y + inset],
+      ["bottom-left", r.x + inset, r.bottom - inset],
+      ["bottom-right", r.right - inset, r.bottom - inset],
+    ];
+    return points.map(([where, x, y]) => {
+      const top = document.elementFromPoint(x, y);
+      const own = top === el || (top !== null && el.contains(top));
+      return `${where}: ${own ? "button" : top ? `${top.tagName.toLowerCase()}[${top.getAttribute("data-testid") ?? ""}]` : "nothing"}`;
+    });
+  });
+  expect(hits, "Manage payments is not covered: it receives the tap at its centre and 4px inside each corner").toEqual([
+    "centre: button", "top-left: button", "top-right: button", "bottom-left: button", "bottom-right: button",
+  ]);
 });
 
 test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still refundable", async ({ page }, testInfo) => {
