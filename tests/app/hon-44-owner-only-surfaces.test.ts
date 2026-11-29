@@ -12,9 +12,10 @@ const read = (p: string) => readFileSync(path.resolve(__dirname, "../..", p), "u
 
 describe("dashboard roster", () => {
   const src = read("app/(app)/dashboard/page.tsx");
+  // The read may sit inside the HON-109 timing wrapper (timed("dashboard.payment-states", () => ...)), but the owner-only ternary must still be what it runs.
   it("never loads payment state for a non-owner", () => {
     expect(src).toMatch(
-      /const paymentStatesPromise = settleLater\(\s*isOwner\s*\?\s*getAppointmentPaymentStates\([^)]*\)\s*:\s*Promise\.resolve\(new Map<string, AppointmentPaymentState>\(\)\)/,
+      /const paymentStatesPromise = settleLater\(\s*(?:timed\("dashboard\.payment-states",\s*\(\)\s*=>\s*)?isOwner\s*\?\s*getAppointmentPaymentStates\([^)]*\)\s*:\s*Promise\.resolve\(new Map<string, AppointmentPaymentState>\(\)\)/,
     );
   });
   it("renders the checkout cell for the owner only, from a server-derived flag", () => {
