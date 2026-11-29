@@ -57,7 +57,8 @@ export const DRAFT_COPY = {
   olderNote: "A draft for an older note was found",
   budgetFound: "A saved draft of this budget was found. Reload the page to edit it.",
   discardFailed: "Couldn't discard the draft. It is still saved.",
-  unavailable: "Saved drafts couldn't be loaded, so autosave is off for now. Reload this page before you write, so a draft you can't see isn't overwritten. You can still save a note.",
+  unavailable: "Saved drafts couldn't be checked, so autosave is off and saving is paused. Reload this page before saving, so a draft you can't see isn't overwritten.",
+  reload: "Reload page",
 } as const;
 
 /**

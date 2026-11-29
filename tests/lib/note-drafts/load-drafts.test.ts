@@ -60,4 +60,10 @@ describe("loadNoteDrafts", () => {
     expect(await loadNoteDrafts(C, S)).toEqual({ status: "ok", drafts: [] });
     expect(result.calls).toBe(0);
   });
+  it("LsZJ: with the switch OFF the blocked-Save state is unreachable: even a read that WOULD fail is never made, so the page never says unavailable", async () => {
+    delete process.env.HONE_NOTE_DRAFTS_STUDIO_IDS;
+    result.throws = true;
+    expect(await loadNoteDrafts(C, S)).toEqual({ status: "ok", drafts: [] });
+    expect(result.calls).toBe(0);
+  });
 });

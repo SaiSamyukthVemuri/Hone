@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { reloadPage } from "@/lib/note-drafts/reload-page";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DRAFT_COPY, draftRestoredLabel, draftSavedLabel } from "@/lib/note-drafts/types";
 import type { DraftState } from "@/lib/note-drafts/draft-saver";
@@ -15,7 +16,8 @@ function hhmm(iso: string | null): string {
 export function NoteDraftsUnavailableNotice() {
   return (
     <p role="status" data-testid="note-drafts-unavailable" className="rounded-md border border-neutral-300 px-3 py-2 text-xs text-neutral-700 dark:border-neutral-700 dark:text-neutral-300">
-      {DRAFT_COPY.unavailable}
+      {DRAFT_COPY.unavailable}{" "}
+      <button type="button" onClick={reloadPage} className="min-h-[44px] px-2 font-medium underline">{DRAFT_COPY.reload}</button>
     </p>
   );
 }

@@ -7,6 +7,8 @@ const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
+const reloadPage = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/note-drafts/reload-page", () => ({ reloadPage }));
 const { ClinicalNotesSection } = await import("@/components/clinical-notes-section");
 const { endIdentity } = await import("@/lib/note-drafts/draft-registry");
 
@@ -386,14 +388,15 @@ describe("Codex P2 LaRJ: Use theirs applies a field the other window deliberatel
 
 describe("r4 (Codex P2): drafts that could not be loaded", () => {
   const props = (extra: Record<string, unknown>) => ({ clientId: C, sections: [section([note(N1, null)])], addAction: noop, reviseAction: noop, ...extra });
-  it("with the notice on and NO draftActions: the fixed notice is shown, no autosave ever starts, and the form still saves (its Save is not blocked)", async () => {
+  it("Codex P2 LsZJ: with the notice on, Save is DISABLED and a submit sends nothing (a Save would clear a draft nobody could see); Reload is offered", async () => {
     vi.useFakeTimers();
     const addAction = vi.fn(async () => ({ ok: false as const, code: "error" as const, error: "x" }));
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);
     await act(async () => root.render(createElement(ClinicalNotesSection, props({ addAction, draftsUnavailable: true }) as never)));
-    expect(host.querySelector('[data-testid="note-drafts-unavailable"]')?.textContent).toMatch(/Reload this page before you write/);
+    expect(host.querySelector('[data-testid="note-drafts-unavailable"]')?.textContent).toMatch(/Reload this page before saving/);
+    expect(button(host, "Reload page")).toBeTruthy();
     await click(button(host, "Add note") ?? [...host.querySelectorAll("button")].find((b) => /add/i.test(b.textContent ?? "")));
     const ta = host.querySelector("textarea") as HTMLTextAreaElement;
     await act(async () => {
@@ -401,10 +404,33 @@ describe("r4 (Codex P2): drafts that could not be loaded", () => {
       ta.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-    expect((host.querySelector('input[name="draft_generation"]') as HTMLInputElement).value).toBe(""); // no lifecycle begun; the Save names none
-    await act(async () => { host.querySelector("form")!.requestSubmit(); });
-    expect(addAction).toHaveBeenCalledTimes(1); // clinical saving is never blocked by draft state
+    expect((host.querySelector('input[name="draft_generation"]') as HTMLInputElement).value).toBe(""); // no lifecycle begun
+    const save = button(host, "Save note") as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    await act(async () => { host.querySelector("form")!.requestSubmit(); }); // Enter in a field submits without the button
+    expect(addAction).not.toHaveBeenCalled();
     vi.useRealTimers();
+    await act(async () => root.unmount());
+  });
+  it("the Reload control reloads the page (the read is repeated on the server)", async () => {
+    reloadPage.mockClear();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(ClinicalNotesSection, props({ draftsUnavailable: true }) as never)));
+    await click(button(host, "Reload page"));
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+  it("a normal read afterwards restores Save (a re-read that succeeds ends the blocked state)", async () => {
+    const addAction = vi.fn(async () => ({ ok: false as const, code: "error" as const, error: "x" }));
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(ClinicalNotesSection, props({ addAction, draftsUnavailable: false }) as never)));
+    await click(button(host, "Add note") ?? [...host.querySelectorAll("button")].find((b) => /add/i.test(b.textContent ?? "")));
+    expect((button(host, "Save note") as HTMLButtonElement).disabled).toBe(false);
+    expect(button(host, "Reload page")).toBeUndefined();
     await act(async () => root.unmount());
   });
   it("a normal (empty) read shows no notice", async () => {
