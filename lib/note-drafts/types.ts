@@ -57,7 +57,10 @@ export const DRAFT_COPY = {
   olderNote: "A draft for an older note was found",
   budgetFound: "A saved draft of this budget was found. Reload the page to edit it.",
   discardFailed: "Couldn't discard the draft. It is still saved.",
-  unavailable: "Saved drafts couldn't be checked, so autosave is off and saving is paused. Reload this page before saving, so a draft you can't see isn't overwritten.",
+  unavailable: "Saved drafts couldn't be checked, so autosave is off and saving is paused. Copy any text you've typed, then reload this page before saving, so a draft you can't see isn't overwritten.",
+  reloadConfirmTitle: "Reload and lose what you've typed?",
+  reloadConfirmBody: "Reloading discards the text you've typed here. Copy it first if you need to keep it.",
+  reloadConfirm: "Reload",
   reload: "Reload page",
 } as const;
 

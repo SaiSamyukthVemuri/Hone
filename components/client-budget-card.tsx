@@ -23,9 +23,10 @@
 // app/intake/*, app/cancel/*, app/reschedule/*, app/api/cron/* or
 // app/api/stripe/*.
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { latestDraft, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
+import { setEditorUnsaved } from "@/lib/note-drafts/unsaved-text";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { DRAFT_COPY, type NoteDraftFields, type NoteDraftKey, type NoteDraftSaveResult, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
@@ -126,6 +127,13 @@ export function ClientBudgetCard({
   }
   // Locked by this card's busy flag OR by an operation an earlier mount left out on the key's registry entry (a tab switch mid-Save).
   const locked = busy || draft.opBusy;
+  // Typed text no Save has recorded (the Reload in the drafts-unavailable notice asks before throwing it away).
+  const unsavedId = useId();
+  const hasUnsaved = budgetText.trim() !== initial.budgetNotes.trim() || (level ?? null) !== (initial.budgetLevel ?? null);
+  useEffect(() => {
+    setEditorUnsaved(unsavedId, hasUnsaved);
+    return () => setEditorUnsaved(unsavedId, false);
+  }, [unsavedId, hasUnsaved]);
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
   // Use theirs replaces the card with the other window's draft: what the person had typed stays on screen here until they dismiss it.
   const [yourVersion, setYourVersion] = useState<{ level: ClientBudgetLevel | null; notes: string } | null>(null);
