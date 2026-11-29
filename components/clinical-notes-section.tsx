@@ -23,10 +23,11 @@
 // This component must NOT be imported by any client-portal, public-booking,
 // email, or SMS surface. It is authenticated practitioner UI only.
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { discardKey, latestDraft, subscribeSaved, type DraftActions } from "@/lib/note-drafts/draft-registry";
+import { setEditorUnsaved } from "@/lib/note-drafts/unsaved-text";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { DRAFT_COPY, targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
@@ -548,6 +549,15 @@ function NoteForm({
   // ...or the server said so (cleared at revision 0: another window saved a revision since this tab opened the note).
   // Locked by the card's busy flag OR by an operation an earlier mount of this editor left out on the key's registry entry (a tab switch mid-Save).
   const locked = busy || draft.opBusy;
+  // Typed text no Save has recorded (the Reload in the drafts-unavailable notice asks before throwing it away).
+  const unsavedId = useId();
+  const startBody = mode === "revise" && revising ? revising.body : "";
+  const startAreas = revising ? revising.areas.join(", ") : "";
+  const hasUnsaved = body.trim() !== startBody.trim() || areasText.trim() !== startAreas.trim();
+  useEffect(() => {
+    setEditorUnsaved(unsavedId, hasUnsaved);
+    return () => setEditorUnsaved(unsavedId, false);
+  }, [unsavedId, hasUnsaved]);
   const revised = (mode === "revise" && Boolean(revising?.is_superseded)) || draft.state.targetRevised === true;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
   function applyTheirs(t: NoteDraftFields) {

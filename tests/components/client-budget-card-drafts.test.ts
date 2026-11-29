@@ -178,7 +178,7 @@ describe("r4 (Codex P2): the budget card when drafts could not be loaded", () =>
     document.body.appendChild(host);
     const root = createRoot(host);
     await act(async () => root.render(createElement(ClientBudgetCard, { clientId: C, initial: { budgetLevel: null, budgetNotes: "" }, action: action as never, draftsUnavailable: true })));
-    expect(host.querySelector('[data-testid="note-drafts-unavailable"]')?.textContent).toMatch(/Reload this page before saving/);
+    expect(host.querySelector('[data-testid="note-drafts-unavailable"]')?.textContent).toMatch(/reload this page before saving/);
     const area = host.querySelector("textarea") as HTMLTextAreaElement;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "some budget note");
@@ -188,9 +188,31 @@ describe("r4 (Codex P2): the budget card when drafts could not be loaded", () =>
     expect((btn(host, "Save budget") as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { host.querySelector("form")!.requestSubmit(); });
     expect(action).not.toHaveBeenCalled();
+    vi.useRealTimers();
+    await act(async () => root.unmount());
+  });
+  it("Codex P2: with typed budget text Reload asks first (no reload on Cancel), and with nothing typed it is immediate", async () => {
+    reloadPage.mockClear();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(ClientBudgetCard, { clientId: C, initial: { budgetLevel: null, budgetNotes: "" }, action: (async () => ({ ok: true as const })) as never, draftsUnavailable: true })));
     await act(async () => { btn(host, "Reload page")?.click(); });
     expect(reloadPage).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
+    reloadPage.mockClear();
+    const area = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "typed budget");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { btn(host, "Reload page")?.click(); });
+    expect(reloadPage).not.toHaveBeenCalled();
+    const inDialog = (t: string) => [...document.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent?.trim() === t) as HTMLElement | undefined;
+    await act(async () => { inDialog("Cancel")?.click(); });
+    expect(reloadPage).not.toHaveBeenCalled();
+    await act(async () => { btn(host, "Reload page")?.click(); });
+    await act(async () => { inDialog("Reload")?.click(); });
+    expect(reloadPage).toHaveBeenCalledTimes(1);
     await act(async () => root.unmount());
   });
   it("a normal read shows no notice, no Reload control, and Save budget is enabled", async () => {

@@ -395,7 +395,7 @@ describe("r4 (Codex P2): drafts that could not be loaded", () => {
     document.body.appendChild(host);
     const root = createRoot(host);
     await act(async () => root.render(createElement(ClinicalNotesSection, props({ addAction, draftsUnavailable: true }) as never)));
-    expect(host.querySelector('[data-testid="note-drafts-unavailable"]')?.textContent).toMatch(/Reload this page before saving/);
+    expect(host.querySelector('[data-testid="note-drafts-unavailable"]')?.textContent).toMatch(/reload this page before saving/);
     expect(button(host, "Reload page")).toBeTruthy();
     await click(button(host, "Add note") ?? [...host.querySelectorAll("button")].find((b) => /add/i.test(b.textContent ?? "")));
     const ta = host.querySelector("textarea") as HTMLTextAreaElement;
@@ -419,6 +419,33 @@ describe("r4 (Codex P2): drafts that could not be loaded", () => {
     const root = createRoot(host);
     await act(async () => root.render(createElement(ClinicalNotesSection, props({ draftsUnavailable: true }) as never)));
     await click(button(host, "Reload page"));
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+  it("Codex P2: Reload is immediate with nothing typed; with typed text it ASKS first, does not reload on Cancel, and reloads on confirm", async () => {
+    reloadPage.mockClear();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(ClinicalNotesSection, props({ draftsUnavailable: true }) as never)));
+    await click(button(host, "Add note") ?? [...host.querySelectorAll("button")].find((b) => /add/i.test(b.textContent ?? "")));
+    await click(button(host, "Reload page")); // editor open but empty
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+    reloadPage.mockClear();
+    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "typed words");
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(host.textContent).toMatch(/Copy any text you've typed/);
+    await click(button(host, "Reload page"));
+    expect(reloadPage).not.toHaveBeenCalled(); // it asked instead
+    const inDialog = (t: string) => [...document.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent?.trim() === t);
+    expect(document.body.textContent).toMatch(/Copy it first if you need to keep it/);
+    await click(inDialog("Cancel"));
+    expect(reloadPage).not.toHaveBeenCalled();
+    await click(button(host, "Reload page"));
+    await click(inDialog("Reload"));
     expect(reloadPage).toHaveBeenCalledTimes(1);
     await act(async () => root.unmount());
   });
