@@ -138,3 +138,41 @@ describe("a refreshed page still commits while another row has not been reached"
     expect(q(host!, "status-b")?.textContent, "the unreached row shows the new server output too").toBe("b: after");
   });
 });
+
+// A row that MOUNTS on the client (a new entry, a filter soft-navigation) has no server HTML to leave dehydrated, so it must show its body and have its
+// controls live at once. The gate belongs to hydration only.
+describe("a row mounted on the client after hydration renders its body at once", () => {
+  const row = (id: string) =>
+    createElement(
+      LazyDetails,
+      props({ key: id, "data-testid": `row-${id}`, summary: createElement("summary", { "data-testid": `sum-${id}` }, `Row ${id}`) }),
+      createElement("form", { "data-testid": `form-${id}` }, createElement("button", { type: "button", "data-testid": `btn-${id}` }, "Record")),
+    );
+  const list = (ids: string[]) => createElement("div", null, ids.map(row));
+
+  it("a new row added in a transition has its body, and its controls are hydrated, without being reached", async () => {
+    vi.stubGlobal("window", undefined);
+    let html: string;
+    try {
+      html = renderToString(list(["a"]));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    host = document.createElement("div");
+    host.innerHTML = html;
+    document.body.appendChild(host);
+    await act(async () => {
+      root = hydrateRoot(host!, list(["a"]));
+    });
+    expect(isHydrated(q(host!, "btn-a")), "the server-rendered row stays dehydrated until reached (control)").toBe(false);
+
+    await act(async () => {
+      startTransition(() => root!.render(list(["a", "b"])));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(q(host!, "btn-b")?.textContent, "the new row's body is on the page").toBe("Record");
+    expect(isHydrated(q(host!, "btn-b")), "and its control is live, with nobody having reached the row").toBe(true);
+  });
+});

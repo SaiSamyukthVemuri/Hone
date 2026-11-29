@@ -39,9 +39,10 @@ describe("HON-109 LazyDetails (Waitlist rows hydrate when reached)", () => {
     expect(page).toContain('data-testid="row-invite"');
   });
 
-  it("the gate suspends only on the client and reaches on pointer, focus and toggle", () => {
+  it("the gate exists only while hydrating and reaches on pointer, focus and toggle", () => {
     const src = readFileSync("components/waitlist/lazy-details.tsx", "utf8");
-    expect(src).toMatch(/typeof window === "undefined" \? null/);
+    expect(src).toMatch(/typeof window === "undefined" \|\| !hydrating \? null/);
+    expect(src).toMatch(/useSyncExternalStore\(noopSubscribe, \(\) => false, \(\) => true\)/);
     for (const h of ["onToggle", "onFocus", "onPointerEnter"]) expect(src).toContain(h);
     expect(src).toContain("fallback={null}");
   });

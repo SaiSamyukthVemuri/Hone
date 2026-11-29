@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, use, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Suspense, use, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
 
 // A <details> whose BODY is hydrated only when the person reaches for it (HON-109, Waitlist hydration reduction).
 //
@@ -22,6 +22,12 @@ import { Suspense, use, useEffect, useRef, useState, type ComponentProps, type R
 // -------------------
 // It does not change what is rendered, requested, authorised or submitted, and it does not delay anything the person asked for. On the server the gate
 // is a settled promise, so the server render never suspends.
+//
+// WHAT IT RELIES ON
+// -----------------
+// The children's identity changes ONLY when the server sends a new tree (a server action's refresh, a navigation). The refresh test below compares the
+// first-render children with the current ones, so a parent that rebuilt this element's children on every client render would open every gate at once
+// and quietly undo the laziness. The Waitlist page is a server component, so its row elements are stable between refreshes.
 
 type Gate = { open: () => void; promise: Promise<void> };
 
@@ -39,6 +45,8 @@ function BodyGate({ promise }: { promise: Promise<void> }): null {
   return null;
 }
 
+const noopSubscribe = () => () => undefined;
+
 type Props = Omit<ComponentProps<"details">, "children" | "open"> & {
   summary: ReactNode;
   children: ReactNode;
@@ -46,7 +54,11 @@ type Props = Omit<ComponentProps<"details">, "children" | "open"> & {
 
 export function LazyDetails({ summary, children, onToggle, onFocus, onPointerEnter, ...rest }: Props) {
   const ref = useRef<HTMLDetailsElement>(null);
-  const [gate] = useState<Gate | null>(() => (typeof window === "undefined" ? null : openGate()));
+  // The gate exists ONLY while the page is hydrating. `useSyncExternalStore` answers true for the server render and for hydration, and false for a
+  // component mounted on the client afterwards (a new entry, a filter soft-navigation, a row that scrolled into a refreshed list): that row renders
+  // its body at once, because there is no server HTML for it to leave dehydrated and a gate would only hide a body the person can already see.
+  const hydrating = useSyncExternalStore(noopSubscribe, () => false, () => true);
+  const [gate] = useState<Gate | null>(() => (typeof window === "undefined" || !hydrating ? null : openGate()));
   const [reached, setReached] = useState(false);
   // THE REFRESH. A server action revalidates the page and Next applies the new tree in a TRANSITION. A row nobody has reached still holds a gate that
   // never settles, and a transition that suspends is never committed: the action ran, the stored result is right, and the screen keeps the OLD tree
@@ -69,6 +81,20 @@ export function LazyDetails({ summary, children, onToggle, onFocus, onPointerEnt
     }
   }, [gate, refreshed]);
 
+  // MEMOISED ON PURPOSE. The snapshot above flips from "hydrating" to "not" once hydration commits, which re-renders this component. A re-render that
+  // builds a NEW <Suspense> element hands a still-dehydrated boundary new props, and React answers by client-rendering it: the gate suspends, the
+  // fallback is null, and the server HTML of the row body is thrown away. The same element is returned until the gate or the children really change.
+  const promise = gate === null || reached || refreshed ? SETTLED : gate.promise;
+  const body = useMemo(
+    () => (
+      <Suspense fallback={null}>
+        <BodyGate promise={promise} />
+        {children}
+      </Suspense>
+    ),
+    [promise, children],
+  );
+
   return (
     <details
       {...rest}
@@ -78,10 +104,7 @@ export function LazyDetails({ summary, children, onToggle, onFocus, onPointerEnt
       onPointerEnter={(e) => { reach(); onPointerEnter?.(e); }}
     >
       {summary}
-      <Suspense fallback={null}>
-        <BodyGate promise={gate === null || reached || refreshed ? SETTLED : gate.promise} />
-        {children}
-      </Suspense>
+      {body}
     </details>
   );
 }
