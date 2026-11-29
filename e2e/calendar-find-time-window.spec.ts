@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addDays } from "../lib/booking/tz";
+import { monthDayLabel } from "../app/(app)/calendar/calendar-format";
 import { loginAsOwner } from "./helpers/flows";
 import { getE2eServiceId, seedE2eDashboardClient, seedE2eMember, seedE2eStudio, seedE2eTodayAppointment, sql } from "./helpers/seed";
 
@@ -11,7 +12,8 @@ import { getE2eServiceId, seedE2eDashboardClient, seedE2eMember, seedE2eStudio, 
 //   3. Moving From so that Through would fall outside the window moves Through too and SAYS so in a polite live region.
 //   4. A week starting anywhere in weeks two to six (7..41 days out), with Through up to From + 6, is searchable.
 //   5. Through all of it the client being rebooked, the service and the practitioner are kept.
-//   6. A search creates nothing: the appointment rows (every column), the SMS outbox and the calendar sync outbox are identical afterwards.
+//   6. Next available runs ONCE from the preset week and stops at the first opening; a 7-day window includes its last day and not the day after, in STUDIO time.
+//   7. A search creates nothing: the appointment rows (every column), the SMS outbox and the calendar sync outbox are identical afterwards.
 // Synthetic data. The search is read-only; nothing is booked.
 const T = 30_000;
 
@@ -125,6 +127,36 @@ test("Find time: the 7-day window is stated and checked beside the field, weeks 
   await through.fill(addDays(addDays(start, 41), 7));
   await expect(error).toContainText("The latest Through date for this From is");
 
-  // 6. nothing was written
+  // 6. Boundaries, in studio time. The studio is open on ONE weekday only, so the opening's date is known exactly.
+  //    (From/Through and the headings are studio dates: the page's own `today`, never the browser's or the server's.)
+  // The preset counts from the search's own base date (today, in studio time: the From field's min), not from the custom From left by the 6-week step above.
+  // Read it here: From is only on the page in Custom mode.
+  const today = (await from.getAttribute("min"))!;
+  const weekday = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
+  const lastDay = addDays(start, 6);
+  await sql("update public.studio_availability_default set is_open = (day_of_week = $2) where studio_id = $1", [studio.studioId, weekday(lastDay)]);
+  const heading = (d: string) => find.getByRole("heading", { level: 4, name: new RegExp(`^\\w+, ${monthDayLabel(d)}$`) });
+  // 6a. 7-day window From..From+6: the open day is the LAST day, so it is inside; one day shorter and it is outside.
+  await from.fill(start);
+  await through.fill(lastDay);
+  await search.click();
+  await expect(find.getByRole("region", { name: "Available times" })).toBeVisible({ timeout: T });
+  await expect(heading(lastDay), "the window's last day is searched").toBeVisible({ timeout: T });
+  await through.fill(addDays(start, 5));
+  await search.click();
+  await expect(find.getByText("No openings match.")).toBeVisible({ timeout: T });
+  await expect(heading(lastDay), "the day after the window is not shown").toHaveCount(0);
+  // 6b. Next available, once: from the preset week (7 days out) it returns exactly the first open day in that window and no "Continue".
+  await interval.selectOption("1");
+  const firstWindow = addDays(today, 7);
+  const expected = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(firstWindow, i)).find((d) => weekday(d) === weekday(lastDay))!;
+  await find.getByRole("button", { name: "Next available" }).click();
+  const results = find.getByRole("region", { name: "Available times" });
+  await expect(heading(expected), "the first open day on or after the preset week").toBeVisible({ timeout: T });
+  await expect(results.getByRole("heading", { level: 4 }), "one day, one opening").toHaveCount(1);
+  await expect(results.getByRole("button")).toHaveCount(1);
+  await expect(results.getByText(/Continue from/)).toHaveCount(0);
+
+  // 7. nothing was written
   expect(await written(studio.studioId), "a search creates nothing").toEqual(before);
 });
