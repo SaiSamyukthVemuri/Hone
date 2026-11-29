@@ -66,7 +66,7 @@ test("visit card: one action row, yellow pins, blue reminder, last visit details
     await expect(group.getByTestId("today-consultation-notes")).toHaveCount(1);
     const links = group.getByRole("group", { name: "Visit links" });
     const originalViewport = page.viewportSize();
-    for (const [width, height] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
+    for (const [width, height] of [[375, 667], [390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
       await page.setViewportSize({ width, height });
       const boxes = await links.getByRole("link").evaluateAll(elements => elements.map(element => {
         const { x, y, right, bottom, height } = element.getBoundingClientRect();

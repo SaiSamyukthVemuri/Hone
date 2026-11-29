@@ -84,7 +84,13 @@ test("Velona inventory registration, chart save and next-visit recall keep the c
     [sessionId],
   );
   await pickForVisit(nextVisit.id);
+  // WHICH lot is recalled: the one confirmed last visit, not the other eligible lot (and not blank).
+  const recalled = page.getByTestId("probe-lot-input");
+  await expect(recalled).toHaveValue(lot);
+  await expect(recalled).not.toHaveValue("DIFFERENT-F4");
+  // Recalled is not confirmed: the practitioner still confirms it on this visit.
   await expect(page.getByRole("button", { name: "Confirm lot/batch" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirmed ✓" })).toHaveCount(0);
 });
 
 test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload preserves link, probe switch re-resolves", async ({
