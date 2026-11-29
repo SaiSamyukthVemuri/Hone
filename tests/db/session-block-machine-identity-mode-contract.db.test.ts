@@ -4,6 +4,7 @@ import { Client } from "pg";
 
 import { adminQuery, asUser, closePool, resolveLocalDbUrl, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 import { expectBlockedOn } from "./helpers/waitlist-concurrency";
+import { uniqueMachineName } from "./helpers/machine-names";
 
 // ===========================================================================
 // THE IDENTITY FUNCTION ACCEPTS ONLY MODES THE PUBLISHED CONTRACT LISTS.
@@ -30,7 +31,7 @@ async function publish(): Promise<void> {
 
 const register = (s: SeededStudio, options: string[]) =>
   asUser(s.userId, async (q) => {
-    const r = await q(`select public.register_studio_machine($1,$2,1,$3,$4) as id`, [s.studioId, PROFILE, `Room ${randomUUID().slice(0, 4)}`, options]);
+    const r = await q(`select public.register_studio_machine($1,$2,1,$3,$4) as id`, [s.studioId, PROFILE, uniqueMachineName(), options]);
     return r.rows[0].id as string;
   });
 
