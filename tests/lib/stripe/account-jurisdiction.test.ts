@@ -234,7 +234,7 @@ describe("HON-90 (Codex P2): the platform comes from the claim's stamped country
     expect(h.v2Calls).toHaveLength(1);
     expect(h.createCalls).toEqual([]);
   });
-  it("INTERLEAVING, the other way: a CA stamp creates on the CA platform even though a lookup could have said US", async () => {
+  it("CONTROL: a CA stamp creates on the CA platform", async () => {
     h.stamp = { data: { payment_country: "CA" }, error: null };
     h.createdAccount = { id: "acct_new", country: "CA", default_currency: "cad" };
     await createOrLoadConnectedAccountForStudio(STUDIO);
