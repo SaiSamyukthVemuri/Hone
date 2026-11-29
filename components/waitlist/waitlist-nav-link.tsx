@@ -6,6 +6,22 @@ import { cx } from "@/components/ui/control-base";
 import { spinnerClasses } from "@/components/ui/spinner";
 import { useInviteOutcomePending } from "@/components/waitlist/invite-pending-context";
 
+const NAV_PENDING_MAX_MS = 15_000;
+
+/**
+ * True for a link that only moves within THIS document: same origin, path and query, with a fragment delimiter present (an EMPTY one, as in href="#", counts: it
+ * scrolls to the top and completes at once). It completes in place and fires no pageshow, so it is not a navigation to acknowledge. Compared on the resolved URL, so
+ * "#x", "/waitlist#x" and a full URL all count. An href that cannot be resolved is NOT same-document: the press is acknowledged and the timeout recovers it.
+ */
+function isSameDocumentFragment(href: string): boolean {
+  try {
+    const target = new URL(href, window.location.href);
+    return target.origin === window.location.origin && target.pathname === window.location.pathname && target.search === window.location.search && target.href.includes("#");
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A queue-navigation control that cannot strand an in-flight invitation.
  *
@@ -53,10 +69,23 @@ export function WaitlistNavLink({
     window.addEventListener("pageshow", restored);
     return () => window.removeEventListener("pageshow", restored);
   }, []);
+  // A navigation the person cancels (Stop, Escape) or that fails before the document is replaced fires no event of its own, so the mark would stay until reload.
+  // Same recovery as PendingGetForm (HON-109): Escape, coming back to the tab, and this long. The link is a plain GET, so pressing it again is harmless.
+  useEffect(() => {
+    if (!going) return;
+    const clear = () => setGoing(false);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") clear(); };
+    const onVisible = () => { if (document.visibilityState === "visible") clear(); };
+    const timer = window.setTimeout(clear, NAV_PENDING_MAX_MS);
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { window.clearTimeout(timer); document.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", onVisible); };
+  }, [going]);
   const { onClick, ...anchorRest } = rest;
   const handleClick = (event: MouseEvent<HTMLElement>) => {
     onClick?.(event);
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (isSameDocumentFragment(href)) return;
     setGoing(true);
   };
 

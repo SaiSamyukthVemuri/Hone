@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { buttonClasses } from "@/components/ui/button";
+import { CONTROL_COMPACT_FINE_POINTER, CONTROL_MIN_TOUCH, FOCUS_RING, PRESS_TRANSITION, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { flushSync } from "react-dom";
 import {
   COMMON_ALLERGIES,
   FITZPATRICK_TYPES,
@@ -91,8 +95,19 @@ type Props = {
   // HON-58: the probable-duplicate "save anyway" button. Create saves a new
   // record; the edit page saves the existing one and says so.
   saveAnywayLabel?: string;
-  action: (formData: FormData) => Promise<ClientFormActionResult | void>;
+  action: (formData: FormData) => Promise<ClientFormActionResult | ClientFormSavedResult | void>;
+  /**
+   * HON-109 (edit page only): ask the action to RETURN on success instead of redirecting, so "Saved." shows the moment the server has confirmed
+   * and the form then soft-navigates to the profile. The action still redirects for any caller that does not send the flag.
+   */
+  softSave?: boolean;
 };
+
+/** What a saved edit returns to a form that asked for it (`softSave`). The address comes from the server. */
+export type ClientFormSavedResult = { ok: true; redirectTo: string };
+
+// Only an in-app client profile address is ever navigated to; anything else is ignored (the form then just says Saved).
+const SAVED_REDIRECT = /^\/clients\/[0-9a-f-]{36}$/i;
 
 // Blocks the browser's implicit submit-on-Enter for single-line text inputs;
 // textareas keep normal Enter (newline) behavior.
@@ -141,7 +156,7 @@ function ConflictSideText({
             if (box && mark) box.scrollTop = scrollTopForMark(mark.offsetTop);
           }}
         >
-          <summary className="cursor-pointer text-xs underline">Show full text ({label})</summary>
+          <summary className={cx("cursor-pointer text-xs underline", TEXT_LINK_FEEDBACK)}>Show full text ({label})</summary>
           <pre
             ref={boxRef}
             className="relative mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded border border-amber-300 bg-white p-2 text-xs [overflow-wrap:anywhere] dark:border-amber-800 dark:bg-neutral-950"
@@ -209,7 +224,12 @@ export function ClientForm({
   baseline: initialBaseline,
   saveAnywayLabel = "Save as a new client anyway",
   action,
+  softSave = false,
 }: Props) {
+  const router = useRouter();
+  // "Saved." only ever appears after the server returned ok. `inFlight` closes the window between two clicks before React re-renders.
+  const [saved, setSaved] = useState(false);
+  const inFlight = useRef(false);
   const [values, setValues] = useState<ClientFormValues>(initialValues);
   const [error, setError] = useState<string | null>(null);
   // "Apply my change" stays a deliberate click and is only offered once the review panel has actually rendered.
@@ -248,6 +268,7 @@ export function ClientForm({
     confirmPossibleDuplicateIds: ReadonlyArray<string> | null,
     override?: { baseline?: ProfileBaseline },
   ) {
+    if (inFlight.current || saved) return;
     setError(null);
     setConflicts(undefined);
     if (!values.name.trim()) {
@@ -263,13 +284,25 @@ export function ClientForm({
       values,
       {
         ...hiddenFields,
+        ...(softSave ? { saved_inline: "1" } : {}),
         ...(sent ? { baseline: JSON.stringify(sent) } : {}),
         ...(clearPreferred ? { clear_preferred_name: "yes" } : {}),
       },
       confirmPossibleDuplicateIds,
     );
+    inFlight.current = true;
     startTransition(async () => {
       const outcome = await runClientSave(action, fd);
+      if (outcome.kind === "saved" && outcome.redirectTo && SAVED_REDIRECT.test(outcome.redirectTo)) {
+        // Confirmed by the server: say so now, then move on. The push stays inside the transition, so the button stays pending (and the
+        // form stays closed to a second submit) until the profile has been applied.
+        // flushSync: an update made after an await inside a transition is otherwise held until the navigation below commits (measured: Saved
+        // appeared with the profile, ~0.9 s, although the server had answered at ~0.4 s).
+        flushSync(() => setSaved(true));
+        router.push(outcome.redirectTo);
+        return;
+      }
+      inFlight.current = false;
       if (outcome.kind === "redirect") {
         // The server confirmed the save and asked the router to move on. Hand the redirect back to the
         // router untouched: showing an error here is the false "could not save" flash.
@@ -360,7 +393,7 @@ export function ClientForm({
             update("preferred_name", "");
             setClearPreferred(true);
           }}
-          className="-mt-3 self-start text-sm text-neutral-600 underline underline-offset-2 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
+          className={cx(CONTROL_MIN_TOUCH, "-mt-3 self-start text-sm text-neutral-600 underline underline-offset-2 dark:text-neutral-400", TEXT_LINK_FEEDBACK)}
         >
           Remove preferred name
         </button>
@@ -519,7 +552,7 @@ export function ClientForm({
               type="button"
               disabled={pending}
               onClick={keepCurrent}
-              className="rounded-md border border-amber-400 px-3 py-2 font-medium hover:bg-amber-100 disabled:opacity-50 dark:border-amber-700 dark:hover:bg-amber-900"
+              className={buttonClasses({ variant: "secondary" })}
             >
               Keep what is saved now
             </button>
@@ -527,7 +560,7 @@ export function ClientForm({
               type="button"
               disabled={pending || !panelRendered || !applyMineAllowed(conflicts, openedFull)}
               onClick={applyMine}
-              className="rounded-md border border-amber-400 px-3 py-2 font-medium hover:bg-amber-100 disabled:opacity-50 dark:border-amber-700 dark:hover:bg-amber-900"
+              className={buttonClasses({ variant: "secondary" })}
             >
               Apply my change
             </button>
@@ -550,7 +583,7 @@ export function ClientForm({
               <Link
                 key={d.clientId}
                 href={`/clients/${d.clientId}`}
-                className="min-w-0 [overflow-wrap:anywhere] font-medium underline underline-offset-2"
+                className={cx("min-w-0 [overflow-wrap:anywhere] font-medium underline underline-offset-2", TEXT_LINK_FEEDBACK)}
               >
                 Open {d.clientName}
               </Link>
@@ -559,7 +592,7 @@ export function ClientForm({
               type="button"
               disabled={pending}
               onClick={() => submit(possibleDuplicates.map((d) => d.clientId))}
-              className="rounded-md border border-amber-400 px-3 py-2 font-medium hover:bg-amber-100 disabled:opacity-50 dark:border-amber-700 dark:hover:bg-amber-900"
+              className={buttonClasses({ variant: "secondary" })}
             >
               {saveAnywayLabel}
             </button>
@@ -571,13 +604,18 @@ export function ClientForm({
         <button
           type="submit"
           disabled={pending}
-          className="rounded-md bg-neutral-900 px-5 py-3 text-base font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+          className={buttonClasses({ variant: "primary" })}
         >
           {pending ? pendingLabel : submitLabel}
         </button>
+        {saved && (
+          <p role="status" data-testid="client-saved" className="text-sm text-green-700 dark:text-green-400">
+            Saved.
+          </p>
+        )}
         <Link
           href={cancelHref}
-          className="rounded-md border border-neutral-300 px-5 py-3 text-base hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          className={buttonClasses({ variant: "secondary" })}
         >
           Cancel
         </Link>
@@ -600,7 +638,7 @@ function ChipRow({
           key={c}
           type="button"
           onClick={() => onAppend(c)}
-          className="rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900"
+          className={cx(CONTROL_MIN_TOUCH, CONTROL_COMPACT_FINE_POINTER, FOCUS_RING, PRESS_TRANSITION, "cursor-pointer rounded-full border border-neutral-300 bg-white px-3 text-xs text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 active:bg-neutral-200 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900 dark:active:bg-neutral-800")}
         >
           + {c}
         </button>

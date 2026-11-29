@@ -1412,6 +1412,38 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Provenance for imported_treatment_memories: what was imported, when, and from what.",
   },
+  visit_bills: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The one bill of a visit (migration 0393), versioned by superseding. Customer-owned financial truth with the fee-adjustment evidence staff entered. NOT included in this CSV export yet: field review first, together with visit_external_payments and payment_refunds, so the studio's payments and refunds are exported as one coherent set.",
+  },
+  visit_external_payments: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Cash, e-transfer and other transfer payments recorded against a visit (migration 0393), including transfers still pending confirmation and voided ones. Customer-owned financial truth with a free-text note. NOT included in this CSV export yet: field review first (the note field, and pending and voided rows).",
+  },
+  payment_refund_reviews: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "A refund Stripe reports on a card payment that Hone did not make (migration 0393): Stripe refund and event identifiers, amount, a closed reason and closed outcome code. No free text. NOT included in this CSV export yet: field review first, with payment_refunds and the same provider-identifier review.",
+  },
+  payment_refunds: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "One row per refund against a selected payment (migration 0393), card and external, with the Stripe refund identifiers and the Hone platform fee returned. Customer-owned money truth, but the row also carries provider identifiers and a staff reason. NOT included in this CSV export yet: field review first, with the same provider-identifier review as payment_charge_attempts.",
+  },
   appointment_settlements: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1992,6 +2024,10 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     reason:
       "Introduced by migration 0223 (MPX-02, #829). The studio's own list of physical electrolysis machines: a display name, the catalogue profile and version it was registered against, the options physically fitted, and a retirement instant. It holds NO client or clinical data and no provider identifier. It is plainly studio-owned content and a studio export should probably carry it, but that is a product decision this lane was not asked to make, so nothing is claimed here. Whoever takes it should note that treatment_setup_readings references this table, so exporting the readings without the machines would leave an unresolvable identifier in the archive. Migration 0385 adds is_unspecified: an inert, internal placeholder row per studio and xCell Pur version, named 'Machine not specified', created by a practitioner's first MultiPlex save in a studio with no registered machine. It is not a machine the studio owns, so an export of this table must exclude rows where is_unspecified, and any file that emits studio_machine_id (treatment_setup_readings) must leave it blank for such a row.",
+  },
+  studio_portal_presentations: {
+    kind: "pending", ticket: "TRUTH-01B", tier: 2,
+    reason: "Studio-authored client portal wording, overview order and published state. These presentation settings contain no client records and are considered alongside other studio settings for export.",
   },
   studio_cancellation_fee_rule_changes: {
     kind: "pending",
