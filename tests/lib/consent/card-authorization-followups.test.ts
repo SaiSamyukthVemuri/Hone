@@ -346,5 +346,7 @@ describe("A-1: the card scope value is owner-derived, or a literal true only on 
       });
     }
     expect(checked).toBeGreaterThanOrEqual(3);
-  });
+    // Same whole-tree TypeScript scan as the includePrices test above: measured 3507 ms alone
+    // on a loaded host (29 Nov), so the 5 s default leaves too little headroom.
+  }, 30_000);
 });
