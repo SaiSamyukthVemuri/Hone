@@ -259,7 +259,7 @@ describe("every ordering surface uses the same canonical key", () => {
 
   it("a stale session surfaces in place instead of tripping an error boundary", () => {
     const actions = read("app/(app)/settings/services/actions.ts");
-    expect(actions).toMatch(/try \{\s*const owner = await ownerOrFailure\(\);[\s\S]*?\} catch/); // HON-124 item 20: the refusal is returned by ownerOrFailure
+    expect(actions).toMatch(/try \{\s*const owner = await assertOwner\(\);[\s\S]*?\} catch/); // HON-124 item 20: the refusal is returned by assertOwner
     expect(actions).toMatch(/Your session has expired/);
   });
 
