@@ -153,4 +153,35 @@ test.describe("PostHog is marketing-only", () => {
     // Nothing of PostHog's is left at all: not the id, not the device id, not its flags.
     expect(JSON.parse(settled), "no ph_* cookie or storage entry remains after the teardown").toEqual({ local: [], session: [], cookie: [] });
   });
+
+  test("re-entry: '/' to /login and back to '/' re-injects Vercel analytics and a page view reaches the real queue", async ({ page }) => {
+    const scriptRequests: string[] = [];
+    page.on("request", (r) => { if (VERCEL_SCRIPT.test(new URL(r.url()).pathname)) scriptRequests.push(new URL(r.url()).pathname); });
+    const vercelScripts = () => page.evaluate(() => document.head.querySelectorAll('script[src*="/_vercel/"]').length);
+    // The globals the packages queue into: they have no real script behind them in this lane (it 404s), so what lands in the queue is what the
+    // page tried to send. A page view in vaq proves @vercel/analytics set its queue up again and tracked the return.
+    const queue = () => page.evaluate(() => {
+      const w = window as unknown as { va?: unknown; vaq?: unknown[][]; si?: unknown };
+      return { hasVa: typeof w.va === "function", hasSi: typeof w.si === "function", events: (w.vaq ?? []).map((e) => String(e[0])) };
+    });
+
+    await page.goto("/", { waitUntil: "load" });
+    await expect.poll(vercelScripts, { timeout: 15_000 }).toBeGreaterThan(0);
+    await page.evaluate(() => { (window as unknown as { __noReload: boolean }).__noReload = true; });
+
+    await page.getByRole("link", { name: "Sign in" }).first().click();
+    await page.waitForURL(/\/login/, { timeout: 30_000 });
+    await expect.poll(vercelScripts, { timeout: 15_000, message: "torn down on /login" }).toBe(0);
+    expect(await queue(), "the queues are deleted, not stubbed, once off marketing").toEqual({ hasVa: false, hasSi: false, events: [] });
+    const before = scriptRequests.length;
+
+    await page.locator('a[href="/"]').first().click();
+    await page.waitForURL((u) => u.pathname === "/", { timeout: 30_000 });
+    expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "returned by a client-side navigation").toBe(true);
+    await expect.poll(vercelScripts, { timeout: 15_000, message: "scripts re-injected on return" }).toBeGreaterThan(0);
+    await expect.poll(async () => (await queue()).events, { timeout: 15_000, message: "a page view reached the real queue" }).toContain("pageview");
+    const q = await queue();
+    expect(q.hasVa && q.hasSi, "both queues exist again").toBe(true);
+    expect(scriptRequests.length, "the scripts were requested again").toBeGreaterThan(before);
+  });
 });

@@ -105,15 +105,15 @@ describe("leaving the marketing surface by a client-side navigation", () => {
       s.src = src;
       document.head.appendChild(s);
     }
-    const va = vi.fn();
-    (window as unknown as { va: unknown }).va = va;
+    Object.assign(window, { va: vi.fn(), vaq: [["x"]], vam: "production", si: vi.fn(), siq: [] });
     at("/dashboard");
     const { teardownOffMarketing } = await import("@/lib/analytics/marketing-teardown");
     teardownOffMarketing();
     expect(document.head.querySelectorAll('script[src*="/_vercel/"]')).toHaveLength(0);
     expect(document.head.querySelectorAll('script[src="/unrelated.js"]')).toHaveLength(1);
-    (window as unknown as { va: (...a: unknown[]) => void }).va("event", { name: "x" });
-    expect(va).not.toHaveBeenCalled();
+    // Deleted, not stubbed: the package's queue initialiser is `if (window.va) return;`, so a stub would break re-injection on return to a marketing page.
+    const w = window as unknown as Record<string, unknown>;
+    for (const key of ["va", "vaq", "vam", "si", "siq"]) expect(key in w, `window.${key} is gone`).toBe(false);
   });
 
   it("Vercel: an event an already-running script still sends is dropped off the marketing surface and redacted on it", async () => {
