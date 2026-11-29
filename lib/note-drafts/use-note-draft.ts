@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { acquireEntry, type DraftActions, type DraftEntry } from "./draft-registry";
+import { acquireEntry, setEntryBusy, type DraftActions, type DraftEntry } from "./draft-registry";
 import type { DraftState } from "./draft-saver";
 import type { NoteDraftFields, NoteDraftKey, StoredNoteDraft } from "./types";
 
@@ -26,6 +26,17 @@ export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null
   const [entry] = useState<DraftEntry | null>(() => (enabled ? acquireEntry(key, restored, actions, () => undefined) : null));
   if (entry) entry.actions = actions;
   const saver = entry?.saver ?? null;
+  // The entry's own busy flag: an operation started by an earlier mount of this key's editor is still out (see DraftEntry.busy).
+  const [opBusy, setOpBusy] = useState(entry?.busy ?? false);
+  useEffect(() => {
+    if (!entry) return;
+    const sync = () => setOpBusy(entry.busy);
+    entry.busyListeners.add(sync);
+    sync();
+    return () => {
+      entry.busyListeners.delete(sync);
+    };
+  }, [entry]);
 
   useEffect(() => {
     if (!entry || !saver) return;
@@ -62,6 +73,9 @@ export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null
       state: IDLE,
       discardFailed: false,
       discarding: false,
+      opBusy: false,
+      beginOp: () => undefined,
+      endOp: () => undefined,
       change,
       flush: async () => true,
       retry: () => undefined,
@@ -80,6 +94,9 @@ export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null
     state,
     discardFailed,
     discarding,
+    opBusy,
+    beginOp: () => setEntryBusy(entry, true),
+    endOp: () => setEntryBusy(entry, false),
     change,
     flush: () => saver.flush(),
     retry: () => saver.retry(),
@@ -104,6 +121,7 @@ export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null
       const run = (async (): Promise<boolean> => {
       discardingRef.current = true;
       setDiscarding(true);
+      setEntryBusy(entry, true);
       try {
         await saver.quiesce();
         let ok = false;
@@ -123,6 +141,7 @@ export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null
       } finally {
         discardingRef.current = false;
         setDiscarding(false);
+        setEntryBusy(entry, false);
       }
       })();
       discardRun.current = run;

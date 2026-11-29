@@ -81,6 +81,44 @@ describe("a Revise editor whose note gets revised elsewhere while it is open", (
   });
 });
 
+describe("a slow final Save and a remount of the card (tab switch)", () => {
+  it("an editor mounted for the key while the Save is still out stays read-only; edits are refused, and after the Save the next typing is a new draft that is sent", async () => {
+    vi.useFakeTimers();
+    let answer!: (r: unknown) => void;
+    const addAction = vi.fn(() => new Promise<unknown>((r) => (answer = r)));
+    const save = vi.fn(async (_i: unknown) => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 }));
+    const props = { clientId: C, sections: [section([note(N1, null)])], addAction: addAction as never, reviseAction: noop, drafts: [] as never, draftActions: { scope: "p:s", save: save as never, discard: (async () => ({ ok: true })) as never } };
+    const set = (el: HTMLTextAreaElement, v: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); });
+    const host1 = document.createElement("div");
+    document.body.appendChild(host1);
+    const root1 = createRoot(host1);
+    await act(async () => root1.render(createElement(ClinicalNotesSection, props as never)));
+    await click([...host1.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add note"));
+    await set(host1.querySelector("textarea") as HTMLTextAreaElement, "FIRST TEXT");
+    await act(async () => { host1.querySelector("form")!.requestSubmit(); }); // the final Save is now out
+    await act(async () => root1.unmount()); // a tab switch unmounts the card ...
+    const host2 = document.createElement("div");
+    document.body.appendChild(host2);
+    const root2 = createRoot(host2);
+    await act(async () => root2.render(createElement(ClinicalNotesSection, props as never))); // ... and remounts it
+    await click([...host2.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add note"));
+    const ta2 = host2.querySelector("textarea") as HTMLTextAreaElement;
+    expect(ta2.readOnly).toBe(true); // the registry says an operation of this key is still out
+    expect((button(host2, "Cancel") as HTMLButtonElement).disabled).toBe(true);
+    await set(ta2, "TYPED WHILE SAVE OUT");
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(save.mock.calls.some((c) => JSON.stringify(c).includes("TYPED WHILE SAVE OUT"))).toBe(false); // refused, not queued for a settle to delete
+    await act(async () => { answer({ ok: false, code: "error", error: "x" }); }); // the Save ends
+    const ta3 = host2.querySelector("textarea") as HTMLTextAreaElement;
+    expect(ta3.readOnly).toBe(false);
+    await set(ta3, "TYPED AFTER THE SAVE");
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(save.mock.calls.some((c) => JSON.stringify(c).includes("TYPED AFTER THE SAVE"))).toBe(true);
+    vi.useRealTimers();
+    await act(async () => root2.unmount());
+  });
+});
+
 describe("r4 (Codex P2): the note editor is locked while a Discard is pending", () => {
   it("text typed after clicking Discard is refused (read-only, edits ignored); a FAILED discard leaves the editor and its text unchanged and still sending", async () => {
     vi.useFakeTimers();

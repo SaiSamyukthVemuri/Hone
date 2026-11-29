@@ -518,6 +518,8 @@ function NoteForm({
   // The note being revised already HAS a revision (written since this draft was): no draft of it can be saved again, so it is not autosaved and the
   // reopened editor says so, with Keep as new note, instead of presenting the text as a plain restore.
   // ...or the server said so (cleared at revision 0: another window saved a revision since this tab opened the note).
+  // Locked by the card's busy flag OR by an operation an earlier mount of this editor left out on the key's registry entry (a tab switch mid-Save).
+  const locked = busy || draft.opBusy;
   const revised = (mode === "revise" && Boolean(revising?.is_superseded)) || draft.state.targetRevised === true;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
   function applyTheirs(t: NoteDraftFields) {
@@ -535,7 +537,7 @@ function NoteForm({
   function touch(next: { body?: string; areasText?: string; occurredAt?: string }) {
     // Locked while any operation is out (see the inputs): an edit that still arrives would reach the saver but not the submitted FormData, and the
     // settle that follows would delete it unseen. A revised note's draft is read-only: it is never autosaved.
-    if (!draftActions || busy || revised) return;
+    if (!draftActions || locked || revised) return;
     const fields: NoteDraftFields = {
       body: next.body ?? body,
       areas: parseAreas(next.areasText ?? areasText),
@@ -555,6 +557,7 @@ function NoteForm({
         }
         return { status: "error", code: result.code, message: result.error };
       } finally {
+        draft.endOp();
         onBusy(false);
       }
     },
@@ -564,7 +567,10 @@ function NoteForm({
   return (
     <form
       action={formAction}
-      onSubmit={() => onBusy(true)}
+      onSubmit={() => {
+        draft.beginOp();
+        onBusy(true);
+      }}
       className="flex flex-col gap-3 rounded-md border border-neutral-300 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-950"
     >
       <input type="hidden" name="client_id" value={clientId} />
@@ -589,7 +595,7 @@ function NoteForm({
         <textarea
           name="body"
           key={bodyKey}
-          readOnly={busy || revised}
+          readOnly={locked || revised}
           defaultValue={bodyInit}
           onChange={(e) => {
             setBody(e.target.value);
@@ -612,7 +618,7 @@ function NoteForm({
           <input
             type="date"
             name="occurred_at"
-            readOnly={busy || revised}
+            readOnly={locked || revised}
             value={occurredAt}
             onChange={(e) => {
               setOccurredAt(e.target.value);
@@ -628,7 +634,7 @@ function NoteForm({
             </span>
             <input
               type="text"
-              readOnly={busy || revised}
+              readOnly={locked || revised}
               value={areasText}
               onChange={(e) => {
                 setAreasText(e.target.value);
@@ -663,7 +669,7 @@ function NoteForm({
             if (t) applyTheirs(t);
           }}
           discardFailed={draft.discardFailed}
-          busy={busy} // an operation is out: every action here is disabled
+          busy={locked} // an operation is out: every action here is disabled
           onDiscard={async () => {
             onBusy(true);
             const ok = await draft.discard().finally(() => onBusy(false));
@@ -712,12 +718,12 @@ function NoteForm({
         <button
           type="button"
           onClick={onCancel}
-          disabled={busy} // closing the editor mid-operation would let its completion act on a reopened editor
+          disabled={locked} // closing the editor mid-operation would let its completion act on a reopened editor
           className="min-h-[44px] rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:text-neutral-300"
         >
           Cancel
         </button>
-        <SaveButton mode={mode} busy={busy} />
+        <SaveButton mode={mode} busy={locked} />
       </div>
     </form>
   );

@@ -29,7 +29,20 @@ export type DraftEntry = {
   /** The scope this saver was created under. Every send carries IT (never the page's current one), so a saver that outlives a sign-out cannot act as someone else. */
   scope: string;
   actions: DraftActions;
+  /**
+   * An operation of this key (the real Save, a Discard) is out. It lives on the ENTRY, not on a form, so an editor mounted for the key while the
+   * operation is still out (a tab switch unmounts and remounts the card) reads it and stays read-only until it ends.
+   */
+  busy: boolean;
+  busyListeners: Set<() => void>;
 };
+
+/** Mark an operation of this entry started or ended, and tell every editor attached to it. */
+export function setEntryBusy(entry: DraftEntry, busy: boolean): void {
+  if (entry.busy === busy) return;
+  entry.busy = busy;
+  for (const l of [...entry.busyListeners]) l();
+}
 
 // BROWSER ONLY. Module state on the server is shared by every request of an instance, so the registry is never read or written while rendering on
 // the server (a different practitioner's entry could otherwise be handed out): on the server acquireEntry returns an inert, unregistered entry.
@@ -64,7 +77,7 @@ function enterScope(scope: string): void {
 }
 
 function createEntry(key: NoteDraftKey, restored: StoredNoteDraft | null, actions: DraftActions): DraftEntry {
-  const entry: DraftEntry = { key, writer: crypto.randomUUID(), scope: actions.scope, actions, saver: undefined as unknown as DraftSaver };
+  const entry: DraftEntry = { key, writer: crypto.randomUUID(), scope: actions.scope, actions, saver: undefined as unknown as DraftSaver, busy: false, busyListeners: new Set() };
   entry.saver = new DraftSaver({
     initialRevision: restored?.revision ?? 0,
     generation: restored?.generation,

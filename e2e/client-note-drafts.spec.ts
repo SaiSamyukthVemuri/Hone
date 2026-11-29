@@ -300,7 +300,7 @@ test("P2: Cancel then Add note reopens with the LATEST draft", async ({ page }) 
   await expect(c.locator("textarea[name=body]")).toHaveValue(second, { timeout: T });
 });
 
-test("P2: Keep as new on a revision whose note was revised elsewhere moves the text to a NEW note draft", async ({ page }) => {
+test("P2: a revision whose note was revised elsewhere becomes read-only with Discard only; Discard asks first", async ({ page }) => {
   test.setTimeout(150_000);
   const tag = Math.random().toString(36).slice(2, 8);
   const note = await sql<{ id: string; practitioner_id: string }>(
@@ -319,12 +319,18 @@ test("P2: Keep as new on a revision whose note was revised elsewhere moves the t
   // Another window saves a revision of that same note.
   await sql(`insert into public.client_clinical_notes (client_id, studio_id, practitioner_id, kind, body, supersedes_note_id) values ($1, $2, $3, 'consultation', $4, $5)`, [clientId, seed.studioId, note[0].practitioner_id, `elsewhere ${tag}`, note[0].id]);
   await box.fill(`${text} more`);
-  await expect(c.getByText("This note was saved in another window. Your text is still here.")).toBeVisible({ timeout: 30_000 });
-  await c.getByRole("button", { name: "Keep as new draft" }).click();
-  await expect(c.locator("textarea[name=body]")).toHaveValue(`${text} more`, { timeout: T });
-  await expect(c.getByText(/Draft saved \d\d:\d\d/)).toBeVisible({ timeout: T });
+  // The server refuses a write for a revised target (cleared at revision 0): the editor turns read-only with the revised copy and Discard only.
+  await expect(c.getByText(/This note was revised since you started this draft/)).toBeVisible({ timeout: 30_000 });
+  await expect(c.getByRole("button", { name: "Keep as new draft" })).toHaveCount(0);
+  await expect(c.locator("textarea[name=body]")).toHaveJSProperty("readOnly", true);
+  await expect(c.locator("textarea[name=body]")).toHaveValue(`${text} more`);
+  // Discard asks first: the text cannot be kept anywhere else.
+  await c.getByRole("button", { name: "Discard draft" }).click();
+  await expect(page.getByText("Discard this draft?")).toBeVisible();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(c.getByText(/This note was revised since you started this draft/)).toHaveCount(0, { timeout: T });
   const rows = await sql<{ target: string }>(`select target from public.client_note_drafts where client_id = $1 and kind = 'consultation' and fields->>'body' = $2`, [clientId, `${text} more`]);
-  expect(rows.map((r) => r.target)).toEqual(["new"]);
+  expect(rows).toEqual([]); // nothing was moved to a new-note draft
 });
 
 // ---- Privacy condition 2: identity changes while a draft is unsent ----

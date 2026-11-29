@@ -118,6 +118,8 @@ export function ClientBudgetCard({
   // ONE busy flag for the card (Save, Discard): while it is set every control and input is disabled, so the two can never overlap.
   const [busy, setBusy] = useState(false);
   const draft = useNoteDraft(draftKey, restored, draftActions ?? { scope: "none", save: async () => ({ status: "error" }), discard: async () => ({ ok: false }) }, Boolean(draftActions));
+  // Locked by this card's busy flag OR by an operation an earlier mount left out on the key's registry entry (a tab switch mid-Save).
+  const locked = busy || draft.opBusy;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
   // Use theirs replaces the card with the other window's draft: what the person had typed stays on screen here until they dismiss it.
   const [yourVersion, setYourVersion] = useState<{ level: ClientBudgetLevel | null; notes: string } | null>(null);
@@ -133,7 +135,7 @@ export function ClientBudgetCard({
   function touch(next: { level?: ClientBudgetLevel | null; notes?: string }) {
     // While the real Save is pending the card is locked (below). An edit that still arrives (a script, an assistive tool) is not taken: it would
     // reach the draft but not the submitted FormData, and the settle that follows a successful Save would then delete it unseen.
-    if (!draftActions || busy) return;
+    if (!draftActions || locked) return;
     setRestoredAt(null);
     const l = next.level !== undefined ? next.level : level;
     draft.change({ budget_level: l ?? "", budget_notes: next.notes ?? budgetText });
@@ -153,6 +155,7 @@ export function ClientBudgetCard({
         resetBudgetText(String(formData.get("budget_notes") ?? ""));
         return { status: "saved", at: Date.now() };
       } finally {
+        draft.endOp();
         setBusy(false);
       }
     },
@@ -162,7 +165,10 @@ export function ClientBudgetCard({
   return (
     <form
       action={formAction}
-      onSubmit={() => setBusy(true)}
+      onSubmit={() => {
+        draft.beginOp();
+        setBusy(true);
+      }}
       aria-labelledby="client-budget-heading"
       className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
     >
@@ -201,7 +207,7 @@ export function ClientBudgetCard({
                 key={value}
                 type="button"
                 aria-pressed={selected}
-                disabled={busy}
+                disabled={locked}
                 onClick={() => chooseLevel(selected ? null : value)}
                 // min-h-11 == 44px: the iPad/phone touch-target floor.
                 className={
@@ -219,7 +225,7 @@ export function ClientBudgetCard({
           <div>
             <button
               type="button"
-              disabled={busy}
+              disabled={locked}
               onClick={() => chooseLevel(null)}
               className="text-xs text-neutral-500 underline underline-offset-2 hover:text-neutral-900 dark:hover:text-neutral-100"
             >
@@ -240,7 +246,7 @@ export function ClientBudgetCard({
           id="client-budget-notes"
           name="budget_notes"
           key={notesKey}
-          readOnly={busy}
+          readOnly={locked}
           defaultValue={notesInit}
           onChange={(e) => {
             setBudgetText(e.target.value);
@@ -271,7 +277,7 @@ export function ClientBudgetCard({
           onKeepMine={draft.keepMine}
           onKeepAsNew={draft.keepAsNew}
           discardFailed={draft.discardFailed}
-          busy={busy}
+          busy={locked}
           onUseTheirs={() => {
             const t = draft.useTheirs();
             if (t) {
@@ -310,7 +316,7 @@ export function ClientBudgetCard({
             Saved.
           </p>
         )}
-        <SaveButton busy={busy} />
+        <SaveButton busy={locked} />
       </footer>
     </form>
   );
