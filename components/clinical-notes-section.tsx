@@ -528,7 +528,14 @@ function NoteForm({
     setBodyKey((k) => k + 1);
   }
   const [occurredAt, setOccurredAt] = useState(start?.fields.occurred_at ?? todayISODate());
-  const draft = useNoteDraft(draftKey, restored, draftActions ?? NO_DRAFT_ACTIONS, Boolean(draftActions));
+  // A confirmed Discard of this key resets the fields, whichever mount started it (see subscribeDiscarded).
+  const draft = useNoteDraft(draftKey, restored, draftActions ?? NO_DRAFT_ACTIONS, Boolean(draftActions), resetAfterDiscard);
+  function resetAfterDiscard() {
+    setRestoredAt(null);
+    resetBody(mode === "revise" && revising ? revising.body : "");
+    setAreasText(revising ? revising.areas.join(", ") : "");
+    setOccurredAt(todayISODate());
+  }
   // The note being revised already HAS a revision (written since this draft was): no draft of it can be saved again, so it is not autosaved and the
   // reopened editor says so, with Keep as new note, instead of presenting the text as a plain restore.
   // ...or the server said so (cleared at revision 0: another window saved a revision since this tab opened the note).
@@ -697,10 +704,7 @@ function NoteForm({
               if (!revised && JSON.stringify(cur) !== JSON.stringify(draft.latest())) draft.change(cur);
               return;
             }
-            setRestoredAt(null);
-            resetBody(mode === "revise" && revising ? revising.body : "");
-            setAreasText(revising ? revising.areas.join(", ") : "");
-            setOccurredAt(todayISODate());
+            // The reset itself ran when the registry published the confirmed Discard (resetAfterDiscard), for this editor and any replacement.
           }}
         />
       )}

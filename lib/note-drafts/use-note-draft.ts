@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { acquireEntry, discardEntry, publishSaved, setEntryBusy, type DraftActions, type DraftEntry } from "./draft-registry";
+import { acquireEntry, discardEntry, publishSaved, setEntryBusy, subscribeDiscarded, type DraftActions, type DraftEntry } from "./draft-registry";
 import type { DraftState } from "./draft-saver";
 import type { NoteDraftFields, NoteDraftKey, StoredNoteDraft } from "./types";
 
@@ -16,7 +16,7 @@ const IDLE: DraftState = { phase: "idle", savedAt: null, theirs: null };
  * `enabled` false (autosave off for this studio or this page): NO entry and NO saver exist. The hook returns an inert API (state "idle", every
  * command a no-op) and never touches the registry, so a page without drafts cannot disturb another page's retained text.
  */
-export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null, actions: DraftActions, enabled = true) {
+export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null, actions: DraftActions, enabled = true, onDiscarded?: () => void) {
   const [state, setState] = useState<DraftState>(IDLE);
   const [discardFailed, setDiscardFailed] = useState(false);
   /** True while a Discard is out: the editor is read-only and edits are ignored, so text typed now can neither be queued nor wiped by the settle. */
@@ -25,6 +25,15 @@ export function useNoteDraft(key: NoteDraftKey, restored: StoredNoteDraft | null
   const [entry] = useState<DraftEntry | null>(() => (enabled ? acquireEntry(key, restored, actions, () => undefined) : null));
   if (entry) entry.actions = actions;
   const saver = entry?.saver ?? null;
+  // A Discard of THIS key that the server confirmed, started by any mount (this editor, an earlier mount, the older-note panel): the view resets its fields.
+  const onDiscardedRef = useRef(onDiscarded);
+  onDiscardedRef.current = onDiscarded;
+  useEffect(() => {
+    if (!entry) return;
+    return subscribeDiscarded(entry.scope, key.clientId, key.kind, (k) => {
+      if (k.target === key.target) onDiscardedRef.current?.();
+    });
+  }, [entry, key.clientId, key.kind, key.target]);
   // The entry's own busy flag: an operation started by an earlier mount of this key's editor is still out (see DraftEntry.busy).
   const [opBusy, setOpBusy] = useState(entry?.busy ?? false);
   useEffect(() => {
