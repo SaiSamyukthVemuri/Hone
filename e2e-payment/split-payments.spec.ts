@@ -219,14 +219,28 @@ test("a transfer confirmed settles the bill and nothing is charged", async ({ pa
   const manageBox = (await wrapper.getByRole("button", { name: "Manage payments", exact: true }).boundingBox())!;
   expect(manageBox.height, "Manage payments is at least 44px tall").toBeGreaterThanOrEqual(44);
   expect(manageBox.width, "Manage payments is at least 44px wide").toBeGreaterThanOrEqual(44);
-  // Tappable means not covered: the element at the button's centre must be the button (or inside it).
+  // Tappable means not covered: at the centre AND 4px inside each corner, the element hit must be the button (or inside it). A partial overlay over one corner still covers part of the tap target.
+  // On failure the report names only the covering element's tag and test id, never its markup, so nothing from the page reaches the CI log.
   const manage = wrapper.getByRole("button", { name: "Manage payments", exact: true });
-  const atCentre = await manage.evaluate((el) => {
+  const hits = await manage.evaluate((el) => {
     const r = el.getBoundingClientRect();
-    const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-    return top === el || (top !== null && el.contains(top)) ? "button" : (top?.outerHTML.slice(0, 80) ?? "nothing");
+    const inset = 4;
+    const points: [string, number, number][] = [
+      ["centre", r.x + r.width / 2, r.y + r.height / 2],
+      ["top-left", r.x + inset, r.y + inset],
+      ["top-right", r.right - inset, r.y + inset],
+      ["bottom-left", r.x + inset, r.bottom - inset],
+      ["bottom-right", r.right - inset, r.bottom - inset],
+    ];
+    return points.map(([where, x, y]) => {
+      const top = document.elementFromPoint(x, y);
+      const own = top === el || (top !== null && el.contains(top));
+      return `${where}: ${own ? "button" : top ? `${top.tagName.toLowerCase()}[${top.getAttribute("data-testid") ?? ""}]` : "nothing"}`;
+    });
   });
-  expect(atCentre, "Manage payments is not covered: it receives the tap at its centre").toBe("button");
+  expect(hits, "Manage payments is not covered: it receives the tap at its centre and 4px inside each corner").toEqual([
+    "centre: button", "top-left: button", "top-right: button", "bottom-left: button", "bottom-right: button",
+  ]);
 });
 
 test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still refundable", async ({ page }, testInfo) => {
