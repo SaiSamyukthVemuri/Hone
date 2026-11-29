@@ -60,6 +60,22 @@ describe("0401: the budget clear trigger leaves a live draft of a DIFFERENT gene
     expect((await adminQuery(`select budget_notes from public.client_budget_context where client_id = $1`, [a.clientId])).rows[0].budget_notes).toBe("n");
     expect((await row()).generation).toBe(h);
   });
+  it("a Save naming a generation that is neither the live H nor in ended_generations leaves H's text and live state, and still saves the record", async () => {
+    await reset();
+    const h = randomUUID();
+    const unknown = randomUUID();
+    await draft({ budget_notes: "H text" }, 0, h);
+    const before = await row();
+    expect(before.ended_generations ?? []).not.toContain(unknown);
+    await finalSave(unknown);
+    const after = await row();
+    expect(after.fields).toEqual({ budget_notes: "H text" });
+    expect(after.generation).toBe(h);
+    expect(after.cleared_at).toBeNull();
+    expect(after.revision).toBe(before.revision); // the live row was not touched at all
+    expect(after.ended_generations ?? []).not.toContain(unknown);
+    expect((await adminQuery(`select budget_notes from public.client_budget_context where client_id = $1`, [a.clientId])).rows[0].budget_notes).toBe("n");
+  });
   it("the function keeps its definer, pinned search_path and no privilege for public, anon, authenticated or service_role", async () => {
     const f = (await adminQuery(`select p.prosecdef, p.proconfig::text as cfg, p.proacl::text as acl from pg_proc p where p.oid = 'public.client_note_drafts_clear_on_budget()'::regprocedure`)).rows[0];
     expect(f.prosecdef).toBe(true);
