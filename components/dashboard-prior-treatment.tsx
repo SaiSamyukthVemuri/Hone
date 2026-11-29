@@ -29,10 +29,9 @@ export function DashboardPriorTreatment({ memory }: { memory: AppointmentPrepMem
         <ul data-testid="prep-areas" className="divide-y divide-line">
           {memory.areas.map(area => {
             const { outcome, setup } = area;
-            const hardware = [setup.frequency, setup.probeLine].filter(Boolean);
             const { changedPasses } = area;
             const sharedMode = changedPasses.every(pass => pass.modeLabel === setup.modeLabel);
-            const mode = [sharedMode && setup.modeLabel, setup.modalityLabel].filter(Boolean);
+            const settings = [setup.frequency, sharedMode && setup.modeLabel, setup.modalityLabel].filter(Boolean);
             const sharedReadings = changedPasses.length
               ? setup.readings.filter(reading => reading.field === "energyLevel" &&
                   changedPasses.every(pass => pass.readings.some(value => value.field === reading.field)))
@@ -47,8 +46,8 @@ export function DashboardPriorTreatment({ memory }: { memory: AppointmentPrepMem
             return (
               <li key={area.key} data-testid="prep-setup-area" className="min-w-0 py-2 first:pt-0 last:pb-0">
                 <h4 data-testid="prep-area-label" className="break-words text-sm font-semibold">{area.areaLabel}</h4>
-                {hardware.length > 0 && <p className="mt-1 break-words text-xs leading-5">{hardware.join(" · ")}</p>}
-                {mode.length > 0 && <p className="text-xs leading-5">{mode.join(" · ")}</p>}
+                {settings.length > 0 && <p className="mt-1 break-words text-xs leading-5">{settings.join(" · ")}</p>}
+                {setup.probeLine && <p className="break-words text-xs leading-5">{setup.probeLine}</p>}
                 <ReadingList readings={sharedReadings} />
                 {!area.setupRecorded && !changedPasses.length && <p className="text-xs text-fg-muted">Setup not recorded</p>}
                 {changedPasses.length > 0 && (
