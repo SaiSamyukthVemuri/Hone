@@ -211,6 +211,34 @@ describe("the per-request span cap", () => {
   });
 });
 
+describe("the Dashboard's spans and the shell's spans share the cap", () => {
+  it("a full Dashboard request (every shell and dashboard span once) fits under the cap with nothing dropped", async () => {
+    const shell = PERF_SPAN_IDS.filter((s) => s.startsWith("shell."));
+    const dash = PERF_SPAN_IDS.filter((s) => s.startsWith("dashboard."));
+    for (const span of [...shell, ...dash]) await timed(span, async () => "x");
+    endRequest();
+    const summary = lines()[0];
+    expect(summary.dropped_spans).toBe(0);
+    expect(summary.span_count).toBe(shell.length + dash.length);
+    expect(shell.length + dash.length, "headroom under the 64 cap").toBeLessThanOrEqual(48);
+    const kept = (summary.spans as Array<{ span: string }>).map((s) => s.span);
+    for (const span of shell) expect(kept).toContain(span);
+  });
+
+  it("past the cap the LATER Dashboard spans are dropped and counted; the shell spans that completed first are kept", async () => {
+    const shell = PERF_SPAN_IDS.filter((s) => s.startsWith("shell."));
+    for (const span of shell) await timed(span, async () => "x");
+    for (let i = 0; i < 70; i += 1) await timed("dashboard.roster", async () => i);
+    endRequest();
+    const summary = lines()[0];
+    expect(summary.span_count).toBe(64);
+    expect(summary.dropped_spans).toBe(shell.length + 70 - 64);
+    const kept = (summary.spans as Array<{ span: string; seq: number }>);
+    expect(kept.slice(0, shell.length).map((s) => s.span)).toEqual(shell);
+    expect(kept.map((s) => s.seq)).toEqual(kept.map((_, i) => i + 1));
+  });
+});
+
 describe("a failing emit does not disable the collector", () => {
   it("re-arms after the flush throws, instead of latching dead", async () => {
     // Regression test. The resets used to sit after emitStructured INSIDE the
