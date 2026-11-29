@@ -193,6 +193,28 @@ test("a transfer confirmed settles the bill and nothing is charged", async ({ pa
   await expect(page.getByRole("button", { name: "Manage payments", exact: true })).toHaveCount(1);
   expect(pis()).toHaveLength(0);
   expect(await attempts()).toHaveLength(0);
+
+  // A billed visit on a phone: the badge and "Manage payments" sit inside the dashboard's narrow checkout wrapper (max-w-48) and must stay seen and tappable there.
+  const viewport = { width: 375, height: 667 };
+  await page.setViewportSize(viewport);
+  await page.goto("/dashboard");
+  const wrapper = page.getByTestId("today-row-actions").locator(":scope > div.max-w-48");
+  await expect(wrapper, "the checkout wrapper holds the billed entry").toHaveCount(1);
+  for (const [label, control] of [
+    ["the Paid badge", wrapper.getByTestId("appointment-payment-paid")],
+    ["Manage payments", wrapper.getByRole("button", { name: "Manage payments", exact: true })],
+  ] as const) {
+    await expect(control, `${label} is visible inside the wrapper`).toBeVisible();
+    await control.scrollIntoViewIfNeeded();
+    const box = (await control.boundingBox())!;
+    expect(box.x, `${label}: not off the left edge`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `${label}: not past the right edge`).toBeLessThanOrEqual(viewport.width);
+    expect(box.y, `${label}: not above the viewport`).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height, `${label}: not below the viewport`).toBeLessThanOrEqual(viewport.height);
+  }
+  const manageBox = (await wrapper.getByRole("button", { name: "Manage payments", exact: true }).boundingBox())!;
+  expect(manageBox.height, "Manage payments is at least 44px tall").toBeGreaterThanOrEqual(44);
+  expect(manageBox.width, "Manage payments is at least 44px wide").toBeGreaterThanOrEqual(44);
 });
 
 test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still refundable", async ({ page }, testInfo) => {
