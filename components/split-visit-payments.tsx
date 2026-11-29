@@ -66,8 +66,6 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   }, [pendingRefundIds]);
   const [phase, dispatch] = useReducer(cardReduce, { phase: "idle" } as CardPhase);
   const pollRef = useRef(0);
-  // A closed panel stops its poll loop at once: bumping the generation retires the loop, so it does not keep re-checking until POLL_MAX (Insurance P3 on #1827).
-  useEffect(() => () => { pollRef.current += 1; }, []);
   const fmt = (c: number) => formatMoney(c, currency);
   const ownCollectable = balance?.collectableCents ?? 0;
   const cardCollectable = balance?.cardCollectableCents ?? 0;
@@ -123,6 +121,9 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   // Evaluated on every ledger change, not once per mount: an attempt another device starts later is restored too, and checking ends when the ledger proves the outcome.
   // The attempt id is the idempotency key, so checking is safe; one check loop per attempt.
   const checkingRef = useRef<string | null>(null);
+  // A closed panel stops its poll loop at once: bumping the generation retires the loop, so it does not keep re-checking until POLL_MAX (Insurance P3 on #1827).
+  // Declared after checkingRef so the same cleanup frees it: under Strict Mode's mount, cleanup, mount pass the second mount must be allowed to start its own check.
+  useEffect(() => () => { pollRef.current += 1; checkingRef.current = null; }, []);
   const pendingId = unresolvedCardAttempt(ledger);
   useEffect(() => {
     if (pendingId) {

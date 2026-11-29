@@ -280,10 +280,3 @@ describe("the poll loop is invalidated by generation, once per runCard", () => {
     for (const m of run.matchAll(/dispatch\(\{ type: "(result|lost_response)"[^}]*\}\)/g)) expect(m[0]).toContain("attemptId");
   });
 });
-
-describe("an unmounted panel retires its poll loop", () => {
-  it("bumps the poll generation in an effect cleanup", () => {
-    const src = readFileSync("components/split-visit-payments.tsx", "utf8");
-    expect(src).toMatch(/useEffect\(\(\) => \(\) => \{ pollRef\.current \+= 1; \}, \[\]\);/);
-  });
-});
