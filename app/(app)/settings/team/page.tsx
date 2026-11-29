@@ -156,7 +156,7 @@ function FrontDesk({ receptionists }: { receptionists: ReceptionistRow[] }) {
                   afterSuccess={{ focusId: "front-desk", announceId: "team-live", message: `${r.display_name} was deactivated.` }}
                 />
               ) : (
-                <ReceptionistActiveForm action={setReceptionistActiveAction} receptionistId={r.id} name={r.display_name} active={false} />
+                <ReceptionistActiveForm action={setReceptionistActiveAction} receptionistId={r.id} name={r.display_name} active={false} announceId="team-live" />
               )}
             </li>
           ))}

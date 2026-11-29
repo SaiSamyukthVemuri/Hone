@@ -6,11 +6,17 @@ import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/
 
 // HON-124 item 20. Deactivate / Reactivate a front-desk member. The action's refusal is shown as a sentence; the confirmation names what
 // happened and appears only after the server returned ok (the row's own "inactive" tag re-renders from the revalidated page).
-export function ReceptionistActiveForm({ action, receptionistId, name, active }: {
+export function ReceptionistActiveForm({ action, receptionistId, name, active, announceId }: {
   action: (formData: FormData) => Promise<ActionResult>;
   receptionistId: string;
   name: string;
   active: boolean;
+  /**
+   * A page-level live region OUTSIDE this row. A successful Reactivate revalidates the page, the member becomes active, and the row swaps this form for the
+   * Deactivate one, so a message held in this component's own state unmounts before it can be heard. With this set, the confirmation goes to that region
+   * (which survives the swap); without it the form keeps its own message.
+   */
+  announceId?: string;
 }) {
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [pending, startTransition] = useTransition(); // component-owned, so a redirect thrown from the action would reach Next's boundary
@@ -29,7 +35,12 @@ export function ReceptionistActiveForm({ action, receptionistId, name, active }:
           try {
             const result = await action(data);
             if (isActionFailure(result)) startTransition(() => setMessage({ kind: "error", text: result.error }));
-            else startTransition(() => setMessage({ kind: "ok", text: active ? `Deactivated ${name}.` : `Reactivated ${name}.` }));
+            else {
+              const text = active ? `Deactivated ${name}.` : `Reactivated ${name}.`;
+              const live = announceId ? document.getElementById(announceId) : null;
+              if (live) live.textContent = text;
+              else startTransition(() => setMessage({ kind: "ok", text }));
+            }
           } catch (err) {
             if (String((err as { digest?: unknown } | null)?.digest ?? "").startsWith("NEXT_REDIRECT")) throw err;
             startTransition(() => setMessage({ kind: "error", text: actionFailureMessage(err, "Could not update this front-desk member. Check your connection and try again.") }));
