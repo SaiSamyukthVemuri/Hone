@@ -60,6 +60,11 @@ export async function createOrLoadConnectedAccountForStudio(
   // HERE, with no row and no Stripe call, or one press of Connect would freeze its wrong country for good. The probe only routes the studio's
   // CURRENT jurisdiction (no client is built). The post-claim stamped-country selection below stays the authority: the probe can only be
   // wrong if the country changes between the probe and the claim AND the new country's platform is also unavailable.
+  // The probe uses "existing_account", NOT "new_money", on purpose. This function also LOADS: a legacy studio with no jurisdiction row
+  // but an already-bound connected account resumes onboarding through the already-provisioned short-circuit below, and "new_money" (which
+  // requires a verified row) would refuse it as "missing". The permissive purpose cannot create anything for such a studio: the 0214
+  // trigger still raises payment_jurisdiction_missing on a provisioning-attempt INSERT without a row, so a studio with neither a row nor
+  // an account is still stopped at the claim.
   const probe = await resolveStudioPlatform(studioId, "existing_account");
   if (!probe.ok) throw new StripePlatformUnavailableError(probe.reason);
 
