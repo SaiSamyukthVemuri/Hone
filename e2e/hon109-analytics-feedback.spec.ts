@@ -12,6 +12,8 @@ const HOLD_MS = 1500;
 async function armProbe(page: Page, signal: string) {
   await page.evaluate((sel) => {
     const w = window as unknown as { __ack: number | null };
+    // The signal must be ABSENT when the probe arms: otherwise the first mutation of any kind would "acknowledge" a press that did nothing.
+    if (document.querySelector(sel)) throw new Error(`probe armed while its signal is already on the page: ${sel}`);
     w.__ack = null;
     let t0: number | null = null;
     const down = (e: Event) => { if (t0 === null) t0 = e.timeStamp; };
@@ -59,5 +61,9 @@ test.describe("HON-109 Analytics controls acknowledge a press", () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as { __ack: number | null }).__ack), { timeout: 5000 }).not.toBeNull();
     const show = await page.evaluate(() => (window as unknown as { __ack: number }).__ack);
     expect(show, "period Show acknowledgement (ms)").toBeLessThan(BUDGET_MS);
+    // the VISIBLE signal, not only aria-busy: the destination is still held, so the spinner mark is on screen. (The name "Show" no longer matches while busy: the live string joins it.)
+    const busy = page.locator('button[type="submit"][aria-busy="true"]');
+    await expect(busy.locator('[data-pending-mark="true"]')).toBeVisible();
+    await expect(busy).toBeDisabled();
   });
 });
