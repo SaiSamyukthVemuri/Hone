@@ -1,4 +1,7 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
+import { getPortalUpcomingAppointments } from "@/lib/portal/queries";
+import { verifyCancellationToken } from "@/lib/booking/tokens";
 import { adminQuery, asRole, closePool } from "./helpers/harness";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -295,6 +298,40 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
     expect(new Date(out.original_starts_at!).toISOString()).toBe(
       new Date(f.originalStart).toISOString(),
     );
+  });
+
+  it("the original portal identity sees exactly the replacement at its new time after rescheduling", async () => {
+    const f = await seed("portal-reschedule", { tz: "America/Toronto" });
+    const other = await seed("portal-other");
+    // 01:00 UTC is still the previous calendar day in this studio.
+    const target = at(12, 1);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", E2E_SUPABASE_URL);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", E2E_SERVICE_ROLE_KEY);
+    vi.stubEnv("APPOINTMENT_SIGNING_SECRET", "portal-reschedule-synthetic-local-test-secret");
+    try {
+      const readOriginalClient = () => getPortalUpcomingAppointments(f.studioId, f.clientId);
+      const before = await readOriginalClient();
+      expect(before?.map(appointment => appointment.id)).toEqual([f.originalId]);
+
+      const moved = await reschedule(f, target);
+      expect(moved.result).toBe("success");
+      const after = await readOriginalClient();
+      expect(after?.map(appointment => appointment.id)).toEqual([moved.new_appointment_id]);
+      const next = after![0];
+      expect(new Date(next.startsAt).toISOString()).toBe(target);
+      expect(next.serviceName).toBe("Consultation");
+      expect(verifyCancellationToken(next.manageToken!)).toMatchObject({
+        ok: true,
+        appointment_id: moved.new_appointment_id,
+      });
+
+      expect(await getPortalUpcomingAppointments(other.studioId, f.clientId)).toEqual([]);
+      expect(await getPortalUpcomingAppointments(f.studioId, other.clientId)).toEqual([]);
+      expect((await getPortalUpcomingAppointments(other.studioId, other.clientId))?.map(a => a.id))
+        .toEqual([other.originalId]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("writes exactly two audit rows with the canonical shapes", async () => {
@@ -1060,6 +1097,11 @@ describe("0171 — the financial census is complete", () => {
         // APPOINTMENT-BOUND MONEY THAT THIS GATE STRUCTURALLY CANNOT MEET
         // (PAY-SETTLE / 0187):
         "appointment_settlements", //      see the justification below
+        // 0393 split payments (HON-123): a bill and its cash/transfer payments are appointment-bound money. They are met by the SAME structural
+        // argument as the settlement above: ensure_visit_bill (0394) refuses anything that is not `completed`, and a payment can only be written
+        // onto a live bill, so neither can exist on a `confirmed` appointment, the only status the reschedule command acts on.
+        "visit_bills",
+        "visit_external_payments",
       ].sort(),
     );
   });
@@ -1096,6 +1138,14 @@ describe("0171 — the financial census is complete", () => {
     // record, waive. (supersede acts on an EXISTING settlement, which by
     // induction is already on a completed appointment.)
     expect(notCompleted.length).toBeGreaterThanOrEqual(2);
+
+    // 0393/0394: the same disjointness for the split-payment ledger. A bill is only ever created on a completed visit, and every payment
+    // is written onto a live bill (the table guard refuses one that does not match it), so no ledger row can exist on a confirmed appointment.
+    const commands394 = readFileSync(join(ROOT, "supabase/migrations/0394_visit_payment_commands.sql"), "utf8");
+    const ensureBill = commands394.slice(commands394.indexOf("create function public.ensure_visit_bill("), commands394.indexOf("create function public.record_visit_external_payment("));
+    expect(ensureBill).toMatch(/if v_status is distinct from 'completed' then[\s\S]{0,80}'not_completed'/);
+    const ledger393 = readFileSync(join(ROOT, "supabase/migrations/0393_visit_payment_ledger.sql"), "utf8");
+    expect(ledger393).toMatch(/not exists \(select 1 from public\.visit_bills b[\s\S]{0,200}b\.superseded_at is null\)/);
   });
 });
 
