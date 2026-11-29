@@ -54,6 +54,7 @@ import { DeleteSessionForm } from "./DeleteSessionForm";
 import { NextVisitNoteForm } from "./NextVisitNoteForm";
 import { CopyPreviousAreasPanel } from "./CopyPreviousAreasPanel";
 import { RemovePassButton } from "@/components/remove-pass-button";
+import { previousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { SessionBlocksView } from "./session-blocks-view";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { loadMultiplexOffer } from "@/lib/machines/multiplex-offer";
@@ -868,6 +869,9 @@ export default async function SessionDetailPage({
           sessionId={session.id}
           clientId={id}
           blocks={blockData.blocks}
+          priorProbe={lastTreatment?.session.modality === "electrolysis"
+            ? previousVisitProbe(lastTreatment.blocks, probeLotInventory)
+            : null}
           nativeReadings={nativeReadings}
           nativeUnitNames={nativeUnitNames}
           orphanEntries={blockData.orphan_entries}

@@ -20,6 +20,7 @@
 // actions already accept every field used here, no action behavior
 // change.
 
+import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -201,6 +202,7 @@ function parseOptionalNumber(
 const SIDE_OPTIONS = SESSION_BLOCK_SIDE_OPTIONS;
 
 type Props = {
+  priorProbe?: PreviousVisitProbe | null;
   sessionId: string;
   clientId: string;
   // For "Copy settings from another area in this session" (create mode only).
@@ -471,6 +473,7 @@ export function BlockSetupForm({
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
+  priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
   initialAreas,
@@ -2274,7 +2277,32 @@ export function BlockSetupForm({
         <span className="text-xs text-neutral-500">
           Optional. Used for accurate electrolysis charting.
         </span>
+        {!isEdit && priorProbe && !draft.probeKey && !draft.probeLotNumber && (
+          <button
+            type="button"
+            disabled={pending || draftFrozen}
+            data-testid="confirm-last-visit-probe"
+            onClick={() => {
+              setDraft(d => ({
+                ...d,
+                probeKey: priorProbe.key,
+                probeLotNumber: priorProbe.lot,
+                probeInventoryItemId: priorProbe.inventoryId,
+                probeLotConfirmed: true,
+              }));
+              setLotOwnerProbeKey(priorProbe.key);
+              setLotStatus(priorProbe.inventoryId ? null : "manual");
+            }}
+            className="min-h-11 self-start rounded-md border border-neutral-300 px-3 py-2 text-left text-sm dark:border-neutral-700"
+          >
+            Confirm last visit’s probe for today · {priorProbe.label} · Lot {priorProbe.lot}
+            <span className="block text-xs text-neutral-500">
+              {priorProbe.inventoryId ? "Inventory linked" : "Manual entry"}
+            </span>
+          </button>
+        )}
         <ProbePicker
+          key={draft.probeKey}
           value={draft.probeKey}
           onChange={(key) => update("probeKey", key)}
         />
