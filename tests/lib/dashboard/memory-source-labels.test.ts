@@ -128,3 +128,28 @@ describe("the dashboard dates the caution and scopes its one-visit plan separate
     expect(page).not.toMatch(/planNote: load\.narrative\.plan|planSourceLabel: memorySourceLabels/);
   });
 });
+
+// HON-10, the same-day wording. A skipped "latest visit" that falls on the SAME studio calendar day as the source used to read
+// "Notes from 5 Nov (the latest visit on 5 Nov has no notes)": true of two sessions that day (an abandoned empty draft after the charted one is
+// common), but it says the 5 Nov visit has no notes right beside notes from 5 Nov. When the days are equal there is nothing to excuse, so the label is
+// just dated. A DIFFERENT day keeps the explanation: that is the case the parenthetical exists for. Which visit is picked never changes.
+describe("HON-10: a skipped latest visit on the same studio day is not excused", () => {
+  const same = (over: Partial<MemorySources>) => memorySourceLabels({ latestAt: "2026-11-05T19:00:00Z", notes: null, setup: null, ...over }, NOW, TZ);
+  it("a same-day empty draft after the note-bearing visit: dated, with no parenthetical", () => {
+    const l = same({ notes: { at: "2026-11-05T15:00:00Z", isLatest: false }, setup: { at: "2026-11-05T15:00:00Z", isLatest: false } });
+    expect(l).toEqual({ notes: "Notes from 5 Nov", setup: "Setup from 5 Nov" });
+  });
+  it("the plan kind and the earlier-visit-with-an-unshowable-latest case keep their own behaviour", () => {
+    expect(same({ notes: { at: "2026-11-05T15:00:00Z", isLatest: false }, notesKind: "plan" }).notes).toBe("Plan from 5 Nov");
+    expect(memorySourceLabels({ latestAt: null, notes: { at: "2026-11-05T15:00:00Z", isLatest: false }, setup: null }, NOW, TZ).notes).toBe("Notes from 5 Nov (an earlier visit)");
+  });
+  it("a different studio day keeps the explanation", () => {
+    expect(same({ notes: { at: "2026-11-04T15:00:00Z", isLatest: false } }).notes).toBe("Notes from 4 Nov (the latest visit on 5 Nov has no notes)");
+  });
+  it("'same day' is the STUDIO's day, not UTC: two UTC days that are one New York day are the same; one UTC day that is two New York days is not", () => {
+    // 2026-11-04T23:00Z is 4 Nov 18:00 in New York; 2026-11-05T03:00Z is 4 Nov 22:00 there: the same studio day.
+    expect(memorySourceLabels({ latestAt: "2026-11-05T03:00:00Z", notes: { at: "2026-11-04T23:00:00Z", isLatest: false }, setup: null }, NOW, TZ).notes).toBe("Notes from 4 Nov");
+    // 2026-11-05T03:00Z is 4 Nov in New York and 2026-11-05T15:00Z is 5 Nov: one UTC day, two studio days.
+    expect(memorySourceLabels({ latestAt: "2026-11-05T15:00:00Z", notes: { at: "2026-11-05T03:00:00Z", isLatest: false }, setup: null }, NOW, TZ).notes).toBe("Notes from 4 Nov (the latest visit on 5 Nov has no notes)");
+  });
+});
