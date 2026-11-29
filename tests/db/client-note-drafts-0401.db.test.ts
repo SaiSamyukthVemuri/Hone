@@ -40,17 +40,29 @@ describe("0401: the budget clear trigger leaves a live draft of a DIFFERENT gene
     expect(r.generation).toBe(h);
     expect(r.cleared_at).toBeNull();
   });
-  it("the unchanged paths: the MATCHING generation ends the draft, and NO generation still ends it", async () => {
+  it("the unchanged path: the MATCHING generation ends the draft", async () => {
     await reset();
     const h = randomUUID();
     await draft({ budget_notes: "x" }, 0, h);
     await finalSave(h);
     expect((await row()).fields).toBeNull();
     expect((await row()).cleared_at).not.toBeNull();
+  });
+  it("r2: a budget Save naming NO generation ends nothing and creates no tombstone", async () => {
     await reset();
-    await draft({ budget_notes: "y" }, 0, randomUUID());
+    const g = randomUUID();
+    await draft({ budget_notes: "y" }, 0, g);
+    const before = await row();
     await finalSave(null);
-    expect((await row()).fields).toBeNull();
+    const r = await row();
+    expect(r.fields).toEqual({ budget_notes: "y" });
+    expect(r.generation).toBe(g);
+    expect(r.cleared_at).toBeNull();
+    expect(r.revision).toBe(before.revision);
+    expect(r.ended_generation).toBeNull();
+    await reset();
+    await finalSave(null); // enabled studio, no row
+    expect(await row()).toBeUndefined();
   });
   it("the record itself is saved either way (the trigger never blocks the real Save)", async () => {
     await reset();
@@ -150,6 +162,100 @@ describe("0401: the budget clear trigger leaves a live draft of a DIFFERENT gene
     expect(f.cfg).toContain("search_path=");
     for (const role of ["anon", "authenticated", "service_role"]) {
       expect((await adminQuery(`select has_function_privilege($1, 'public.client_note_drafts_clear_on_budget()', 'execute') as ok`, [role])).rows[0].ok).toBe(false);
+    }
+  });
+});
+
+const NOTE_RPC = `select public.add_client_clinical_note($1, 'consultation', $2, '{}'::text[], null, null, $3) as id`;
+const noteDraft = (fields: object, rev: number, generation: string) =>
+  asUser(a.userId, async (q) => (await q(SAVE, [a.studioId, a.clientId, "consultation", "new", JSON.stringify(fields), rev, randomUUID(), generation])).rows[0]);
+const noteRow = async () =>
+  (await adminQuery(`select * from public.client_note_drafts where client_id = $1 and practitioner_id = $2 and kind = 'consultation' and target = 'new'`, [a.clientId, a.practitionerId])).rows[0];
+const noteSave = (body: string, generation: string | null) => asUser(a.userId, (q) => q(NOTE_RPC, [a.clientId, body, generation]));
+const noteCount = async () => (await adminQuery(`select count(*)::int n from public.client_clinical_notes where client_id = $1`, [a.clientId])).rows[0].n as number;
+const wipeNotes = () => adminQuery(`delete from public.client_note_drafts where studio_id = $1`, [a.studioId]);
+
+describe("0401 r2: the NOTE clear trigger ends only the draft whose generation the Save names", () => {
+  it("MBwC: a Save naming NO generation (session chart / failed read) saves the note, ends no live draft, creates no tombstone", async () => {
+    await wipeNotes();
+    const g = randomUUID();
+    await noteDraft({ body: "unseen draft" }, 0, g);
+    const before = await noteRow();
+    const n0 = await noteCount();
+    await noteSave("saved from the session chart", null);
+    expect((await noteCount()) - n0).toBe(1);
+    const r = await noteRow();
+    expect(r.fields).toEqual({ body: "unseen draft" });
+    expect(r.generation).toBe(g);
+    expect(r.cleared_at).toBeNull();
+    expect(r.revision).toBe(before.revision);
+    expect(r.ended_generation).toBeNull();
+    await wipeNotes();
+    await noteSave("no draft, no generation", null);
+    expect(await noteRow()).toBeUndefined();
+  });
+  it("a stale Save of an ENDED G is still refused (HN131), and a newer live H is untouched", async () => {
+    await wipeNotes();
+    const [g, h] = [randomUUID(), randomUUID()];
+    await noteDraft({ body: "from G" }, 0, g);
+    await noteSave("tab A saves G", g);
+    expect((await noteRow()).cleared_at).not.toBeNull();
+    expect((await noteDraft({ body: "new edits as H" }, 0, h)).status).toBe("ok");
+    const before = await noteRow();
+    const n0 = await noteCount();
+    await expect(noteSave("tab B stale G", g)).rejects.toMatchObject({ code: "HN131" });
+    expect(await noteCount()).toBe(n0);
+    const r = await noteRow();
+    expect(r.fields).toEqual({ body: "new edits as H" });
+    expect(r.generation).toBe(h);
+    expect(r.revision).toBe(before.revision);
+  });
+  it("a Save naming a never-seen generation over a live H leaves H alone and remembers the submitted one; the matching generation still ends it", async () => {
+    await wipeNotes();
+    const [h, other] = [randomUUID(), randomUUID()];
+    await noteDraft({ body: "H text" }, 0, h);
+    const before = await noteRow();
+    await noteSave("names another", other);
+    const mid = await noteRow();
+    expect(mid.fields).toEqual({ body: "H text" });
+    expect(mid.generation).toBe(h);
+    expect(mid.revision).toBe(before.revision);
+    expect(mid.ended_generations).toContain(other);
+    await expect(noteSave("retry of the other", other)).rejects.toMatchObject({ code: "HN131" });
+    await noteSave("names H", h);
+    const end = await noteRow();
+    expect(end.fields).toBeNull();
+    expect(end.cleared_at).not.toBeNull();
+    expect(end.ended_generation).toBe(h);
+  });
+  it("a Save naming G with NO row in an enabled studio still creates the tombstone, so a late autosave of G cannot revive", async () => {
+    await wipeNotes();
+    const g = randomUUID();
+    await noteSave("first autosave never landed", g);
+    const r = await noteRow();
+    expect(r.cleared_at).not.toBeNull();
+    expect(r.ended_generations).toContain(g);
+    expect((await noteDraft({ body: "late" }, 0, g)).status).toBe("cleared");
+  });
+  it("retention: a stale note Save never moves updated_at or expires_at on the live row", async () => {
+    await wipeNotes();
+    await noteDraft({ body: "live" }, 0, randomUUID());
+    await adminQuery(`alter table public.client_note_drafts disable trigger user`);
+    await adminQuery(`update public.client_note_drafts set updated_at = now() - interval '7 days', expires_at = now() + interval '7 days' where client_id = $1 and kind = 'consultation'`, [a.clientId]);
+    await adminQuery(`alter table public.client_note_drafts enable trigger user`);
+    const before = await noteRow();
+    for (let i = 0; i < 3; i++) await noteSave(`stale ${i}`, randomUUID());
+    const after = await noteRow();
+    expect(after.updated_at).toEqual(before.updated_at);
+    expect(after.expires_at).toEqual(before.expires_at);
+    expect(after.ended_generations).toHaveLength(3);
+  });
+  it("the note function keeps its definer, pinned search_path and no privilege for public, anon, authenticated or service_role", async () => {
+    const f = (await adminQuery(`select p.prosecdef, p.proconfig::text as cfg from pg_proc p where p.oid = 'public.client_note_drafts_clear_on_note()'::regprocedure`)).rows[0];
+    expect(f.prosecdef).toBe(true);
+    expect(f.cfg).toContain("search_path=");
+    for (const role of ["anon", "authenticated", "service_role"]) {
+      expect((await adminQuery(`select has_function_privilege($1, 'public.client_note_drafts_clear_on_note()', 'execute') as ok`, [role])).rows[0].ok).toBe(false);
     }
   });
 });

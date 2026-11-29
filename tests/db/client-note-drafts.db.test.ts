@@ -688,25 +688,38 @@ describe("D3 and HN130/HN131: the Save wrapper and the double-save refusal", () 
     }
   });
 
-  it("r3 (Insurance P3): a Save naming G2 over a live row of G1 ends G2, so a RETRIED G2 Save after a lost response is refused; G1 is not the one ended", async () => {
+  it("0401 r2 (was r3 P3): a Save naming G2 over a live row of G1 leaves G1 live, remembers G2 as ended, so a RETRIED G2 Save after a lost response is still refused", async () => {
     await wipe();
     const g1 = randomUUID();
     const g2 = randomUUID();
     await save(a.userId, a, "consultation", "new", { body: "window started G1" }, 0, randomUUID(), g1);
     const n0 = (await adminQuery(`select count(*)::int n from public.client_clinical_notes where client_id = $1`, [a.clientId])).rows[0].n;
     await addNote(a.userId, a, "consultation", "saved naming G2", null, g2); // the response is then lost
-    expect((await draftRow(a, a.practitionerId, "consultation", "new")).ended_generation).toBe(g2); // the named generation, not the live row's G1
+    const live = await draftRow(a, a.practitionerId, "consultation", "new");
+    expect(live.cleared_at).toBeNull(); // G1's text and generation stay: that Save never held them
+    expect(live.generation).toBe(g1);
+    expect(live.fields).toEqual({ body: "window started G1" });
+    expect(live.ended_generations).toContain(g2); // the named generation is what is remembered as ended
     await expect(addNote(a.userId, a, "consultation", "retry of the same Save", null, g2)).rejects.toMatchObject({ code: "HN131" });
     const n1 = (await adminQuery(`select count(*)::int n from public.client_clinical_notes where client_id = $1`, [a.clientId])).rows[0].n;
     expect(n1 - n0).toBe(1);
   });
 
-  it("r3: with NO generation named, the live row's own generation is still what ends", async () => {
+  it("0401 r2 (was r3): with NO generation named, the live draft is NOT ended and no tombstone is created", async () => {
     await wipe();
     const g1 = randomUUID();
     await save(a.userId, a, "consultation", "new", { body: "d" }, 0, randomUUID(), g1);
+    const before = await draftRow(a, a.practitionerId, "consultation", "new");
     await addNote(a.userId, a, "consultation", "no generation", null, null);
-    expect((await draftRow(a, a.practitionerId, "consultation", "new")).ended_generation).toBe(g1);
+    const after = await draftRow(a, a.practitionerId, "consultation", "new");
+    expect(after.fields).toEqual({ body: "d" });
+    expect(after.generation).toBe(g1);
+    expect(after.cleared_at).toBeNull();
+    expect(after.revision).toBe(before.revision);
+    expect(after.ended_generation).toBeNull();
+    await wipe(); // enabled studio, no row: still no row (no empty tombstone)
+    await addNote(a.userId, a, "consultation", "no generation, no draft", null, null);
+    expect(await draftRow(a, a.practitionerId, "consultation", "new")).toBeUndefined();
   });
 
   it("r3 (Insurance P3): reviving a tombstone is a NEW live draft and counts against the 200-live-draft cap; a clinical Save at the cap still never fails", async () => {
@@ -732,9 +745,11 @@ describe("D3 and HN130/HN131: the Save wrapper and the double-save refusal", () 
       expect((await draftRow(a, a.practitionerId, "consultation", "new")).cleared_at).not.toBeNull();
       // Below the cap it revives.
       await adminQuery(`delete from public.client_note_drafts where practitioner_id = $1 and client_id = $2`, [a.practitionerId, ids[0]]);
-      expect((await save(a.userId, a, "consultation", "new", { body: "revive under the cap" }, 0, randomUUID(), randomUUID())).status).toBe("ok");
+      const revived = randomUUID();
+      expect((await save(a.userId, a, "consultation", "new", { body: "revive under the cap" }, 0, randomUUID(), revived)).status).toBe("ok");
       // The revival made it exactly 200 live drafts: a clinical Save at the cap still succeeds and clears (Privacy's rule).
-      await addNote(a.userId, a, "consultation", "saved at the cap", null, null);
+      await addNote(a.userId, a, "consultation", "saved at the cap", null, revived);
+      expect((await draftRow(a, a.practitionerId, "consultation", "new")).cleared_at).not.toBeNull();
     } finally {
       await adminQuery(`delete from public.clients where id = any($1::uuid[])`, [ids]);
     }
