@@ -270,9 +270,19 @@ describe("source guard: the bare rewrites are gone and the SDK uses the tunnel r
     expect(src).not.toMatch(/source:\s*["']\/ingest/);
   });
 
-  it("instrumentation-client.ts tunnels Sentry through /monitoring and keeps PostHog on /ingest", () => {
+  it("instrumentation-client.ts tunnels Sentry through /monitoring and no longer starts PostHog", () => {
     const src = code(read("instrumentation-client.ts"));
     expect(src).toMatch(/tunnel:\s*"\/monitoring"/);
+    // HON-124 item 6: PostHog starts only from the marketing surface (lib/analytics/posthog-browser.ts), never from this every-route file.
+    expect(src).not.toMatch(/posthog/i);
+    expect(src).not.toMatch(/api_host/);
+  });
+
+  it("PostHog is initialised in lib/analytics/posthog-browser.ts and keeps to the /ingest tunnel, never a direct PostHog host", () => {
+    const src = code(read("lib/analytics/posthog-browser.ts"));
+    expect(src).toMatch(/posthog\.init\(/);
     expect(src).toMatch(/api_host:\s*"\/ingest"/);
+    expect(src).not.toMatch(/api_host:\s*["'`]https?:/);
+    expect(src).not.toMatch(/api_host:\s*process\.env/);
   });
 });

@@ -1,9 +1,12 @@
 // HIPAA-READY-01 G-07 (issue #828): the URL boundary for Vercel Web Analytics
 // and Speed Insights.
 //
-// SafeAnalytics mounts both scripts on the authenticated app, /admin and
-// /book. Each page view and each web-vital sample sends the page URL, so before
-// this boundary a URL such as /clients/<client-uuid>/sessions/<session-uuid>,
+// SafeAnalytics mounts both scripts on the public marketing pages only (HON-124
+// item 6; it used to mount on the authenticated app, /admin and /book as well,
+// and marketingOnlyVercelEvent drops anything a script still sends once the
+// visitor has moved off a marketing page). Each page view and each web-vital
+// sample sends the page URL, so this boundary stays as a second line of
+// defence, and before it existed a URL such as /clients/<client-uuid>/sessions/<session-uuid>,
 // or the studio a prospective patient is booking with (/book/<slug>), reached
 // a provider whose BAA coverage for Hone is unverified. A record identifier
 // next to appointment or treatment context is PHI in a covered studio's hands.
