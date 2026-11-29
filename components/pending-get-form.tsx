@@ -1,5 +1,7 @@
 "use client";
 
+// These three contexts are Next INTERNALS (`next/dist/shared/lib/*`), not public API. They are the ones shipped by Next 15.5.29 (package.json); a Next upgrade must
+// re-check that these paths and names still exist (tests/components/pending-get-form-router.test.ts mounts the form under AppRouterContext and fails if they move).
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { createContext, useContext, useEffect, useState, useTransition, type ComponentProps, type FormEvent, type ReactNode } from "react";

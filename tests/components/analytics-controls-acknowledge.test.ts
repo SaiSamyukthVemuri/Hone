@@ -58,8 +58,11 @@ describe("HON-109 analytics controls acknowledge a press", () => {
   it("the keying lives in ONE place: PendingGetForm keys its <form> on the full applied address, and no screen carries its own key (Codex P2 x2)", () => {
     const form = readFileSync(path.join(process.cwd(), "components/pending-get-form.tsx"), "utf8");
     expect(form).toMatch(/<form key=\{appliedAddress\}/);
-    expect(form).toMatch(/usePathname\(\)/);
-    expect(form).toMatch(/useSearchParams\(\)/);
+    // CODE, not the comment that explains the choice: strip line comments first.
+    const code = form.replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
+    expect(code).toMatch(/useContext\(PathnameContext\)/);
+    expect(code).toMatch(/useContext\(SearchParamsContext\)/);
+    expect(code).not.toMatch(/usePathname\(|useSearchParams\(/);
     for (const f of ["overview-screen.tsx", "waitlist-screen.tsx"]) expect(read(f), f).not.toMatch(/<PendingGetForm key=/);
   });
 
