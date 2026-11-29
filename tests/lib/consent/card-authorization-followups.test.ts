@@ -309,7 +309,11 @@ describe("P-1: includePrices is only ever derived from the owner role", () => {
       });
     }
     expect(found.length).toBeGreaterThanOrEqual(2);
-  });
+    // Explicit timeout (CLAUDE.md §4: a hard timeout must EXCEED its target). Measured alone on hone-dev-01 at load 7.5-8.5, four runs:
+    // 4997, 5508, 5318 and 4733 ms against vitest's 5000 ms default (two of the four failed on the default). The time is the TypeScript
+    // parse (createSourceFile with parent pointers) and a full AST walk of every .ts/.tsx under app/, components/ and lib/ (about 1,350
+    // files); no single read dominates. The assertion is unchanged.
+  }, 30_000);
 
   it("a file that defines isOwner as a constant true would not pass the resolver", () => {
     const sf = ts.createSourceFile("x.tsx", "const isOwner = true; read({ includePrices: isOwner });", ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
