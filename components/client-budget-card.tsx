@@ -117,7 +117,13 @@ export function ClientBudgetCard({
   }
   // ONE busy flag for the card (Save, Discard): while it is set every control and input is disabled, so the two can never overlap.
   const [busy, setBusy] = useState(false);
-  const draft = useNoteDraft(draftKey, restored, draftActions ?? { scope: "none", save: async () => ({ status: "error" }), discard: async () => ({ ok: false }) }, Boolean(draftActions));
+  // A confirmed Discard of this key resets the card, whichever mount started it (see subscribeDiscarded).
+  const draft = useNoteDraft(draftKey, restored, draftActions ?? { scope: "none", save: async () => ({ status: "error" }), discard: async () => ({ ok: false }) }, Boolean(draftActions), resetAfterDiscard);
+  function resetAfterDiscard() {
+    setRestoredAt(null);
+    resetBudgetText(initial.budgetNotes);
+    setLevel(initial.budgetLevel); // a reset is not a typed change: nothing reports it, so it cannot start an autosave
+  }
   // Locked by this card's busy flag OR by an operation an earlier mount left out on the key's registry entry (a tab switch mid-Save).
   const locked = busy || draft.opBusy;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
@@ -298,9 +304,7 @@ export function ClientBudgetCard({
               if (JSON.stringify(cur) !== JSON.stringify(draft.latest())) draft.change(cur);
               return;
             }
-            setRestoredAt(null);
-            resetBudgetText(initial.budgetNotes);
-            setLevel(initial.budgetLevel); // a reset is not a typed change: nothing reports it, so it cannot start an autosave
+            // The reset itself ran when the registry published the confirmed Discard (resetAfterDiscard), for this card and any replacement.
           }}
         />
       )}

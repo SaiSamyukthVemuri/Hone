@@ -9,7 +9,7 @@ const { act } = await import("react");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 const { ClinicalNotesSection } = await import("@/components/clinical-notes-section");
-const { endIdentity, acquireEntry } = await import("@/lib/note-drafts/draft-registry");
+const { endIdentity, acquireEntry, publishSaved, subscribeSaved } = await import("@/lib/note-drafts/draft-registry");
 
 const C = "33333333-3333-4333-8333-333333333333";
 const N1 = "77777777-7777-4777-8777-777777777777"; // the OLDER note: not superseded, not the latest
@@ -99,5 +99,41 @@ describe("a Save that finishes after the card was remounted reaches the replacem
     expect(two.host.textContent).toContain("SAVED NOTE BODY"); // the replacement card learned the result
     expect(two.host.querySelector("textarea")).toBeNull(); // and its editor is closed, not unlocked with the submitted text
     await act(async () => two.root.unmount());
+  });
+});
+
+describe("the saved-note bus (Insurance P3s)", () => {
+  const props = () => ({ clientId: C, sections: [section(NOTES)], addAction: noop, reviseAction: noop, drafts: [] as never, draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 })) as never, discard: (async () => ({ ok: true })) as never } });
+  const saved = (clientId: string, kind: string, target: string, body: string) => ({ key: { clientId, kind, target } as never, note: { ...note(NEW, "2026-11-20T00:00:00Z"), body, client_id: clientId, kind }, authorName: "P" });
+  it("a Save published for a different client or a different kind leaves the card unchanged", async () => {
+    const { host, root } = await render(props());
+    const before = host.textContent;
+    await act(async () => { publishSaved("p:s", saved("44444444-4444-4444-8444-444444444444", "consultation", "new", "OTHER CLIENT BODY")); });
+    await act(async () => { publishSaved("p:s", saved(C, "skin_hair_analysis", "new", "OTHER KIND BODY")); });
+    expect(host.textContent).toBe(before);
+    expect(host.textContent).not.toContain("OTHER CLIENT BODY");
+    expect(host.textContent).not.toContain("OTHER KIND BODY");
+    await act(async () => root.unmount());
+  });
+  it("an open Add editor stays open, with its text, when a revision of ANOTHER note is saved; the saved note joins the list", async () => {
+    const { host, root } = await render(props());
+    await click(button(host, "Add note"));
+    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "MY UNSENT ADD TEXT"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { publishSaved("p:s", saved(C, "consultation", N1, "REVISION OF N1")); });
+    expect(host.textContent).toContain("REVISION OF N1");
+    const still = host.querySelector("textarea") as HTMLTextAreaElement;
+    expect(still).toBeTruthy();
+    expect(still.value).toBe("MY UNSENT ADD TEXT");
+    await act(async () => root.unmount());
+  });
+  it("a listener that throws does not stop the others from receiving the saved note", () => {
+    const got: string[] = [];
+    const offA = subscribeSaved("p:s", C, "consultation", () => { throw new Error("broken card"); });
+    const offB = subscribeSaved("p:s", C, "consultation", (e) => { got.push(String(e.authorName)); });
+    expect(() => publishSaved("p:s", saved(C, "consultation", "new", "X"))).not.toThrow();
+    expect(got).toEqual(["P"]);
+    offA();
+    offB();
   });
 });

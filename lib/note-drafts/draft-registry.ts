@@ -142,6 +142,8 @@ export function discardEntry(entry: DraftEntry, onPhase?: (discarding: boolean) 
       }
       if (ok) {
         entry.saver.settle();
+        // Every mounted view of this key resets, whichever mount started the Discard (a card remounted while it was out keeps the text otherwise).
+        publishDiscarded(entry.scope, entry.key);
         return true;
       }
       entry.saver.resume();
@@ -178,11 +180,42 @@ export function subscribeSaved(scope: string, clientId: string, kind: string, fn
     if (set.size === 0 && savedListeners.get(id) === set) savedListeners.delete(id);
   };
 }
+/** A confirmed Discard is published the same way: every editor mounted for that exact key resets its fields. */
+const discardedListeners = new Map<string, Set<(key: NoteDraftKey) => void>>();
+export function subscribeDiscarded(scope: string, clientId: string, kind: string, fn: (key: NoteDraftKey) => void): () => void {
+  const id = savedId(scope, clientId, kind);
+  let set = discardedListeners.get(id);
+  if (!set) discardedListeners.set(id, (set = new Set()));
+  set.add(fn);
+  return () => {
+    set.delete(fn);
+    if (set.size === 0 && discardedListeners.get(id) === set) discardedListeners.delete(id);
+  };
+}
+function publishDiscarded(scope: string, key: NoteDraftKey): void {
+  const set = discardedListeners.get(savedId(scope, key.clientId, key.kind));
+  if (!set) return;
+  for (const fn of [...set]) {
+    try {
+      fn(key);
+    } catch {
+      /* a broken view must not stop the others resetting */
+    }
+  }
+}
+
 /** Deliver a finished Save to the cards subscribed for its client and kind. Returns how many received it (0 when no card is mounted). */
 export function publishSaved(scope: string, e: SavedNote): number {
   const set = savedListeners.get(savedId(scope, e.key.clientId, e.key.kind));
   if (!set) return 0;
-  for (const fn of [...set]) fn(e);
+  // One broken card must not stop the others from getting the saved note: each call is isolated.
+  for (const fn of [...set]) {
+    try {
+      fn(e);
+    } catch {
+      /* a listener that throws is that card's problem; the Save itself already succeeded */
+    }
+  }
   return set.size;
 }
 
