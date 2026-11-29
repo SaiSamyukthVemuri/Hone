@@ -182,7 +182,14 @@ export function subscribeSaved(scope: string, clientId: string, kind: string, fn
 export function publishSaved(scope: string, e: SavedNote): number {
   const set = savedListeners.get(savedId(scope, e.key.clientId, e.key.kind));
   if (!set) return 0;
-  for (const fn of [...set]) fn(e);
+  // One broken card must not stop the others from getting the saved note: each call is isolated.
+  for (const fn of [...set]) {
+    try {
+      fn(e);
+    } catch {
+      /* a listener that throws is that card's problem; the Save itself already succeeded */
+    }
+  }
   return set.size;
 }
 
