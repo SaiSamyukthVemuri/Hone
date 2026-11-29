@@ -6,14 +6,56 @@
 -- edits as generation H. Tab B then saves its stale G; the budget clear trigger, which has no double-save refusal on purpose (a budget is one overwrite
 -- row), ended the live row H and deleted its text although neither final Save contained it.
 --
--- THE ONLY CHANGE: public.client_note_drafts_clear_on_budget() leaves the live row alone when the Save names a generation that differs from the live
+-- CHANGE 2 (Privacy, retention): public.client_note_drafts_guard() keeps the row's own updated_at and expires_at when an update changes nothing but
+-- ended_generations, so a stale Save cannot restart a live draft's 14-day clock without an edit. No 0399 path updates only ended_generations
+-- (discard, the note trigger and the budget trigger all also end the lifecycle), so every other update refreshes both exactly as before.
+-- CHANGE 1: public.client_note_drafts_clear_on_budget() leaves the live row alone when the Save names a generation that differs from the live
 -- row's generation. Every other path (no generation named, the matching generation, a tombstone, the create path) is byte-identical to 0399.
--- No table, column, policy, grant or other function changes. The function is re-created with the same SECURITY DEFINER and pinned search_path and its
+-- No table, column, policy, grant or other function changes. Both functions are re-created with their unchanged language, SECURITY DEFINER where it was, and pinned search_path, and their
 -- privileges are re-stated below (revoked from public, anon, authenticated AND service_role: it is a trigger function and is never called directly).
--- Rollback is the 0399 definition of the same function.
+-- Rollback restores the 0399 definition of both functions. After a down and then an up, extra ended_generations entries may remain on live rows
+-- (data only, at most 8 per row, never read as text, harmless).
 
 begin;
 set local lock_timeout = '5s';
+
+create or replace function public.client_note_drafts_guard()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.created_at := now();
+    new.updated_at := now();
+    new.expires_at := now() + public.client_note_draft_retention();
+    new.revision := 1;
+    return new;
+  end if;
+  if new.client_id is distinct from old.client_id
+     or new.practitioner_id is distinct from old.practitioner_id
+     or new.kind is distinct from old.kind
+     or new.target is distinct from old.target
+     or new.created_at is distinct from old.created_at then
+    raise exception 'client_note_drafts key and created_at are immutable' using errcode = 'check_violation';
+  end if;
+  -- 0401 (HON-130): an update that changes NOTHING but the remembered ended generations is bookkeeping, not an edit. It must not restart the
+  -- retention clock (the sweep deletes on updated_at: "deleted after 14 days without edits"), so it keeps the row's own timestamps.
+  if new.fields is not distinct from old.fields
+     and new.generation is not distinct from old.generation
+     and new.revision is not distinct from old.revision
+     and new.cleared_at is not distinct from old.cleared_at
+     and new.writer is not distinct from old.writer
+     and new.ended_generation is not distinct from old.ended_generation
+     and new.updated_at is not distinct from old.updated_at
+     and new.expires_at is not distinct from old.expires_at then
+    return new; -- the timestamps are exactly the row's own: the statement did not set them, and they are not refreshed
+  end if;
+  new.updated_at := now();
+  new.expires_at := now() + public.client_note_draft_retention();
+  return new;
+end;
+$$;
 
 create or replace function public.client_note_drafts_clear_on_budget()
 returns trigger
@@ -46,9 +88,11 @@ begin
       -- it can then never revive text from an already-saved lifecycle. Same call as the tombstone path below (newest last, at most 8).
       -- No generation named (NULL), a matching generation, or a tombstone row all take the unchanged path below.
       if v_set is not null and v_row.cleared_at is null and v_row.generation is not null and v_row.generation <> v_set then
-        update public.client_note_drafts d
-           set ended_generations = public.client_note_draft_remember_ended(v_row.ended_generations, v_set, null)
-         where d.id = v_row.id;
+        if not (v_set = any (coalesce(v_row.ended_generations, '{}'::uuid[]))) then -- already remembered: write nothing
+          update public.client_note_drafts d
+             set ended_generations = public.client_note_draft_remember_ended(v_row.ended_generations, v_set, null)
+           where d.id = v_row.id;
+        end if;
         exit;
       end if;
       update public.client_note_drafts d
@@ -77,6 +121,7 @@ exception when others then
 end;
 $$;
 
+revoke all privileges on function public.client_note_drafts_guard() from public, anon, authenticated, service_role;
 revoke all privileges on function public.client_note_drafts_clear_on_budget() from public, anon, authenticated, service_role;
 
 commit;

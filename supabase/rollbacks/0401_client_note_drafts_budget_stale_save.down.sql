@@ -1,7 +1,35 @@
--- ROLLBACK of 0401: restore the 0399 definition of public.client_note_drafts_clear_on_budget() (a stale Save then ends a newer live budget draft again).
--- Nothing else changed in 0401, so nothing else is undone. Autosave must be OFF (client_note_draft_enabled_studios empty) while this is in force.
+-- ROLLBACK of 0401: restore the 0399 definitions of public.client_note_drafts_guard() and public.client_note_drafts_clear_on_budget() (a stale Save then
+-- ends a newer live budget draft again, and every update refreshes the retention clock). Nothing else changed in 0401, so nothing else is undone.
+-- After a down and then an up, extra ended_generations entries stay on live rows: data only, at most 8 per row, harmless.
+-- Autosave must be OFF (client_note_draft_enabled_studios empty) while this is in force.
 begin;
 set local lock_timeout = '5s';
+
+create or replace function public.client_note_drafts_guard()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.created_at := now();
+    new.updated_at := now();
+    new.expires_at := now() + public.client_note_draft_retention();
+    new.revision := 1;
+    return new;
+  end if;
+  if new.client_id is distinct from old.client_id
+     or new.practitioner_id is distinct from old.practitioner_id
+     or new.kind is distinct from old.kind
+     or new.target is distinct from old.target
+     or new.created_at is distinct from old.created_at then
+    raise exception 'client_note_drafts key and created_at are immutable' using errcode = 'check_violation';
+  end if;
+  new.updated_at := now();
+  new.expires_at := now() + public.client_note_draft_retention();
+  return new;
+end;
+$$;
 
 create or replace function public.client_note_drafts_clear_on_budget()
 returns trigger
@@ -54,6 +82,7 @@ exception when others then
 end;
 $$;
 
+revoke all privileges on function public.client_note_drafts_guard() from public, anon, authenticated, service_role;
 revoke all privileges on function public.client_note_drafts_clear_on_budget() from public, anon, authenticated, service_role;
 
 commit;

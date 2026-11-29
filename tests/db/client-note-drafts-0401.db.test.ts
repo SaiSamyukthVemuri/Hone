@@ -106,6 +106,44 @@ describe("0401: the budget clear trigger leaves a live draft of a DIFFERENT gene
     expect(r.ended_generations).not.toContain(old[0]);
     expect(r.ended_generations).toEqual(expect.arrayContaining(old.slice(1)));
   });
+  it("Privacy (retention): a stale Save, even a series each naming a FRESH uuid, never moves updated_at or expires_at on the live row; an ordinary autosave still refreshes both", async () => {
+    await reset();
+    const h = randomUUID();
+    await draft({ budget_notes: "live" }, 0, h);
+    // The row's last real edit was a week ago (user triggers off only for the backdating itself).
+    await adminQuery(`alter table public.client_note_drafts disable trigger user`);
+    await adminQuery(`update public.client_note_drafts set updated_at = now() - interval '7 days', expires_at = now() + interval '7 days' where client_id = $1 and kind = 'budget'`, [a.clientId]);
+    await adminQuery(`alter table public.client_note_drafts enable trigger user`);
+    const before = await row();
+    for (let i = 0; i < 4; i++) await finalSave(randomUUID()); // each names a different, never-seen generation
+    const after = await row();
+    expect(after.updated_at).toEqual(before.updated_at);
+    expect(after.expires_at).toEqual(before.expires_at);
+    expect(after.fields).toEqual({ budget_notes: "live" });
+    expect(after.ended_generations).toHaveLength(4);
+    await finalSave(after.ended_generations[0]); // an already-remembered generation writes nothing at all
+    expect((await row()).ended_generations).toEqual(after.ended_generations);
+    // The sweep still deletes the draft by its last REAL edit: backdate it past retention and sweep.
+    await adminQuery(`alter table public.client_note_drafts disable trigger user`);
+    await adminQuery(`update public.client_note_drafts set updated_at = now() - interval '15 days' where client_id = $1 and kind = 'budget'`, [a.clientId]);
+    await adminQuery(`alter table public.client_note_drafts enable trigger user`);
+    for (let i = 0; i < 3; i++) await finalSave(randomUUID()); // more stale Saves cannot rescue it
+    await adminQuery(`select public.sweep_client_note_drafts()`);
+    expect(await row()).toBeUndefined();
+  });
+  it("an ordinary autosave (an edit) still refreshes updated_at and expires_at", async () => {
+    await reset();
+    const h = randomUUID();
+    await draft({ budget_notes: "v1" }, 0, h);
+    await adminQuery(`alter table public.client_note_drafts disable trigger user`);
+    await adminQuery(`update public.client_note_drafts set updated_at = now() - interval '7 days', expires_at = now() + interval '7 days' where client_id = $1 and kind = 'budget'`, [a.clientId]);
+    await adminQuery(`alter table public.client_note_drafts enable trigger user`);
+    const before = await row();
+    expect((await draft({ budget_notes: "v2" }, before.revision, h)).status).toBe("ok");
+    const after = await row();
+    expect(new Date(after.updated_at).getTime()).toBeGreaterThan(new Date(before.updated_at).getTime() + 6 * 86_400_000);
+    expect(new Date(after.expires_at).getTime()).toBeGreaterThan(new Date(before.expires_at).getTime() + 6 * 86_400_000);
+  });
   it("the function keeps its definer, pinned search_path and no privilege for public, anon, authenticated or service_role", async () => {
     const f = (await adminQuery(`select p.prosecdef, p.proconfig::text as cfg, p.proacl::text as acl from pg_proc p where p.oid = 'public.client_note_drafts_clear_on_budget()'::regprocedure`)).rows[0];
     expect(f.prosecdef).toBe(true);
