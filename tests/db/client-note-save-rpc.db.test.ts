@@ -91,17 +91,23 @@ describe("gates: studio and practitioner come from the session, never an argumen
     const reception = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [reception, `sv-desk-${reception.slice(0, 8)}@harness.local`]);
     // Since 0390 a receptionist cannot be added unless the studio has the Front Desk switched on and a seat (front_desk_not_enabled), so a chain that has 0390 needs the
-    // fixture below (the same rows the shared harness's enableFrontDesk writes). A chain without 0390 has neither table and needs nothing.
-    if ((await adminQuery(`select to_regclass('public.studio_front_desk_seats') is not null as gated`)).rows[0].gated) {
-      await adminQuery(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'front_desk' and mode = 'off'`);
-      await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [a.studioId]);
-      await adminQuery(
-        `insert into public.studio_front_desk_seats (studio_id, seats, source, reason, granted_by_admin)
-         select $1, 5, 'pilot', 'fixture: synthetic test studio', 'fixture@harness.local' where not exists (select 1 from public.studio_front_desk_seats where studio_id = $1)`,
-        [a.studioId],
-      );
+    // fixture below (the same rows the shared harness's enableFrontDesk writes). A chain without 0390 has neither table and needs nothing. The rollout mode is global, so a
+    // switch this test turned on is turned back off afterwards: a pilot row must not leak into a later DB file that assumes the Front Desk is off.
+    let switchedOn = false;
+    try {
+      if ((await adminQuery(`select to_regclass('public.studio_front_desk_seats') is not null as gated`)).rows[0].gated) {
+        switchedOn = ((await adminQuery(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'front_desk' and mode = 'off'`)).rowCount ?? 0) > 0;
+        await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [a.studioId]);
+        await adminQuery(
+          `insert into public.studio_front_desk_seats (studio_id, seats, source, reason, granted_by_admin)
+           select $1, 5, 'pilot', 'fixture: synthetic test studio', 'fixture@harness.local' where not exists (select 1 from public.studio_front_desk_seats where studio_id = $1)`,
+          [a.studioId],
+        );
+      }
+      await adminQuery(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1, $2, 'Front desk', true)`, [a.studioId, reception]);
+    } finally {
+      if (switchedOn) await adminQuery(`update public.platform_rollouts set mode = 'off', updated_at = now() where key = 'front_desk' and mode = 'pilot'`);
     }
-    await adminQuery(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1, $2, 'Front desk', true)`, [a.studioId, reception]);
     for (const [label, user] of [["other studio", b.userId], ["non-member", stranger], ["deactivated", inactive.userId], ["receptionist", reception]] as const) {
       let msg = "";
       let c = "";
