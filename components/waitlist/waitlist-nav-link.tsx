@@ -57,6 +57,10 @@ export function WaitlistNavLink({
   const handleClick = (event: MouseEvent<HTMLElement>) => {
     onClick?.(event);
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    // A link that only changes the FRAGMENT of this very page (the reply contact's "Open this waitlist entry") completes in the same document at once and fires no
+    // pageshow, so nothing would ever clear the mark: it is not a navigation to acknowledge. Compared on the resolved URL, so "#x", "/waitlist#x" and a full URL all count.
+    const target = new URL(href, window.location.href);
+    if (target.origin === window.location.origin && target.pathname === window.location.pathname && target.search === window.location.search && target.hash !== "") return;
     setGoing(true);
   };
 
