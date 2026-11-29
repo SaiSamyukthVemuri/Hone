@@ -67,7 +67,7 @@ test("desktop: Violet with a delayed save: discard and a second submit are inert
   await expect(menuNotice(page).filter({ hasText: /discarded/i })).toHaveCount(0);
   await expect(violet).toHaveAttribute("aria-pressed", "true");               // the draft survived the clicks
   held.release();
-  await expect(menuNotice(page)).toContainText(/Service changes saved/i, { timeout: 20_000 });
+  await expect(menuNotice(page)).toContainText(new RegExp(`Saved changes to ${seed.serviceName}`), { timeout: 20_000 });
   await expect.poll(() => getServiceCalendarColor(serviceId), { timeout: 15_000 }).toBe("violet");
   expect(held.count()).toBe(1);
 
