@@ -92,6 +92,8 @@ describe("the components show only the sentence and keep what was typed", () => 
   });
 });
 
+const FAILURE_CHECK = /if \((?:!result\.ok|isActionFailure\(result\))\)/;
+
 describe("source pins: every converted component reads result.ok before it clears anything", () => {
   const read = (p: string) => readFileSync(path.resolve(__dirname, "../../..", p), "utf8");
   it.each([
@@ -102,14 +104,17 @@ describe("source pins: every converted component reads result.ok before it clear
     ["components/session-performer-line.tsx", 'setState("saved")'],
   ])("%s", (file, clears) => {
     const s = read(file);
-    expect(s).toMatch(/if \((?:!result\.ok|isActionFailure\(result\))\)/);
-    expect(s.indexOf(clears)).toBeGreaterThan(s.search(/if \((?:!result\.ok|isActionFailure\(result\))\)/));
+    // The failure check is either spelling of the same rule: the plain `!result.ok`, or the shared `isActionFailure(result)` guard (lib/actions/action-result.ts),
+    // which also refuses a result that has no string `error`. Neither may come after the clear.
+    const check = s.search(FAILURE_CHECK);
+    expect(check, `${file} checks the action result for failure`).toBeGreaterThan(-1);
+    expect(s.indexOf(clears)).toBeGreaterThan(check);
     expect(s).not.toMatch(/\b(?:e|err|error)\.message\b/);
     expect(s).toContain("actionFailureMessage(");
   });
   it("DeleteSessionForm keeps the typed reason, treats a redirect as success, and prints no error text", () => {
     const s = read("app/(app)/clients/[id]/sessions/[sessionId]/DeleteSessionForm.tsx");
-    expect(s).toMatch(/if \((?:!result\.ok|isActionFailure\(result\))\)/);
+    expect(s).toMatch(FAILURE_CHECK);
     expect(s).toContain("NEXT_REDIRECT");
     expect(s).not.toMatch(/\b(?:e|err|error)\.message\b/);
     expect(s).not.toContain('setReason("")\n      }'); // the reason is cleared only by Cancel

@@ -57,14 +57,6 @@ function parseModality(value: FormDataEntryValue | null): string | null {
   return t;
 }
 
-function parseSortOrder(value: FormDataEntryValue | null): number | null {
-  const t = trimmed(value);
-  if (!t) return null;
-  const n = parseInt(t, 10);
-  if (!Number.isFinite(n) || n < 0 || n > 100000) return null;
-  return n;
-}
-
 // Position for a NEW service: the END of the studio's visible order.
 //
 // This was previously scoped PER MODALITY (`max(sort_order) + 10` within one
@@ -95,8 +87,9 @@ async function nextStudioSortOrder(studioId: string): Promise<{ ok: true; value:
 
 const OWNER_ONLY_MESSAGE = "Only the studio owner can change services.";
 
+// The gate every exported action calls first, before any Supabase client (pinned by tests/migrations/0339-owner-only-services-and-consent-template-writes.test.ts).
 // Returns the refusal instead of throwing it: production redacts a thrown message to a generic Next.js string.
-async function ownerOrFailure(): Promise<{ ok: true; studioId: string } | { ok: false; error: string }> {
+async function assertOwner(): Promise<{ ok: true; studioId: string } | { ok: false; error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return { ok: false, error: OWNER_ONLY_MESSAGE };
   return { ok: true, studioId: studio.id };
@@ -107,7 +100,7 @@ const DURATION_INVALID = "Enter a duration between 5 and 480 minutes, then save 
 const COLOR_INVALID = "Choose a calendar colour from the list, then save again.";
 
 export async function createServiceAction(formData: FormData): Promise<ActionResult> {
-  const owner = await ownerOrFailure();
+  const owner = await assertOwner();
   if (!owner.ok) return owner;
   const { studioId } = owner;
   const name = nullable(formData.get("name"));
@@ -116,14 +109,10 @@ export async function createServiceAction(formData: FormData): Promise<ActionRes
   if (duration == null) return actionFailed(DURATION_INVALID);
 
   const modality = parseModality(formData.get("modality"));
-  const explicitSort = parseSortOrder(formData.get("sort_order"));
-  let sort_order: number;
-  if (explicitSort != null) sort_order = explicitSort;
-  else {
-    const next = await nextStudioSortOrder(studioId);
-    if (!next.ok) return actionFailed(next.error);
-    sort_order = next.value;
-  }
+  // Production places every new service at the end of the menu; a typed sort order is no longer accepted (moveServiceAction reorders).
+  const next = await nextStudioSortOrder(studioId);
+  if (!next.ok) return actionFailed(next.error);
+  const sort_order = next.value;
 
   const supabase = await createClient();
   const base = {
@@ -151,7 +140,7 @@ export async function createServiceAction(formData: FormData): Promise<ActionRes
 }
 
 export async function updateServiceAction(formData: FormData): Promise<ActionResult> {
-  const owner = await ownerOrFailure();
+  const owner = await assertOwner();
   if (!owner.ok) return owner;
   const { studioId } = owner;
   const id = trimmed(formData.get("id"));
@@ -163,10 +152,9 @@ export async function updateServiceAction(formData: FormData): Promise<ActionRes
   if (duration == null) return actionFailed(DURATION_INVALID);
 
   const modality = parseModality(formData.get("modality"));
-  const sort_order = parseSortOrder(formData.get("sort_order"));
 
   const supabase = await createClient();
-  const update: Record<string, unknown> = {
+  const update = {
     name,
     description: nullable(formData.get("description")),
     default_duration_minutes: duration,
@@ -175,7 +163,6 @@ export async function updateServiceAction(formData: FormData): Promise<ActionRes
     pre_care_instructions: nullable(formData.get("pre_care_instructions")),
     updated_at: new Date().toISOString(),
   };
-  if (sort_order != null) update.sort_order = sort_order;
   const calendar_color = parseCalendarColor(formData.get("calendar_color"));
   if (calendar_color === null) return actionFailed(COLOR_INVALID);
 
@@ -240,7 +227,7 @@ export async function moveServiceAction(input: {
   // message rather than an error boundary that discards the page state.
   let studioId: string;
   try {
-    const owner = await ownerOrFailure();
+    const owner = await assertOwner();
     if (!owner.ok) return { ok: false, error: owner.error };
     studioId = owner.studioId;
   } catch {
@@ -284,7 +271,7 @@ export async function moveServiceAction(input: {
 export async function toggleServiceActiveAction(
   formData: FormData,
 ): Promise<ActionResult> {
-  const owner = await ownerOrFailure();
+  const owner = await assertOwner();
   if (!owner.ok) return owner;
   const { studioId } = owner;
   const id = trimmed(formData.get("id"));
