@@ -54,6 +54,15 @@ export async function createOrLoadConnectedAccountForStudio(
   const admin = createAdminClient();
   const livemode = inferStripeLivemode();
 
+  // HON-90 (Insurance P2): a cheap, NON-AUTHORITATIVE availability probe BEFORE the claim. The claim leaves a provisioning attempt row even
+  // when it is later marked failed, and 0214's set_studio_payment_jurisdiction treats ANY attempt as a payment trace and then refuses to
+  // change the country (refused_payment_account). So a studio wrongly recorded as US, on a deployment with no US platform, must be refused
+  // HERE, with no row and no Stripe call, or one press of Connect would freeze its wrong country for good. The probe only routes the studio's
+  // CURRENT jurisdiction (no client is built). The post-claim stamped-country selection below stays the authority: the probe can only be
+  // wrong if the country changes between the probe and the claim AND the new country's platform is also unavailable.
+  const probe = await resolveStudioPlatform(studioId, "existing_account");
+  if (!probe.ok) throw new StripePlatformUnavailableError(probe.reason);
+
   const { data: claimRows, error: claimErr } = await admin.rpc(
     "create_or_claim_stripe_account_provisioning",
     { p_studio_id: studioId, p_stripe_livemode: livemode },

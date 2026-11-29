@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   v2Platforms: [] as string[],
   clientsBuilt: [] as string[],
   jurisdictionReads: 0,
+  jurisdiction: { ok: true, jurisdiction: { country: "CA", currency: "cad" } } as Record<string, unknown>,
   claimError: null as null | { code: string; message: string },
   v2Calls: [] as Array<Record<string, unknown>>,
   retrieveThrows: false,
@@ -50,7 +51,8 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({
   getStudioPaymentJurisdiction: async () => {
     h.jurisdictionReads += 1;
-    return { ok: true, jurisdiction: { country: "CA", currency: "cad" } };
+    h.order.push("jurisdiction_read");
+    return h.jurisdiction;
   },
 }));
 vi.mock("@/lib/stripe/server", () => {
@@ -98,6 +100,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         filters.push([col, val]);
         return q;
       };
+      q.not = () => q;
+      q.limit = async () => settle();
       q.maybeSingle = async () => settle();
       q.single = async () => settle();
       return q;
@@ -149,6 +153,7 @@ beforeEach(() => {
   h.v2Platforms = [];
   h.clientsBuilt = [];
   h.jurisdictionReads = 0;
+  h.jurisdiction = { ok: true, jurisdiction: { country: "CA", currency: "cad" } };
   h.claimError = null;
   vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_ca_platform");
   vi.stubEnv("STRIPE_SECRET_KEY_US", "sk_test_us_platform");
@@ -241,9 +246,10 @@ describe("HON-90 (Codex P2): the platform comes from the claim's stamped country
     expect(h.createPlatforms).toEqual(["CA"]);
     expect(h.v2Platforms).toEqual([]);
   });
-  it("the create path does not read the studio's jurisdiction itself (the stamp is the only source)", async () => {
+  it("the only jurisdiction read is the pre-claim availability probe: once, and BEFORE the claim", async () => {
     await createOrLoadConnectedAccountForStudio(STUDIO);
-    expect(h.jurisdictionReads).toBe(0);
+    expect(h.jurisdictionReads).toBe(1);
+    expect(h.order.indexOf("jurisdiction_read")).toBeLessThan(h.order.indexOf("create_or_claim_stripe_account_provisioning"));
   });
   it("the Stripe client is built only AFTER the claim and the stamp read succeed", async () => {
     h.stamp = { data: null, error: null };
@@ -266,7 +272,7 @@ describe("HON-90 (Codex P2): the platform comes from the claim's stamped country
     expect(h.clientsBuilt).toEqual([]);
     expect(h.createCalls).toEqual([]);
   });
-  it("a US stamp whose platform is not configured refuses with the platform error, marks the attempt failed, and never falls back to CA", async () => {
+  it("RACE WINDOW: the probe passed (CA) but the claim stamps a US whose platform is not configured: the post-claim authority refuses, marks the attempt failed, and never falls back to CA", async () => {
     vi.stubEnv("STRIPE_SECRET_KEY_US", "");
     await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toMatchObject({ name: "StripePlatformUnavailableError", reason: "platform_not_configured" });
     expect(h.clientsBuilt).toEqual([]);
@@ -274,6 +280,28 @@ describe("HON-90 (Codex P2): the platform comes from the claim's stamped country
     expect(h.v2Calls).toEqual([]);
     expect(rpcCall("mark_stripe_account_provisioning_failed")?.args).toMatchObject({ p_error_code: "payment_platform_unavailable" });
     expect(rpcNames()).not.toContain("complete_stripe_account_provisioning");
+  });
+});
+
+describe("HON-90 (Insurance P2): an unavailable platform is refused BEFORE the claim, so no attempt row freezes the country", () => {
+  it.each([
+    ["a US studio on a deployment with no US platform", { ok: true, jurisdiction: { country: "US", currency: "usd" } }, "platform_not_configured", () => vi.stubEnv("STRIPE_SECRET_KEY_US", "")],
+    ["a studio with no verified jurisdiction row", { ok: false, reason: "missing" }, "missing", () => {}],
+    ["an unreadable jurisdiction", { ok: false, reason: "read_failed" }, "read_failed", () => {}],
+  ])("%s: no claim (so no attempt row), no stamp read, no Stripe client or call, and a platform refusal", async (_l, jurisdiction, reason, setup) => {
+    setup();
+    h.jurisdiction = jurisdiction as Record<string, unknown>;
+    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toMatchObject({ name: "StripePlatformUnavailableError", reason });
+    // The claim RPC is what writes a provisioning attempt row, and 0214 treats any attempt as a payment trace: it must never run.
+    expect(rpcNames()).toEqual([]);
+    expect(h.reads.map((r) => r.table)).not.toContain("stripe_account_provisioning_attempts");
+    expect(h.clientsBuilt).toEqual([]);
+    expect(h.createCalls).toEqual([]);
+    expect(h.v2Calls).toEqual([]);
+  });
+  it("CONTROL: an available platform proceeds to the claim", async () => {
+    await createOrLoadConnectedAccountForStudio(STUDIO);
+    expect(rpcNames()).toContain("create_or_claim_stripe_account_provisioning");
   });
 });
 
