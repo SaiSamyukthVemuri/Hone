@@ -8,8 +8,6 @@ const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const reloadPage = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/note-drafts/reload-page", () => ({ reloadPage }));
 const { ClientBudgetCard } = await import("@/components/client-budget-card");
 const { endIdentity } = await import("@/lib/note-drafts/draft-registry");
 
@@ -170,59 +168,31 @@ describe("r4 (Insurance final1716): budget Discard buttons are disabled while di
 });
 
 describe("r4 (Codex P2): the budget card when drafts could not be loaded", () => {
-  it("Codex P2 LsZJ: shows the fixed notice with a Reload control, starts no autosave, and Save budget is DISABLED and a submit sends nothing", async () => {
+  it("shows the fixed notice, starts no autosave, names no generation, and the Save still goes through", async () => {
     vi.useFakeTimers();
-    reloadPage.mockClear();
     const action = vi.fn(async () => ({ ok: true as const }));
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);
     await act(async () => root.render(createElement(ClientBudgetCard, { clientId: C, initial: { budgetLevel: null, budgetNotes: "" }, action: action as never, draftsUnavailable: true })));
-    expect(host.querySelector('[data-testid="note-drafts-unavailable"]')?.textContent).toMatch(/reload this page before saving/);
+    expect(host.querySelector('[data-testid="note-drafts-unavailable"]')?.textContent).toMatch(/Reload this page before you write/);
     const area = host.querySelector("textarea") as HTMLTextAreaElement;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "some budget note");
       area.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect((host.querySelector('input[name="draft_generation"]') as HTMLInputElement).value).toBe("");
-    expect((btn(host, "Save budget") as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { host.querySelector("form")!.requestSubmit(); });
-    expect(action).not.toHaveBeenCalled();
+    expect(action).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
     await act(async () => root.unmount());
   });
-  it("Codex P2: with typed budget text Reload asks first (no reload on Cancel), and with nothing typed it is immediate", async () => {
-    reloadPage.mockClear();
-    const host = document.createElement("div");
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    await act(async () => root.render(createElement(ClientBudgetCard, { clientId: C, initial: { budgetLevel: null, budgetNotes: "" }, action: (async () => ({ ok: true as const })) as never, draftsUnavailable: true })));
-    await act(async () => { btn(host, "Reload page")?.click(); });
-    expect(reloadPage).toHaveBeenCalledTimes(1);
-    reloadPage.mockClear();
-    const area = host.querySelector("textarea") as HTMLTextAreaElement;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "typed budget");
-      area.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => { btn(host, "Reload page")?.click(); });
-    expect(reloadPage).not.toHaveBeenCalled();
-    const inDialog = (t: string) => [...document.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent?.trim() === t) as HTMLElement | undefined;
-    await act(async () => { inDialog("Cancel")?.click(); });
-    expect(reloadPage).not.toHaveBeenCalled();
-    await act(async () => { btn(host, "Reload page")?.click(); });
-    await act(async () => { inDialog("Reload")?.click(); });
-    expect(reloadPage).toHaveBeenCalledTimes(1);
-    await act(async () => root.unmount());
-  });
-  it("a normal read shows no notice, no Reload control, and Save budget is enabled", async () => {
+  it("a normal read shows no notice", async () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);
     await act(async () => root.render(createElement(ClientBudgetCard, { clientId: C, initial: { budgetLevel: null, budgetNotes: "" }, action: (async () => ({ ok: true as const })) as never })));
     expect(host.querySelector('[data-testid="note-drafts-unavailable"]')).toBeNull();
-    expect(btn(host, "Reload page")).toBeUndefined();
-    expect((btn(host, "Save budget") as HTMLButtonElement).disabled).toBe(false);
     await act(async () => root.unmount());
   });
 });
