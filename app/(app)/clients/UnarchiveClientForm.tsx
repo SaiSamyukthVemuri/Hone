@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useTransition } from "react";
 import { PendingButton } from "@/components/pending-button";
 import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
@@ -15,30 +15,34 @@ export function UnarchiveClientForm({ action, clientId, variant, size, busyLabel
   children: React.ReactNode;
 }) {
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  // useTransition (the hook, not the bare import): the action runs inside a transition OWNED by this component, so a redirect thrown from it is rethrown
+  // during render and reaches Next's RedirectBoundary, which performs the navigation. Thrown from a plain event handler it is only an unhandled rejection
+  // and the page stays where it is (proved by e2e/ui04-unarchive-pending.spec.ts: the archived-list unarchive did not leave the list).
+  const [pending, startTransition] = useTransition();
   const submitting = useRef(false);
   return (
     <form
       // The server action stays attached DIRECTLY, so before hydration or without JS the browser's own post still reaches it (a client function here
-      // would not be a server-action reference). With JS the handler below prevents that post, runs the action and reads the result.
+      // would not be a server-action reference). With JS the handler below prevents that post and runs the action itself.
       action={action as unknown as (formData: FormData) => Promise<void>}
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-        if (submitting.current) return;
+        if (submitting.current) return; // a ref: isPending flips asynchronously, so a fast second press would otherwise slip through
         submitting.current = true;
-        setPending(true);
+        const data = new FormData(event.currentTarget);
         setError(null);
-        try {
-          const result = await action(new FormData(event.currentTarget));
-          if (isActionFailure(result)) setError(result.error);
-        } catch (err) {
-          // A successful unarchive redirects; that is a redirect signal, not a failure.
-          if (String((err as { digest?: unknown } | null)?.digest ?? "").startsWith("NEXT_REDIRECT")) throw err;
-          setError(actionFailureMessage(err, "Could not unarchive this client. Check your connection and try again."));
-        } finally {
-          submitting.current = false;
-          setPending(false);
-        }
+        startTransition(async () => {
+          try {
+            const result = await action(data);
+            if (isActionFailure(result)) startTransition(() => setError(result.error));
+          } catch (err) {
+            // A successful unarchive redirects; that is a redirect signal, not a failure. Rethrown inside the transition so the boundary navigates.
+            if (String((err as { digest?: unknown } | null)?.digest ?? "").startsWith("NEXT_REDIRECT")) throw err;
+            startTransition(() => setError(actionFailureMessage(err, "Could not unarchive this client. Check your connection and try again.")));
+          } finally {
+            submitting.current = false;
+          }
+        });
       }}
     >
       <input type="hidden" name="client_id" value={clientId} />

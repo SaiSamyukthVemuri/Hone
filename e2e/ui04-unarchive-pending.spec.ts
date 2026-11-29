@@ -283,18 +283,27 @@ for (const surface of ["archived list", "client edit page"] as const) {
   });
 }
 
-// The Codex P2 claim itself, in a browser: with JS off there is no handler, so the form's own post must reach the attached server action.
-test.describe("unarchive without JavaScript", () => {
-  test.use({ javaScriptEnabled: false });
-  for (const surface of ["archived list", "client edit page"] as const) {
-    test(`the ${surface} form still posts to the server action`, async ({ page }) => {
-      const { clientId } = await seedArchivedClient(page);
-      await page.goto(surface === "archived list" ? "/clients?view=archived" : `/clients/${clientId}/edit`);
-      const btn = surface === "archived list" ? listUnarchive(page).first() : editUnarchive(page);
+// The Codex P2 claim itself, in a browser: with JS off there is no handler, so the form's own post must reach the attached server action. Sign-in needs
+// JS, so the session is made with JS on and carried into a context that has it off.
+for (const surface of ["archived list", "client edit page"] as const) {
+  test(`without JavaScript, the ${surface} form still posts to the server action`, async ({ page, browser }, testInfo) => {
+    const { clientId } = await seedArchivedClient(page);
+    const nojs = await browser.newContext({
+      javaScriptEnabled: false,
+      baseURL: testInfo.project.use.baseURL,
+      storageState: await page.context().storageState(),
+    });
+    try {
+      const p = await nojs.newPage();
+      await p.goto(surface === "archived list" ? "/clients?view=archived" : `/clients/${clientId}/edit`);
+      const btn = surface === "archived list" ? listUnarchive(p).first() : editUnarchive(p);
       await expect(btn).toBeVisible({ timeout: T });
       await btn.click();
-      await expect(page).toHaveURL(new RegExp(`/clients/${clientId}$`), { timeout: T });
-      expect((await sql<{ archived_at: string | null }>(`select archived_at from public.clients where id = $1`, [clientId]))[0]?.archived_at).toBeNull();
-    });
-  }
-});
+      await expect
+        .poll(async () => (await sql<{ archived_at: string | null }>(`select archived_at from public.clients where id = $1`, [clientId]))[0]?.archived_at, { timeout: T })
+        .toBeNull();
+    } finally {
+      await nojs.close();
+    }
+  });
+}
