@@ -150,5 +150,7 @@ test.describe("PostHog is marketing-only", () => {
     const settled = JSON.stringify(await ph());
     await page.waitForTimeout(2500);
     expect(JSON.stringify(await ph()), "no new ph_* writes after the teardown has settled").toBe(settled);
+    // Nothing of PostHog's is left at all: not the id, not the device id, not its flags.
+    expect(JSON.parse(settled), "no ph_* cookie or storage entry remains after the teardown").toEqual({ local: [], session: [], cookie: [] });
   });
 });

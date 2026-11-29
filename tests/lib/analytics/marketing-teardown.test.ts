@@ -40,6 +40,29 @@ describe("leaving the marketing surface by a client-side navigation", () => {
     teardownOffMarketing();
     await vi.waitFor(() => expect(posthog.reset).toHaveBeenCalledTimes(1));
     expect(posthog.opt_out_capturing).toHaveBeenCalledTimes(1);
+    expect(posthog.reset, "the device id is dropped too").toHaveBeenCalledWith(true);
+  });
+
+  it("PostHog: its ph_* storage and cookies are deleted after the reset, and nothing else is", async () => {
+    at("/");
+    const { initMarketingPostHog } = await import("@/lib/analytics/posthog-browser");
+    const { teardownOffMarketing } = await import("@/lib/analytics/marketing-teardown");
+    await initMarketingPostHog();
+    localStorage.setItem("ph_phc_x_posthog", "{}");
+    sessionStorage.setItem("ph_phc_x_primary_window_exists", "true");
+    localStorage.setItem("__ph_opt_in_out_phc_x", "0");
+    localStorage.setItem("hone_theme", "dark");
+    document.cookie = "ph_phc_x_posthog=abc; path=/";
+    document.cookie = "other=1; path=/";
+    at("/dashboard");
+    teardownOffMarketing();
+    await vi.waitFor(() => expect(posthog.reset).toHaveBeenCalled());
+    expect(localStorage.getItem("ph_phc_x_posthog")).toBeNull();
+    expect(sessionStorage.getItem("ph_phc_x_primary_window_exists")).toBeNull();
+    expect(document.cookie).not.toContain("ph_phc_x_posthog");
+    expect(document.cookie, "unrelated cookies are untouched").toContain("other=1");
+    expect(localStorage.getItem("hone_theme"), "unrelated storage is untouched").toBe("dark");
+    expect(localStorage.getItem("__ph_opt_in_out_phc_x"), "the opt-out flag stays, so capture stays off").toBe("0");
   });
 
   it("negative control: still on a marketing page, nothing is torn down", async () => {

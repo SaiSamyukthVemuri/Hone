@@ -36,7 +36,7 @@ import {
 
 let started: Promise<void> | null = null;
 /** The initialised SDK, once it exists; null before init and when there is no token (local and CI lanes). */
-let client: { opt_out_capturing(): void; opt_in_capturing(): void; has_opted_out_capturing(): boolean; reset(): void } | null = null;
+let client: { opt_out_capturing(): void; opt_in_capturing(): void; has_opted_out_capturing(): boolean; reset(resetDeviceId?: boolean): void } | null = null;
 
 /** Start PostHog once, and only when the current page is an exact marketing route. */
 export function initMarketingPostHog(): Promise<void> {
@@ -104,5 +104,25 @@ export async function stopMarketingPostHog(): Promise<void> {
   if (started) await started.catch(() => undefined);
   if (!client) return;
   client.opt_out_capturing();
-  client.reset();
+  // reset(true) also drops the device id; without it $device_id (the first id this browser was given) survives a plain reset.
+  client.reset(true);
+  clearPostHogStorage();
+}
+
+/** posthog-js re-registers a fresh anonymous id when it resets, so delete what it left: its ph_* cookie and storage entries. The opt-out flag (not ph_*) stays, so capture stays off. */
+function clearPostHogStorage(): void {
+  try {
+    for (const store of [localStorage, sessionStorage]) {
+      for (const key of Object.keys(store)) if (/^ph_/i.test(key)) store.removeItem(key);
+    }
+    const hostParts = window.location.hostname.split(".");
+    const domains = [""].concat(hostParts.map((_, i) => hostParts.slice(i).join(".")).filter((d) => d.includes(".")).flatMap((d) => [d, `.${d}`]));
+    for (const pair of document.cookie.split("; ")) {
+      const name = pair.split("=")[0];
+      if (!/^ph_/i.test(name)) continue;
+      for (const domain of domains) document.cookie = `${name}=; Max-Age=0; path=/${domain ? `; domain=${domain}` : ""}`;
+    }
+  } catch {
+    /* storage unavailable (blocked or private mode): nothing was written there either */
+  }
 }
