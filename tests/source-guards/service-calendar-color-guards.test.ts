@@ -24,7 +24,7 @@ describe("service calendar color — settings server contract", () => {
     expect(src).toMatch(/\.update\(\{ \.\.\.update, calendar_color \}\)/);
     expect(src).toMatch(/\.eq\("id", id\)/);
     expect(src).toMatch(/\.eq\("studio_id", studioId\)/);
-    expect(src).toMatch(/ownerOrFailure\(\)/); // owner-only
+    expect(src).toMatch(/assertOwner\(\)/); // owner-only
     // migration-order write fallback (retry without calendar_color when absent).
     expect(src).toMatch(/isMissingColumnError\(error, "calendar_color"\)/);
   });
