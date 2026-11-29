@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { seedE2eStudio, sql } from "./helpers/seed";
+import { getOwnerPractitionerId, getStudioServiceOrder, seedE2eStudio, seedE2eTiedServices, seedServiceEligibility, sql } from "./helpers/seed";
+import { loginAsOwner } from "./helpers/flows";
 
 // a staff change must not hide openings that are genuinely free, SEEN in a real browser on the public booking page.
 //
@@ -27,6 +28,30 @@ async function openBookingForm(page: Page, slug: string) {
 
 test.describe("the public booking page after a staff change", () => {
   test.setTimeout(T * 3);
+
+  test("an owner moving a consultation to the top also moves it in the new-client picker", async ({ page }) => {
+    const studio = await seedE2eStudio();
+    const services = await seedE2eTiedServices(studio.studioId, ["Alpha consultation", "Zulu consultation"]);
+    const first = services["Alpha consultation"];
+    const last = services["Zulu consultation"];
+    await sql("update public.services set modality = 'consultation' where studio_id = $1 and id in ($2, $3)", [studio.studioId, first, last]);
+    const owner = await getOwnerPractitionerId(studio.studioId);
+    for (const id of [first, last]) await seedServiceEligibility(studio.studioId, id, owner);
+    const orderInPicker = async () => {
+      await openBookingForm(page, studio.slug);
+      const options = page.getByRole("combobox", { name: /^service\b/i }).locator("option");
+      return options.evaluateAll((nodes, ids) => nodes
+        .map(node => (node as HTMLOptionElement).value)
+        .filter(value => ids.includes(value)), [first, last]);
+    };
+    expect(await orderInPicker()).toEqual([first, last]);
+    await loginAsOwner(page, studio);
+    await page.goto("/settings/services");
+    await page.getByRole("button", { name: "Reorder services" }).click();
+    await page.getByTestId(`move-top-${last}`).click();
+    await expect.poll(async () => (await getStudioServiceOrder(studio.studioId))[0]?.name).toBe("Zulu consultation");
+    expect(await orderInPicker()).toEqual([last, first]);
+  });
 
   test("the opening one buffer after an existing visit is listed, and the gap is not", async ({ page }) => {
     const seed = await seedE2eStudio();
