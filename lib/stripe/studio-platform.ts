@@ -89,7 +89,12 @@ export function stripeForStampedCountry(
   const route = routeStripePlatform({ country, currency: country === "CA" ? "cad" : "usd" }, env);
   if (!route.ok) return { ok: false, reason: route.reason };
   try {
-    return { ok: true, stripe: route.platform === "CA" ? getStripe() : getStripeFor("US") };
+    if (route.platform === "CA") {
+      const stripe = getStripe();
+      return { ok: true, stripe };
+    }
+    const stripe = getStripeFor("US");
+    return { ok: true, stripe };
   } catch {
     return { ok: false, reason: "platform_not_configured" };
   }
