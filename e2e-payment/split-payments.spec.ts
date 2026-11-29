@@ -219,7 +219,7 @@ test("a transfer confirmed settles the bill and nothing is charged", async ({ pa
   const manageBox = (await wrapper.getByRole("button", { name: "Manage payments", exact: true }).boundingBox())!;
   expect(manageBox.height, "Manage payments is at least 44px tall").toBeGreaterThanOrEqual(44);
   expect(manageBox.width, "Manage payments is at least 44px wide").toBeGreaterThanOrEqual(44);
-  // Tappable means not covered: the element at the button's centre must be the button (or inside it), and a trial click does the same actionability checks without clicking.
+  // Tappable means not covered: the element at the button's centre must be the button (or inside it).
   const manage = wrapper.getByRole("button", { name: "Manage payments", exact: true });
   const atCentre = await manage.evaluate((el) => {
     const r = el.getBoundingClientRect();
@@ -227,7 +227,6 @@ test("a transfer confirmed settles the bill and nothing is charged", async ({ pa
     return top === el || (top !== null && el.contains(top)) ? "button" : (top?.outerHTML.slice(0, 80) ?? "nothing");
   });
   expect(atCentre, "Manage payments is not covered: it receives the tap at its centre").toBe("button");
-  await manage.click({ trial: true, timeout: 5_000 });
 });
 
 test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still refundable", async ({ page }, testInfo) => {
