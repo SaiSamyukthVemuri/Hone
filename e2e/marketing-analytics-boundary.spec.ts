@@ -184,4 +184,24 @@ test.describe("PostHog is marketing-only", () => {
     expect(q.hasVa && q.hasSi, "both queues exist again").toBe(true);
     expect(scriptRequests.length, "the scripts were requested again").toBeGreaterThan(before);
   });
+
+  test("full reload back onto '/' after the teardown turns capture back on (token build)", async ({ page }) => {
+    test.skip(!process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN, "needs a build with a PostHog token (CI and the plain local lane have none)");
+    const ingest: string[] = [];
+    await page.route(/\/ingest(\/|$)/, (r) => { ingest.push(r.request().url()); return r.fulfill({ status: 200, contentType: "application/json", body: "{}" }); });
+    // posthog-js keeps consent in __ph_opt_in_out_<token>: "1" in, "0" out.
+    const consent = () => page.evaluate(() => Object.entries(localStorage).filter(([k]) => /opt_in_out/i.test(k)).map(([, v]) => v));
+    const optedOut = async () => (await consent()).includes("0");
+
+    await page.goto("/", { waitUntil: "load" });
+    await expect.poll(() => ingest.length, { timeout: 20_000, message: "capture is on at '/'" }).toBeGreaterThan(0);
+    await page.getByRole("link", { name: "Sign in" }).first().click();
+    await page.waitForURL(/\/login/, { timeout: 30_000 });
+    await expect.poll(optedOut, { timeout: 15_000, message: "capture is off on /login (opt-out stored)" }).toBe(true);
+
+    ingest.length = 0;
+    await page.goto("/", { waitUntil: "load" }); // a FULL page load back onto a marketing route
+    await expect.poll(async () => !(await optedOut()), { timeout: 20_000, message: "the stored opt-out is cleared on the marketing page" }).toBe(true);
+    await expect.poll(() => ingest.length, { timeout: 20_000, message: "capture sends again after the full reload" }).toBeGreaterThan(0);
+  });
 });

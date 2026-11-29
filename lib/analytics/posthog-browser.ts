@@ -36,7 +36,12 @@ import {
 
 let started: Promise<void> | null = null;
 /** The initialised SDK, once it exists; null before init and when there is no token (local and CI lanes). */
-let client: { opt_out_capturing(): void; opt_in_capturing(): void; has_opted_out_capturing(): boolean; reset(resetDeviceId?: boolean): void } | null = null;
+let client: { opt_out_capturing(): void; opt_in_capturing(opts?: { captureEventName?: string | false }): void; has_opted_out_capturing(): boolean; reset(resetDeviceId?: boolean): void } | null = null;
+
+/** On a marketing page capture is on. The opt-out flag a teardown wrote persists in storage, so it is also cleared after a full page load back onto a marketing route, not only on a soft return. */
+function optBackIn(): void {
+  if (client && client.has_opted_out_capturing()) client.opt_in_capturing({ captureEventName: false });
+}
 
 /** Start PostHog once, and only when the current page is an exact marketing route. */
 export function initMarketingPostHog(): Promise<void> {
@@ -44,9 +49,7 @@ export function initMarketingPostHog(): Promise<void> {
   if (!isMarketingPath(window.location.pathname)) return Promise.resolve();
   if (started) {
     // A return to the marketing surface after a teardown: capture on again.
-    return started.then(() => {
-      if (client && client.has_opted_out_capturing()) client.opt_in_capturing();
-    });
+    return started.then(optBackIn);
   }
   started = import("posthog-js").then(({ default: posthog }) => {
     // Re-check after the async load: the visitor may have navigated off the marketing surface.
@@ -92,6 +95,8 @@ export function initMarketingPostHog(): Promise<void> {
       // The authoritative, fail-closed boundary for EVERY browser event.
       before_send: guardBrowserEvent,
     });
+    // A previous teardown's opt-out survives a full reload (it is stored); the visitor is on a marketing route again, so capture is back on.
+    optBackIn();
   });
   return started;
 }
@@ -103,9 +108,10 @@ export function initMarketingPostHog(): Promise<void> {
 export async function stopMarketingPostHog(): Promise<void> {
   if (started) await started.catch(() => undefined);
   if (!client) return;
-  client.opt_out_capturing();
-  // reset(true) also drops the device id; without it $device_id (the first id this browser was given) survives a plain reset.
+  // ORDER MATTERS. posthog-js 1.404.1 reset() calls consent.reset(), which CLEARS the opt-out flag, so opting out first and resetting after
+  // re-enables capture. Reset (dropping the device id too: a plain reset keeps $device_id), then opt out, then delete what the reset re-registered.
   client.reset(true);
+  client.opt_out_capturing();
   clearPostHogStorage();
 }
 
