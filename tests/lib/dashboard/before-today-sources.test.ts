@@ -86,6 +86,24 @@ describe("Today row: which visit did each line come from?", () => {
     expect(labels.setup).toBe("Setup from 20 Oct (the latest visit on 10 Nov has no charted setup)");
   });
 
+  it("HON-10: an empty draft the same studio day AFTER the charted, note-bearing visit is dated, not excused", async () => {
+    const charted = sess(CLIENT, "2026-11-05T15:00:00Z", { next_session_note: "Plan: Chin again, lighter" });
+    const emptyDraft = sess(CLIENT, "2026-11-05T19:00:00Z"); // abandoned: no notes, no blocks
+    const { preview, labels } = await labelsFor({ sessions: [charted, emptyDraft], session_blocks: [blk(charted.id as string, "Chin")] });
+    expect(preview.nextVisitNote).toBe("Plan: Chin again, lighter");
+    expect(preview.sources?.latestAt).toBe("2026-11-05T19:00:00Z");
+    expect(labels.notes).toBe("Notes from 5 Nov");
+    expect(labels.setup).toBe("Setup from 5 Nov");
+  });
+
+  it("HON-10: the same shape on a DIFFERENT day keeps the explanation", async () => {
+    const charted = sess(CLIENT, "2026-11-04T15:00:00Z", { next_session_note: "Plan: Chin again, lighter" });
+    const emptyDraft = sess(CLIENT, "2026-11-05T19:00:00Z");
+    const { labels } = await labelsFor({ sessions: [charted, emptyDraft], session_blocks: [blk(charted.id as string, "Chin")] });
+    expect(labels.notes).toBe("Notes from 4 Nov (the latest visit on 5 Nov has no notes)");
+    expect(labels.setup).toBe("Setup from 4 Nov (the latest visit on 5 Nov has no charted setup)");
+  });
+
   it("when the newest visit has the notes and the charting, nothing is skipped and nothing is excused", async () => {
     const old = sess(CLIENT, "2026-10-03T15:00:00Z", { next_session_note: "old plan" });
     const newest = sess(CLIENT, "2026-11-10T15:00:00Z", { next_session_note: "new plan" });
