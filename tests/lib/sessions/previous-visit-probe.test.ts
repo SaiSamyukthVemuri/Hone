@@ -26,3 +26,10 @@ it("requires the same current inventory row, catalog probe and package number", 
     expect(previousVisitProbe([block], [{ ...item, ...change }])).toBeNull();
   }
 });
+
+it.each([{ isExpired: true }, { isDiscarded: true }])("checks known stock before offering a manual lot (%o)", (state) => {
+  const manual = { ...block, probe_inventory_item_id: null, probe_lot_number: " v4 " };
+  const flagged = { ...item, ...state };
+  expect(previousVisitProbe([manual], [item, flagged])).toBeNull();
+  expect(previousVisitProbe([manual], [{ ...flagged, probeKey: "other" }])).toMatchObject({ lot: "v4", inventoryId: null });
+});

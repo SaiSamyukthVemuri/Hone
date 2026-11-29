@@ -1,5 +1,5 @@
 import { findProbeOptionByKey } from "@/lib/probes";
-import { isCurrentStock, type ProbeLotOption } from "@/lib/record-keeping/probe-lot-inventory";
+import { isCurrentStock, matchesNonCurrentProbeLot, type ProbeLotOption } from "@/lib/record-keeping/probe-lot-inventory";
 import type { PointOfCareBlock } from "./point-of-care-memory";
 
 export type PreviousVisitProbe = {
@@ -21,6 +21,7 @@ export function previousVisitProbe(
   if (!probe || !lot || !source?.probe_lot_confirmed) return null;
 
   const inventoryId = source.probe_inventory_item_id ?? null;
+  if (!inventoryId && matchesNonCurrentProbeLot(inventory, probe.key, lot)) return null;
   if (inventoryId && !inventory.some(item =>
     item.id === inventoryId && item.probeKey === probe.key && item.lotNumber === lot && isCurrentStock(item),
   )) return null;
