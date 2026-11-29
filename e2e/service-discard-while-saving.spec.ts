@@ -84,7 +84,8 @@ test("desktop: Violet with a delayed save: discard and a second submit are inert
   await again.getByRole("button", { name: /^Save( changes| service)?$/i }).click();
   await expect(discard).toBeDisabled();
   held.fail();
-  await expect(again.getByRole("alert")).toContainText(/Couldn.t save this service/i, { timeout: 20_000 });
+  // held.fail() aborts the POST, so the answer is LOST: the page says it may not have saved (HON-124 item 20), not that the save failed.
+  await expect(again.getByRole("alert")).toContainText(/Could not reach Hone, so this may not have saved/i, { timeout: 20_000 });
   await expect(swatch).toHaveAttribute("aria-pressed", "true");               // the draft is still there
   await expect(discard).toBeEnabled();
   expect(await getServiceCalendarColor(serviceId)).toBe("violet");            // nothing was saved
