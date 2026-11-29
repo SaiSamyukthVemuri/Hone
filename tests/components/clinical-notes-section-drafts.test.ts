@@ -24,10 +24,9 @@ const noop = async () => ({ ok: false as const, code: "error" as const, error: "
 
 afterEach(() => endIdentity());
 
-async function mount(opts: { notes: ReturnType<typeof note>[]; drafts: unknown[]; peek: () => Promise<unknown>; discard?: () => Promise<{ ok: boolean }>; save?: () => Promise<unknown> }) {
+async function mount(opts: { notes: ReturnType<typeof note>[]; drafts: unknown[]; discard?: () => Promise<{ ok: boolean }>; save?: () => Promise<unknown> }) {
   const save = vi.fn<(input: unknown) => Promise<unknown>>(opts.save ?? (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G2 })));
   const discard = vi.fn(opts.discard ?? (async () => ({ ok: true })));
-  const peek = vi.fn(opts.peek);
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
@@ -35,11 +34,11 @@ async function mount(opts: { notes: ReturnType<typeof note>[]; drafts: unknown[]
     root.render(
       createElement(ClinicalNotesSection, {
         clientId: C, sections: [section(opts.notes)], addAction: noop, reviseAction: noop,
-        drafts: opts.drafts as never, draftActions: { scope: "p:s", save: save as never, discard: discard as never, peek: peek as never },
+        drafts: opts.drafts as never, draftActions: { scope: "p:s", save: save as never, discard: discard as never },
       }),
     ),
   );
-  return { host, root, save, discard, peek };
+  return { host, root, save, discard };
 }
 const click = async (el: Element | undefined | null) => { await act(async () => { (el as HTMLElement).click(); }); };
 const button = (host: HTMLElement, text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
@@ -48,7 +47,7 @@ describe("a draft of a note that already has its revision", () => {
   it("reopens as 'the note was revised': read-only text with Discard only (nothing to move), never a plain restore, and is not autosaved", async () => {
     const notes = [note(N1, null), note(N2, N1)]; // N1 was revised by N2
     const draft = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "my old revision text" }, revision: 2, savedAt: "2026-11-02T10:00:00Z", generation: G1 };
-    const { host, root, save } = await mount({ notes, drafts: [draft], peek: async () => ({ ok: true, draft: null }) });
+    const { host, root, save } = await mount({ notes, drafts: [draft] });
     expect(host.textContent).toMatch(/revised/i);
     expect(button(host, "Keep as new draft")).toBeUndefined();
     expect(button(host, "Keep as new note")).toBeUndefined();
@@ -67,7 +66,7 @@ describe("r4 (Codex P2): the note editor is locked while a Discard is pending", 
     let answer!: (r: { ok: boolean }) => void;
     const discard = () => new Promise<{ ok: boolean }>((r) => (answer = r));
     const draft = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "STORED DRAFT TEXT" }, revision: 2, savedAt: "t", generation: G1 };
-    const { host, root, save } = await mount({ notes: [note(N1, null)], drafts: [draft], peek: async () => ({ ok: true, draft: null }), discard });
+    const { host, root, save } = await mount({ notes: [note(N1, null)], drafts: [draft], discard });
     const ta = host.querySelector("textarea") as HTMLTextAreaElement;
     await act(async () => { button(host, "Discard draft")?.click(); });
     expect(ta.readOnly).toBe(true);
@@ -94,7 +93,7 @@ describe("r4 (Insurance final1716): Discard buttons are disabled while discardin
     let answer!: (r: { ok: boolean }) => void;
     const discard = () => new Promise<{ ok: boolean }>((r) => (answer = r));
     const draft = { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "STORED DRAFT TEXT" }, revision: 2, savedAt: "t", generation: G1 };
-    const { host, root, save } = await mount({ notes: [note(N1, null)], drafts: [draft], peek: async () => ({ ok: true, draft: null }), discard });
+    const { host, root, save } = await mount({ notes: [note(N1, null)], drafts: [draft], discard });
     const ta = host.querySelector("textarea") as HTMLTextAreaElement;
     await act(async () => { button(host, "Discard draft")?.click(); });
     expect((button(host, "Discard draft") as HTMLButtonElement).disabled).toBe(true);
@@ -122,7 +121,7 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
       root.render(
         createElement(ClinicalNotesSection, {
           clientId: C, sections: [section(notes)], addAction: noop, reviseAction: noop, drafts: drafts as never,
-          draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 })) as never, discard: discard as never, peek: (async () => ({ ok: true, draft: null })) as never },
+          draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 })) as never, discard: discard as never },
         } as never),
       ),
     );
@@ -191,7 +190,7 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     const host2 = document.createElement("div");
     document.body.appendChild(host2);
     const root2 = createRoot(host2);
-    await act(async () => root2.render(createElement(ClinicalNotesSection, { clientId: C, sections: [section([note(N1, null)])], addAction: addAction as never, reviseAction: noop, drafts: [{ key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "TEXT" }, revision: 1, savedAt: "t", generation: G1 }] as never, draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 2, savedAt: "t", generation: G1 })) as never, discard: (async () => ({ ok: true })) as never, peek: (async () => ({ ok: true, draft: null })) as never } } as never)));
+    await act(async () => root2.render(createElement(ClinicalNotesSection, { clientId: C, sections: [section([note(N1, null)])], addAction: addAction as never, reviseAction: noop, drafts: [{ key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "TEXT" }, revision: 1, savedAt: "t", generation: G1 }] as never, draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 2, savedAt: "t", generation: G1 })) as never, discard: (async () => ({ ok: true })) as never } } as never)));
     expect((button(host2, "Cancel") as HTMLButtonElement).disabled).toBe(false);
     await act(async () => { host2.querySelector("form")!.requestSubmit(); });
     expect(addAction).toHaveBeenCalledTimes(1);
@@ -206,7 +205,7 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     expect(host.querySelector('[data-testid="note-draft-latest-pointer"]')).not.toBeNull();
     const { acquireEntry } = await import("@/lib/note-drafts/draft-registry");
     const key = { clientId: C, kind: "consultation" as const, target: N1 };
-    const entry = acquireEntry(key, null, { scope: "p:s", save: (async () => ({ status: "ok" })) as never, discard: (async () => ({ ok: true })) as never, peek: (async () => ({ ok: true, draft: null })) as never }, () => {});
+    const entry = acquireEntry(key, null, { scope: "p:s", save: (async () => ({ status: "ok" })) as never, discard: (async () => ({ ok: true })) as never }, () => {});
     entry.saver.settle(); // the lifecycle ended in the Revise editor: nothing is held for this key any more
     await click([...host.querySelectorAll('[data-testid="note-draft-orphan"] button')].find((x) => x.textContent?.trim() === "Discard draft")); // discarding the older-note draft re-renders the card
     expect(host.querySelector('[data-testid="note-draft-latest-pointer"]')).toBeNull();
@@ -245,7 +244,7 @@ describe("r4 (Codex P2): Use theirs keeps EVERY local field recoverable", () => 
         createElement(ClinicalNotesSection, {
           clientId: C, sections: [{ kind: "skin_hair_analysis", label: "Skin and hair", description: "d", placeholder: "p", notes: [], total: 0 } as never],
           addAction: noop, reviseAction: noop, drafts: [stored] as never,
-          draftActions: { scope: "p:s", save: save as never, discard: (async () => ({ ok: true })) as never, peek: (async () => ({ ok: true, draft: null })) as never },
+          draftActions: { scope: "p:s", save: save as never, discard: (async () => ({ ok: true })) as never },
         }),
       ),
     );
@@ -319,7 +318,7 @@ describe("r4 (Codex P2): the note editor is locked while its real Save is pendin
       root.render(
         createElement(ClinicalNotesSection, {
           clientId: C, sections: [section([note(N1, null)])], addAction: addAction as never, reviseAction: noop,
-          drafts: [draft] as never, draftActions: { scope: "p:s", save: save as never, discard: (async () => ({ ok: true })) as never, peek: (async () => ({ ok: true, draft: null })) as never },
+          drafts: [draft] as never, draftActions: { scope: "p:s", save: save as never, discard: (async () => ({ ok: true })) as never },
         }),
       ),
     );

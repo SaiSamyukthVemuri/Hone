@@ -6,7 +6,7 @@ import type { NoteDraftKey } from "@/lib/note-drafts/types";
 // HON-130 (Codex P1 on #1879): module state on the server is shared by every request of an instance. The registry must never be read or written while
 // rendering on the server, and never for a studio where autosave is off.
 const key: NoteDraftKey = { clientId: "c1", kind: "consultation", target: "new" };
-const actions = (scope: string): DraftActions => ({ scope, save: vi.fn(async () => ({ status: "error" as const })), discard: async () => ({ ok: true }), peek: async () => ({ ok: true, draft: null }) });
+const actions = (scope: string): DraftActions => ({ scope, save: vi.fn(async () => ({ status: "error" as const })), discard: async () => ({ ok: true }) });
 
 describe("draft registry without a browser", () => {
   it("is running with no window", () => {

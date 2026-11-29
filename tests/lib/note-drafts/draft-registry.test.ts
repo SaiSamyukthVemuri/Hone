@@ -12,7 +12,7 @@ const GEN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const stored = (revision: number, body: string): StoredNoteDraft => ({ key, fields: { body }, revision, savedAt: "2026-11-28T10:00:00.000Z", generation: GEN });
 const ok = (revision: number): NoteDraftSaveResult => ({ status: "ok", revision, savedAt: "2026-11-28T10:02:00.000Z" });
 function actions(save: DraftActions["save"], scope = SCOPE_A): DraftActions {
-  return { scope, save, discard: async () => ({ ok: true }), peek: async () => ({ ok: true, draft: null }) };
+  return { scope, save, discard: async () => ({ ok: true }) };
 }
 
 describe("draft registry", () => {

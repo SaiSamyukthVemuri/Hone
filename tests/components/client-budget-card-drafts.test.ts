@@ -25,7 +25,7 @@ async function mount(draft: unknown, save: (i: unknown) => Promise<unknown>, dis
     root.render(
       createElement(ClientBudgetCard, {
         clientId: C, initial: { budgetLevel: null, budgetNotes: "" }, action: action as never,
-        draft: draft as never, draftActions: { scope: "p:s", save: save as never, discard: discard as never, peek: async () => ({ ok: true, draft: null }) },
+        draft: draft as never, draftActions: { scope: "p:s", save: save as never, discard: discard as never },
       }),
     ),
   );
@@ -207,7 +207,7 @@ describe("r4 (Codex P2): the saved text stays in the box after a successful Save
       await act(async () =>
         root.render(createElement(ClientBudgetCard, {
           clientId: C, initial: { budgetLevel: null, budgetNotes: "OPENED WITH" }, action: action as never,
-          ...(withDrafts ? { draft: null, draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 })) as never, discard: (async () => ({ ok: true })) as never, peek: (async () => ({ ok: true, draft: null })) as never } } : {}),
+          ...(withDrafts ? { draft: null, draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 })) as never, discard: (async () => ({ ok: true })) as never } } : {}),
         })),
       );
       const area = () => host.querySelector("textarea") as HTMLTextAreaElement;

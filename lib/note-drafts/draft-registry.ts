@@ -20,8 +20,6 @@ export type DraftActions = {
   scope: string;
   save: (input: { key: NoteDraftKey; fields: NoteDraftFields; expectedRevision: number; writer: string; scope: string; generation: string }) => Promise<NoteDraftSaveResult>;
   discard: (key: NoteDraftKey, scope: string, generation: string) => Promise<{ ok: boolean }>;
-  /** Read the caller's own live draft of ONE key from the server. `ok` false means it could not be checked. */
-  peek: (key: NoteDraftKey, scope: string) => Promise<{ ok: boolean; draft: StoredNoteDraft | null }>;
 };
 
 export type DraftEntry = {

@@ -104,29 +104,3 @@ export async function discardNoteDraftAction(key: NoteDraftKey, scope: string, g
     return { ok: false };
   }
 }
-
-/** The caller's own live draft of ONE key (author-only RLS), or none. `ok` false = the read failed, so the caller must not assume the key is free. */
-export async function peekNoteDraftAction(key: NoteDraftKey, scope: string): Promise<{ ok: boolean; draft: StoredNoteDraft | null }> {
-  if (!validKey(key)) return { ok: false, draft: null };
-  try {
-    const { studio, practitioner } = await getCurrentPractitionerWithStudio();
-    if (scope !== draftScope(practitioner.id, studio.id)) return { ok: false, draft: null };
-    if (!noteDraftsEnabledFor(studio.id)) return { ok: true, draft: null };
-    const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("client_note_drafts")
-      .select("kind, target, fields, revision, updated_at, generation")
-      .eq("client_id", key.clientId)
-      .eq("kind", key.kind)
-      .eq("target", key.target)
-      .maybeSingle();
-    if (error) return { ok: false, draft: null };
-    const r = data as { fields: unknown; revision: number; updated_at: string; generation: string | null } | null;
-    if (!r || r.fields == null || !r.generation) return { ok: true, draft: null };
-    const fields = sanitizeDraftFields(key.kind, r.fields);
-    if (!fields) return { ok: true, draft: null };
-    return { ok: true, draft: { key, fields, revision: r.revision, savedAt: r.updated_at, generation: r.generation } };
-  } catch {
-    return { ok: false, draft: null };
-  }
-}

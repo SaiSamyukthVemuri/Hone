@@ -177,7 +177,6 @@ const NO_DRAFT_ACTIONS: DraftActions = {
   scope: "none",
   save: async () => ({ status: "error" }),
   discard: async () => ({ ok: false }),
-  peek: async () => ({ ok: false, draft: null }),
 };
 
 type OpenForm =

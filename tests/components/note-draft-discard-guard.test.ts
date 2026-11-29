@@ -19,7 +19,7 @@ describe("useNoteDraft.discard re-entry", () => {
     let answer!: (r: { ok: boolean }) => void;
     const discard = vi.fn(() => new Promise<{ ok: boolean }>((r) => (answer = r)));
     const save = vi.fn(async () => ({ status: "error" as const }));
-    const actions = { scope: "p1:s1", save, discard, peek: async () => ({ ok: true, draft: null }) };
+    const actions = { scope: "p1:s1", save, discard };
     let api!: ReturnType<typeof useNoteDraft>;
     const Probe = () => {
       api = useNoteDraft(key, null, actions as never, true);
@@ -49,7 +49,7 @@ describe("useNoteDraft.discard re-entry", () => {
 
   it("after the Discard has ended, a NEW Discard is a new request", async () => {
     const discard = vi.fn(async () => ({ ok: false }));
-    const actions = { scope: "p1:s1", save: vi.fn(async () => ({ status: "error" as const })), discard, peek: async () => ({ ok: true, draft: null }) };
+    const actions = { scope: "p1:s1", save: vi.fn(async () => ({ status: "error" as const })), discard };
     let api!: ReturnType<typeof useNoteDraft>;
     const Probe = () => {
       api = useNoteDraft(key, null, actions as never, true);

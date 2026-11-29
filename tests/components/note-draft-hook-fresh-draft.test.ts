@@ -11,7 +11,7 @@ const { useNoteDraft } = await import("@/lib/note-drafts/use-note-draft");
 const { latestDraft, resetDraftRegistry } = await import("@/lib/note-drafts/draft-registry");
 
 const key = { clientId: "c1", kind: "consultation" as const, target: "new" };
-const actions = { scope: "p1:s1", save: vi.fn(async () => ({ status: "error" as const })), discard: async () => ({ ok: true }), peek: async () => ({ ok: true, draft: null }) };
+const actions = { scope: "p1:s1", save: vi.fn(async () => ({ status: "error" as const })), discard: async () => ({ ok: true }) };
 
 describe("useNoteDraft", () => {
   afterEach(() => resetDraftRegistry());

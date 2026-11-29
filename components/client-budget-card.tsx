@@ -117,7 +117,7 @@ export function ClientBudgetCard({
   }
   // ONE busy flag for the card (Save, Discard): while it is set every control and input is disabled, so the two can never overlap.
   const [busy, setBusy] = useState(false);
-  const draft = useNoteDraft(draftKey, restored, draftActions ?? { scope: "none", save: async () => ({ status: "error" }), discard: async () => ({ ok: false }), peek: async () => ({ ok: false, draft: null }) }, Boolean(draftActions));
+  const draft = useNoteDraft(draftKey, restored, draftActions ?? { scope: "none", save: async () => ({ status: "error" }), discard: async () => ({ ok: false }) }, Boolean(draftActions));
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
   // Use theirs replaces the card with the other window's draft: what the person had typed stays on screen here until they dismiss it.
   const [yourVersion, setYourVersion] = useState<{ level: ClientBudgetLevel | null; notes: string } | null>(null);
