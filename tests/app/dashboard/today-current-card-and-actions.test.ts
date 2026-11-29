@@ -132,7 +132,7 @@ describe("B — Consultation notes", () => {
     // on a change that could not affect what it was guarding. The negative is
     // now stated outright rather than implied by the positive.
     const ACTIONS = read("app/(app)/dashboard/visit-actions.tsx");
-    expect(ACTIONS).toMatch(/<(Pending)?Link[\s\S]{0,400}today-consultation-notes/);
+    expect(ACTIONS).toMatch(/<PendingLink\b[\s\S]{0,400}today-consultation-notes/);
     expect(ACTIONS).not.toMatch(
       /<(button|form)[\s\S]{0,400}today-consultation-notes/,
     );

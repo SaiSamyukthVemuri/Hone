@@ -16,6 +16,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
 import {
   getAppointmentPaymentStates,
+  isBilledVisit,
   type AppointmentPaymentState,
 } from "@/lib/billing/appointment-payment-state";
 import { timed } from "@/lib/observability/perf-timing";
@@ -352,9 +353,10 @@ export default async function DashboardPage({
   // OWNER-ONLY, null otherwise, so a non-owner pays for no read at all. The
   // previous arrangement read availability for everyone and discarded it.
   const bookingReadinessPromise = settleLater(
-    timed("dashboard.readiness", () => isOwner
-      ? getNewClientReadiness(studio)
-      : Promise.resolve(null as NewClientReadiness | null)),
+    // Timed on the owner branch ONLY: a non-owner issues no read, and a ~0 ms span for it would drag the averages the flag exists to measure.
+    isOwner
+      ? timed("dashboard.readiness", () => getNewClientReadiness(studio))
+      : Promise.resolve(null as NewClientReadiness | null),
   );
   // The read distinguishes "unknown" from "standard"; consumers that only need
   // the copy posture get the same default as before, and the stack states the
@@ -368,11 +370,11 @@ export default async function DashboardPage({
   // WS-DB: the practice metrics loader runs for the OWNER only. A practitioner
   // never starts it (it reads studio-wide activity and, for the owner, money).
   const practiceMetricsPromise = settleLater(
-    timed("dashboard.practice-metrics", () => isOwner
-      ? getPracticeDashboardMetrics(studio.id, studio.timezone, period, {
+    isOwner
+      ? timed("dashboard.practice-metrics", () => getPracticeDashboardMetrics(studio.id, studio.timezone, period, {
           viewerIsOwner: true,
-        })
-      : Promise.resolve(null)),
+        }))
+      : Promise.resolve(null),
   );
   // The "records missing details" roll-up every role sees. The owner already
   // reads it inside the metrics; anyone else gets just that one read.
@@ -559,9 +561,9 @@ export default async function DashboardPage({
   // non-owner never queries payment_charge_attempts or client_pricing here (the
   // read is not issued), and the row below renders no checkout control for them.
   const paymentStatesPromise = settleLater(
-    timed("dashboard.payment-states", () => isOwner
-      ? getAppointmentPaymentStates(studio.id, apptIds, studio.timezone, isOwner)
-      : Promise.resolve(new Map<string, AppointmentPaymentState>())),
+    isOwner
+      ? timed("dashboard.payment-states", () => getAppointmentPaymentStates(studio.id, apptIds, studio.timezone, isOwner))
+      : Promise.resolve(new Map<string, AppointmentPaymentState>()),
   );
   const beforeTodayPreviewsPromise = settleLater(
     timed("dashboard.before-today", () => viewingToday
@@ -998,6 +1000,7 @@ export default async function DashboardPage({
                   intakeStatus={intakeByClient.get(appt.client_id) ?? null}
                   linkedSession={sessionByAppointment.get(appt.id) ?? null}
                   paymentState={paymentStates.get(appt.id) ?? "unavailable"}
+                  billed={isBilledVisit(paymentStates, appt.id)}
                   isOwner={isOwner}
                   portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
                   historyAsked={viewingToday}
@@ -1156,6 +1159,7 @@ function AppointmentRow({
   intakeStatus,
   linkedSession,
   paymentState,
+  billed,
   isOwner,
   portalEnabled,
   prepSummary,
@@ -1178,6 +1182,8 @@ function AppointmentRow({
   intakeStatus: ClientIntakeForm["status"] | null;
   linkedSession: { sessionId: string; hasChartedArea: boolean } | null;
   paymentState: AppointmentPaymentState;
+  /** The visit has a split-payments bill (see isBilledVisit): its paid / unavailable badge also offers "Manage payments". */
+  billed: boolean;
   // The viewer is the studio owner. Checkout is owner-only (HON-44).
   isOwner: boolean;
   // Dashboard V2 Part 2A: the #517 previous-treatment model for THIS
@@ -1452,6 +1458,7 @@ function AppointmentRow({
               appointmentId={appt.id}
               status={appt.status}
               paymentState={paymentState}
+              billed={billed}
               dashboardStartsAt={appt.starts_at}
               dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
               dashboardCardOnFile={cardOnFile}
