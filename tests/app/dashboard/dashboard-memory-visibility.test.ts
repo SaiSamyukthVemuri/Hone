@@ -105,7 +105,7 @@ describe("nothing else on the dashboard changed", () => {
     expect(PAGE).toMatch(/pl-4 hover:bg-neutral-50/);
     // Primary actions have their own wrapping line, above the last-visit disclosure.
     const actions = ACTIONS.match(/data-testid="today-row-actions" className="([^"]+)"/)?.[1] ?? "";
-    for (const token of ["min-w-0", "basis-full", "flex-wrap", "items-center"]) {
+    for (const token of ["min-w-0", "basis-full", "flex-wrap", "items-start"]) {
       expect(actions.split(" ")).toContain(token);
     }
     expect(PAGE.indexOf("<VisitActionRow")).toBeLessThan(PAGE.indexOf('data-testid="today-row-details"'));
