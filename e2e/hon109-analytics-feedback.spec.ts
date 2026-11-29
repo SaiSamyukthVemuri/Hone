@@ -46,11 +46,15 @@ test.describe("HON-109 Analytics controls acknowledge a press", () => {
     await holdDestination(page);
 
     // 1. a section tab (PendingLink): the pending live region speaks
-    await armProbe(page, '[role="status"]:not(:empty)');
-    await page.locator('main a[href*="/financials/analytics/clients"]').first().click();
+    // Scoped to the CLICKED link's own live region. A document-wide [role="status"] is never empty here (the default page's period note sits in one), so it could only pass vacuously.
+    const TAB = 'main a[href*="/financials/analytics/clients"]';
+    await armProbe(page, `${TAB} [role="status"]:not(:empty)`);
+    await page.locator(TAB).first().click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __ack: number | null }).__ack), { timeout: 5000 }).not.toBeNull();
     const tab = await page.evaluate(() => (window as unknown as { __ack: number }).__ack);
     expect(tab, "tab acknowledgement (ms)").toBeLessThan(BUDGET_MS);
+    // the VISIBLE signal too: the link's own spinner mark (PendingLink's data-link-pending), still on screen while the destination is held
+    await expect(page.locator(`${TAB} [data-link-pending="true"]`).first()).toBeVisible();
     await expect(page).toHaveURL(/\/financials\/analytics\/clients/, { timeout: 15_000 });
 
     // 2. the period form's Show button (PendingGetForm + PendingSubmit): aria-busy on the submit
