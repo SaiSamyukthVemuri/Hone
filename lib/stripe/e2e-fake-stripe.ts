@@ -31,7 +31,9 @@ export type FakeStripeMethod =
   | "pi_create"
   | "pi_retrieve"
   | "pi_cancel"
-  | "refund_create";
+  | "refund_create"
+  | "refund_retrieve"
+  | "refund_list";
 
 export type FakeStripeCall = {
   method: FakeStripeMethod;
@@ -57,6 +59,11 @@ const callsByRun = new Map<string, FakeStripeCall[]>();
 // synthetic result and records NO second call (proves retry never double-charges).
 const idempotentResultByRun = new Map<string, Map<string, string>>();
 const seqByRun = new Map<string, number>();
+// Per-process nonce in every minted id. The counter restarts with the server, so
+// two runs on one stack (same HONE_E2E_RUN_ID) would otherwise mint the same
+// pi_..._1 again and collide with the previous run's rows (unique violation).
+// Lowercase hex only, so ids keep their trailing `_<digits>` sequence.
+const processNonce = Math.random().toString(16).slice(2, 10).padEnd(8, "0");
 // PAY-CCY-01. The money each synthetic PaymentIntent and Charge was created
 // with, so a later retrieve and a refund state it back exactly as real Stripe
 // does. Real Stripe always states `amount` and `currency` on these objects,
@@ -68,6 +75,17 @@ function rememberMoney(run: string, id: string, money: FakeMoney): void {
   const m = moneyByIdByRun.get(run) ?? new Map<string, FakeMoney>();
   m.set(id, money);
   moneyByIdByRun.set(run, m);
+}
+// What a refund was created for (its charge and metadata), so a later retrieve or list states it back as real Stripe does.
+type FakeRefundMeta = { charge: string | null; metadata: Record<string, string> };
+const refundMetaByRun = new Map<string, Map<string, FakeRefundMeta>>();
+function rememberRefundMeta(run: string, id: string, meta: FakeRefundMeta): void {
+  const m = refundMetaByRun.get(run) ?? new Map<string, FakeRefundMeta>();
+  m.set(id, meta);
+  refundMetaByRun.set(run, m);
+}
+function recalledRefundMeta(run: string, id: string): FakeRefundMeta | null {
+  return refundMetaByRun.get(run)?.get(id) ?? null;
 }
 function recalledMoney(run: string, id: string | null | undefined): FakeMoney {
   if (!id) return { amount: null, currency: null };
@@ -323,8 +341,8 @@ async function synthPaymentIntent(run: string, opts: RequestOpts, params?: Creat
   // creates NO new processor effect, but it IS still an app-level invocation.
   const replay = existing !== null;
   const seq = existing ? null : nextSeq(run);
-  const id = existing ?? `pi_test_e2e_${run}_${seq}`;
-  const chargeId = `ch_test_e2e_${run}_${(id.match(/_(\d+)$/)?.[1] ?? seq) ?? 1}`;
+  const id = existing ?? `pi_test_e2e_${run}_${processNonce}_${seq}`;
+  const chargeId = `ch_test_e2e_${run}_${processNonce}_${(id.match(/_(\d+)$/)?.[1] ?? seq) ?? 1}`;
   const outcome = outcomeFor(run, key);
   if (!existing) {
     // First-seen key → THIS call is the unique processor effect.
@@ -434,13 +452,13 @@ export function createFakeStripe(): Stripe {
           // fake's existing behaviour for the Refresh action); a declined one stays requires_payment_method.
           if (known.status === "processing") {
             known.status = "succeeded";
-            known.latestCharge = known.latestCharge ?? `ch_test_e2e_${run}_${(id.match(/_(\d+)$/)?.[1] ?? "r")}`;
+            known.latestCharge = known.latestCharge ?? `ch_test_e2e_${run}_${processNonce}_${(id.match(/_(\d+)$/)?.[1] ?? "r")}`;
             rememberMoney(run, known.latestCharge, { amount: known.amount, currency: known.currency });
             storePi(run, known);
           }
           return piObject(known);
         }
-        const chargeId = `ch_test_e2e_${run}_r`;
+        const chargeId = `ch_test_e2e_${run}_${processNonce}_r`;
         // An id the fake never created states no money, which the application treats as a mismatch, the same as real
         // Stripe disagreeing with the row. (Unchanged legacy behaviour for ids seeded outside the fake.)
         const money = recalledMoney(run, id);
@@ -487,6 +505,7 @@ export function createFakeStripe(): Stripe {
           charge?: string | null;
           amount?: number | null;
           currency?: string | null;
+          metadata?: Record<string, string> | null;
         },
         opts?: RequestOpts,
       ) => {
@@ -494,7 +513,7 @@ export function createFakeStripe(): Stripe {
         const key = opts?.idempotencyKey ?? null;
         const existing = idempotentResult(run, key);
         const replay = existing !== null;
-        const id = existing ?? `re_test_e2e_${run}_${nextSeq(run)}`;
+        const id = existing ?? `re_test_e2e_${run}_${processNonce}_${nextSeq(run)}`;
         // Stripe takes a refund's currency from the CHARGE, never from the
         // request. A replay states the original refund's amount.
         const money: FakeMoney = existing
@@ -506,6 +525,7 @@ export function createFakeStripe(): Stripe {
         if (!existing) {
           rememberIdempotent(run, key, id);
           rememberMoney(run, id, money);
+          rememberRefundMeta(run, id, { charge: params?.charge ?? null, metadata: { ...(params?.metadata ?? {}) } });
         }
         // Record every refund invocation (replay flag), same invocation/effect
         // model as create, so a duplicate refund request can't be concealed.
@@ -524,6 +544,28 @@ export function createFakeStripe(): Stripe {
           amount: money.amount,
           currency: money.currency,
         };
+      },
+      retrieve: async (id: string, _params?: unknown, opts?: RequestOpts) => {
+        const run = runId();
+        const meta = recalledRefundMeta(run, id);
+        record(run, { method: "refund_retrieve", idempotencyKey: null, stripeAccount: opts?.stripeAccount ?? null, amountCents: null, currency: null, resultId: id, replay: false });
+        if (!meta) {
+          const err = new Error(`No such refund: '${id}'`) as Error & { type: string; code: string; statusCode: number };
+          err.type = "invalid_request_error";
+          err.code = "resource_missing";
+          err.statusCode = 404;
+          throw err;
+        }
+        const money = recalledMoney(run, id);
+        return { id, status: "succeeded", amount: money.amount, currency: money.currency, charge: meta.charge, metadata: meta.metadata };
+      },
+      list: async (params: { charge?: string | null }, opts?: RequestOpts) => {
+        const run = runId();
+        record(run, { method: "refund_list", idempotencyKey: null, stripeAccount: opts?.stripeAccount ?? null, amountCents: null, currency: null, resultId: "", replay: false });
+        const data = [...(refundMetaByRun.get(run)?.entries() ?? [])]
+          .filter(([, m]) => !params?.charge || m.charge === params.charge)
+          .map(([id, m]) => ({ id, status: "succeeded", amount: recalledMoney(run, id).amount, currency: recalledMoney(run, id).currency, charge: m.charge, metadata: m.metadata }));
+        return { data, has_more: false };
       },
     },
   };
