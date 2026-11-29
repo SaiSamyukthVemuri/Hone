@@ -66,6 +66,8 @@ export async function createOrLoadConnectedAccountForStudio(
   // trigger still raises payment_jurisdiction_missing on a provisioning-attempt INSERT without a row, so a studio with neither a row nor
   // an account is still stopped at the claim.
   const probe = await resolveStudioPlatform(studioId, "existing_account");
+  // A transient read failure is not a country problem: it gets the generic retry sentence, not the payment-country wording.
+  if (!probe.ok && probe.reason === "read_failed") throw new Error("Could not start Stripe onboarding. Please try again.");
   if (!probe.ok) throw new StripePlatformUnavailableError(probe.reason);
 
   const { data: claimRows, error: claimErr } = await admin.rpc(

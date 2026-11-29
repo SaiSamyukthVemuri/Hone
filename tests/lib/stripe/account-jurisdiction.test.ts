@@ -287,7 +287,6 @@ describe("HON-90 (Insurance P2): an unavailable platform is refused BEFORE the c
   it.each([
     ["a US studio on a deployment with no US platform", { ok: true, jurisdiction: { country: "US", currency: "usd" } }, "platform_not_configured", () => vi.stubEnv("STRIPE_SECRET_KEY_US", "")],
     ["a studio with no verified jurisdiction row", { ok: false, reason: "missing" }, "missing", () => {}],
-    ["an unreadable jurisdiction", { ok: false, reason: "read_failed" }, "read_failed", () => {}],
   ])("%s: no claim (so no attempt row), no stamp read, no Stripe client or call, and a platform refusal", async (_l, jurisdiction, reason, setup) => {
     setup();
     h.jurisdiction = jurisdiction as Record<string, unknown>;
@@ -298,6 +297,15 @@ describe("HON-90 (Insurance P2): an unavailable platform is refused BEFORE the c
     expect(h.clientsBuilt).toEqual([]);
     expect(h.createCalls).toEqual([]);
     expect(h.v2Calls).toEqual([]);
+  });
+  it("an unreadable jurisdiction: the generic retry sentence (not the country wording), and still no claim, no row, no client, no Stripe call", async () => {
+    h.jurisdiction = { ok: false, reason: "read_failed" };
+    const err = await createOrLoadConnectedAccountForStudio(STUDIO).catch((e: Error) => e);
+    expect((err as Error).message).toBe("Could not start Stripe onboarding. Please try again.");
+    expect((err as Error).name).not.toBe("StripePlatformUnavailableError");
+    expect(rpcNames()).toEqual([]);
+    expect(h.clientsBuilt).toEqual([]);
+    expect(h.createCalls).toEqual([]);
   });
   it("CONTROL: an available platform proceeds to the claim", async () => {
     await createOrLoadConnectedAccountForStudio(STUDIO);
