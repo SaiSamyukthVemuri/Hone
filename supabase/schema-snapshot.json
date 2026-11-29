@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 297,
+    "count": 298,
     "last": "0401_client_note_drafts_budget_stale_save.sql",
-    "sha256": "27c3403b410c37e8d02a549b14bf0e96429440e8ca95133ef33e0957556342e9"
+    "sha256": "e15139deb11e8d279f6206338f9e388c208af5c85ed20472e85416396e569dcb"
   },
   "public": {
     "tables": [
