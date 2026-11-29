@@ -31,6 +31,7 @@ import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-
 import { DRAFT_COPY, targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
+import { draftSavedElsewhere } from "@/lib/note-drafts/saved-elsewhere";
 import { formatClinicalDate } from "@/lib/clinical-notes/clinical-date";
 import { authorLabel } from "@/lib/attribution";
 import type {
@@ -354,6 +355,7 @@ function KindCard({
           action={openForm.mode === "revise" ? reviseAction : addAction}
           restored={(drafts ?? []).find((d) => d.key.kind === section.kind && d.key.target === targetFor(section.kind, openForm.mode === "revise" ? openForm.note.id : null)) ?? null}
           draftActions={draftActions}
+          sectionNotes={notes}
           onSaved={handleSaved}
           onCancel={() => setOpenForm(null)}
           busy={busy}
@@ -490,6 +492,7 @@ function NoteForm({
   action,
   restored,
   draftActions,
+  sectionNotes,
   onSaved,
   onCancel,
   busy,
@@ -500,6 +503,8 @@ function NoteForm({
   onBusy: (busy: boolean) => void;
   restored: StoredNoteDraft | null;
   draftActions?: DraftActions;
+  /** This kind's notes as the page loaded them: used only to say a restored draft may already be saved. */
+  sectionNotes: ClinicalNoteWithAuthor[];
   clientId: string;
   kind: ClinicalNoteKind;
   placeholder: string;
@@ -543,6 +548,8 @@ function NoteForm({
   const locked = busy || draft.opBusy;
   const revised = (mode === "revise" && Boolean(revising?.is_superseded)) || draft.state.targetRevised === true;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
+  // A restored draft that predates a note of this kind (a Save that named no draft leaves it in place): say so, never hide or discard it.
+  const savedElsewhere = restoredAt && start ? draftSavedElsewhere({ fields: start.fields, savedAt: restoredAt }, sectionNotes, areaEnabled) : null;
   function applyTheirs(t: NoteDraftFields) {
     // Keep what the person typed visible until they dismiss it; adopt the other window's text.
     // EVERY field the person had (body, areas and date), not only the body: the panel promises their version stays available until dismissed.
@@ -684,6 +691,7 @@ function NoteForm({
         <NoteDraftStatus
           state={draft.state}
           restoredAt={restoredAt}
+          savedElsewhere={savedElsewhere}
           onRetry={draft.retry}
           onKeepMine={draft.keepMine}
           revised={revised}
