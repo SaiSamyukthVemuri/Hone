@@ -27,6 +27,10 @@ async function holdSaves(page: Page): Promise<Held> {
   return { release: () => { decision = "go"; }, fail: () => { decision = "fail"; }, count: () => posts };
 }
 
+// The services page has SEVERAL p[role=status] paragraphs on purpose: each row's Show/Hide form owns one for its own confirmation (HON-124 item 20), beside the
+// list-level notice that announces saves and discards. This spec is about the list-level one, so it is addressed by its test id, not by the shared role.
+const menuNotice = (page: Page) => page.getByTestId("service-menu-notice");
+
 async function noSidewaysScroll(page: Page, label: string) {
   const w = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
   expect(w.s, `${label}: no horizontal overflow (${w.s} vs ${w.c})`).toBeLessThanOrEqual(w.c);
@@ -60,10 +64,10 @@ test("desktop: Violet with a delayed save: discard and a second submit are inert
   await discard.click({ force: true, timeout: 2_000 }).catch(() => {});      // inert: a disabled control swallows the click
   await save.click({ force: true, timeout: 2_000 }).catch(() => {});         // a second submit is ignored too
   await expect.poll(() => held.count()).toBe(1);
-  await expect(page.locator("p[role=status]").filter({ hasText: /discarded/i })).toHaveCount(0);
+  await expect(menuNotice(page).filter({ hasText: /discarded/i })).toHaveCount(0);
   await expect(violet).toHaveAttribute("aria-pressed", "true");               // the draft survived the clicks
   held.release();
-  await expect(page.locator("p[role=status]")).toContainText(/Service changes saved/i, { timeout: 20_000 });
+  await expect(menuNotice(page)).toContainText(/Service changes saved/i, { timeout: 20_000 });
   await expect.poll(() => getServiceCalendarColor(serviceId), { timeout: 15_000 }).toBe("violet");
   expect(held.count()).toBe(1);
 
