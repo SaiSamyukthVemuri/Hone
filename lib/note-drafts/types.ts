@@ -49,7 +49,7 @@ export const DRAFT_COPY = {
   unsaved: "Unsaved changes",
   conflict: "Another window changed this draft.",
   cleared: "This note was saved in another window. Your text is still here.",
-  revised: "This note was revised since you started this draft. Your text is still here.",
+  revised: "This note was revised since you started this draft, so the draft can no longer be saved. You can copy your text or discard the draft.",
   discard: "Discard draft",
   latestDraftPointer: "There's also a saved draft for the latest note — use Revise to open it.",
   olderNote: "A draft for an older note was found",

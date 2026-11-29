@@ -13,7 +13,6 @@ import {
   type NoteDraftKey,
   type NoteDraftKind,
   type NoteDraftSaveResult,
-  type StoredNoteDraft,
 } from "@/lib/note-drafts/types";
 import { sanitizeDraftFields } from "@/lib/note-drafts/sanitize";
 import { noteDraftsEnabledFor } from "@/lib/note-drafts/enabled";

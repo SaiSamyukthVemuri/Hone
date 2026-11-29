@@ -122,7 +122,7 @@ export function latestDraft(key: NoteDraftKey, fromServer: StoredNoteDraft | nul
 
 /**
  * The stored draft of this key was ended on the server (a confirmed Discard from the older-note panel): end the registry entry too, so the
- * retained text cannot come back through latestDraft or heldText and the unload guard stops counting it. A no-op when this tab holds no entry.
+ * retained text cannot come back through latestDraft and the unload guard stops counting it. A no-op when this tab holds no entry.
  */
 export function settleKey(key: NoteDraftKey, scope: string): void {
   peekEntry(key, scope)?.saver.settle();
