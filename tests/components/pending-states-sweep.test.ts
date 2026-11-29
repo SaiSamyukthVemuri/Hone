@@ -13,6 +13,14 @@ function formBody(src: string, action: string): string[] {
   const out: string[] = [];
   const re = new RegExp(`<form[^>]*\\baction=\\{${action}\\}`, "g");
   for (const m of src.matchAll(re)) out.push(src.slice(m.index!, src.indexOf("</form>", m.index!)));
+  // A row-remove wrapper component that owns the <form> (it adds the typed failure sentence) carries the same rule: the action reaches the
+  // component as a prop, so the form's PendingButton is pinned inside the component's own <form>.
+  const usedViaWrapper = new RegExp(`<RemoveRowForm\\s+action=\\{${action}\\}`).test(src);
+  if (usedViaWrapper) {
+    const fn = src.indexOf("function RemoveRowForm(");
+    const start = src.indexOf("<form", fn);
+    if (fn > -1 && start > -1) out.push(src.slice(start, src.indexOf("</form>", start)));
+  }
   return out;
 }
 
