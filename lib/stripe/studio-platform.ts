@@ -33,9 +33,9 @@ export type StudioPlatform = { ok: true; platform: StripePlatform } | { ok: fals
  *                       recorded (an account created by this code that crashed before recording it; never a legacy one, 0402 backfilled those to CA)
  *   "conflict"          the rows record two different platforms: refused, never guessed
  */
-type AccountBinding = "read_failed" | "conflict" | { bound: false } | { bound: true; recorded: StripePlatform | null };
+export type AccountBinding = "read_failed" | "conflict" | { bound: false } | { bound: true; recorded: StripePlatform | null };
 
-async function readAccountBinding(studioId: string): Promise<AccountBinding> {
+export async function readAccountBinding(studioId: string): Promise<AccountBinding> {
   try {
     const admin = createAdminClient();
     const { data, error } = await admin

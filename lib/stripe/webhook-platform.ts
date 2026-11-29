@@ -2,9 +2,9 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type Stripe from "stripe";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
-import { createAdminClient } from "@/lib/supabase/admin-server";
 import { PLATFORM_ENV, type StripePlatform } from "@/lib/stripe/platform-routing";
 import { getStripe, getStripeFor } from "@/lib/stripe/server";
+import { readAccountBinding } from "@/lib/stripe/studio-platform";
 
 // HON-90. WHICH PLATFORM A WEBHOOK DELIVERY BELONGS TO.
 //
@@ -50,30 +50,11 @@ export function webhookStripe(): Stripe {
  */
 export async function usWebhookStudioPlatform(studioId: string): Promise<"ok" | "mismatch" | "read_failed"> {
   if (currentWebhookPlatform() !== "US") return "ok";
-  const recorded = await readRecordedAccountPlatforms(studioId);
-  if (recorded === "read_failed") return "read_failed";
-  if (recorded.length > 0) return recorded.every((p) => p === "US") ? "ok" : "mismatch";
+  const binding = await readAccountBinding(studioId);
+  if (binding === "read_failed") return "read_failed";
+  if (binding === "conflict") return "mismatch";
+  if (binding.bound && binding.recorded) return binding.recorded === "US" ? "ok" : "mismatch";
   const read = await getStudioPaymentJurisdiction(studioId);
   if (read.ok) return read.jurisdiction.country === "US" ? "ok" : "mismatch";
   return read.reason === "read_failed" ? "read_failed" : "mismatch";
-}
-
-async function readRecordedAccountPlatforms(studioId: string): Promise<Array<"CA" | "US"> | "read_failed"> {
-  try {
-    const { data, error } = await createAdminClient()
-      .from("studio_payment_settings")
-      .select("stripe_platform")
-      .eq("studio_id", studioId)
-      .not("stripe_account_id", "is", null)
-      .limit(10);
-    if (error) return "read_failed";
-    const out: Array<"CA" | "US"> = [];
-    for (const r of (Array.isArray(data) ? data : []) as Array<{ stripe_platform?: unknown }>) {
-      if (r.stripe_platform === "CA" || r.stripe_platform === "US") out.push(r.stripe_platform);
-      else if (r.stripe_platform != null) return "read_failed";
-    }
-    return out;
-  } catch {
-    return "read_failed";
-  }
 }

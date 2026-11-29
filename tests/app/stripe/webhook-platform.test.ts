@@ -16,12 +16,13 @@ vi.mock("@/lib/stripe/server", async () => {
 const claims = vi.hoisted(() => ({ n: 0 }));
 const bind = vi.hoisted(() => ({
   studioId: null as string | null,
+  rows: [] as Array<{ stripe_platform: string | null }>,
   jurisdiction: { ok: true, jurisdiction: { country: "US", currency: "usd" } } as { ok: boolean; jurisdiction?: { country: string; currency: string }; reason?: string },
 }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: async () => bind.jurisdiction }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
-    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: bind.studioId ? { studio_id: bind.studioId } : null, error: null }) }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ not: () => ({ limit: async () => ({ data: bind.rows, error: null }) }), eq: () => ({ maybeSingle: async () => ({ data: bind.studioId ? { studio_id: bind.studioId } : null, error: null }) }) }) }) }),
     rpc: async (name: string) => {
       if (name === "claim_stripe_event") { claims.n += 1; return { data: [{ already_processed: false, claimed_by_this_request: true, claim_token: "tok" }], error: null }; }
       return { data: null, error: null };
@@ -46,6 +47,7 @@ beforeEach(() => {
   claims.n = 0;
   bind.studioId = null;
   bind.jurisdiction = { ok: true, jurisdiction: { country: "US", currency: "usd" } };
+  bind.rows = [];
   built.keys.length = 0;
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.spyOn(console, "info").mockImplementation(() => undefined);
