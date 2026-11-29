@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, createElement } from "react";
+import { act, createElement, startTransition } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 
@@ -86,4 +86,55 @@ describe("LazyDetails leaves the row body dehydrated until the row is reached (h
       expect(bodyHydrated(h), `hydrated after ${name}`).toEqual([true, true, true]);
     });
   }
+});
+
+// A server action revalidates the page, and Next applies the new tree in a TRANSITION. If any row that nobody has reached is still gated (a promise that
+// never settles), that row suspends the transition and the page keeps showing the old tree: the action ran, the stored result is right, and the screen
+// never says so (the owner-records-SMS-consent regression, e2e/new-client-waitlist.spec.ts).
+describe("a refreshed page still commits while another row has not been reached", () => {
+  const rows = (v: string) =>
+    createElement(
+      "div",
+      null,
+      ["a", "b"].map((id) =>
+        createElement(
+          LazyDetails,
+          props({ key: id, "data-testid": `row-${id}`, summary: createElement("summary", { "data-testid": `sum-${id}` }, `Row ${id}`) }),
+          createElement("p", { "data-testid": `status-${id}` }, `${id}: ${v}`),
+        ),
+      ),
+    );
+
+  it("row A (reached) shows the new server result although row B was never reached", async () => {
+    vi.stubGlobal("window", undefined);
+    let html: string;
+    try {
+      html = renderToString(rows("before"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    host = document.createElement("div");
+    host.innerHTML = html;
+    document.body.appendChild(host);
+    await act(async () => {
+      root = hydrateRoot(host!, rows("before"));
+    });
+    await act(async () => {
+      q(host!, "row-a")!.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, relatedTarget: null }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(q(host!, "status-a")?.textContent).toBe("a: before");
+
+    // The refresh: the same page, new server output, applied in a transition (what Next does with a server action's response).
+    await act(async () => {
+      startTransition(() => root!.render(rows("after")));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(q(host!, "status-a")?.textContent, "the reached row shows the result").toBe("a: after");
+    expect(q(host!, "status-b")?.textContent, "the unreached row shows the new server output too").toBe("b: after");
+  });
 });
