@@ -43,7 +43,9 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
   return (
     <form
       aria-label={creating ? "New service" : `Edit ${title}`}
-      action={async (formData) => { await saveAction(formData); }} // no-JS fallback only; the capture handler below reads the result
+      // The server action stays attached DIRECTLY, so before hydration or without JS the browser's own form post still reaches it. A client wrapper here would
+      // not be a server-action reference and would do nothing in that case. With JS the capture handler below prevents the default post and reads the result.
+      action={saveAction as unknown as (data: FormData) => Promise<void>}
       className="@container/editor"
       aria-busy={pending}
       onSubmitCapture={async (event) => {
@@ -252,7 +254,7 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
 
   return (
     <div className="@container/services">
-      <p role="status" className={notice ? "mb-3 text-sm font-medium" : "sr-only"}>{notice}</p>
+      <p role="status" data-testid="service-menu-notice" className={notice ? "mb-3 text-sm font-medium" : "sr-only"}>{notice}</p>
       <div className="grid min-w-0 items-start gap-4 @[670px]/services:grid-cols-[clamp(235px,25%,400px)_minmax(0,1fr)]">
         <section
           id="service-order"

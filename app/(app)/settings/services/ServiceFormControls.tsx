@@ -240,8 +240,9 @@ export function ServiceSubmitButton({
   );
 }
 
-export function ToggleActiveSubmitButton({ active }: { active: boolean }) {
-  const { pending } = useFormStatus();
+export function ToggleActiveSubmitButton({ active, pending: pendingOverride }: { active: boolean; pending?: boolean }) {
+  const status = useFormStatus();
+  const pending = pendingOverride ?? status.pending;
   const idle = active ? "Hide from booking" : "Show in booking";
   const busy = active ? "Hiding…" : "Showing…";
   return (
@@ -263,12 +264,21 @@ export function ServiceVisibilityForm({ action, serviceId, serviceName, active }
   active: boolean;
 }) {
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [pending, setPending] = useState(false);
+  const submitting = useRef(false);
   return (
     <form
-      action={async (formData) => {
+      // The server action stays attached DIRECTLY (before hydration or without JS the browser's own post still reaches it); with JS the submit handler
+      // below prevents that post, runs the action itself and reads the result.
+      action={action as unknown as (formData: FormData) => Promise<void>}
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (submitting.current) return;
+        submitting.current = true;
+        setPending(true);
         setMessage(null);
         try {
-          const result = await action(formData);
+          const result = await action(new FormData(event.currentTarget));
           if (isActionFailure(result)) {
             setMessage({ kind: "error", text: result.error });
             return;
@@ -276,12 +286,15 @@ export function ServiceVisibilityForm({ action, serviceId, serviceName, active }
           setMessage({ kind: "ok", text: active ? `${serviceName} is now hidden from booking.` : `${serviceName} is now shown in booking.` });
         } catch (err) {
           setMessage({ kind: "error", text: actionFailureMessage(err, "Could not change this service. Check your connection and try again.") });
+        } finally {
+          submitting.current = false;
+          setPending(false);
         }
       }}
     >
       <input type="hidden" name="id" value={serviceId} />
       <input type="hidden" name="active" value={active ? "false" : "true"} />
-      <ToggleActiveSubmitButton active={active} />
+      <ToggleActiveSubmitButton active={active} pending={pending} />
       <p role={message?.kind === "error" ? "alert" : "status"} className="mt-1 text-xs text-fg-muted empty:hidden">{message?.text ?? ""}</p>
     </form>
   );

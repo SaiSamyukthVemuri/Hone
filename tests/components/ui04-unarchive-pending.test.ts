@@ -28,7 +28,7 @@ const FORM = code("app/(app)/clients/UnarchiveClientForm.tsx");
 
 describe("UI-04: both unarchive controls report their own progress", () => {
   it("each uses PendingButton, and no raw submit survives", () => {
-    expect(FORM).toMatch(/<PendingButton variant=\{variant\} size=\{size\} busyLabel=\{busyLabel\}>/);
+    expect(FORM).toMatch(/<PendingButton variant=\{variant\} size=\{size\} busyLabel=\{busyLabel\} pending=\{pending\}>/); // pending: the handler's own in-flight state, since the server action stays on the form
     expect(EDIT).toMatch(/<UnarchiveClientForm action=\{unarchiveClientAction\} clientId=\{id\} variant="secondary" busyLabel="Unarchiving…">/);
     expect(LIST).toMatch(/<UnarchiveClientForm action=\{unarchiveClientAction\} clientId=\{client\.id\} variant="primary" size="sm">/);
     expect(EDIT).not.toContain('type="submit"');
