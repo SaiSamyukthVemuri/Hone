@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WaitlistNavLink } from "@/components/waitlist/waitlist-nav-link";
 
@@ -16,7 +16,7 @@ beforeEach(() => {
   document.addEventListener("click", stop);
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
 });
-afterEach(() => { act(() => root.unmount()); host.remove(); document.removeEventListener("click", stop); });
+afterEach(() => { vi.useRealTimers(); act(() => root.unmount()); host.remove(); document.removeEventListener("click", stop); });
 
 const mount = (href: string) => act(() => root.render(createElement(WaitlistNavLink, { href, "data-testid": "l" } as never, "Open")));
 const link = () => host.querySelector("a") as HTMLAnchorElement;
@@ -32,7 +32,7 @@ describe("WaitlistNavLink acknowledges only a navigation that replaces the docum
     mount("/waitlist?filter=invited"); press();
     expect(acknowledged()).toBe(true);
   });
-  for (const [name, href] of [["an absolute same-page fragment", "/waitlist#entry-1"], ["a bare fragment", "#entry-1"], ["a full URL with only the fragment changed", `${window.location.origin}/waitlist#entry-2`]] as const) {
+  for (const [name, href] of [["an absolute same-page fragment", "/waitlist#entry-1"], ["a bare fragment", "#entry-1"], ["a full URL with only the fragment changed", `${window.location.origin}/waitlist#entry-2`], ["an EMPTY fragment (href=\"#\", scroll to top)", "#"]] as const) {
     it(`${name}: NOT acknowledged, nothing left busy`, () => {
       mount(href); press();
       expect(link().getAttribute("aria-busy")).toBeNull();
@@ -43,5 +43,45 @@ describe("WaitlistNavLink acknowledges only a navigation that replaces the docum
   it("a modified click is never acknowledged (it opens elsewhere)", () => {
     mount("/waitlist/other"); press({ ctrlKey: true });
     expect(link().getAttribute("aria-busy")).toBeNull();
+  });
+});
+
+describe("a navigation that never completes does not leave the link busy", () => {
+  const busy = () => link().getAttribute("aria-busy") === "true";
+  it("Escape clears it", () => {
+    mount("/waitlist/other"); press();
+    expect(busy()).toBe(true);
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(busy()).toBe(false);
+    expect(link().querySelector('[data-link-pending="true"]')).toBeNull();
+    expect(link().querySelector('[role="status"]')!.textContent).toBe("");
+  });
+  it("it clears by itself after the timeout (Stop: no event reaches the page)", () => {
+    vi.useFakeTimers();
+    mount("/waitlist/other"); press();
+    expect(busy()).toBe(true);
+    act(() => { vi.advanceTimersByTime(14_000); });
+    expect(busy(), "still within the allowance").toBe(true);
+    act(() => { vi.advanceTimersByTime(1_500); });
+    expect(busy()).toBe(false);
+  });
+  it("coming back to the tab clears it", () => {
+    mount("/waitlist/other"); press();
+    expect(busy()).toBe(true);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(busy()).toBe(false);
+  });
+  it("a persisted pageshow (back/forward cache) still clears it", () => {
+    mount("/waitlist/other"); press();
+    const e = new Event("pageshow") as Event & { persisted: boolean }; Object.defineProperty(e, "persisted", { value: true });
+    act(() => { window.dispatchEvent(e); });
+    expect(busy()).toBe(false);
+  });
+  it("an href that cannot be resolved does not throw in the click handler: the press is acknowledged and recovers", () => {
+    vi.useFakeTimers();
+    mount("http://[bad"); press();
+    expect(busy()).toBe(true);
+    act(() => { vi.advanceTimersByTime(15_500); });
+    expect(busy()).toBe(false);
   });
 });
