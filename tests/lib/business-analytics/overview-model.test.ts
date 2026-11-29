@@ -473,3 +473,33 @@ describe("the collected difference, visit frequency buckets and one bucket unit 
     expect(readFileSync("lib/business-analytics/overview-model.ts", "utf8")).toContain("has EVER seen, not only those seen in the period");
   });
 });
+
+// Codex P2 on #1827: retained spend (lifetime and period spend, average paid, Top spenders) must subtract succeeded SPLIT refunds. A $100 visit with $40 given back is $60 kept.
+describe("retained spend subtracts succeeded split refunds", () => {
+  const refund = (appointmentId: string, cents: number) => ({ appointmentId, method: "partial_refund", amountCents: cents, currency: "cad", quotedAmountCents: null });
+  const day = (id: string, client: string, d: string) => appt(id, "completed", `2026-11-${d}T15:00:00Z`, "pr-1", client);
+  const refundedInput = (extra: Partial<OverviewInput> = {}) =>
+    input({
+      current: window({
+        appointments: [day("a", "client-a", "05"), day("b", "client-b", "06")],
+        money: { cardRows: [], settlementRows: [cash("a", 10000, 10000), refund("a", 4000), cash("b", 8000, 8000)], legacyFeeRows: [] },
+      }),
+      names: { ok: true, names: new Map([["client-a", "Ada Example"], ["client-b", "Bea Example"]]) },
+      ...extra,
+    });
+  it("a $100 visit refunded $40 is $60 kept: it feeds the average paid at $60 + $80, not $100 + $80", () => {
+    const v = buildOverview(refundedInput());
+    const avg = must(v.averagePaid);
+    expect(avg.numeratorCents).toBe(6000 + 8000);
+    expect(avg.averageCents).toEqual({ known: true, value: 7000 });
+  });
+  it("Top spenders ranks the $80 client above the $100-minus-$40 client, with the right figures", () => {
+    const named = must(buildOverview(refundedInput()).namedClients);
+    const rows = must(named.spenders);
+    expect(rows.map((r) => [r.name, r.periodPaidCents])).toEqual([["Bea Example", 8000], ["Ada Example", 6000]]);
+  });
+  it("the gross lines and the visit balance are left alone: collected still reads $180 received and the visit is not reopened", () => {
+    const v = buildOverview(refundedInput());
+    expect(must(v.collected).headlineCents).toBe(18000);
+  });
+});

@@ -136,6 +136,16 @@ test.describe("service reorder", () => {
       const bookingOrder = await getPublicBookingServiceOrder(seed.studioId);
       expect(bookingOrder).toEqual(settingsOrder);
     });
+
+    await test.step("the service editor offers list reordering after reload", async () => {
+      await page.reload();
+      await page.getByRole("button", { name: `Edit ${CONSULT}`, exact: true }).click();
+      const editor = page.getByRole("form", { name: `Edit ${CONSULT}`, exact: true });
+      await expect(editor.getByLabel("Service name")).toBeVisible();
+      await expect(editor.getByLabel("Position number")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Reorder services" })).toBeVisible();
+
+    });
   });
 
   test("hiding and re-showing never collides with the normalized sequence", async ({ page }) => {

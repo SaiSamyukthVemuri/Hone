@@ -31,6 +31,7 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { visitHasSplitMoney } from "@/lib/billing/visit-payments";
 // Constants and types live in a plain module: a `"use server"` file may export
 // ONLY async functions, so `export const` here is a build error.
 import {
@@ -68,7 +69,7 @@ const REVERT_MESSAGES: Record<string, string> = {
   blocked_linked_session:
     "A treatment record is linked to this appointment, so its outcome cannot be changed.",
   blocked_payment_state:
-    "A payment has already been processed for this appointment.",
+    "A payment, or a payment bill, already exists for this appointment, so its outcome cannot be changed here. Use Manage payments.",
   blocked_manual_fee:
     "A fee has already been charged for this appointment.",
   blocked_postcare_sent:
@@ -119,9 +120,11 @@ export async function loadAppointmentRepairStateAction(
   appointmentId: string,
 ): Promise<AppointmentRepairState> {
   let studioId: string;
+  let me: Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>["practitioner"];
   try {
-    const { studio } = await getCurrentPractitionerWithStudio();
+    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     studioId = studio.id;
+    me = practitioner;
   } catch {
     return { repairable: false, reason: REVERT_MESSAGES.not_a_member };
   }
@@ -176,6 +179,12 @@ export async function loadAppointmentRepairStateAction(
     };
   }
 
+  // Split-payment money (live bill, ledger payment or split attempt) is not counted by the 0173/0177 blocking check until migration 0400; refuse the
+  // same way here. Fails closed (an unreadable ledger is a refusal).
+  if (await visitHasSplitMoney(studioId, appointmentId, me)) {
+    return { repairable: false, reason: REVERT_MESSAGES.blocked_payment_state };
+  }
+
   // The audit baseline that established the current outcome, and the window
   // measured from it: the same anchor the command uses.
   const { data: baseline, error: baselineErr } = await admin
@@ -218,10 +227,12 @@ export async function revertAppointmentOutcomeAction(
 ): Promise<RepairResult> {
   let studioId: string;
   let actorUserId: string | null;
+  let me: Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>["practitioner"];
   try {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     studioId = studio.id;
     actorUserId = practitioner.user_id;
+    me = practitioner;
   } catch {
     return { ok: false, error: GENERIC_FAILURE };
   }
@@ -238,6 +249,11 @@ export async function revertAppointmentOutcomeAction(
   const reason = typeof input?.reason === "string" ? input.reason : "";
 
   const admin = createAdminClient();
+  // Refuse BEFORE the command when the visit carries split-payment money: reverting it to `confirmed` would hide its payment controls (Codex P2
+  // on #1827). Migration 0400 adds the same check in SQL; this stays as a second wall. Fails closed.
+  if (await visitHasSplitMoney(studioId, input.appointmentId, me)) {
+    return { ok: false, error: REVERT_MESSAGES.blocked_payment_state };
+  }
   const { data, error } = await admin.rpc("revert_appointment_outcome", {
     p_appointment_id: input.appointmentId,
     p_studio_id: studioId,
