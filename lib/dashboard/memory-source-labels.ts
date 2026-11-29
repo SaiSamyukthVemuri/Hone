@@ -8,6 +8,7 @@
 // These labels say it. They never change WHICH visit is picked; they describe the pick already made.
 //   same visit      "Notes from 10 Nov"
 //   earlier visit   "Notes from 3 Oct (the latest visit on 10 Nov has no notes)"
+//   same day        "Notes from 10 Nov" (a skipped latest visit on the SAME studio day is not excused: there is nothing to excuse)
 //                   "Setup from 3 Oct (the latest visit on 10 Nov has no charted setup)"
 // Dates are the STUDIO's calendar days, formatted on the server, never the server's or the viewer's locale.
 // "The latest visit" is the newest live, non-void session before this appointment: a draft or incomplete
@@ -69,9 +70,12 @@ export function memorySourceLabels(
     if (!day) return null;
     if (point.isLatest) return `${what} from ${day}`;
     // An earlier source: always say so. If the latest visit's own date cannot be shown, still say it is earlier.
-    return latest
-      ? `${what} from ${day} (the latest visit on ${latest} ${missing})`
-      : `${what} from ${day} (an earlier visit)`;
+    if (!latest) return `${what} from ${day} (an earlier visit)`;
+    // The SAME studio day: two sessions that day (typically an abandoned empty draft after the charted one). Saying "the latest visit on 5 Nov has
+    // no notes" beside "Notes from 5 Nov" reads as a contradiction, and there is nothing to excuse, so the label is just dated. Both labels come
+    // from the same formatter in the same studio calendar, so equal text is the same day. A different day keeps the explanation.
+    if (latest === day) return `${what} from ${day}`;
+    return `${what} from ${day} (the latest visit on ${latest} ${missing})`;
   };
   return {
     notes:
