@@ -32,7 +32,7 @@ describe("0401: the budget clear trigger leaves a live draft of a DIFFERENT gene
     await draft({ budget_notes: "from G" }, 0, g);
     await finalSave(g); // tab A's final Save of G ends it
     expect((await row()).cleared_at).not.toBeNull();
-    const first = await draft({ budget_notes: "new edits as H" }, (await row()).revision, h); // tab A keeps typing: generation H
+    const first = await draft({ budget_notes: "new edits as H" }, 0, h); // tab A keeps typing: a NEW lifecycle H begins on the tombstone at revision 0
     expect(first.status).toBe("ok");
     await finalSave(g); // tab B's stale final Save, still naming G
     const r = await row();
