@@ -72,6 +72,11 @@ export function draftSavedLabel(hhmm: string): string {
 export function draftRestoredLabel(hhmm: string): string {
   return `Draft restored (saved ${hhmm})`;
 }
+// A note of this kind was saved after the draft's last edit (the draft may hold text that is already in it).
+export const DRAFT_MAYBE_SAVED = "This draft may already be saved — check the notes below before saving.";
+export function draftMatchesSavedLabel(hhmm: string): string {
+  return `This matches a note you saved at ${hhmm}. Discard this draft?`;
+}
 
 export function targetFor(kind: NoteDraftKind, supersedesNoteId: string | null): string {
   return kind === "budget" ? "current" : (supersedesNoteId ?? "new");

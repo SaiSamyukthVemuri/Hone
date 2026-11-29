@@ -453,3 +453,34 @@ describe("r4 (Codex P2): the note editor is locked while its real Save is pendin
     await act(async () => root.unmount());
   });
 });
+
+describe("Insurance P3a: a restored draft that predates a saved note says so, and is never hidden or discarded", () => {
+  const draftOf = (body: string) => ({ key: { clientId: C, kind: "consultation", target: "new" }, fields: { body }, revision: 2, savedAt: "2026-11-02T10:00:00Z", generation: G1 });
+  const later = (body: string) => ({ ...note(N1, null), body, created_at: "2026-11-02T10:05:00Z" });
+  const open = async (notes: ReturnType<typeof note>[], d: ReturnType<typeof draftOf>) => {
+    const m = await mount({ notes, drafts: [d] }); // a stored "new" draft opens the add editor by itself
+    return m;
+  };
+  it("a newer same-kind note with a different body: the restored line carries the 'may already be saved' warning; the text stays in the editor; nothing is discarded", async () => {
+    const { host, root, discard } = await open([later("another note")], draftOf("typed earlier"));
+    expect(host.textContent).toMatch(/Draft restored/);
+    expect(host.textContent).toContain("This draft may already be saved — check the notes below before saving.");
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("typed earlier");
+    expect(discard).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+  it("a newer note with the same body: the line says it matches the saved note and points to Discard; the draft is still restored and Discard is still the person's choice", async () => {
+    const { host, root, discard } = await open([later("typed  earlier ")], draftOf("typed earlier"));
+    expect(host.textContent).toMatch(/This matches a note you saved at \d\d:\d\d\. Discard this draft\?/);
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("typed earlier");
+    expect(button(host, "Discard draft")).toBeTruthy();
+    expect(discard).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+  it("an older note (saved before the draft's last edit) leaves the plain 'Draft restored' line", async () => {
+    const { host, root } = await open([note(N1, null)], draftOf("typed earlier")); // created 2026-11-01, the draft was edited 2026-11-02
+    expect(host.textContent).toMatch(/Draft restored/);
+    expect(host.textContent).not.toMatch(/may already be saved|This matches a note/);
+    await act(async () => root.unmount());
+  });
+});

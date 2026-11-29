@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { DRAFT_COPY, draftRestoredLabel, draftSavedLabel } from "@/lib/note-drafts/types";
+import { DRAFT_COPY, DRAFT_MAYBE_SAVED, draftMatchesSavedLabel, draftRestoredLabel, draftSavedLabel } from "@/lib/note-drafts/types";
+import type { DraftSavedElsewhere } from "@/lib/note-drafts/saved-elsewhere";
 import type { DraftState } from "@/lib/note-drafts/draft-saver";
 
 function hhmm(iso: string | null): string {
@@ -25,6 +26,7 @@ export function NoteDraftsUnavailableNotice() {
 export function NoteDraftStatus({
   state,
   restoredAt,
+  savedElsewhere = null,
   onRetry,
   onKeepMine,
   onUseTheirs,
@@ -43,6 +45,8 @@ export function NoteDraftStatus({
   discardFailed?: boolean;
   state: DraftState;
   restoredAt: string | null;
+  /** The restored draft may already be saved (see draftSavedElsewhere). Only changes the restored line; the draft is never hidden or discarded. */
+  savedElsewhere?: DraftSavedElsewhere | null;
   onRetry: () => void;
   onKeepMine: () => void;
   onUseTheirs: () => void;
@@ -67,7 +71,12 @@ export function NoteDraftStatus({
   } else if (state.phase === "conflict") {
     line = DRAFT_COPY.conflict;
     tone = "text-red-700";
-  } else if (restoredAt) line = draftRestoredLabel(hhmm(restoredAt));
+  } else if (restoredAt) {
+    line = savedElsewhere?.state === "match" ? draftMatchesSavedLabel(hhmm(savedElsewhere.at))
+      : savedElsewhere?.state === "maybe" ? `${draftRestoredLabel(hhmm(restoredAt))}. ${DRAFT_MAYBE_SAVED}`
+      : draftRestoredLabel(hhmm(restoredAt));
+    if (savedElsewhere) tone = "text-amber-800 dark:text-amber-300";
+  }
   if (discardFailed) {
     line = DRAFT_COPY.discardFailed;
     tone = "text-red-700";
