@@ -19,7 +19,7 @@ function render(el: ReturnType<typeof createElement>) {
   return host;
 }
 afterEach(() => { mounts.splice(0).forEach((m) => m.remove()); });
-const props = (action: (fd: FormData) => Promise<unknown>) => ({
+const props = (action: (fd: FormData) => Promise<void | import("@/lib/actions/action-result").ActionResult>) => ({
   action, fields: { id: "row-1" }, triggerLabel: "Remove", triggerAriaLabel: "Remove Ada",
   title: "Remove Ada from the team?", description: "Ada will be deactivated and lose access to this studio. Their existing appointments and records are kept.",
   confirmLabel: "Remove", busyLabel: "Removing…",
