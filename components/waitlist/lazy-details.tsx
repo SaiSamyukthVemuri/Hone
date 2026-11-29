@@ -48,17 +48,26 @@ export function LazyDetails({ summary, children, onToggle, onFocus, onPointerEnt
   const ref = useRef<HTMLDetailsElement>(null);
   const [gate] = useState<Gate | null>(() => (typeof window === "undefined" ? null : openGate()));
   const [reached, setReached] = useState(false);
+  // THE REFRESH. A server action revalidates the page and Next applies the new tree in a TRANSITION. A row nobody has reached still holds a gate that
+  // never settles, and a transition that suspends is never committed: the action ran, the stored result is right, and the screen keeps the OLD tree
+  // (the owner records SMS consent and the row never says so). The gate exists to leave the FIRST render's server HTML dehydrated, so once the server
+  // has sent this row new children it has done its job: the row is treated as reached from that render on, here and in the effect below.
+  const firstChildren = useRef(children);
+  const refreshed = firstChildren.current !== children;
+  // React retries a dehydrated row at a higher priority with the row's OLD props (this very gate), and only then lets the transition commit, so the
+  // gate itself has to open the moment new server output is seen. Opening it is idempotent and has no effect other than letting that retry hydrate.
+  if (refreshed) gate?.open();
   const reach = () => {
     if (!reached) setReached(true);
     gate?.open();
   };
   // A row restored already open (back/forward, find-in-page) is reached from the start.
   useEffect(() => {
-    if (ref.current?.open) {
+    if (ref.current?.open || refreshed) {
       setReached(true);
       gate?.open();
     }
-  }, [gate]);
+  }, [gate, refreshed]);
 
   return (
     <details
@@ -70,7 +79,7 @@ export function LazyDetails({ summary, children, onToggle, onFocus, onPointerEnt
     >
       {summary}
       <Suspense fallback={null}>
-        <BodyGate promise={gate === null || reached ? SETTLED : gate.promise} />
+        <BodyGate promise={gate === null || reached || refreshed ? SETTLED : gate.promise} />
         {children}
       </Suspense>
     </details>
