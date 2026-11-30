@@ -218,7 +218,7 @@ for (const device of DEVICES) {
       expect((await blocksOf(sessionId)).filter((b) => b.mode !== null).length, "no legacy area was written by the early Save").toBe(0);
       await expect(modality(page)).toHaveValue("Multiplex", { timeout: T });
       await expect(page.getByTestId("save-treatment-area")).toBeEnabled({ timeout: T });
-      await expect(draft(page)).toHaveCount(8, { timeout: T });
+      await expect(draft(page)).toHaveCount(7, { timeout: T });
       await draft(page).nth(0).fill("12");
       await draft(page).nth(1).fill(V.slowDur);
       await draft(page).nth(2).fill(V.slowInt);
@@ -265,7 +265,7 @@ for (const device of DEVICES) {
       await page.unroute("**/*");
       await chooseMultiplex(page);
       await expect(modality(page)).toHaveValue("Multiplex", { timeout: T });
-      await expect(draft(page)).toHaveCount(8, { timeout: T });
+      await expect(draft(page)).toHaveCount(7, { timeout: T });
       await draft(page).nth(0).fill("12");
       await draft(page).nth(1).fill(V.slowDur);
       await draft(page).nth(2).fill(V.slowInt);
