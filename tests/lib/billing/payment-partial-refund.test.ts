@@ -16,7 +16,7 @@ vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/stripe/session-payment-stripe", () => ({ getSessionPaymentStripe: (...a: unknown[]) => S.getStripe(...a) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
-    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "att-1", studio_id: "st-1", client_id: "c-1", status: "succeeded", stripe_charge_id: "ch_1", stripe_account_id: null, stripe_livemode: false, charge_reason: "session_payment" } }) }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "att-1", studio_id: "st-1", client_id: "c-1", status: "succeeded", stripe_charge_id: "ch_1", stripe_account_id: "acct_1", stripe_livemode: false, charge_reason: "session_payment" } }) }) }) }) }),
     rpc: (name: string, args: unknown) => { S.finish(name, args); return Promise.resolve({ data: [{ result: "x" }], error: null }); },
   }),
 }));
@@ -37,8 +37,10 @@ const stripeErr = (code: string, type: "invalid_request_error" | "card_error" = 
 const finishCalls = () => S.finish.mock.calls.filter((c) => c[0] === "finish_payment_refund").map((c) => c[1]);
 const sentCalls = () => S.finish.mock.calls.filter((c) => c[0] === "record_refund_sent").map((c) => c[1]);
 
-// The seam is called with (studioId, purpose): a Canadian studio gets the "ca" client and "st-us" a DIFFERENT one, so a wrong studio, a wrong purpose or a
+// The seam is called with (studioId, purpose, { accountId, livemode }): the payment's OWN account and mode (HON-90 C2), so a refund is never sent
+// through credentials resolved from a different account. The seam is called with (studioId, purpose): a Canadian studio gets the "ca" client and "st-us" a DIFFERENT one, so a wrong studio, a wrong purpose or a
 // revert to the zero-argument call cannot pass unnoticed.
+const PAYMENT = { accountId: "acct_1", livemode: false };
 const caClient = { refunds: { create: S.create, list: S.list, retrieve: S.retrieve } };
 const usClient = { refunds: { create: S.usCreate, list: S.usList, retrieve: S.usRetrieve } };
 
@@ -59,18 +61,18 @@ describe("the Stripe client is resolved for THIS studio, for the existing connec
     S.list.mockResolvedValue({ data: [], has_more: false });
     S.create.mockResolvedValue({ ...made });
     await refundCardPaymentPartial({ row: row(30 * 3600 * 1000), feeReturnedCents: null }); // old row: lookup, then create
-    expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account"], ["st-1", "existing_account"]]);
+    expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account", PAYMENT], ["st-1", "existing_account", PAYMENT]]);
     expect(S.list).toHaveBeenCalledTimes(1);
     expect(S.create).toHaveBeenCalledTimes(1);
     S.getStripe.mockClear();
     S.retrieve.mockResolvedValue({ ...made });
     await refundCardPaymentPartial({ row: row(1000, "re_1"), feeReturnedCents: null }); // stored id: retrieve
-    expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account"]]);
+    expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account", PAYMENT]]);
     expect(S.retrieve).toHaveBeenCalledTimes(1);
     S.getStripe.mockClear();
     S.create.mockResolvedValue({ ...made });
     await refundCardPaymentPartial({ row: row(1000), feeReturnedCents: null }); // recent row: create only
-    expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account"]]);
+    expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account", PAYMENT]]);
   });
 
   it("a US studio's refund goes through the US client and never the Canadian one (and the reverse)", async () => {
@@ -79,7 +81,7 @@ describe("the Stripe client is resolved for THIS studio, for the existing connec
     expect(us.outcome).toBe("succeeded");
     expect(S.usCreate).toHaveBeenCalledTimes(1);
     expect(S.create).not.toHaveBeenCalled();
-    expect(S.getStripe).toHaveBeenCalledWith("st-us", "existing_account");
+    expect(S.getStripe).toHaveBeenCalledWith("st-us", "existing_account", PAYMENT);
     S.usCreate.mockClear();
     S.create.mockResolvedValue({ ...made });
     await refundCardPaymentPartial({ row: row(1000), feeReturnedCents: null });

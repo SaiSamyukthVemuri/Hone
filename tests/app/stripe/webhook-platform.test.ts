@@ -5,7 +5,8 @@ vi.mock("server-only", () => ({}));
 // HON-90. Which platform a delivery belongs to is the ROUTE it arrived on. Real Stripe signature verification, synthetic secrets.
 const CA_SECRET = "whsec_" + "ca".repeat(16);
 const US_SECRET = "whsec_" + "us".repeat(16);
-const BODY = JSON.stringify({ id: "evt_1", object: "event", type: "customer.created", livemode: false, account: "acct_bound", data: { object: {} } });
+const bodyFor = (account: string, livemode: boolean) => JSON.stringify({ id: "evt_1", object: "event", type: "customer.created", livemode, account, data: { object: {} } });
+let BODY = bodyFor("acct_bound", false);
 
 const built = vi.hoisted(() => ({ keys: [] as string[] }));
 vi.mock("@/lib/stripe/server", async () => {
@@ -16,19 +17,28 @@ vi.mock("@/lib/stripe/server", async () => {
 const claims = vi.hoisted(() => ({ n: 0 }));
 const bind = vi.hoisted(() => ({
   studioId: null as string | null,
-  rows: [] as Array<{ stripe_platform: string | null }>,
+  platform: null as unknown,
+  extra: [] as Array<{ studio_id: string; stripe_livemode: boolean | null; stripe_account_id: string | null; stripe_platform?: unknown }>,
   jurisdiction: { ok: true, jurisdiction: { country: "US", currency: "usd" } } as { ok: boolean; jurisdiction?: { country: string; currency: string }; reason?: string },
 }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: async () => bind.jurisdiction }));
-vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({
-    from: () => ({ select: () => ({ eq: () => ({ not: () => ({ limit: async () => ({ data: bind.rows, error: null }) }), eq: () => ({ maybeSingle: async () => ({ data: bind.studioId ? { studio_id: bind.studioId } : null, error: null }) }) }) }) }),
-    rpc: async (name: string) => {
-      if (name === "claim_stripe_event") { claims.n += 1; return { data: [{ already_processed: false, claimed_by_this_request: true, claim_token: "tok" }], error: null }; }
-      return { data: null, error: null };
-    },
-  }),
-}));
+vi.mock("@/lib/supabase/admin-server", async () => {
+  const { fakeSettingsAdmin, newFakeSettings } = await import("../../lib/stripe/helpers/fake-settings-admin");
+  return {
+    createAdminClient: () => ({
+      // The route's (account id, event mode) lookup runs against rows with the filters EVALUATED, so a wrong account or mode finds nothing.
+      from: (t: string) => {
+        const st = newFakeSettings();
+        st.rows = [...(bind.studioId ? [{ studio_id: bind.studioId, stripe_account_id: "acct_bound", stripe_livemode: false, stripe_platform: bind.platform }] : []), ...bind.extra];
+        return fakeSettingsAdmin(st).from(t);
+      },
+      rpc: async (name: string) => {
+        if (name === "claim_stripe_event") { claims.n += 1; return { data: [{ already_processed: false, claimed_by_this_request: true, claim_token: "tok" }], error: null }; }
+        return { data: null, error: null };
+      },
+    }),
+  };
+});
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: async () => undefined }));
 
@@ -47,7 +57,9 @@ beforeEach(() => {
   claims.n = 0;
   bind.studioId = null;
   bind.jurisdiction = { ok: true, jurisdiction: { country: "US", currency: "usd" } };
-  bind.rows = [];
+  bind.platform = null;
+  bind.extra = [];
+  BODY = bodyFor("acct_bound", false);
   built.keys.length = 0;
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.spyOn(console, "info").mockImplementation(() => undefined);
@@ -142,5 +154,42 @@ describe("the US route's studio-platform read (Codex P1)", () => {
     bind.jurisdiction = { ok: false, reason: "read_failed" }; // would 500 on the US route; the CA route must not care
     const ca = await import("@/app/api/stripe/webhook/route");
     expect((await ca.POST(req(await sign(CA_SECRET)))).status).toBe(200);
+  });
+});
+
+describe("the US route decides from the (account id, event mode) row it matched, never from another mode's row (Codex TReG)", () => {
+  const mismatchLogged = () => (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls.some((c) => String(c[0]).includes("stripe_webhook_studio_platform_mismatch"));
+  it("a studio with a CA-owned TEST account and a US-owned LIVE account: the live event on the US route is applied, not treated as unbound", async () => {
+    bind.studioId = "studio-1";
+    bind.platform = "CA"; // the test row (acct_bound, test)
+    bind.extra = [{ studio_id: "studio-1", stripe_account_id: "acct_live", stripe_livemode: true, stripe_platform: "US" }];
+    BODY = bodyFor("acct_live", true);
+    const { POST } = await import("@/app/api/stripe/webhook-us/route");
+    expect((await POST(req(await sign(US_SECRET)))).status).toBe(200);
+    expect(mismatchLogged()).toBe(false);
+  });
+  it("CONTROL: the same studio's TEST event on the US route (the CA-owned account) is the unbound path", async () => {
+    bind.studioId = "studio-1";
+    bind.platform = "CA";
+    bind.extra = [{ studio_id: "studio-1", stripe_account_id: "acct_live", stripe_livemode: true, stripe_platform: "US" }];
+    const { POST } = await import("@/app/api/stripe/webhook-us/route");
+    expect((await POST(req(await sign(US_SECRET)))).status).toBe(200);
+    expect(mismatchLogged()).toBe(true);
+  });
+  it("a recorded US row is accepted even when the studio's jurisdiction row says otherwise; the jurisdiction is not consulted", async () => {
+    bind.studioId = "studio-1";
+    bind.platform = "US";
+    bind.jurisdiction = { ok: false, reason: "read_failed" };
+    const { POST } = await import("@/app/api/stripe/webhook-us/route");
+    expect((await POST(req(await sign(US_SECRET)))).status).toBe(200);
+    expect(mismatchLogged()).toBe(false);
+  });
+  it("an event whose mode matches no row (the live account named with a test event) binds to nothing", async () => {
+    bind.studioId = null;
+    bind.extra = [{ studio_id: "studio-1", stripe_account_id: "acct_live", stripe_livemode: true, stripe_platform: "US" }];
+    BODY = bodyFor("acct_live", false);
+    const { POST } = await import("@/app/api/stripe/webhook-us/route");
+    expect((await POST(req(await sign(US_SECRET)))).status).toBe(200);
+    expect(mismatchLogged()).toBe(false); // never reached the platform check: no row for (acct_live, test)
   });
 });

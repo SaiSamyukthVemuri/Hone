@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
@@ -67,6 +68,49 @@ describe("0402: the backfill statement", () => {
     // idempotent
     await adminQuery(BACKFILL);
     expect(await platformOf(a.studioId)).toEqual(["CA"]);
+  });
+});
+
+describe("0402: ownership is per (studio, mode, account), and the keys the resolvers rely on hold", () => {
+  const ins = (studio: string, acct: string | null, live: boolean | null, platform: string | null) =>
+    adminQuery(
+      `insert into public.studio_payment_settings (studio_id, stripe_account_id, stripe_account_status, stripe_charges_enabled, stripe_payouts_enabled, stripe_livemode, stripe_platform)
+       values ($1,$2,'enabled',true,true,$3,$4)`,
+      [studio, acct, live, platform],
+    );
+  it("one studio holds a CA-owned TEST account and a US-owned LIVE account at once, and each mode's row reads back its own owner", async () => {
+    const s = await studioWithAccount(); // its test row, NULL platform
+    await adminQuery(`update public.studio_payment_settings set stripe_platform = 'CA' where studio_id = $1`, [s.studioId]);
+    await ins(s.studioId, `acct_live_${randomUUID().slice(0, 8)}`, true, "US");
+    const r = await adminQuery(`select stripe_livemode, stripe_platform from public.studio_payment_settings where studio_id = $1 order by stripe_livemode`, [s.studioId]);
+    expect(r.rows).toEqual([{ stripe_livemode: false, stripe_platform: "CA" }, { stripe_livemode: true, stripe_platform: "US" }]);
+    // The resolver's exact filter returns exactly one row per mode.
+    for (const [live, want] of [[false, "CA"], [true, "US"]] as const) {
+      const q = await adminQuery(
+        `select stripe_platform from public.studio_payment_settings where studio_id = $1 and stripe_livemode = $2 and stripe_account_id is not null limit 1`,
+        [s.studioId, live],
+      );
+      expect(q.rows).toEqual([{ stripe_platform: want }]);
+    }
+  });
+  it("a second row for the same (studio, mode) is refused (0103), so (studio, mode) names at most one account", async () => {
+    const s = await studioWithAccount();
+    await expect(ins(s.studioId, `acct_dup_${randomUUID().slice(0, 8)}`, false, null)).rejects.toThrow(/duplicate key|unique/i);
+  });
+  it("an account id is unique across studios (0032), so (account id, event mode) names at most one row for the webhook's maybeSingle", async () => {
+    const a = await studioWithAccount();
+    const b = await seedQuickCheckoutScenario({ attempt: "none", connect: "missing_account" });
+    created.push(b.studioId);
+    const acct = (await adminQuery(`select stripe_account_id from public.studio_payment_settings where studio_id = $1`, [a.studioId])).rows[0].stripe_account_id as string;
+    await expect(ins(b.studioId, acct, false, null)).rejects.toThrow(/duplicate key|unique/i);
+  });
+  it("a livemode-null placeholder row carries no account and no platform (it can never match the resolver's filter)", async () => {
+    const b = await seedQuickCheckoutScenario({ attempt: "none", connect: "missing_account" });
+    created.push(b.studioId);
+    await ins(b.studioId, null, null, null);
+    const q = await adminQuery(`select count(*)::int as n from public.studio_payment_settings where studio_id = $1 and stripe_livemode = false and stripe_account_id is not null`, [b.studioId]);
+    expect(q.rows[0].n).toBe(0);
+    await expect(ins(b.studioId, null, null, "CA")).rejects.toThrow(/studio_payment_settings_stripe_platform_account_check/);
   });
 });
 

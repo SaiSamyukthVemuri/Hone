@@ -114,7 +114,7 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
   };
   const lookup = async (): Promise<{ ok: true; refund: Stripe.Refund | null } | { ok: false }> => {
     try {
-      return { ok: true, refund: await findExistingStripeRefund(await getSessionPaymentStripe(row.studioId, "existing_account"), { chargeId, accountId, refundRowId: row.id }) };
+      return { ok: true, refund: await findExistingStripeRefund(await getSessionPaymentStripe(row.studioId, "existing_account", { accountId, livemode: attempt.stripe_livemode as boolean }), { chargeId, accountId, refundRowId: row.id }) };
     } catch (err) {
       logInternal("payment_partial_refund_lookup_failed", { refundId: row.id, errorName: err instanceof Error ? err.name : typeof err });
       return { ok: false };
@@ -137,7 +137,7 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
   if (row.stripeRefundId) {
     let refund: Stripe.Refund;
     try {
-      refund = await (await getSessionPaymentStripe(row.studioId, "existing_account")).refunds.retrieve(row.stripeRefundId, undefined, { stripeAccount: accountId ?? undefined });
+      refund = await (await getSessionPaymentStripe(row.studioId, "existing_account", { accountId, livemode: attempt.stripe_livemode as boolean })).refunds.retrieve(row.stripeRefundId, undefined, { stripeAccount: accountId ?? undefined });
     } catch (err) {
       logInternal("payment_partial_refund_retrieve_failed", { refundId: row.id, errorName: err instanceof Error ? err.name : typeof err });
       return UNKNOWN;
@@ -160,7 +160,7 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
   // 3. Create (the key is the row id: a replay inside the window returns the first refund).
   let refund: Stripe.Refund;
   try {
-    refund = await createStripeRefund(await getSessionPaymentStripe(row.studioId, "existing_account"), {
+    refund = await createStripeRefund(await getSessionPaymentStripe(row.studioId, "existing_account", { accountId, livemode: attempt.stripe_livemode as boolean }), {
       chargeId, amountCents: row.amountCents, accountId, idempotencyKey: buildPartialRefundIdempotencyKey(row.id),
       metadata: {
         hone_payment_refund_id: row.id,

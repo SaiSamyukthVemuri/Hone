@@ -381,7 +381,7 @@ export async function refundPaymentChargeAttempt(args: {
   // refund_in_flight). Nothing is claimed yet, so a failure here is a plain, retryable refusal.
   let stripe: Awaited<ReturnType<typeof getSessionPaymentStripe>>;
   try {
-    stripe = await getSessionPaymentStripe(args.studioId, "existing_account");
+    stripe = await getSessionPaymentStripe(args.studioId, "existing_account", { accountId: attempt.stripe_account_id, livemode: attempt.stripe_livemode });
   } catch (err) {
     logInternal("payment_refund_stripe_client_unavailable", { attemptId: attempt.id, errorClass: err instanceof Error ? err.name : "unknown" });
     return {

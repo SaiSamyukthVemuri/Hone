@@ -181,7 +181,7 @@ export async function POST(req: Request): Promise<Response> {
     const admin = createAdminClient();
     const { data, error } = await admin
       .from("studio_payment_settings")
-      .select("studio_id")
+      .select("studio_id, stripe_platform")
       .eq("stripe_account_id", stripeAccountId)
       .eq("stripe_livemode", livemode)
       .maybeSingle();
@@ -212,7 +212,7 @@ export async function POST(req: Request): Promise<Response> {
     studioId = data?.studio_id ?? null;
     // HON-90: on the US route only, an account bound to a studio that is not a US studio is an UNBOUND account (never applied to it).
     if (studioId) {
-      const platform = await usWebhookStudioPlatform(studioId);
+      const platform = await usWebhookStudioPlatform(studioId, data?.stripe_platform ?? null);
       if (platform === "read_failed") {
         // A failed read is NOT a mismatch. Retryable and BEFORE the claim (nothing recorded), so Stripe redelivers; marking it processed as an
         // unbound account would silently lose an account.updated for a real US studio.

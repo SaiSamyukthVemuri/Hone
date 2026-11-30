@@ -4,7 +4,6 @@ import type Stripe from "stripe";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { PLATFORM_ENV, type StripePlatform } from "@/lib/stripe/platform-routing";
 import { getStripe, getStripeFor } from "@/lib/stripe/server";
-import { readAccountBinding } from "@/lib/stripe/studio-platform";
 
 // HON-90. WHICH PLATFORM A WEBHOOK DELIVERY BELONGS TO.
 //
@@ -39,21 +38,19 @@ export function webhookStripe(): Stripe {
 }
 
 /**
- * On the US route only: whether the studio bound to the event's connected account is owned by the US platform.
- *   "ok"          not the US route, or the account's RECORDED owner is the US platform (0402 stripe_platform), or none is recorded and the
- *                 studio's own verified jurisdiction row says US
- *   "mismatch"    the read SUCCEEDED and the account is not US-owned (recorded CA, or no recorded owner and a studio that is not a US studio):
- *                 treated as an unbound account
- *   "read_failed" the read itself failed. NOT a mismatch: the caller must answer retryably (5xx) before claiming, so Stripe redelivers;
- *                 treating it as unbound would mark the event processed and lose an account.updated for a real US studio.
- * The CA route does no such read: its behaviour is unchanged.
+ * On the US route only: whether the connected account the event names is owned by the US platform. It decides from the ROUTE'S OWN ROW,
+ * the (account id, event mode) settings row that already found the studio, so it can never disagree with that row and never reads the other
+ * mode's row. `recordedPlatform` is that row's stripe_platform (0402).
+ *   "ok"          not the US route, or the row records US, or it records nothing and the studio's verified jurisdiction says US
+ *   "mismatch"    the row records CA, or records nothing and the studio is not a US studio: treated as an unbound account
+ *   "read_failed" the jurisdiction read failed. NOT a mismatch: the caller answers retryably (5xx) before claiming, so Stripe redelivers.
+ * The CA route does no such check: its behaviour is unchanged.
  */
-export async function usWebhookStudioPlatform(studioId: string): Promise<"ok" | "mismatch" | "read_failed"> {
+export async function usWebhookStudioPlatform(studioId: string, recordedPlatform: unknown): Promise<"ok" | "mismatch" | "read_failed"> {
   if (currentWebhookPlatform() !== "US") return "ok";
-  const binding = await readAccountBinding(studioId);
-  if (binding === "read_failed") return "read_failed";
-  if (binding === "conflict") return "mismatch";
-  if (binding.bound && binding.recorded) return binding.recorded === "US" ? "ok" : "mismatch";
+  if (recordedPlatform === "US") return "ok";
+  if (recordedPlatform === "CA") return "mismatch";
+  if (recordedPlatform != null) return "mismatch"; // outside CA/US: never guessed
   const read = await getStudioPaymentJurisdiction(studioId);
   if (read.ok) return read.jurisdiction.country === "US" ? "ok" : "mismatch";
   return read.reason === "read_failed" ? "read_failed" : "mismatch";

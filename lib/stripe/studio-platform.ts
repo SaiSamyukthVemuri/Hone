@@ -21,65 +21,77 @@ import { routeStripePlatform, type PlatformRefusal, type StripePlatform } from "
 
 export type PlatformPurpose = "new_money" | "existing_account";
 
-export type StudioPlatformRefusal = PlatformRefusal | "read_failed" | "missing" | "invalid" | "platform_mismatch";
+export type StudioPlatformRefusal = PlatformRefusal | "read_failed" | "missing" | "invalid" | "platform_mismatch" | "account_mismatch";
 
 export type StudioPlatform = { ok: true; platform: StripePlatform } | { ok: false; reason: StudioPlatformRefusal };
 
-/**
- * The studio's connected-account binding, read from studio_payment_settings (one row per account MODE).
- *   "read_failed"       the read itself failed
- *   { bound: false }    no account in any mode
- *   { bound: true, recorded }  an account exists; `recorded` is the platform that OWNS it (0402 stripe_platform), or null when none was
- *                       recorded (an account created by this code that crashed before recording it; never a legacy one, 0402 backfilled those to CA)
- *   "conflict"          the rows record two different platforms: refused, never guessed
- */
-export type AccountBinding = "read_failed" | "conflict" | { bound: false } | { bound: true; recorded: StripePlatform | null };
+/** The deployment's Stripe mode, from the same key `inferStripeLivemode()` reads (a pure function of `env` so a caller can pass one). */
+const deploymentLivemode = (env: Readonly<Record<string, string | undefined>>): boolean => (env.STRIPE_SECRET_KEY ?? "").startsWith("sk_live_");
 
-export async function readAccountBinding(studioId: string): Promise<AccountBinding> {
+/**
+ * The studio's connected-account binding IN ONE MODE: the studio_payment_settings row for (studio, mode), which 0103 makes unique, so it
+ * names at most one account. It reads that row only. It never reads, merges or compares the other mode's row (a studio may hold a CA-owned
+ * test account and a US-owned live account at once), and there is no mode-less read anywhere.
+ *   "read_failed"                                the read itself failed, or the row holds a value the check constraint forbids
+ *   { bound: false }                             no account in THIS mode (a livemode-null placeholder row has no account and never matches)
+ *   { bound: true, accountId, recorded }         an account exists; `recorded` is the platform that OWNS it (0402 stripe_platform), or null
+ *                                                when none was recorded (an account created by this code that crashed before recording it;
+ *                                                never a legacy one, 0402 backfilled those to CA)
+ */
+export type AccountBinding = "read_failed" | { bound: false } | { bound: true; accountId: string; recorded: StripePlatform | null };
+
+export async function readAccountBinding(studioId: string, livemode: boolean): Promise<AccountBinding> {
   try {
-    const admin = createAdminClient();
-    const { data, error } = await admin
+    const { data, error } = await createAdminClient()
       .from("studio_payment_settings")
       .select("stripe_account_id, stripe_platform")
       .eq("studio_id", studioId)
+      .eq("stripe_livemode", livemode)
       .not("stripe_account_id", "is", null)
-      .limit(10);
+      .limit(1);
     if (error) return "read_failed";
-    const rows = (Array.isArray(data) ? data : []) as Array<{ stripe_platform?: unknown }>;
-    if (rows.length === 0) return { bound: false };
-    const recorded = new Set<StripePlatform>();
-    for (const r of rows) {
-      if (r.stripe_platform === "CA" || r.stripe_platform === "US") recorded.add(r.stripe_platform);
-      else if (r.stripe_platform != null) return "read_failed"; // a value the check constraint forbids: do not guess
-    }
-    if (recorded.size > 1) return "conflict";
-    return { bound: true, recorded: recorded.size === 1 ? [...recorded][0] : null };
+    const row = (Array.isArray(data) ? data[0] : null) as { stripe_account_id?: unknown; stripe_platform?: unknown } | null | undefined;
+    if (!row) return { bound: false };
+    if (typeof row.stripe_account_id !== "string" || !row.stripe_account_id) return "read_failed";
+    if (row.stripe_platform == null) return { bound: true, accountId: row.stripe_account_id, recorded: null };
+    if (row.stripe_platform === "CA" || row.stripe_platform === "US") return { bound: true, accountId: row.stripe_account_id, recorded: row.stripe_platform };
+    return "read_failed"; // a value the check constraint forbids: do not guess
   } catch {
     return "read_failed";
   }
 }
 
+/** An existing payment being serviced: the account and mode it was made on. */
+export type PaymentIdentity = { accountId: string | null; livemode: boolean };
+
 /**
  * HON-90 (Codex P1): WHICH PLATFORM OWNS AN EXISTING ACCOUNT is a fact recorded when the account was created (studio_payment_settings
  * .stripe_platform, migration 0402), NOT something derived from the studio's business country. Before #1821 every account, whatever the
- * studio's country, was created on the CA platform, so a US-stamped studio can hold a CA-owned account; routing it by its country would send
- * the account id through credentials that do not own it. 0402 backfilled every existing account to CA; an account created by this code records
- * its creating client's platform right after the binding. A NULL recorded platform falls back to the studio's verified jurisdiction.
+ * studio's country, was created on the CA platform, so a US-stamped studio can hold a CA-owned account.
  *
- *   existing_account  (servicing: refresh, onboarding, dashboard, card-on-file, refund, reconcile, cancel) uses the RECORDED platform when
- *                     there is one, else the jurisdiction (and CA for a studio with an account but no row, as before).
- *   new_money         still REQUIRES a verified jurisdiction row, and refuses ("platform_mismatch") when the recorded owner is a different
- *                     platform from the one the studio's country selects: new money is never sent to an account through the wrong platform.
+ * THE RULE (one key): resolve by (studio, THIS deployment's mode). That names exactly one settings row, and the platform is read from that
+ * row only. The other mode's row, a placeholder row and a mode-less read never take part.
+ *
+ *   existing_account  (servicing) the RECORDED platform of this mode's row; NULL falls back to the studio's verified jurisdiction; a studio
+ *                     with an account in this mode but no jurisdiction row keeps resolving to CA, as before.
+ *   new_money         still REQUIRES a verified jurisdiction row, and refuses ("platform_mismatch") when this mode's recorded owner is a
+ *                     different platform from the one the studio's country selects.
+ *   `payment`         servicing an EXISTING payment: the payment's own account id and mode must equal this mode's row, otherwise a closed
+ *                     refusal ("account_mismatch"). A payment is never sent through credentials resolved from a different account.
  */
 export async function resolveStudioPlatform(
   studioId: string,
   purpose: PlatformPurpose,
   env: Readonly<Record<string, string | undefined>> = process.env,
+  payment?: PaymentIdentity,
 ): Promise<StudioPlatform> {
+  const livemode = deploymentLivemode(env);
   const read = await getStudioPaymentJurisdiction(studioId);
-  const binding = await readAccountBinding(studioId);
+  const binding = await readAccountBinding(studioId, livemode);
   if (binding === "read_failed") return { ok: false, reason: "read_failed" };
-  if (binding === "conflict") return { ok: false, reason: "platform_mismatch" };
+  if (payment && (payment.livemode !== livemode || !binding.bound || !payment.accountId || binding.accountId !== payment.accountId)) {
+    return { ok: false, reason: "account_mismatch" };
+  }
   const recorded = binding.bound ? binding.recorded : null;
 
   const routeOwner = (owner: StripePlatform): StudioPlatform =>
@@ -107,8 +119,8 @@ export class StripePlatformUnavailableError extends Error {
 }
 
 /** The Stripe client of the platform that owns this studio's connected account. Throws StripePlatformUnavailableError on a refusal. */
-export async function requireStripeForStudio(studioId: string, purpose: PlatformPurpose): Promise<Stripe> {
-  const route = await resolveStudioPlatform(studioId, purpose);
+export async function requireStripeForStudio(studioId: string, purpose: PlatformPurpose, payment?: PaymentIdentity): Promise<Stripe> {
+  const route = await resolveStudioPlatform(studioId, purpose, process.env, payment);
   if (!route.ok) throw new StripePlatformUnavailableError(route.reason);
   if (route.platform === "CA") {
     const stripe = getStripe();
