@@ -35,8 +35,9 @@ const deploymentLivemode = (env: Readonly<Record<string, string | undefined>>): 
  *   "read_failed"                                the read itself failed, or the row holds a value the check constraint forbids
  *   { bound: false }                             no account in THIS mode (a livemode-null placeholder row has no account and never matches)
  *   { bound: true, accountId, recorded }         an account exists; `recorded` is the platform that OWNS it (0402 stripe_platform), or null
- *                                                when none was recorded (an account created by this code that crashed before recording it;
- *                                                never a legacy one, 0402 backfilled those to CA)
+ *                                                when none was recorded. A NULL means the account was bound by pre-#1821 code (0402 backfilled
+ *                                                the rows that existed, but the deployment gap between the 0402 apply and the #1821 deploy can
+ *                                                bind more), and that code only ever used the CA platform, so NULL is CA-owned (see the rule below)
  */
 export type AccountBinding = "read_failed" | { bound: false } | { bound: true; accountId: string; recorded: StripePlatform | null };
 
@@ -72,8 +73,10 @@ export type PaymentIdentity = { accountId: string | null; livemode: boolean };
  * THE RULE (one key): resolve by (studio, THIS deployment's mode). That names exactly one settings row, and the platform is read from that
  * row only. The other mode's row, a placeholder row and a mode-less read never take part.
  *
- *   existing_account  (servicing) the RECORDED platform of this mode's row; NULL falls back to the studio's verified jurisdiction; a studio
- *                     with an account in this mode but no jurisdiction row keeps resolving to CA, as before.
+ *   existing_account  (servicing) the RECORDED platform of this mode's row. A bound account with NO recorded platform is CA-owned (Codex P2,
+ *                     deployment gap: pre-#1821 code created every account on the CA platform, whatever the studio's country), NEVER read
+ *                     from the jurisdiction. The jurisdiction chooses a platform only when NO account is bound in this mode (a new account).
+ *                     A studio with an account but no jurisdiction row resolves from the owner too.
  *   new_money         still REQUIRES a verified jurisdiction row, and refuses ("platform_mismatch") when this mode's recorded owner is a
  *                     different platform from the one the studio's country selects.
  *   `payment`         servicing an EXISTING payment: the payment's own account id and mode must equal this mode's row, otherwise a closed
@@ -92,7 +95,8 @@ export async function resolveStudioPlatform(
   if (payment && (payment.livemode !== livemode || !binding.bound || !payment.accountId || binding.accountId !== payment.accountId)) {
     return { ok: false, reason: "account_mismatch" };
   }
-  const recorded = binding.bound ? binding.recorded : null;
+  // A bound account with no recorded platform predates #1821's recording: it is CA-owned. Only an UNBOUND studio is routed by its country.
+  const recorded: StripePlatform | null = binding.bound ? (binding.recorded ?? "CA") : null;
 
   const routeOwner = (owner: StripePlatform): StudioPlatform =>
     routeStripePlatform({ country: owner, currency: owner === "CA" ? "cad" : "usd" }, env);
@@ -106,7 +110,7 @@ export async function resolveStudioPlatform(
     return byCountry;
   }
   if (read.reason === "missing" && purpose === "existing_account" && binding.bound) {
-    return routeOwner(recorded ?? "CA");
+    return routeOwner(binding.recorded ?? "CA");
   }
   return { ok: false, reason: read.reason };
 }

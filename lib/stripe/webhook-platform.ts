@@ -1,7 +1,6 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type Stripe from "stripe";
-import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { PLATFORM_ENV, type StripePlatform } from "@/lib/stripe/platform-routing";
 import { getStripe, getStripeFor } from "@/lib/stripe/server";
 
@@ -41,17 +40,16 @@ export function webhookStripe(): Stripe {
  * On the US route only: whether the connected account the event names is owned by the US platform. It decides from the ROUTE'S OWN ROW,
  * the (account id, event mode) settings row that already found the studio, so it can never disagree with that row and never reads the other
  * mode's row. `recordedPlatform` is that row's stripe_platform (0402).
- *   "ok"          not the US route, or the row records US, or it records nothing and the studio's verified jurisdiction says US
- *   "mismatch"    the row records CA, or records nothing and the studio is not a US studio: treated as an unbound account
- *   "read_failed" the jurisdiction read failed. NOT a mismatch: the caller answers retryably (5xx) before claiming, so Stripe redelivers.
+ *   "ok"          not the US route, or the row records US
+ *   "mismatch"    the row records CA, or records nothing (a row with no recorded platform was bound by pre-#1821 code, which only used the CA
+ *                 platform, so it is CA-owned whatever the studio's jurisdiction says): treated as an unbound account
+ *   "read_failed" no longer produced (nothing is read); kept in the type for the caller's retryable branch.
  * The CA route does no such check: its behaviour is unchanged.
  */
 export async function usWebhookStudioPlatform(studioId: string, recordedPlatform: unknown): Promise<"ok" | "mismatch" | "read_failed"> {
   if (currentWebhookPlatform() !== "US") return "ok";
   if (recordedPlatform === "US") return "ok";
   if (recordedPlatform === "CA") return "mismatch";
-  if (recordedPlatform != null) return "mismatch"; // outside CA/US: never guessed
-  const read = await getStudioPaymentJurisdiction(studioId);
-  if (read.ok) return read.jurisdiction.country === "US" ? "ok" : "mismatch";
-  return read.reason === "read_failed" ? "read_failed" : "mismatch";
+  void studioId; // the row's own platform decides; the studio's jurisdiction is deliberately not consulted
+  return "mismatch"; // null (pre-#1821, CA-owned) or a value outside CA/US: never guessed
 }

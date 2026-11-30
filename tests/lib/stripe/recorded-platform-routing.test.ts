@@ -55,9 +55,14 @@ const CASES: Case[] = [
   { name: "US studio, CA test account only; deployment LIVE: nothing to service, the jurisdiction decides", j: US, rows: [row("acct_t", false, "CA")], mode: "live", purpose: "existing_account", want: ok("US") },
   { name: "  ... and a payment cannot be serviced in a mode with no account", j: US, rows: [row("acct_t", false, "CA")], mode: "live", purpose: "existing_account", payment: { accountId: "acct_t", livemode: true }, want: no("account_mismatch") },
   { name: "US studio, US live account only; deployment TEST: the live account is not consulted", j: US, rows: [row("acct_l", true, "US")], mode: "test", purpose: "existing_account", want: ok("US") },
-  // No recorded platform: the jurisdiction decides, per mode row.
-  { name: "NULL platform in both modes: the jurisdiction decides (servicing)", j: US, rows: [row("acct_t", false, null), row("acct_l", true, null)], mode: "live", purpose: "existing_account", want: ok("US") },
-  { name: "NULL platform: new money follows the jurisdiction", j: CA, rows: [row("acct_t", false, null)], mode: "test", purpose: "new_money", want: ok("CA") },
+  // Codex P2 (deployment gap): an account with NO recorded platform can only have been bound by pre-#1821 code, which only ever used the CA
+  // platform, so it is CA-owned whatever the studio's jurisdiction says. The jurisdiction chooses a platform only when NO account is bound.
+  { name: "GAP: NULL platform + account in a US-jurisdiction studio services as CA (servicing)", j: US, rows: [row("acct_t", false, null)], mode: "test", purpose: "existing_account", want: ok("CA") },
+  { name: "GAP: NULL platform in both modes, US jurisdiction: CA in either mode", j: US, rows: [row("acct_t", false, null), row("acct_l", true, null)], mode: "live", purpose: "existing_account", want: ok("CA") },
+  { name: "GAP: NULL platform + a payment on that account services as CA", j: US, rows: [row("acct_t", false, null)], mode: "test", purpose: "existing_account", payment: { accountId: "acct_t", livemode: false }, want: ok("CA") },
+  { name: "GAP: NULL platform in a US studio: new money is refused (owner CA, country US)", j: US, rows: [row("acct_t", false, null)], mode: "test", purpose: "new_money", want: no("platform_mismatch") },
+  { name: "NULL platform in a CA studio: new money still follows the (agreeing) jurisdiction", j: CA, rows: [row("acct_t", false, null)], mode: "test", purpose: "new_money", want: ok("CA") },
+  { name: "NO account bound in this mode: the jurisdiction chooses (US)", j: US, rows: [], mode: "test", purpose: "new_money", want: ok("US") },
   // Another studio's rows never leak in.
   { name: "another studio's CA account does not own this studio", j: US, rows: [row("acct_o", false, "CA", "other")], mode: "test", purpose: "existing_account", want: ok("US") },
   // C1: no mode-less read, not even the missing-jurisdiction fallback.
@@ -140,14 +145,12 @@ describe("usWebhookStudioPlatform decides from the route's own row", () => {
     h.jurisdiction = US;
     expect(await onUs(() => usWebhookStudioPlatform(S, "CA"))).toBe("mismatch");
   });
-  it("nothing recorded: the jurisdiction decides; a failed read is retryable", async () => {
-    expect(await onUs(() => usWebhookStudioPlatform(S, null))).toBe("ok");
-    h.jurisdiction = CA;
-    expect(await onUs(() => usWebhookStudioPlatform(S, null))).toBe("mismatch");
-    h.jurisdiction = { ok: false, reason: "read_failed" };
-    expect(await onUs(() => usWebhookStudioPlatform(S, null))).toBe("read_failed");
-    h.jurisdiction = { ok: false, reason: "missing" };
-    expect(await onUs(() => usWebhookStudioPlatform(S, undefined))).toBe("mismatch");
+  it("GAP: nothing recorded means a pre-#1821 (CA) account: a mismatch on the US route whatever the jurisdiction says, with no jurisdiction read", async () => {
+    for (const j of [US, CA, { ok: false, reason: "read_failed" }, { ok: false, reason: "missing" }]) {
+      h.jurisdiction = j;
+      expect(await onUs(() => usWebhookStudioPlatform(S, null))).toBe("mismatch");
+      expect(await onUs(() => usWebhookStudioPlatform(S, undefined))).toBe("mismatch");
+    }
   });
   it("a value outside CA/US is never guessed; the CA route does no check at all", async () => {
     expect(await onUs(() => usWebhookStudioPlatform(S, "GB"))).toBe("mismatch");

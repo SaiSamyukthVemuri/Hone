@@ -354,13 +354,25 @@ describe("0402 (Codex P1): the owning platform is recorded right after the bindi
     await createOrLoadConnectedAccountForStudio(STUDIO);
     expect(h.updates).toEqual([]);
   });
-  it("a failed or throwing write is logged and NOT thrown: the account is bound and NULL falls back to the jurisdiction", async () => {
+  it("GAP: a CA bind whose write fails or throws is logged and NOT thrown (NULL already means CA)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
+    h.stamp = { data: { payment_country: "CA" }, error: null };
+    h.createdAccount = { id: "acct_new", country: "CA", default_currency: "cad" };
     h.updateError = { code: "42501" };
     await expect(createOrLoadConnectedAccountForStudio(STUDIO)).resolves.toMatchObject({ stripeAccountId: "acct_new" });
     h.updateError = null;
     h.updateThrows = true;
     await expect(createOrLoadConnectedAccountForStudio(STUDIO)).resolves.toMatchObject({ stripeAccountId: "acct_new" });
+  });
+  it("GAP: a US bind whose write keeps failing or throwing FAILS LOUDLY after one retry (a NULL would route a US account to CA)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.updateError = { code: "42501" };
+    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toThrow(/owning Stripe platform could not be recorded/);
+    expect(h.updates).toHaveLength(2);
+    h.updates.length = 0;
+    h.updateError = null;
+    h.updateThrows = true;
+    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toThrow(/owning Stripe platform could not be recorded/);
   });
   it("the failed-write logs carry a fixed event and a code or class only: no account id, no studio id", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -368,9 +380,9 @@ describe("0402 (Codex P1): the owning platform is recorded right after the bindi
       spy.mockClear();
       h.updateError = mode === "error" ? { code: "42501" } : null;
       h.updateThrows = mode === "throw";
-      await createOrLoadConnectedAccountForStudio(STUDIO);
+      await createOrLoadConnectedAccountForStudio(STUDIO).catch(() => undefined); // a US bind throws after the retry; the log lines are the subject here
       const lines = spy.mock.calls.map((c) => c.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")).filter((l) => /record_account_platform/.test(l));
-      expect(lines, mode).toHaveLength(1);
+      expect(lines, mode).toHaveLength(2); // one per attempt (the write is retried once)
       expect(lines[0]).not.toMatch(/acct_/);
       expect(lines[0]).not.toContain(STUDIO);
       expect(lines[0]).not.toMatch(/stripeAccountId|studioId/);
