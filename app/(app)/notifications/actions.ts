@@ -50,11 +50,3 @@ export async function markAllNotificationsAsReadAction(): Promise<MarkAllReadRes
   revalidatePath("/", "layout");
   return { ok: true, updated: data?.length ?? 0 };
 }
-
-// Void-returning wrapper for use as a <form action={...}>. Keeps
-// markAllNotificationsAsReadAction's typed return value available
-// for tests and programmatic callers; the form path just fires the
-// mutation and lets revalidatePath rerender the page + header.
-export async function markAllReadFormAction(_formData: FormData): Promise<void> {
-  await markAllNotificationsAsReadAction();
-}

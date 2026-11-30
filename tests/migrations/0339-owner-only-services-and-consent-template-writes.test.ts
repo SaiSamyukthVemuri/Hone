@@ -62,6 +62,10 @@ describe("0339: every application writer of the two tables is already owner-gate
       const gate = b.indexOf("await assertOwner()");
       expect(gate, name).toBeGreaterThan(-1);
       expect(b.indexOf("createClient("), name).toBeGreaterThan(gate);
+      // assertOwner returns the refusal instead of throwing (production redacts a thrown message), so the action must also RETURN it before it goes on.
+      const refusal = b.search(/if \(!owner\.ok\) return\b/);
+      expect(refusal, `${name}: returns the owner refusal`).toBeGreaterThan(gate);
+      expect(b.indexOf("createClient("), name).toBeGreaterThan(refusal);
     }
   });
 

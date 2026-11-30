@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PoolClient } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
+import { uniqueMachineName } from "./helpers/machine-names";
 
 import { adminQuery, asUser, closePool, resolveLocalDbUrl, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 
@@ -48,7 +49,7 @@ async function publish(): Promise<void> {
 }
 const register = (s: SeededStudio, options: Array<string | null>) =>
   asUser(s.userId, async (q) => {
-    const r = await q(`select public.register_studio_machine($1,$2,1,$3,$4) as id`, [s.studioId, PROFILE, `Room ${randomUUID().slice(0, 4)}`, options]);
+    const r = await q(`select public.register_studio_machine($1,$2,1,$3,$4) as id`, [s.studioId, PROFILE, uniqueMachineName(), options]);
     return r.rows[0].id as string;
   });
 

@@ -19,7 +19,7 @@ function render(el: ReturnType<typeof createElement>) {
   return host;
 }
 afterEach(() => { mounts.splice(0).forEach((m) => m.remove()); });
-const props = (action: (fd: FormData) => Promise<void>) => ({
+const props = (action: (fd: FormData) => Promise<void | import("@/lib/actions/action-result").ActionResult>) => ({
   action, fields: { id: "row-1" }, triggerLabel: "Remove", triggerAriaLabel: "Remove Ada",
   title: "Remove Ada from the team?", description: "Ada will be deactivated and lose access to this studio. Their existing appointments and records are kept.",
   confirmLabel: "Remove", busyLabel: "Removing…",
@@ -82,6 +82,26 @@ describe("ConfirmActionForm", () => {
     expect(d.textContent).toContain("That did not go through.");
     expect(d.textContent).not.toMatch(/duplicate key|secret_table/);
   });
+
+  it("an action that RETURNS a refusal does not read as success: the dialog stays open and shows that sentence", async () => {
+    const action = vi.fn().mockResolvedValue({ ok: false, error: "Only the studio owner can manage the team." });
+    const h = render(createElement(ConfirmActionForm, props(action)));
+    await act(async () => { h.querySelector("button")!.click(); });
+    await act(async () => { (document.querySelector('[data-testid="confirm-dialog-confirm"]') as HTMLElement).click(); });
+    await tick();
+    const d = dialog()!;
+    expect(d, "the dialog is still open").not.toBeNull();
+    expect(d.textContent).toContain("Only the studio owner can manage the team.");
+  });
+
+  it("a returned { ok: true } closes the dialog", async () => {
+    const action = vi.fn().mockResolvedValue({ ok: true });
+    const h = render(createElement(ConfirmActionForm, props(action)));
+    await act(async () => { h.querySelector("button")!.click(); });
+    await act(async () => { (document.querySelector('[data-testid="confirm-dialog-confirm"]') as HTMLElement).click(); });
+    await tick();
+    expect(dialog()).toBeNull();
+  });
 });
 
 describe("after a success the row unmounts: focus moves to a stable target and the result is announced", () => {
@@ -136,7 +156,9 @@ describe("source pins: every destructive control in scope asks first", () => {
     }
     // Deactivate asks; Reactivate (not destructive) keeps its plain form
     expect(src).toMatch(/<ConfirmActionForm[^>]*\n\s*action=\{setReceptionistActiveAction\}/);
-    expect(src).toMatch(/<form action=\{setReceptionistActiveAction\}>[\s\S]{0,900}Reactivate/);
+    // Reactivate goes through ReceptionistActiveForm (HON-124 item 20: it shows the action's returned refusal), still without a dialog, and never as a bare form.
+    expect(src).not.toContain("<form action={setReceptionistActiveAction}>");
+    expect(src).toMatch(/<ReceptionistActiveForm[^>]*action=\{setReceptionistActiveAction\}[^>]*active=\{false\}/);
   });
   it("each team list names a focusable heading and the page has one live region outside the rows", () => {
     const src = read("app/(app)/settings/team/page.tsx");
