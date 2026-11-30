@@ -126,15 +126,15 @@ describe("the two webhook routes verify with their own platform's secret", () =>
 });
 
 describe("the US route's studio-platform read (Codex P1)", () => {
-  it("a FAILED jurisdiction read is retryable: 5xx, and NOTHING is claimed (never treated as an unbound account)", async () => {
+  it("GAP: a row with NO recorded platform is a pre-#1821 CA account: the unbound path (acknowledged) even when the jurisdiction read would fail; it is not read", async () => {
     bind.studioId = "studio-1";
     bind.jurisdiction = { ok: false, reason: "read_failed" };
     const { POST } = await import("@/app/api/stripe/webhook-us/route");
-    expect((await POST(req(await sign(US_SECRET)))).status).toBe(500);
-    expect(claims.n).toBe(0);
+    expect((await POST(req(await sign(US_SECRET)))).status).toBe(200);
   });
-  it("CONTROL: the same delivery with a readable US studio is claimed and acknowledged", async () => {
+  it("CONTROL: the same delivery on a row that records US is claimed and acknowledged", async () => {
     bind.studioId = "studio-1";
+    bind.platform = "US";
     const { POST } = await import("@/app/api/stripe/webhook-us/route");
     expect((await POST(req(await sign(US_SECRET)))).status).toBe(200);
     expect(claims.n).toBe(1);
