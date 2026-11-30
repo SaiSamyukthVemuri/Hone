@@ -106,7 +106,8 @@ describe("lock order: the seat lock is last, never followed by the billing row",
 describe("DB suites that flip the front_desk rollout refuse a rehearsal or non-pristine stack", () => {
   const flippers = readdirSync("tests/db")
     .filter((f) => f.endsWith(".db.test.ts"))
-    .filter((f) => /platform_rollouts\s+set\s+mode\s*=\s*'pilot'/.test(readFileSync(`tests/db/${f}`, "utf8")))
+    .filter((f) => /platform_rollouts\s+set\s+mode\s*=\s*'pilot'[^`;]*key\s*=\s*'front_desk'/.test(readFileSync(`tests/db/${f}`, "utf8")))
+    // Only the front_desk key is this guard's business: the split_payments suites flip their own key and restore it themselves.
     // The rollout-control suite owns that table and has its own pristine/restore contract.
     // The Front Desk seats suite (0390) likewise owns the switch and its seats and restores them itself.
     .filter((f) => f !== "platform-rollout-control.db.test.ts" && f !== "front-desk-seats.db.test.ts");
@@ -119,7 +120,7 @@ describe("DB suites that flip the front_desk rollout refuse a rehearsal or non-p
     for (const f of flippers) {
       const src = readFileSync(`tests/db/${f}`, "utf8");
       const guard = src.indexOf("await assertMayMutateFrontDeskRollout()");
-      const flip = src.search(/platform_rollouts\s+set\s+mode\s*=\s*'pilot'/);
+      const flip = src.search(/platform_rollouts\s+set\s+mode\s*=\s*'pilot'[^`;]*key\s*=\s*'front_desk'/);
       expect(guard, f).toBeGreaterThan(-1);
       expect(guard, f).toBeLessThan(flip);
       expect(src, f).toMatch(/delete from public\.platform_rollout_studios where rollout_key='front_desk'/);
