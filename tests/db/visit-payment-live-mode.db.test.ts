@@ -260,7 +260,7 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
     expect((await adminQuery(`select count(*)::int as n from public.studio_payment_settings where studio_id=$1`, [s.studioId])).rows[0].n).toBe(1);
     expect((await adminQuery(`select count(*)::int as n from public.studio_payment_settings where studio_id=$1 and stripe_livemode = true`, [s.studioId])).rows[0].n).toBe(0);
     for (const fn of [
-      "public.complete_stripe_account_provisioning(uuid,uuid,text,boolean)", "public.create_or_claim_stripe_account_provisioning(uuid,boolean)",
+      "public.complete_stripe_account_provisioning(uuid,uuid,text,boolean,text)", "public.create_or_claim_stripe_account_provisioning(uuid,boolean)",
       "public.sync_studio_account_status(uuid,text,boolean,text,boolean,boolean,timestamptz)",
     ]) {
       const r = await adminQuery(`select has_function_privilege('authenticated', $1, 'execute') as a, has_function_privilege('anon', $1, 'execute') as n`, [fn]);

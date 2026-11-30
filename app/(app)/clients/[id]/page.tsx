@@ -6,7 +6,7 @@ import { orderByRecency } from "@/lib/sessions/charted-session";
 // bare <Link>s here — the /clients back link and the two Edit links — were NOT
 // in the measured slice and are deliberately left alone.
 import { PendingLink } from "@/components/pending-link";
-import { publishableKeyOk } from "@/lib/payments/payment-status-presenter";
+import { studioPublishableKeyOk } from "@/lib/stripe/studio-publishable-key";
 import { notFound, redirect } from "next/navigation";
 import {
   buildLastSessionSummary,
@@ -383,6 +383,7 @@ export default async function ClientCheatSheetPage({
     importedMemory,
     portalAccessEvents,
     overviewVisitAppointments,
+    cardSetupKeyOk,
     noteDraftLoad,
   ] = await Promise.all([
     // PR #157: full appointment history joined to the linked session via the
@@ -471,6 +472,10 @@ export default async function ClientCheatSheetPage({
     isOverview
       ? getOverviewVisitAppointments(studio.id, client.id, new Date(visitNowMs).toISOString())
       : Promise.resolve([] as Awaited<ReturnType<typeof getOverviewVisitAppointments>>),
+    // HON-90: the card form uses the publishable key of the platform that owns this studio's connected account. Resolving it reads the studio's
+    // payment jurisdiction, so it runs ONLY where the card block renders (the owner's Billing tab, the same gate as the card read), never on the
+    // Overview, Sessions or Treatment tabs.
+    needsCard ? studioPublishableKeyOk(studio.id) : Promise.resolve(true),
     // HON-130: this practitioner's own autosaved note drafts (author-only RLS; empty while the server-side switch is off). Treatment tab only.
     needsConsultationNotes
       ? loadNoteDrafts(client.id, studio.id)
@@ -1493,7 +1498,7 @@ export default async function ClientCheatSheetPage({
                 }
                 cardAuthorizationSigned={cardAuthorizationSigned}
                 cardAuthorizationOutOfDate={cardAuthorizationOutOfDate}
-                cardSetupBlockedByEnvironment={!publishableKeyOk()}
+                cardSetupBlockedByEnvironment={!cardSetupKeyOk}
               />
             );
           })()}

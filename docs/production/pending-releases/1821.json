@@ -1,0 +1,1 @@
+{"pr":1821,"runtime":true,"migrations":["supabase/migrations/0402_studio_payment_settings_stripe_platform.sql","supabase/migrations/0404_complete_stripe_account_provisioning_records_platform.sql"],"release_receipt":"01-ops/1821-release-receipt.json"}
