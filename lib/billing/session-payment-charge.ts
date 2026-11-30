@@ -1152,6 +1152,8 @@ async function reconcileExistingPaymentIntent(args: {
   sessionId: string;
   appointmentId: string | null;
   stripeAccountId: string;
+  /** The attempt row's OWN mode (never the deployment's): the resolver proves it equals the deployment's and the (studio, mode) account. */
+  attemptLivemode: boolean;
   expectedStripeCustomerId: string | null;
   paymentIntentId: string;
   /** Compared against the row on a zero-row recheck. */
@@ -1160,7 +1162,15 @@ async function reconcileExistingPaymentIntent(args: {
   expectedAmountCents: number | null;
   expectedCurrency: string | null;
 }): Promise<SessionPaymentChargeResult> {
-  const stripe = await getSessionPaymentStripe(args.studioId, "existing_account", { accountId: args.stripeAccountId, livemode: inferStripeLivemode() });
+  let stripe: Stripe;
+  try {
+    stripe = await getSessionPaymentStripe(args.studioId, "existing_account", { accountId: args.stripeAccountId, livemode: args.attemptLivemode });
+  } catch (clientErr) {
+    // A refused client (an account or mode that is not the studio's current one, or no platform) is a closed refusal: nothing is sent or written,
+    // the attempt stays pending_stripe for a person to resolve from Stripe.
+    logInternal("session_payment_reconcile_client_unavailable", { attemptId: args.attemptId, errorClass: clientErr instanceof Error ? clientErr.name : "unknown" });
+    return { ok: false, outcome: "needs_manual_review", message: NEEDS_MANUAL_REVIEW_MESSAGE, stripePaymentIntentId: args.paymentIntentId, attemptId: args.attemptId };
+  }
   let pi: Stripe.PaymentIntent;
   try {
     pi = await stripe.paymentIntents.retrieve(
@@ -1731,6 +1741,7 @@ export async function runSessionPaymentCharge(args: {
         sessionId: attemptRow.session_id,
         appointmentId: attemptRow.appointment_id,
         stripeAccountId: card.stripe_account_id,
+        attemptLivemode: attemptRow.stripe_livemode,
         paymentIntentId: claim.stripe_payment_intent_id,
         expectedStripeCustomerId: attemptRow.stripe_customer_id,
         expectedChargeReason: attemptRow.charge_reason ?? null,

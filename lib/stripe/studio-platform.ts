@@ -111,9 +111,13 @@ export async function resolveStudioPlatform(
   return { ok: false, reason: read.reason };
 }
 
+/** Fixed, truthful and id-free: a payment made through a Stripe connection the studio no longer has (a reconnect), so it cannot be serviced here. */
+export const ACCOUNT_MISMATCH_MESSAGE = "This payment was taken with a previous Stripe connection, so it can't be changed here. Contact support.";
+const UNAVAILABLE_MESSAGE = "Payments are not available for this studio's payment country yet.";
+
 export class StripePlatformUnavailableError extends Error {
   constructor(readonly reason: StudioPlatformRefusal) {
-    super("Payments are not available for this studio's payment country yet.");
+    super(reason === "account_mismatch" ? ACCOUNT_MISMATCH_MESSAGE : UNAVAILABLE_MESSAGE);
     this.name = "StripePlatformUnavailableError";
   }
 }

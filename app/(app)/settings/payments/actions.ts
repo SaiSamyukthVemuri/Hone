@@ -11,6 +11,7 @@
 // (Stripe API exceptions, Postgres errors, unexpected nulls) is logged
 // in structured form server-side and surfaced as GENERIC_STRIPE_ERROR.
 
+import { ACCOUNT_MISMATCH_MESSAGE } from "@/lib/stripe/studio-platform";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -44,6 +45,8 @@ const SAFE_USER_FACING_MESSAGES: ReadonlySet<string> = new Set([
   "Stripe dashboard is available after onboarding is complete.",
   // race-with-another-tab gate
   "Stripe onboarding is already starting in another window. Refresh in a few seconds.",
+  // a payment made with a previous Stripe connection (fixed, id-free)
+  ACCOUNT_MISMATCH_MESSAGE,
 ]);
 
 function logInternal(event: string, detail: unknown) {

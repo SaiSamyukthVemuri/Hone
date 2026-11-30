@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getSessionPaymentStripe } from "@/lib/stripe/session-payment-stripe";
+import { ACCOUNT_MISMATCH_MESSAGE, StripePlatformUnavailableError } from "@/lib/stripe/studio-platform";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { isDefinitiveStripeRefusal } from "@/lib/billing/stripe-error-outcome";
 import {
@@ -384,6 +385,10 @@ export async function refundPaymentChargeAttempt(args: {
     stripe = await getSessionPaymentStripe(args.studioId, "existing_account", { accountId: attempt.stripe_account_id, livemode: attempt.stripe_livemode });
   } catch (err) {
     logInternal("payment_refund_stripe_client_unavailable", { attemptId: attempt.id, errorClass: err instanceof Error ? err.name : "unknown" });
+    // A payment taken through a previous Stripe connection is not retryable: say so, truthfully (fixed sentence, no ids).
+    if (err instanceof StripePlatformUnavailableError && err.reason === "account_mismatch") {
+      return { ok: false, outcome: "database_error", message: ACCOUNT_MISMATCH_MESSAGE };
+    }
     return {
       ok: false,
       outcome: "database_error",

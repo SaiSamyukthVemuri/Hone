@@ -154,3 +154,28 @@ describe("usWebhookStudioPlatform decides from the route's own row", () => {
     expect(await usWebhookStudioPlatform(S, "CA")).toBe("ok");
   });
 });
+
+describe("account_mismatch reaches people as its own fixed, truthful sentence", () => {
+  const SENTENCE = "This payment was taken with a previous Stripe connection, so it can't be changed here. Contact support.";
+  it("the error message is exactly that sentence, with no ids; every other refusal keeps the country sentence", () => {
+    const e = new StripePlatformUnavailableError("account_mismatch");
+    expect(e.message).toBe(SENTENCE);
+    expect(e.message).not.toMatch(/acct_|studio|[0-9a-f]{8}-[0-9a-f]{4}/i);
+    expect(e.reason).toBe("account_mismatch");
+    for (const reason of ["missing", "invalid", "read_failed", "platform_mismatch", "platform_not_configured"] as const) {
+      expect(new StripePlatformUnavailableError(reason).message).toBe("Payments are not available for this studio's payment country yet.");
+    }
+  });
+  it("the resolver's refusal carries it all the way: requireStripeForStudio throws that sentence", async () => {
+    h.fake.rows = [row("acct_t", false, "CA")];
+    await expect(requireStripeForStudio(S, "existing_account", { accountId: "acct_old", livemode: false })).rejects.toThrow(SENTENCE);
+  });
+  it("it passes the settings-action allowlist (sanitizeForUser) and the refund surface returns it, from the one shared constant", async () => {
+    const { readFileSync } = await import("node:fs");
+    const actions = readFileSync("app/(app)/settings/payments/actions.ts", "utf8");
+    expect(actions).toMatch(/const SAFE_USER_FACING_MESSAGES[\s\S]*?ACCOUNT_MISMATCH_MESSAGE,\s*\]\);/);
+    expect(readFileSync("lib/billing/payment-refund.ts", "utf8")).toMatch(/err\.reason === "account_mismatch"\) \{\s*return \{ ok: false, outcome: "database_error", message: ACCOUNT_MISMATCH_MESSAGE \}/);
+    const { ACCOUNT_MISMATCH_MESSAGE } = await import("@/lib/stripe/studio-platform");
+    expect(ACCOUNT_MISMATCH_MESSAGE).toBe(SENTENCE);
+  });
+});
