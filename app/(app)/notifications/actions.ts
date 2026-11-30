@@ -50,4 +50,3 @@ export async function markAllNotificationsAsReadAction(): Promise<MarkAllReadRes
   revalidatePath("/", "layout");
   return { ok: true, updated: data?.length ?? 0 };
 }
-
