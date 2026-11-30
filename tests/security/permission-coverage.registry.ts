@@ -255,10 +255,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     updateExposureIncidentRecordAction: "owner(self)",
   },
   "app/(app)/settings/availability/actions.ts": {
-    upsertDayDefaultAction: "owner(assertOwner)+admin",
-    saveWeeklyDefaultsAction: "owner(assertOwner)+admin",
-    upsertOverrideAction: "owner(assertOwner)+admin",
-    deleteOverrideAction: "owner(assertOwner)+admin",
+    upsertDayDefaultAction: "owner?(ownerOrFailure)+admin",
+    saveWeeklyDefaultsAction: "owner?(ownerOrFailure)+admin",
+    upsertOverrideAction: "owner?(ownerOrFailure)+admin",
+    deleteOverrideAction: "owner?(ownerOrFailure)+admin",
     upsertScopedDayDefaultAction: "owner(assertOwnerWithStudio)+admin",
     resetPractitionerDayAction: "owner(assertOwnerWithStudio)+admin",
     customizePractitionerWeekAction: "owner(assertOwnerWithStudio)+admin",
@@ -266,7 +266,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     upsertScopedOverrideAction: "owner(assertOwnerWithStudio)+admin",
     resetPractitionerOverrideAction: "owner(assertOwnerWithStudio)+admin",
     createBlockoutAction: "owner(assertOwnerWithStudio)+admin",
-    deleteBlockoutAction: "owner(assertOwner)",
+    deleteBlockoutAction: "owner?(ownerOrFailure)",
     createTimedBlockAction: "owner(assertOwnerWithStudio)+admin",
     updateTimedBlockAction: "owner(assertOwnerWithStudio)+admin",
     deleteTimedBlockAction: "owner(assertOwnerWithStudio)",
@@ -329,10 +329,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     designateSelfAsCalendarOwnerAction: "owner?(requireOwnerConnectionContext)",
   },
   "app/(app)/settings/services/actions.ts": {
-    createServiceAction: "owner(assertOwner)",
-    updateServiceAction: "owner(assertOwner)",
-    moveServiceAction: "staff",
-    toggleServiceActiveAction: "owner(assertOwner)",
+    // HON-124 item 20: the refusal is now RETURNED by assertOwner (not thrown by assertOwner). moveServiceAction was always owner-only: it used
+    // to catch assertOwner's throw and return ok:false, which the detector read as "staff"; recording it as the owner gate corrects the record, no behaviour change.
+    createServiceAction: "owner?(assertOwner)",
+    updateServiceAction: "owner?(assertOwner)",
+    moveServiceAction: "owner?(assertOwner)",
+    toggleServiceActiveAction: "owner?(assertOwner)",
   },
   "app/(app)/settings/studio/actions.ts": {
     setStudioManagedAppointmentsAction: "owner(self)",
@@ -503,6 +505,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/api/stripe/webhook/route.ts": {
     POST: "not_staff(webhook)+admin",
+  },
+  // HON-90: the US platform's endpoint; the same handler, signature-verified with the US platform's own secret.
+  // It holds no database client of its own: the shared handler it delegates to is registered above.
+  "app/api/stripe/webhook-us/route.ts": {
+    POST: "not_staff(webhook)",
   },
   "app/api/twilio/inbound-sms/route.ts": {
     POST: "not_staff(webhook)+admin",

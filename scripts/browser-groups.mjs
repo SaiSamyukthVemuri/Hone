@@ -252,6 +252,8 @@ export const BROWSER_GROUPS = {
       "recipient-chooser-feedback.spec.ts",
       // At an estimate of zero, Send asks first; Cancel sends nothing and Invite anyway sends one invitation (desktop and phone).
       "waitlist-invite-anyway.spec.ts",
+      // HON-109 option (e): rows hydrate when reached; keyboard and pointer each record exactly once.
+      "hon109-waitlist-lazy-rows.spec.ts",
       // SENTRY-BOOKING-ERR-01: the /book/[slug] error boundary contains a failed
       // or stale Server Action and recovers. A diff to app/book/** selects this
       // group, which is the diff that can break it.
@@ -264,6 +266,8 @@ export const BROWSER_GROUPS = {
       "settings-booking-copy-mobile.spec.ts",
       // Team settings: invite a receptionist, see it pending, cancel it; the front desk list and Deactivate.
       "team-invite-receptionist.spec.ts",
+      // HON-124 item 19: a refused settings save explains the next step and shows no raw error text (production build).
+      "settings-action-errors-mobile.spec.ts",
       // HON-124 item 14: destructive staff actions (revoke an invitation, remove a team member, cancel an appointment) ask first through the confirm dialog.
       "confirm-dialogs-mobile.spec.ts",
       // Receptionist onboarding across Team settings, acceptance and the desk (desktop and iPhone, about 6 minutes with the build). Kept out of the always-run

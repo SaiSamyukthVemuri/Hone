@@ -64,13 +64,18 @@ export type PendingButtonProps = Omit<ButtonProps, "pending" | "type"> & {
    * instead, which cannot resize the button.
    */
   busyLabel?: string;
+  /**
+   * For a form that keeps its SERVER action attached directly (so it still posts before hydration or without JS) and runs its own submit handler
+   * with preventDefault: that handler's in-flight state is invisible to useFormStatus, so the caller reports it here. Omit it everywhere else.
+   */
+  pending?: boolean;
 };
 
-export function PendingButton({ busyLabel, disabled, ...rest }: PendingButtonProps) {
+export function PendingButton({ busyLabel, disabled, pending: handlerPending, ...rest }: PendingButtonProps) {
   // A form ACTION reports through useFormStatus; a GET form that navigates (PendingGetForm) has no action, so it shares its own pending flag instead.
   const { pending: actionPending } = useFormStatus();
   const getFormPending = usePendingGetForm();
-  const pending = actionPending || getFormPending;
+  const pending = Boolean(handlerPending) || actionPending || getFormPending;
   return (
     <Button
       {...rest}

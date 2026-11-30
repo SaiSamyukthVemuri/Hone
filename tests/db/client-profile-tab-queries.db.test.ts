@@ -201,6 +201,13 @@ const EXPECTED: Record<string, Record<string, number>> = {
     client_payment_methods: 1,
     consent_form_templates: 1,
     client_consent_signatures: 1,
+    // HON-90: the card form's publishable key is the key of the platform that owns the studio's account, resolved from the studio's own
+    // payment jurisdiction. ONE read, only here (the card block renders on Billing only); every other tab is still held to zero.
+    studio_payment_jurisdictions: 1,
+    // 0402 (Codex P1): the platform that owns the studio's account is RECORDED on its studio_payment_settings row, so resolving the key's platform
+    // (resolveStudioPlatform -> readAccountBinding, via studio-publishable-key) reads that table ONCE as well: a studio created before #1821 can be
+    // US-stamped with a CA-owned account, and its card form needs the CA key. One bounded read of one studio's rows, Billing only.
+    studio_payment_settings: 1,
   },
 };
 
@@ -217,6 +224,8 @@ const TAB_EXCLUSIVE: Record<string, string> = {
   client_portal_message_replies: "messages",
   client_portal_magic_links: "messages",
   client_payment_methods: "billing",
+  studio_payment_jurisdictions: "billing",
+  studio_payment_settings: "billing",
   imported_treatment_memories: "overview",
 };
 
