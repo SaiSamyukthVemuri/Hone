@@ -55,6 +55,10 @@ describe("a non-owner is refused before any client or query exists", () => {
       payment_charge_attempts: ok([]),
       appointment_settlements: ok([]),
       manual_fee_charge_attempts: ok([]),
+      visit_bills: ok([]),
+      visit_external_payments: ok([]),
+      payment_refunds: ok([]),
+      payment_refund_reviews: ok([]),
       services: ok([]),
       practitioners: ok([]),
     };
@@ -63,7 +67,7 @@ describe("a non-owner is refused before any client or query exists", () => {
     // a failed NAME read never changes a figure and never fails the statement; the name is simply absent
     const noNames = await loadStatementView({ role: "owner" }, { id: "s1", timezone: "America/Toronto" }, "2026-11", "cad", fake({ ...healthy, practitioners: { data: null, error: { message: "boom" } } }));
     expect(noNames).toMatchObject({ access: "granted", ok: true, practitionerNames: {} });
-    for (const t of ["sessions", "payment_charge_attempts", "appointment_settlements", "manual_fee_charge_attempts"] as const) {
+    for (const t of ["sessions", "payment_charge_attempts", "appointment_settlements", "manual_fee_charge_attempts", "visit_bills", "visit_external_payments", "payment_refunds", "payment_refund_reviews"] as const) {
       const v = await loadStatementView({ role: "owner" }, { id: "s1", timezone: "America/Toronto" }, "2026-11", "cad", fake({ ...healthy, [t]: { data: null, error: { message: "boom" } } }));
       expect(v, t).toEqual({ access: "granted", ok: false, reason: "read_failed" });
     }
@@ -106,10 +110,24 @@ describe("source guards", () => {
     expect(view).not.toMatch(/<form\b|<button\b|<input\b|<textarea|<select|onSubmit|formAction/i);
     expect(view).toMatch(/<MonthControls base="\/financials\/statement"/);
     const chrome = read("app/(app)/financials/statements/statements-chrome.tsx");
-    expect(chrome.match(/<form\b/gi)?.length).toBe(1);
-    expect(chrome).toMatch(/<form method="get" action=\{base\}/);
-    expect(chrome.match(/<button\b/gi)?.length).toBe(1);
-    expect(chrome).toMatch(/<button type="submit"/);
+    // HON-109: the month picker is the shared PendingGetForm in NATIVE mode, which renders the same navigation-only GET form (the browser submits and
+    // the history entry is the browser's) and only adds a pending flag. The chrome itself must still hold exactly ONE form and ONE submit control, and
+    // neither may be a plain post: the form's markup is pinned in the component that renders it.
+    expect(chrome.match(/<form\b/gi)).toBeNull();
+    expect(chrome.match(/<PendingGetForm\b/g)?.length).toBe(1);
+    expect(chrome).toMatch(/<PendingGetForm native action=\{base\}/);
+    expect(chrome.match(/<button\b/gi)).toBeNull();
+    expect(chrome.match(/<PendingSubmit\b/g)?.length).toBe(1);
+    // Code only: the component's header comment talks about `<form method="get">` in prose.
+    const pendingForm = read("components/pending-get-form.tsx").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
+    expect(pendingForm.match(/<form\b/g)?.length).toBe(1);
+    expect(pendingForm).toMatch(/<form key=\{appliedAddress\} \{\.\.\.rest\} action=\{action\} method="get"/);
+    expect(pendingForm.match(/<button\b/g)?.length).toBe(1);
+    expect(pendingForm).toMatch(/<button type="submit"/);
+    expect(pendingForm).not.toMatch(/method="post"|"use server"|<input\b|<textarea|<select/i);
+    // `formaction` appears only as a read of the submitter (a submitter with its own formaction is left to the browser), never as a prop it sets.
+    expect(pendingForm.match(/formaction/gi)?.length).toBe(1);
+    expect(pendingForm).toMatch(/hasAttribute\("formaction"\)/);
     const picker = read("app/(app)/financials/statements/month-picker-input.tsx");
     expect(picker.match(/<input\b/gi)?.length).toBe(1);
     expect(picker).toMatch(/type="month"\s+name="month"/);
@@ -119,7 +137,12 @@ describe("source guards", () => {
   it("the money tables it reads are exactly the owner-readable ones, plus appointments, sessions and services", () => {
     const src = read("lib/finance/statement-read.ts");
     const tables = [...src.matchAll(/\.from\("([a-z_]+)"\)/g)].map((m) => m[1]).sort();
-    expect([...new Set(tables)]).toEqual(["appointment_settlements", "appointments", "manual_fee_charge_attempts", "payment_charge_attempts", "practitioners", "services", "sessions"]);
+    // The money tables are read through the ONE shared reader (statement-money-read.ts: card, settlements, legacy fees AND the split-payments ledger), so the studio statement cannot
+    // omit what the client statement and analytics show (HON-123, Codex P1). This file itself reads only appointments, practitioners and services.
+    expect([...new Set(tables)]).toEqual(["appointments", "practitioners", "services"]);
+    expect(src).toMatch(/readMoneyForAppointments\(supabase, studio\.id, ids\)/);
+    const shared = [...read("lib/finance/statement-money-read.ts").matchAll(/\.from\("([a-z_]+)"\)/g)].map((m) => m[1]);
+    expect([...new Set(shared)].sort()).toEqual(expect.arrayContaining(["appointment_settlements", "manual_fee_charge_attempts", "payment_charge_attempts", "payment_refund_reviews", "payment_refunds", "sessions", "visit_bills", "visit_external_payments"]));
   });
 });
 
