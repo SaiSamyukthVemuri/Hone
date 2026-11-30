@@ -187,6 +187,8 @@ export async function createOrLoadConnectedAccountForStudio(
       p_claim_token: claim.out_processing_claim_token,
       p_stripe_account_id: accountId,
       p_stripe_livemode: livemode,
+      // 0404 (Codex P2): the owning platform is saved IN the binding, in one statement, from the client that created the account.
+      p_stripe_platform: platform.platform,
     },
   );
   if (completeErr) {
@@ -202,36 +204,6 @@ export async function createOrLoadConnectedAccountForStudio(
       "Connected account created on Stripe but local binding failed. " +
         "Refresh status from Stripe to reconcile.",
     );
-  }
-
-  // 0402 (Codex P1): record WHICH PLATFORM owns the account, right after the binding exists, from the client that created it (never from a
-  // later lookup of the studio's country). This is a separate write after complete_stripe_account_provisioning (the RPC does not take a
-  // platform). Only a NULL is written, so a recorded owner is never overwritten.
-  // A NULL platform means "created by pre-#1821 code, so CA-owned" (Codex P2, deployment gap). So for CA a failed write is harmless and is
-  // logged only; for US a NULL would route a US-platform account to the CA platform, so the write is retried once and then FAILS LOUDLY
-  // instead of leaving a mis-owned binding behind silently.
-  let platformRecorded = false;
-  for (let attempt = 0; attempt < 2 && !platformRecorded; attempt++) {
-    try {
-      const { error: platformErr } = await admin
-        .from("studio_payment_settings")
-        .update({ stripe_platform: platform.platform })
-        .eq("studio_id", studioId)
-        .eq("stripe_livemode", livemode)
-        .eq("stripe_account_id", accountId)
-        .is("stripe_platform", null);
-      if (platformErr) {
-        // Fixed event name and a code only: no studio or account id.
-        logInternalStripeError("record_account_platform_failed", { code: dbErrorCode(platformErr) });
-      } else {
-        platformRecorded = true;
-      }
-    } catch (platformErr) {
-      logInternalStripeError("record_account_platform_threw", { errorClass: thrownErrorClass(platformErr) });
-    }
-  }
-  if (!platformRecorded && platform.platform !== "CA") {
-    throw new Error("Connected account created and bound, but its owning Stripe platform could not be recorded. Contact support before using this account.");
   }
 
   // #1035 P1-B. Bound now, so the record can find the settings row. The

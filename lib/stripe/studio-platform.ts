@@ -35,9 +35,10 @@ const deploymentLivemode = (env: Readonly<Record<string, string | undefined>>): 
  *   "read_failed"                                the read itself failed, or the row holds a value the check constraint forbids
  *   { bound: false }                             no account in THIS mode (a livemode-null placeholder row has no account and never matches)
  *   { bound: true, accountId, recorded }         an account exists; `recorded` is the platform that OWNS it (0402 stripe_platform), or null
- *                                                when none was recorded. A NULL means the account was bound by pre-#1821 code (0402 backfilled
- *                                                the rows that existed, but the deployment gap between the 0402 apply and the #1821 deploy can
- *                                                bind more), and that code only ever used the CA platform, so NULL is CA-owned (see the rule below)
+ *                                                when none was recorded. A NULL means the account was bound before 0402/0404 by code that
+ *                                                only ever used the CA platform (0402 backfilled the rows that existed; the gap until 0404
+ *                                                can bind more). Since 0404 the bind itself records the owner, so no new NULL binding is
+ *                                                made. NULL is therefore CA-owned (see the rule below)
  */
 export type AccountBinding = "read_failed" | { bound: false } | { bound: true; accountId: string; recorded: StripePlatform | null };
 

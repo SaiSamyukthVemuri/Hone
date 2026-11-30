@@ -331,68 +331,32 @@ describe("HON-90 (Insurance P2): an unavailable platform is refused BEFORE the c
   });
 });
 
-describe("0402 (Codex P1): the owning platform is recorded right after the binding, from the creating client", () => {
-  it("a US-stamped claim records US, after complete_, only where the platform is still NULL, for this studio, mode and account", async () => {
+describe("0404 (Codex P2 u7OT): the owning platform travels IN the bind, with no second write", () => {
+  const completeArgs = () => h.rpcCalls.find((c) => c.name === "complete_stripe_account_provisioning")?.args as Record<string, unknown> | undefined;
+  it("a US-stamped claim passes p_stripe_platform US to complete_stripe_account_provisioning", async () => {
     await createOrLoadConnectedAccountForStudio(STUDIO);
-    expect(h.updates).toHaveLength(1);
-    expect(h.updates[0].table).toBe("studio_payment_settings");
-    expect(h.updates[0].values).toEqual({ stripe_platform: "US" });
-    expect(h.updates[0].filters).toEqual(expect.arrayContaining([["studio_id", STUDIO], ["stripe_livemode", false], ["stripe_account_id", "acct_new"], ["is:stripe_platform", null]]));
+    expect(completeArgs()).toMatchObject({ p_stripe_account_id: "acct_new", p_stripe_livemode: false, p_stripe_platform: "US" });
   });
-  it("a CA-stamped claim records CA", async () => {
+  it("a CA-stamped claim passes p_stripe_platform CA", async () => {
     h.stamp = { data: { payment_country: "CA" }, error: null };
     h.createdAccount = { id: "acct_new", country: "CA", default_currency: "cad" };
     await createOrLoadConnectedAccountForStudio(STUDIO);
-    expect(h.updates.map((u) => u.values)).toEqual([{ stripe_platform: "CA" }]);
+    expect(completeArgs()).toMatchObject({ p_stripe_platform: "CA" });
   });
-  it("nothing is recorded when the binding failed, when Stripe failed, or for a claim this worker does not own", async () => {
+  it("there is NO second write to studio_payment_settings after the bind (the owner is not written separately)", async () => {
+    await createOrLoadConnectedAccountForStudio(STUDIO);
+    expect(h.updates).toEqual([]);
+  });
+  it("a failed bind records nothing and throws; a claim this worker does not own makes no bind call", async () => {
     h.rpc.complete_stripe_account_provisioning = { data: null, error: { code: "x" } };
     await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toThrow();
     expect(h.updates).toEqual([]);
     delete h.rpc.complete_stripe_account_provisioning;
+    h.rpcCalls.length = 0;
     h.claim = { ...OWN_CLAIM, should_execute_stripe_call: false, out_stripe_account_id: "acct_x" };
     await createOrLoadConnectedAccountForStudio(STUDIO);
+    expect(completeArgs()).toBeUndefined();
     expect(h.updates).toEqual([]);
-  });
-  it("GAP: a CA bind whose write fails or throws is logged and NOT thrown (NULL already means CA)", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    h.stamp = { data: { payment_country: "CA" }, error: null };
-    h.createdAccount = { id: "acct_new", country: "CA", default_currency: "cad" };
-    h.updateError = { code: "42501" };
-    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).resolves.toMatchObject({ stripeAccountId: "acct_new" });
-    h.updateError = null;
-    h.updateThrows = true;
-    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).resolves.toMatchObject({ stripeAccountId: "acct_new" });
-  });
-  it("GAP: a US bind whose write keeps failing or throwing FAILS LOUDLY after one retry (a NULL would route a US account to CA)", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    h.updateError = { code: "42501" };
-    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toThrow(/owning Stripe platform could not be recorded/);
-    expect(h.updates).toHaveLength(2);
-    h.updates.length = 0;
-    h.updateError = null;
-    h.updateThrows = true;
-    await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toThrow(/owning Stripe platform could not be recorded/);
-  });
-  it("the failed-write logs carry a fixed event and a code or class only: no account id, no studio id", async () => {
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    for (const mode of ["error", "throw"] as const) {
-      spy.mockClear();
-      h.updateError = mode === "error" ? { code: "42501" } : null;
-      h.updateThrows = mode === "throw";
-      await createOrLoadConnectedAccountForStudio(STUDIO).catch(() => undefined); // a US bind throws after the retry; the log lines are the subject here
-      const lines = spy.mock.calls.map((c) => c.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")).filter((l) => /record_account_platform/.test(l));
-      expect(lines, mode).toHaveLength(2); // one per attempt (the write is retried once)
-      expect(lines[0]).not.toMatch(/acct_/);
-      expect(lines[0]).not.toContain(STUDIO);
-      expect(lines[0]).not.toMatch(/stripeAccountId|studioId/);
-    }
-  });
-  it("the write comes AFTER complete_stripe_account_provisioning", async () => {
-    await createOrLoadConnectedAccountForStudio(STUDIO);
-    const completeAt = h.rpcCalls.findIndex((c) => c.name === "complete_stripe_account_provisioning");
-    expect(completeAt).toBeGreaterThanOrEqual(0);
-    expect(h.updates).toHaveLength(1);
   });
 });
 
