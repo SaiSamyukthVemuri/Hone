@@ -3,6 +3,7 @@
 import { useId, useRef, useState, useTransition } from "react";
 import { Button, type ButtonVariant } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
 // HON-124 item 14. A destructive server-action button that asks first, through the house ConfirmDialog (the in-DOM replacement for
 // window.confirm: it names the action and its consequence, has Cancel, traps focus, closes on Escape while idle, and restores focus to this
@@ -12,7 +13,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 // (never the action's own error text) so the person can Cancel or try again.
 type Props = {
   /** The existing server action, passed from a server component. */
-  action: (formData: FormData) => Promise<void>;
+  action: (formData: FormData) => Promise<void | ActionResult>;
   /** Hidden fields the action reads (for example { id }). */
   fields: Record<string, string>;
   triggerLabel: string;
@@ -81,7 +82,13 @@ export function ConfirmActionForm({
     setError(null);
     startTransition(async () => {
       try {
-        await action(fd);
+        const result = await action(fd);
+        // An action that RETURNS a refusal (HON-124 item 20: production redacts a thrown message) must not read as success: the dialog stays
+        // open and shows its own plain sentence, so the person can cancel or try again.
+        if (isActionFailure(result)) {
+          setError(result.error);
+          return;
+        }
         setOpen(false);
         if (afterSuccess) moveFocusAfterRemoval(document.getElementById(triggerId), afterSuccess);
       } catch {
