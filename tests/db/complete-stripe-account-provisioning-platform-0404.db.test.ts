@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool, seedStudio } from "./helpers/harness";
 
@@ -8,7 +9,18 @@ const NS = randomUUID().slice(0, 8);
 let n = 0;
 const acct = () => `acct_p0404_${NS}_${++n}`;
 
+const UP = readFileSync("supabase/migrations/0404_complete_stripe_account_provisioning_records_platform.sql", "utf8");
+const DOWN = readFileSync("supabase/rollbacks/0404_complete_stripe_account_provisioning_records_platform.down.sql", "utf8");
+const ORIGINAL_SRC = readFileSync("supabase/migrations/0103_mode_scoped_stripe_connect_provisioning.sql", "utf8");
+const ORIGINAL_FN = ORIGINAL_SRC.slice(
+  ORIGINAL_SRC.indexOf("create or replace function public.complete_stripe_account_provisioning("),
+  ORIGINAL_SRC.indexOf("\n$$;\n", ORIGINAL_SRC.indexOf("create or replace function public.complete_stripe_account_provisioning(")) + "\n$$;\n".length,
+);
+
 afterAll(async () => {
+  // Leave the database at the 0404 head whatever the DOWN describe did. The up file is not re-runnable over itself (it creates, not replaces), so drop the new function first.
+  await adminQuery(`drop function if exists public.complete_stripe_account_provisioning(uuid, uuid, text, boolean, text)`);
+  await adminQuery(UP);
   await closePool();
 });
 
@@ -158,5 +170,43 @@ describe("0404: grants are exact", () => {
         where p.oid = '${sig}'::regprocedure and a.grantee <> p.proowner`,
     );
     expect(acl.rows[0].acl).toBe("service_role=EXECUTE");
+  });
+});
+
+// The DOWN file. It runs LAST in this file and the up file is re-applied in afterAll. Files run serially (vitest.db.config.ts).
+describe("0404 DOWN: idempotent, and restores the 0103 function exactly", () => {
+  const FOUR = "public.complete_stripe_account_provisioning(uuid,uuid,text,boolean)";
+  const defMd5 = async () => (await adminQuery(`select md5(pg_get_functiondef('${FOUR}'::regprocedure)) as m`)).rows[0].m as string;
+  const functions = async () => (await adminQuery(`select pg_get_function_arguments(p.oid) as args from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace where ns.nspname = 'public' and p.proname = 'complete_stripe_account_provisioning'`)).rows.map((r) => r.args as string);
+
+  it("down, then down AGAIN, both succeed and leave the same four-argument function (same pg_get_functiondef md5)", async () => {
+    await adminQuery(DOWN);
+    const first = await defMd5();
+    await adminQuery(DOWN); // a second run used to fail: "function already exists with same argument types"
+    expect(await defMd5()).toBe(first);
+    expect(await functions()).toEqual(["p_attempt_id uuid, p_claim_token uuid, p_stripe_account_id text, p_stripe_livemode boolean"]);
+  });
+  it("the restored definition equals the 0103 block as the database stores it (installing the 0103 text over it changes nothing)", async () => {
+    await adminQuery(DOWN);
+    const before = await defMd5();
+    await adminQuery(ORIGINAL_FN);
+    expect(await defMd5()).toBe(before);
+  });
+  it("the restored function keeps the 0103 grants (service_role only) and still binds with the four-argument call", async () => {
+    await adminQuery(DOWN);
+    const r = await adminQuery(
+      `select has_function_privilege('service_role', '${FOUR}', 'execute') as s, has_function_privilege('authenticated', '${FOUR}', 'execute') as a, has_function_privilege('anon', '${FOUR}', 'execute') as n`,
+    );
+    expect(r.rows).toEqual([{ s: true, a: false, n: false }]);
+    const st = await seedStudio("p0404-down");
+    const a = acct();
+    const c = await open(st.studioId);
+    await completeLegacy(c, a);
+    expect((await adminQuery(`select stripe_account_id from public.studio_payment_settings where studio_id = $1 and stripe_livemode = false`, [st.studioId])).rows).toEqual([{ stripe_account_id: a }]);
+  });
+  it("the up file re-applies cleanly over the restored function (up, down, up)", async () => {
+    await adminQuery(DOWN);
+    await adminQuery(UP);
+    expect(await functions()).toEqual(["p_attempt_id uuid, p_claim_token uuid, p_stripe_account_id text, p_stripe_livemode boolean, p_stripe_platform text DEFAULT NULL::text"]);
   });
 });
