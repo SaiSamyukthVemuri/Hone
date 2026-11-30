@@ -822,6 +822,8 @@ const PINNED: string[] = [
   "fn public.client_id_photo_can_read(p_studio_id uuid, p_client_id uuid)",
   "fn public.client_id_photo_enabled(p_studio_id uuid)",
   "fn public.client_id_photo_wording_current(p_studio_id uuid)",
+  "fn public.client_note_draft_retention()",
+  "fn public.discard_client_note_draft(p_studio_id uuid, p_client_id uuid, p_kind text, p_target text, p_generation uuid)",
   "fn public.dismiss_attention_item(p_studio uuid, p_item_key text, p_instance_token text)",
   "fn public.edit_client_pinned_note(p_studio_id uuid, p_client_id uuid, p_note_id uuid, p_original_text text, p_text text)",
   // 0394 (HON-123): returns ZERO rows for anyone who is not the studio owner (proved in visit-payment-hardening F1), so a no-studio user reaches an empty read, nothing more.
@@ -846,6 +848,7 @@ const PINNED: string[] = [
   "fn public.resolve_payment_refund_review(p_review_id uuid)",
   "fn public.restore_attention_item(p_studio uuid, p_item_key text)",
   "fn public.restore_attention_item_if_latest(p_studio uuid, p_item_key text, p_observed_seq bigint)",
+  "fn public.save_client_note_draft(p_studio_id uuid, p_client_id uuid, p_kind text, p_target text, p_fields jsonb, p_expected_revision integer, p",
   "fn public.session_is_visible(target_session_id uuid)",
   "fn public.set_new_client_admission_mode(p_studio_id uuid, p_mode text)",
   "fn public.set_own_calendar_feed_token_hash(p_studio_id uuid, p_token_hash text)",
