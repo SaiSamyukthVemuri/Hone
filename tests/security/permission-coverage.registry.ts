@@ -239,7 +239,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(app)/notifications/actions.ts": {
     markAllNotificationsAsReadAction: "staff",
-    markAllReadFormAction: "staff",
   },
   "app/(app)/quick-checkout-actions.ts": {
     getDashboardCheckoutQuoteAction: "owner(self)",
