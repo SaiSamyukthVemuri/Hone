@@ -141,6 +141,10 @@ import {
 import { buildClinicalNoteSections } from "@/lib/clinical-notes/section-data";
 import { getClinicalNotesSummary } from "@/lib/clinical-notes/queries";
 import { ClinicalNotesSection } from "@/components/clinical-notes-section";
+import { noteDraftsEnabledFor } from "@/lib/note-drafts/enabled";
+import { draftScope } from "@/lib/note-drafts/scope";
+import { discardNoteDraftAction, saveNoteDraftAction } from "./note-draft-actions";
+import { loadNoteDrafts } from "@/lib/note-drafts/load-drafts";
 import { ClinicalNotesSummary } from "@/components/clinical-notes-summary";
 import { updateClientBudgetContextAction } from "./budget-context-actions";
 import { getClientBudgetContext } from "@/lib/budget/queries";
@@ -380,6 +384,7 @@ export default async function ClientCheatSheetPage({
     portalAccessEvents,
     overviewVisitAppointments,
     cardSetupKeyOk,
+    noteDraftLoad,
   ] = await Promise.all([
     // PR #157: full appointment history joined to the linked session via the
     // PR #156 appointment_id FK. Rendered only by <ClientAppointmentTimeline>
@@ -471,7 +476,15 @@ export default async function ClientCheatSheetPage({
     // payment jurisdiction, so it runs ONLY where the card block renders (the owner's Billing tab, the same gate as the card read), never on the
     // Overview, Sessions or Treatment tabs.
     needsCard ? studioPublishableKeyOk(studio.id) : Promise.resolve(true),
+    // HON-130: this practitioner's own autosaved note drafts (author-only RLS; empty while the server-side switch is off). Treatment tab only.
+    needsConsultationNotes
+      ? loadNoteDrafts(client.id, studio.id)
+      : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
   ]);
+
+  // A failed draft read is NOT "no drafts": the editors then show a notice and start no autosave on keys they cannot read (the final Save still works).
+  const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
+  const draftsUnavailable = noteDraftLoad.status === "unavailable";
 
   // Pre-0246 SELECT * rows genuinely lack this field. Only that absent-field
   // shape uses legacy decoding; a present undefined/malformed snapshot refuses
@@ -1844,6 +1857,9 @@ export default async function ClientCheatSheetPage({
           sections={clinicalNoteSections}
           addAction={addClinicalNoteAction}
           reviseAction={reviseClinicalNoteAction}
+          drafts={noteDrafts}
+          draftsUnavailable={draftsUnavailable}
+          draftActions={noteDraftsEnabledFor(studio.id) && !draftsUnavailable ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction } : undefined}
           printHref={`/clients/${client.id}/clinical-notes/print`}
         />
       )}
@@ -1878,12 +1894,15 @@ export default async function ClientCheatSheetPage({
                   : "",
             }}
             action={updateClientBudgetContextAction}
+            draft={noteDrafts.find((d) => d.key.kind === "budget") ?? null}
+            draftsUnavailable={draftsUnavailable}
+            draftActions={noteDraftsEnabledFor(studio.id) && !draftsUnavailable ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction } : undefined}
           />
         )}
 
       {activeTab === "treatment" &&
         budgetContext?.status === "unavailable" && (
-          <ClientBudgetCardUnavailable />
+          <ClientBudgetCardUnavailable draft={noteDrafts.find((d) => d.key.kind === "budget") ?? null} />
         )}
 
       {activeTab === "treatment" && (
