@@ -250,6 +250,23 @@ describe("sandbox paid signup", () => {
     expect((await adminQuery("select count(*) as n from public.hone_subscription_notices where invoice_id=$1 and kind='receipt'",[f.invoice.id])).rows[0].n).toBe("1");
   });
 
+  it("Stripe redelivering the SAME collected-invoice event, now and later, leaves one studio, one owner and one event row", async () => {
+    const f = await fixture("studio");
+    const event = "evt_" + randomUUID();
+    expect(await f.receive(event)).toBe(200);
+    const [first] = await f.memberships();
+    // Redelivered straight away, again after a different later event, and as a concurrent pair: always acknowledged, never a second studio.
+    expect(await f.receive(event)).toBe(200);
+    expect(await f.receive("evt_" + randomUUID())).toBe(200);
+    expect(await Promise.all([f.receive(event), f.receive(event)])).toEqual([200, 200]);
+    const members = await f.memberships();
+    expect(members).toHaveLength(1);
+    expect(members[0]).toMatchObject({ studio_id: first.studio_id, id: first.id, role: "owner" });
+    expect((await adminQuery("select count(*)::int as n from public.hone_billing_events where id=$1", [event])).rows[0].n).toBe(1);
+    expect((await adminQuery("select count(*)::int as n from public.studios where id=$1", [first.studio_id])).rows[0].n).toBe(1);
+    expect((await adminQuery("select count(*)::int as n from public.hone_signup_attempts where user_id=$1", [f.user])).rows[0].n).toBe(1);
+  });
+
   it("recovers from a provisioning failure by replaying the same signed event", async () => {
     const f = await fixture();
     const event = "evt_" + randomUUID();
