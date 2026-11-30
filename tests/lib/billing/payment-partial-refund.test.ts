@@ -7,17 +7,22 @@ const S = vi.hoisted(() => ({
   list: vi.fn(),
   retrieve: vi.fn(),
   finish: vi.fn(),
+  getStripe: vi.fn(),
+  usCreate: vi.fn(),
+  usList: vi.fn(),
+  usRetrieve: vi.fn(),
 }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
-vi.mock("@/lib/stripe/session-payment-stripe", () => ({ getSessionPaymentStripe: () => ({ refunds: { create: S.create, list: S.list, retrieve: S.retrieve } }) }));
+vi.mock("@/lib/stripe/session-payment-stripe", () => ({ getSessionPaymentStripe: (...a: unknown[]) => S.getStripe(...a) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
-    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "att-1", studio_id: "st-1", client_id: "c-1", status: "succeeded", stripe_charge_id: "ch_1", stripe_account_id: null, stripe_livemode: false, charge_reason: "session_payment" } }) }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "att-1", studio_id: "st-1", client_id: "c-1", status: "succeeded", stripe_charge_id: "ch_1", stripe_account_id: "acct_1", stripe_livemode: false, charge_reason: "session_payment" } }) }) }) }) }),
     rpc: (name: string, args: unknown) => { S.finish(name, args); return Promise.resolve({ data: [{ result: "x" }], error: null }); },
   }),
 }));
 
 import Stripe from "stripe";
+import { StripePlatformUnavailableError } from "@/lib/stripe/studio-platform";
 import { refundCardPaymentPartial, isDefinitiveRefundRefusal, DEFINITIVE_REFUND_REFUSAL_CODES, type PendingRefundRow } from "@/lib/billing/payment-partial-refund";
 
 // HON-122 refund state machine (r4). Synthetic ids only.
@@ -32,7 +37,75 @@ const stripeErr = (code: string, type: "invalid_request_error" | "card_error" = 
 const finishCalls = () => S.finish.mock.calls.filter((c) => c[0] === "finish_payment_refund").map((c) => c[1]);
 const sentCalls = () => S.finish.mock.calls.filter((c) => c[0] === "record_refund_sent").map((c) => c[1]);
 
-beforeEach(() => { S.create.mockReset(); S.list.mockReset(); S.finish.mockReset(); S.retrieve.mockReset(); });
+// The seam is called with (studioId, purpose, { accountId, livemode }): the payment's OWN account and mode (HON-90 C2), so a refund is never sent
+// through credentials resolved from a different account. The seam is called with (studioId, purpose): a Canadian studio gets the "ca" client and "st-us" a DIFFERENT one, so a wrong studio, a wrong purpose or a
+// revert to the zero-argument call cannot pass unnoticed.
+const PAYMENT = { accountId: "acct_1", livemode: false };
+const caClient = { refunds: { create: S.create, list: S.list, retrieve: S.retrieve } };
+const usClient = { refunds: { create: S.usCreate, list: S.usList, retrieve: S.usRetrieve } };
+
+beforeEach(() => {
+  S.create.mockReset(); S.list.mockReset(); S.finish.mockReset(); S.retrieve.mockReset();
+  S.usCreate.mockReset(); S.usList.mockReset(); S.usRetrieve.mockReset();
+  S.getStripe.mockReset();
+  S.getStripe.mockImplementation(async (studioId: string, purpose: string) => {
+    if (purpose !== "existing_account") throw new Error("wrong purpose " + purpose);
+    if (studioId === "st-1") return caClient;
+    if (studioId === "st-us") return usClient;
+    throw new Error("wrong studio " + studioId);
+  });
+});
+
+describe("the Stripe client is resolved for THIS studio, for the existing connected account", () => {
+  it("lookup, retrieve and create each ask for (st-1, existing_account), once per call", async () => {
+    S.list.mockResolvedValue({ data: [], has_more: false });
+    S.create.mockResolvedValue({ ...made });
+    await refundCardPaymentPartial({ row: row(30 * 3600 * 1000), feeReturnedCents: null }); // old row: lookup, then create
+    expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account", PAYMENT], ["st-1", "existing_account", PAYMENT]]);
+    expect(S.list).toHaveBeenCalledTimes(1);
+    expect(S.create).toHaveBeenCalledTimes(1);
+    S.getStripe.mockClear();
+    S.retrieve.mockResolvedValue({ ...made });
+    await refundCardPaymentPartial({ row: row(1000, "re_1"), feeReturnedCents: null }); // stored id: retrieve
+    expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account", PAYMENT]]);
+    expect(S.retrieve).toHaveBeenCalledTimes(1);
+    S.getStripe.mockClear();
+    S.create.mockResolvedValue({ ...made });
+    await refundCardPaymentPartial({ row: row(1000), feeReturnedCents: null }); // recent row: create only
+    expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account", PAYMENT]]);
+  });
+
+  it("a US studio's refund goes through the US client and never the Canadian one (and the reverse)", async () => {
+    S.usCreate.mockResolvedValue({ ...made });
+    const us = await refundCardPaymentPartial({ row: { ...row(1000), studioId: "st-us" }, feeReturnedCents: null });
+    expect(us.outcome).toBe("succeeded");
+    expect(S.usCreate).toHaveBeenCalledTimes(1);
+    expect(S.create).not.toHaveBeenCalled();
+    expect(S.getStripe).toHaveBeenCalledWith("st-us", "existing_account", PAYMENT);
+    S.usCreate.mockClear();
+    S.create.mockResolvedValue({ ...made });
+    await refundCardPaymentPartial({ row: row(1000), feeReturnedCents: null });
+    expect(S.create).toHaveBeenCalledTimes(1);
+    expect(S.usCreate).not.toHaveBeenCalled();
+    S.usRetrieve.mockResolvedValue({ ...made });
+    await refundCardPaymentPartial({ row: { ...row(1000, "re_1"), studioId: "st-us" }, feeReturnedCents: null });
+    expect(S.usRetrieve).toHaveBeenCalledTimes(1);
+    expect(S.retrieve).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a recent row (create)", () => row(1000)],
+    ["a stored id (retrieve)", () => row(1000, "re_1")],
+    ["an old row (lookup first)", () => row(30 * 3600 * 1000)],
+  ])("a studio with no usable platform (%s): outcome unknown, the row stays pending, no refund call, nothing recorded", async (_n, mk) => {
+    S.getStripe.mockRejectedValue(new StripePlatformUnavailableError("no_verified_jurisdiction" as never));
+    const out = await refundCardPaymentPartial({ row: mk(), feeReturnedCents: null });
+    expect(out.outcome).toBe("unknown");
+    for (const fn of [S.create, S.list, S.retrieve, S.usCreate, S.usList, S.usRetrieve]) expect(fn).not.toHaveBeenCalled();
+    expect(finishCalls()).toHaveLength(0);
+    expect(sentCalls()).toHaveLength(0);
+  });
+});
 
 describe("refundCardPaymentPartial", () => {
   it("a first call creates ONCE with the row id as key and no list call, stores the Stripe id, then settles", async () => {

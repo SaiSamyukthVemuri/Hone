@@ -12,12 +12,10 @@ import path from "node:path";
 const ROOT = path.resolve(__dirname, "../..");
 
 const NOT_YET_CONVERTED: Record<string, string> = {
-  // payments: held until #1821 (Stripe onboarding rework) merges
-  "app/(app)/settings/payments/PaymentsSettings.tsx": "payments PR: waits for #1821 onboarding rework",
   // outside item 19: the sign-in provider's own message, a different surface
   "app/(auth)/login/page.tsx": "auth provider message; not a settings/client server action",
 };
-const CEILING = 2;
+const CEILING = 1;
 
 // err/e/error/ex/caught . message, or `instanceof Error ? x.message`, after comments are removed.
 const LEAK = /\b(?:err|e|error|ex|caught)(?: as [A-Za-z]+)?\.message\b/;
