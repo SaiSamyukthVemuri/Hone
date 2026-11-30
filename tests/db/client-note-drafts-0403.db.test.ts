@@ -118,5 +118,10 @@ describe("0403: the 200-live-draft cap and a retry of a draft that already exist
       const has = (await adminQuery(`select has_function_privilege($1, 'public.client_note_drafts_cap()', 'execute') ok`, [role])).rows[0].ok;
       expect(has, role).toBe(false);
     }
+    // PUBLIC (grantee 0) holds no entry in the stored ACL either: has_function_privilege on a named role would still read true through PUBLIC.
+    const publicEntries = (await adminQuery(
+      `select count(*)::int n from pg_proc p cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x where p.oid = 'public.client_note_drafts_cap()'::regprocedure and x.grantee = 0`,
+    )).rows[0].n;
+    expect(publicEntries).toBe(0);
   });
 });
