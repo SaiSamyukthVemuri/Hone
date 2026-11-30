@@ -1311,47 +1311,9 @@ function AppointmentRow({
           : "pl-4 hover:bg-neutral-50 dark:hover:bg-neutral-900"
       }`}
     >
-      {/* CHLOE D1, the row body is a link, so NOTHING interactive may live
-          inside it.
-          ----------------------------------------------------------------
-          The Treatment Memory disclosure used to be rendered as the last child
-          of the "Before today" block, which is inside this <Link>. Two things
-          went wrong at once, and both look identical to the practitioner:
-
-            1. the toggle's click bubbled to the ancestor <Link>, so pressing
-               "View full last treatment" set the open state AND pushed
-               /calendar/<id>, the region expanded and was then thrown away by
-               a navigation she never asked for;
-            2. once open, the embedded card rendered an <a> INSIDE an <a>,
-               which is invalid HTML with undefined activation behaviour.
-
-          stopPropagation() would only paper over (1), a nested anchor and a
-          nested <button> are still invalid content for <a>, and native anchor
-          activation is not a React synthetic event. So the disclosure is
-          HOISTED OUT of the link instead, and sits directly beneath it in the
-          same text column (pl-24 = the w-20 time cell + the gap-4), which
-          is where it already appeared. The row body still opens the
-          appointment; the disclosure is simply no longer part of it. */}
-      {/* The row body owns the full width so long notes can wrap naturally.
-          Visit details and checkout are independent controls in the footer. */}
-        {/* UI-01C: PendingContainerLink, not Link. This is the LAST navigation
-            on the Dashboard with no acknowledgement, and it was deliberately
-            left out of UI-01A/B because the shipped PendingLink could not
-            serve it: the row body is itself the flex container below, and
-            PendingLink wraps children in one span, which would collapse the
-            time cell and the text column into a single track.
-
-            The container form adds nothing in flow — the scrim and the live
-            region are both absolutely positioned, and an absolutely positioned
-            child of a flex container is not a flex item — so these two
-            children are laid out exactly as they were. `relative` comes from
-            the component, not from here. */}
-        <PendingContainerLink
-          href={`/calendar/${appt.id}`}
-          data-testid="today-row-body"
-          pendingLabel="Opening appointment…"
-          className="flex min-w-0 basis-full gap-3"
-        >
+        {/* Two independent links share the row. The appointment hit area stops
+            at the row boundary; only the visible client name sits above it. */}
+        <div data-testid="today-row-body" className="relative isolate flex min-w-0 basis-full gap-3">
           <div className="w-20 flex-none text-sm font-medium tabular-nums text-neutral-700 dark:text-neutral-300">
             <span>{time}</span>
             <span className="block text-xs font-normal text-neutral-500" data-testid="today-row-end-time">
@@ -1362,13 +1324,20 @@ function AppointmentRow({
             <div className="flex flex-wrap items-center gap-x-2 text-xs leading-4">
               {/* An unbroken long name ellipsizes inside the row (min-w-0 / max-w-full all the way up
                   from here) and is never wider than the phone; the title carries the full name. */}
-              <span
-                className="min-w-0 max-w-full truncate text-sm font-medium leading-5"
-                data-testid="today-row-client-name"
-                title={clientLabel}
-              >
-                {clientLabel}
-              </span>
+              {appt.client ? (
+                <PendingLink
+                  href={`/clients/${appt.client.id}`}
+                  prefetch={false}
+                  pendingLabel="Opening client…"
+                  className="z-10 min-h-11 min-w-11 max-w-full truncate py-3 text-sm font-medium leading-5 pointer-fine:min-h-0 pointer-fine:min-w-0 pointer-fine:py-0 underline decoration-neutral-400 underline-offset-2 hover:decoration-current"
+                  data-testid="today-row-client-name"
+                  title={clientLabel}
+                >
+                  {clientLabel}
+                </PendingLink>
+              ) : (
+                <span className="text-sm font-medium leading-5">{clientLabel}</span>
+              )}
               {todayBirthdayIds && (
                 <Suspense fallback={null}>
                   <BirthdayTodayBadge clientId={appt.client_id} ids={todayBirthdayIds} />
@@ -1439,7 +1408,15 @@ function AppointmentRow({
               lastTreatment={prepSummary.hasTreatment ? prepSummary.compactSummary : null}
             />
           </div>
-        </PendingContainerLink>
+          <PendingContainerLink
+            href={`/calendar/${appt.id}`}
+            pendingLabel="Opening appointment…"
+            data-testid="today-row-appointment-link"
+            className="absolute! inset-0 rounded-sm"
+          >
+            <span className="sr-only">Open appointment for {clientLabel} at {time}</span>
+          </PendingContainerLink>
+        </div>
         {appt.client && (
           <div className="order-1 ml-[5.75rem] min-w-0 basis-full">
             <DashboardQuickPin
