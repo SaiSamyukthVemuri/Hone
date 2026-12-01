@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 302,
+    "count": 303,
     "last": "0405_front_desk_seat_grant_idempotency.sql",
-    "sha256": "32be84e9da1fac1561c58ef2d3e98f3b2c13bf6a66ae3a294ba7ee7260bbfdcd"
+    "sha256": "94209cc8dc019f7032e92c4912ed6b8961cbc553f4d5fb38eccb90e3a117a341"
   },
   "public": {
     "tables": [
