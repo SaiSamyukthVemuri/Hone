@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 307,
-    "last": "0406_subscription_cancel_keeps_pending_change.sql",
-    "sha256": "8139d21948201c11e286ccc825bc57e85e770285e97018dbe61614f0455aae25"
+    "count": 308,
+    "last": "0407_release_hone_checkout_generation.sql",
+    "sha256": "42990447c433c4f9fe61db57ea56368751cb2b200f032f10b7d0cb49e1901ba3"
   },
   "public": {
     "tables": [
@@ -603,6 +603,7 @@
       "register_studio_machine",
       "reject_payment_audit_mutation",
       "reject_payment_consents_mutation",
+      "release_hone_checkout_generation",
       "release_new_client_waitlist_entry",
       "release_stripe_event_claim_with_error",
       "release_unpurchased_studio_sms_claim",

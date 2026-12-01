@@ -37,9 +37,20 @@ export async function beginStudioCheckout(form: FormData) {
   if (!user?.email_confirmed_at || !user.email) redirect("/login");
 
   let destination = "/no-access?reason=checkout-unavailable";
+  // The generation this request claimed, while it holds the two-minute lease and no session is bound.
+  let claimedGeneration: number | null = null;
+  let claimedAttempt: string | null = null;
+  let admin: ReturnType<typeof createAdminClient> | null = null;
+  async function releaseLease() {
+    if (!admin || claimedGeneration === null || claimedAttempt === null) return;
+    const generation = claimedGeneration;
+    claimedGeneration = null;
+    // Ignored on failure: the lease then lapses by itself after two minutes, exactly as before.
+    await Promise.resolve(admin.rpc("release_hone_checkout_generation", { p_attempt: claimedAttempt, p_user: user!.id, p_generation: generation })).catch(() => undefined);
+  }
   try {
     const client = createBillingStripeClient(process.env);
-    const admin = createAdminClient();
+    admin = createAdminClient();
     const { data, error } = await admin.rpc("claim_hone_signup", {
       p_user: user.id,
       p_plan: plan,
@@ -86,6 +97,8 @@ export async function beginStudioCheckout(form: FormData) {
           const claimed = await admin.rpc("claim_hone_checkout_generation", { p_attempt: a.id, p_user: user.id });
           if (claimed.error) throw new Error("generation_failed");
           generation = typeof claimed.data === "number" ? claimed.data : null;
+          claimedGeneration = generation;
+          claimedAttempt = a.id;
         }
         const result = reusable
           ? { ok: true as const, sessionId: prior!.id, url: prior!.url as string }
@@ -102,6 +115,9 @@ export async function beginStudioCheckout(form: FormData) {
                 nowSeconds: requestSeconds,
               });
         if (!result.ok && generation === null && !reusable) destination = "/no-access?reason=confirming-payment";
+        // Price retrieval or session creation failed AFTER this request took the lease: give it back so the owner's retry is not
+        // told to wait on a request that has already ended. A session Stripe may have created is found by lookup on the retry.
+        if (!result.ok && generation !== null) await releaseLease();
         if (result.ok) {
           const bound = await admin.rpc("bind_hone_checkout", {
             p_attempt: a.id,
@@ -118,6 +134,7 @@ export async function beginStudioCheckout(form: FormData) {
     }
   } catch {
     // The original claim and Stripe idempotency key survive a lost response.
+    await releaseLease();
   }
   if (plan && destination.startsWith("/no-access?reason=checkout-")) destination += "&plan=" + plan;
   redirect(destination);

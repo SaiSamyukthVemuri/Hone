@@ -189,6 +189,34 @@ describe("sandbox paid signup", () => {
     expect(await claim()).toBeNull();
   });
 
+  it("hands the lease back only to the request that holds it, so an immediate retry claims the next generation (0407)", async () => {
+    const user = randomUUID();
+    await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, user + "@example.test"]);
+    const attempt = (await adminQuery("select public.claim_hone_signup($1,'studio','Test studio','Test owner') as a", [user])).rows[0].a;
+    const sig = "public.release_hone_checkout_generation(uuid,uuid,integer)";
+    const priv = (await adminQuery(
+      `select r, has_function_privilege(r, '${sig}', 'execute') as ok from unnest(array['anon','authenticated','service_role']) r`,
+    )).rows as { r: string; ok: boolean }[];
+    expect(Object.fromEntries(priv.map((x) => [x.r, x.ok]))).toEqual({ anon: false, authenticated: false, service_role: true });
+    expect((await adminQuery(`select has_function_privilege('public','${sig}','execute') as ok`)).rows[0].ok).toBe(false);
+    const claim = async () => (await adminQuery("select public.claim_hone_checkout_generation($1,$2) as g", [attempt.id, user])).rows[0].g as number | null;
+    const release = async (u: string, g: number) => (await adminQuery("select public.release_hone_checkout_generation($1,$2,$3) as r", [attempt.id, u, g])).rows[0].r as boolean;
+    expect(await claim()).toBe(1);
+    expect(await claim()).toBeNull(); // the failed request still holds the lease
+    expect(await release(randomUUID(), 1)).toBe(false); // a stranger cannot release it
+    expect(await release(user, 2)).toBe(false); // nor can a request that does not hold this generation
+    expect(await claim()).toBeNull();
+    expect(await release(user, 1)).toBe(true);
+    expect(await release(user, 1)).toBe(false); // already released: nothing to clear
+    expect(await claim()).toBe(2); // the retry claims at once, and the generation never repeats
+    // A late release of generation 1 cannot clear generation 2's lease.
+    expect(await release(user, 1)).toBe(false);
+    expect(await claim()).toBeNull();
+    // Nothing to release once a session is bound.
+    await adminQuery("select public.bind_hone_checkout($1,$2,$3,'https://checkout.example.test/x')", [attempt.id, user, "cs_test_" + randomUUID()]);
+    expect(await release(user, 2)).toBe(false);
+  });
+
   it("never provisions a second studio or owner for a second COMPLETED Checkout of the same attempt", async () => {
     const f = await fixture("studio");
     expect(await f.receive("evt_" + randomUUID())).toBe(200);
