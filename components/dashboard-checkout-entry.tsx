@@ -3,12 +3,27 @@
 import { useRef, useState, type ReactNode } from "react";
 import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
 import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
-import { getDashboardCheckoutQuoteAction } from "@/app/(app)/quick-checkout-actions";
+import { getDashboardCheckoutQuoteAction, getDashboardCheckoutStateAction } from "@/app/(app)/quick-checkout-actions";
 import { CheckoutFeeFields, checkoutDraftAmount, createCheckoutFeeDraft, isReceivedMethod, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
+
+function unavailableReason(state: AppointmentPaymentState, card: CardOnFileStatus | null | undefined) {
+  return state === "no_session"
+    ? "A treatment chart is needed for card checkout."
+    : card === "no_card"
+      ? "This client has no saved card."
+      : card === "unavailable"
+        ? "Card status could not be verified."
+        : undefined;
+}
+
+function defaultMethod(state: AppointmentPaymentState, card: CardOnFileStatus | null | undefined): CheckoutMethod | null {
+  if (state === "no_session" || card === "no_card") return "paid_e_transfer";
+  return card === "card_on_file" ? "stripe" : null;
+}
 
 // This owner-only row receives the same financially scoped facts as its status badge.
 // Method choice is an intention. The modal re-reads eligibility after completion.
@@ -36,23 +51,32 @@ export function DashboardCheckoutEntry({
   const [feeDraft, setFeeDraft] = useState<CheckoutFeeDraft | undefined>();
   const [currency, setCurrency] = useState<PaymentCurrency | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
+  // HON-11: the props are a snapshot from page load. Opening the dialog re-reads them; a failed read keeps the snapshot.
+  const [fresh, setFresh] = useState<{ paymentState: AppointmentPaymentState; cardOnFile: CardOnFileStatus | null } | null>(null);
   const quoteRequest = useRef(0);
-  const newPayment = paymentState === "chargeable" || paymentState === "no_session";
+  const methodChosen = useRef(false);
+  const isNewPayment = (state: AppointmentPaymentState) => state === "chargeable" || state === "no_session";
+  const newPayment = isNewPayment(paymentState);
+  // Only a fresh answer that is still a new payment replaces the snapshot; anything else (paid elsewhere, unavailable) keeps it.
+  const live = fresh && isNewPayment(fresh.paymentState) ? fresh : { paymentState, cardOnFile };
   const existingOutcome = paymentState === "settled_owing" || paymentState === "refunded_full";
-  const stripeUnavailable = paymentState === "no_session"
-    ? "A treatment chart is needed for card checkout."
-    : cardOnFile === "no_card"
-      ? "This client has no saved card."
-      : cardOnFile === "unavailable"
-        ? "Card status could not be verified."
-        : undefined;
+  const stripeUnavailable = unavailableReason(live.paymentState, live.cardOnFile);
 
   function openCheckout() {
     const request = ++quoteRequest.current;
     setFeeDraft(undefined);
     setCurrency(null);
     setLoadingQuote(newPayment);
+    setFresh(null);
+    methodChosen.current = false;
     if (newPayment) {
+      getDashboardCheckoutStateAction(appointmentId).then(state => {
+        if (request !== quoteRequest.current || !state || !isNewPayment(state.paymentState)) return;
+        setFresh(state);
+        if (!methodChosen.current) setMethod(defaultMethod(state.paymentState, state.cardOnFile));
+      }).catch(() => {
+        // The page's own snapshot stays in force when the fresh read fails.
+      });
       getDashboardCheckoutQuoteAction(appointmentId).then(quote => {
         if (request !== quoteRequest.current || !quote) return;
         setFeeDraft(createCheckoutFeeDraft(quote.referenceCents));
@@ -65,10 +89,8 @@ export function DashboardCheckoutEntry({
     }
     if (!newPayment) {
       setMethod(null);
-    } else if (paymentState === "no_session" || cardOnFile === "no_card") {
-      setMethod("paid_e_transfer");
     } else {
-      setMethod(cardOnFile === "card_on_file" ? "stripe" : null);
+      setMethod(defaultMethod(paymentState, cardOnFile));
     }
   }
 
@@ -113,7 +135,7 @@ export function DashboardCheckoutEntry({
                 )}
                 <CheckoutMethodPicker
                   method={method}
-                  onSelect={setMethod}
+                  onSelect={m => { methodChosen.current = true; setMethod(m); }}
                   isOwner
                   disabled={busy}
                   stripeUnavailable={stripeUnavailable}

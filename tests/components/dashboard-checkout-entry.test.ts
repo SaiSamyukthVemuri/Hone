@@ -6,8 +6,8 @@ import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell"
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 
-const { complete, refresh, loadQuote } = vi.hoisted(() => ({ complete: vi.fn(), refresh: vi.fn(), loadQuote: vi.fn() }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getDashboardCheckoutQuoteAction: loadQuote }));
+const { complete, refresh, loadQuote, loadState } = vi.hoisted(() => ({ complete: vi.fn(), refresh: vi.fn(), loadQuote: vi.fn(), loadState: vi.fn() }));
+vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getDashboardCheckoutQuoteAction: loadQuote, getDashboardCheckoutStateAction: loadState }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: complete }));
 vi.mock("@/components/quick-checkout-modal", () => ({
@@ -24,6 +24,7 @@ const past = new Date(Date.now() - 60_000).toISOString();
 beforeEach(() => {
   vi.clearAllMocks();
   loadQuote.mockResolvedValue(null);
+  loadState.mockResolvedValue(null);
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -183,6 +184,69 @@ describe("checkout for a confirmed dashboard visit", () => {
     const completionBody: FormData = complete.mock.calls[0][0];
     expect([...completionBody.entries()]).toEqual([["appointment_id", appointmentId]]);
     expect(checkout()?.getAttribute("data-method")).toBe(method);
+  });
+
+  // HON-11: the roster props are a snapshot from page load. A chart started afterwards, or a card added afterwards, must
+  // not leave Stripe greyed out for a visit that is now eligible. Opening the dialog re-reads both facts.
+  describe("fresh eligibility when the dialog opens", () => {
+    it("enables and preselects Stripe when the visit was charted after the page loaded", async () => {
+      loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "card_on_file" });
+      complete.mockResolvedValue({ ok: true });
+      await render("confirmed", past, "no_session", "card_on_file");
+      await click("Checkout");
+      expect(loadState).toHaveBeenCalledWith(appointmentId);
+      expect(button("Stripe").disabled).toBe(false);
+      expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
+      expect(host.textContent).not.toContain("A treatment chart is needed for card checkout.");
+      expect(button("Finish visit and review card charge").disabled).toBe(false);
+      await click("Finish visit and review card charge");
+      expect(checkout()?.getAttribute("data-method")).toBe("stripe");
+    });
+
+    it("enables Stripe when a card was added after the page loaded", async () => {
+      loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "card_on_file" });
+      await render("confirmed", past, "chargeable", "no_card");
+      await click("Checkout");
+      expect(button("Stripe").disabled).toBe(false);
+      expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("keeps the chart requirement and its copy when the fresh read still has no chart", async () => {
+      loadState.mockResolvedValue({ paymentState: "no_session", cardOnFile: "card_on_file" });
+      await render("confirmed", past, "chargeable", "card_on_file");
+      await click("Checkout");
+      expect(button("Stripe").disabled).toBe(true);
+      expect(host.textContent).toContain("A treatment chart is needed for card checkout.");
+      expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("does not override a method the owner already chose, and falls back to the page values when the read fails", async () => {
+      let resolve!: (v: unknown) => void;
+      loadState.mockReturnValue(new Promise(r => { resolve = r; }));
+      await render("confirmed", past, "no_session", "card_on_file");
+      await click("Checkout");
+      await click("Cash");
+      await act(async () => resolve({ paymentState: "chargeable", cardOnFile: "card_on_file" }));
+      expect(button("Cash").getAttribute("aria-pressed")).toBe("true");
+      expect(button("Stripe").disabled).toBe(false);
+      await click("Cancel");
+      loadState.mockRejectedValue(new Error("offline"));
+      await click("Checkout");
+      expect(button("Stripe").disabled).toBe(true);
+      expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("ignores a read that answers after the dialog was closed and reopened", async () => {
+      const pending: Array<(v: unknown) => void> = [];
+      loadState.mockImplementation(() => new Promise(r => { pending.push(r); }));
+      await render("confirmed", past, "no_session", "card_on_file");
+      await click("Checkout");
+      await click("Cancel");
+      await click("Checkout");
+      await act(async () => pending[1]({ paymentState: "no_session", cardOnFile: "card_on_file" }));
+      await act(async () => pending[0]({ paymentState: "chargeable", cardOnFile: "card_on_file" }));
+      expect(button("Stripe").disabled).toBe(true);
+    });
   });
 
   it.each(["paid", "processing", "free", "unavailable", "settled_waived"] as const)(

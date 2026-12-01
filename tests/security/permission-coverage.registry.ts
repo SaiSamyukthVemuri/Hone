@@ -246,6 +246,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(app)/quick-checkout-actions.ts": {
     getDashboardCheckoutQuoteAction: "owner(self)",
+    getDashboardCheckoutStateAction: "owner(self)",
     getQuickCheckoutContextAction: "owner(self)",
   },
   "app/(app)/records/actions.ts": {
