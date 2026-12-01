@@ -286,6 +286,11 @@ function BlockSection({
     sectionRef.current?.scrollIntoView({ block: "start" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // HON-8: an area that is ALREADY on the page when it becomes the landing area (a switch retried after its first press had already made the new area) opens too.
+  // Only a change of the flag opens it: a later refresh with the flag unchanged never forces it back open.
+  useEffect(() => {
+    if (autoEdit) setEditing(true);
+  }, [autoEdit]);
   // Extra passes are optional and collapsed by default: the first reading
   // is captured on the one-page treatment-area form, so this is only for
   // additional passes on the same area.
