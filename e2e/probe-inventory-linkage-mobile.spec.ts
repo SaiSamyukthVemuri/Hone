@@ -130,6 +130,17 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
     ).toBeVisible({ timeout: T });
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await expect(page.getByTestId("area-row-Chin")).toBeVisible();
+    const frequency = page.getByRole("button", { name: "27.12 MHz", exact: true });
+    const thermo = page.getByRole("button", { name: "Thermolysis", exact: true });
+    if (await frequency.getAttribute("aria-pressed") !== "true") await frequency.click();
+    if (await thermo.getAttribute("aria-pressed") !== "true") await thermo.click();
+    const modality = page.getByTestId("modality-select");
+    await modality.selectOption("Meloflash");
+    const probe = page.getByRole("button", { name: "Sterex", exact: true });
+    const lotInput = page.getByTestId("probe-lot-input");
+    const controls = [frequency, thermo, modality, probe, lotInput];
+    const positions = await Promise.all(controls.map(control => control.evaluate(el => el.getBoundingClientRect().top)));
+    for (let i = 1; i < positions.length; i++) expect(positions[i]).toBeGreaterThan(positions[i - 1]);
     await selectF3Probe(page);
     // Auto-filled from the one active lot for THIS probe, linked but not confirmed.
     await expect(page.getByTestId("probe-lot-input")).toHaveValue("F3-ACTIVE", {
@@ -155,6 +166,9 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
       })
       .toBe(JSON.stringify([{ lot: "F3-ACTIVE", itemId: f3Id }]));
     const saved = await getSavedBlockSetup(sessionId);
+    expect(saved).toMatchObject({
+      machine_frequency: "27.12 MHz", mode: "thermo", apilus_modality: "Meloflash",
+    });
     expect(saved?.probe_lot_confirmed).toBe(true);
     expect(saved?.probe_key).toBe(F3_KEY);
   });
@@ -166,6 +180,8 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
       timeout: T,
     });
     await page.getByTestId(/^edit-area-/).first().click();
+    await expect(page.getByRole("button", { name: "27.12 MHz", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("modality-select")).toHaveValue("Meloflash");
     await expect(page.getByTestId("probe-lot-input")).toHaveValue("F3-ACTIVE", {
       timeout: T,
     });
