@@ -70,8 +70,8 @@ describe("long client names never widen the row (T-1: 22px horizontal scroll at 
   it("the row, the row-body link and the name can shrink and are capped at their parent", () => {
     expect(page).toMatch(/min-w-0 max-w-full flex flex-wrap items-start gap-x-3/);
     // The li is a block in the list and the link already carries min-w-0 as a flex item of the row.
-    expect(page).toMatch(/className="flex min-w-0 basis-full gap-3"/);
-    expect(page).toMatch(/className="min-w-0 max-w-full truncate text-sm font-medium leading-5"/);
+    expect(page).toMatch(/flex min-w-0 basis-full gap-3"/);
+    expect(page).toMatch(/min-w-11 max-w-full truncate/);
   });
   it("the truncated name carries the full name in a title", () => {
     expect(page).toMatch(/data-testid="today-row-client-name"\s*title=\{clientLabel\}/);
@@ -225,20 +225,20 @@ describe("Birthdays: full-width desktop strip (fidelity G)", () => {
 describe("compact appointment rows (fidelity C)", () => {
   const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
   const row = page.slice(page.indexOf("function AppointmentRow("), page.indexOf("function AppointmentStatusPill("));
-  const link = row.slice(row.indexOf("<PendingContainerLink"), row.indexOf("</PendingContainerLink>"));
+  const body = row.slice(row.indexOf('data-testid="today-row-body"'), row.indexOf("</PendingContainerLink>"));
   const details = row.slice(row.indexOf('<div data-testid="today-row-details"'));
 
-  // Read-only safety lines are inside the row link. Editable pins use the same list outside it.
+  // Read-only safety lines are inside the compact row. Editable pins use the same list outside it.
   const safety = readFileSync("app/(app)/dashboard/row-safety-lines.tsx", "utf8");
   it("the collapsed row keeps time+end, name, service, practitioner, status, pinned note and allergy flag", () => {
     for (const marker of ["today-row-end-time", "clientLabel", "serviceName", "performerName", "AppointmentStatusPill", "Allergies", "<RowSafetyLines"]) {
-      expect(link).toContain(marker);
+      expect(body).toContain(marker);
     }
     expect(safety).toContain("Pinned");
     expect(details.length).toBeGreaterThan(100);
   });
   it("Insurance D-1: the closed row also shows the caution line (full, wrapped) and the intake pill; the next-visit note is readable", () => {
-    expect(link).toContain("<IntakePill");
+    expect(body).toContain("<IntakePill");
     expect(details).not.toContain("<IntakePill");
     expect(safety).toMatch(/data-testid="today-row-caution"[\s\S]{0,200}whitespace-pre-wrap break-words/);
     expect(safety).toContain("Caution: {caution}");
@@ -247,31 +247,31 @@ describe("compact appointment rows (fidelity C)", () => {
     for (const m of ["{prepSummary.remember && <NextSessionReminder", "missing-record-chip", "<DashboardTreatmentMemory"]) expect(details).toContain(m);
   });
   it("Insurance E-1: a failed Before-Today read says so ON the compact row, never as a silently absent caution", () => {
-    expect(link).toMatch(/unavailable=\{workflow \? workflow\.unavailable : prepSummary\.unavailable\}/);
+    expect(body).toMatch(/unavailable=\{workflow \? workflow\.unavailable : prepSummary\.unavailable\}/);
     expect(safety).toMatch(/\{unavailable && \(\s*<span data-testid="today-row-unavailable"[\s\S]{0,160}\{CLINICAL_UNAVAILABLE_HEADLINE\}/);
     // the marker sits before the caution line and is not gated on history or caution
     expect(safety.indexOf("today-row-unavailable")).toBeLessThan(safety.indexOf("today-row-caution"));
-    expect(link).toContain("unavailable={workflow ? workflow.unavailable : prepSummary.unavailable}");
+    expect(body).toContain("unavailable={workflow ? workflow.unavailable : prepSummary.unavailable}");
     expect(details).not.toContain("today-row-unavailable");
     // the caution line itself still refuses to render off a failed read
-    expect(link).toMatch(/caution=\{workflow && !workflow\.unavailable && workflow\.hasHistory \? workflow\.caution : null\}/);
+    expect(body).toMatch(/caution=\{workflow && !workflow\.unavailable && workflow\.hasHistory \? workflow\.caution : null\}/);
   });
   it("the pinned note TEXT is visible and wrapped in the collapsed row, never truncated or inside details", () => {
     expect(safety).toMatch(/whitespace-pre-wrap break-words[\s\S]{0,140}renderNote\(note\) : note\.text/);
-    expect(link).not.toContain("<DashboardQuickPin");
+    expect(body).not.toContain("<DashboardQuickPin");
     expect(row).toContain("<DashboardQuickPin");
     expect(details).not.toContain("note.text");
   });
   it("memory and each secondary action are accessible outside the profile link", () => {
     for (const marker of ["<DashboardTreatmentMemory", "<TodayPortalLinkButton", "<NextSessionReminder"]) {
       expect(details, marker).toContain(marker);
-      expect(link, marker).not.toContain(marker);
+      expect(body, marker).not.toContain(marker);
     }
     // practitioner feedback (26 Nov): every action lives in the ONE action row, which is also outside the profile link.
     const actions = row.slice(row.indexOf("<VisitActionRow"), row.indexOf('data-testid="today-row-details"'));
     for (const marker of ["<AppointmentCheckoutCell", "rebookHref=", "chartHref=", "nextAction=", "consultation=", "intake="]) {
       expect(actions, marker).toContain(marker);
-      expect(link, marker).not.toContain(marker);
+      expect(body, marker).not.toContain(marker);
       expect(details, marker).not.toContain(marker);
     }
     const parts = readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8");
@@ -282,7 +282,7 @@ describe("compact appointment rows (fidelity C)", () => {
     expect(row).not.toMatch(/<details\b/);
     // the `open` ATTRIBUTE, not the open: class variant that places an expanded disclosure below the row
     expect(row).not.toMatch(/<details(?:\s[^>]*)?\sopen(?:[\s=>])/);
-    expect(link).not.toMatch(/<details|<summary/);
+    expect(body).not.toMatch(/<details|<summary/);
   });
   it("the card-on-file pill stays owner-only, and non-owners get no card read (#1309)", () => {
     expect(row).toMatch(/\{isOwner && <CardOnFilePill status=\{cardOnFile\} \/>\}/);

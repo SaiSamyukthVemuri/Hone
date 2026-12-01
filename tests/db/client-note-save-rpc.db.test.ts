@@ -182,14 +182,15 @@ describe("shape and grants", () => {
       expect((await adminQuery(`select has_function_privilege('public', $1::regprocedure, 'execute') as h`, [fn])).rows[0].h, `${fn} public`).toBe(false);
     }
   });
-  it("NEGATIVE CONTROL (pins what a direct table insert now does): it still works for an authorised author but names no generation and cannot be refused as a double save", async () => {
+  it("NEGATIVE CONTROL (pins what a direct table insert does): it still works for an authorised author, names no generation, cannot be refused as a double save, and (0401 r2) ends no draft", async () => {
     const g = randomUUID();
     await adminQuery(`delete from public.client_note_drafts where client_id = $1 and kind = 'consultation' and target = 'new'`, [a.clientId]);
     await adminQuery(`insert into public.client_note_drafts (studio_id, client_id, practitioner_id, kind, target, fields, generation) values ($1,$2,$3,'consultation','new','{"body":"d"}'::jsonb,$4)`, [a.studioId, a.clientId, a.practitionerId, g]);
     await asUser(a.userId, (q) => q(DIRECT, [a.clientId, a.studioId, a.practitionerId, "consultation", "direct one", null]));
     await asUser(a.userId, (q) => q(DIRECT, [a.clientId, a.studioId, a.practitionerId, "consultation", "direct two", null])); // two notes: nothing refuses it
     const d = await draft(a, a.practitionerId, "consultation", "new");
-    expect(d.fields).toBeNull(); // the live row's own generation was still recorded...
-    expect(d.ended_generation).toBe(g); // ...because the row EXISTED; with no row the tombstone would carry NULL (the accepted residual)
+    expect(d.fields).toEqual({ body: "d" }); // a Save naming no generation ends nothing: the live draft is untouched
+    expect(d.generation).toBe(g);
+    expect(d.ended_generation).toBeNull();
   });
 });

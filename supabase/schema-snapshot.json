@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 303,
+    "count": 305,
     "last": "0404_complete_stripe_account_provisioning_records_platform.sql",
-    "sha256": "891e2d77e8d2de9eed8a8cf0f809b682f866f627ef550483826ce4906dc43345"
+    "sha256": "daa5a00b418bc3c7cb55aa2ec53cee74edceab5cbda253596bd1ec0fae7b7dfd"
   },
   "public": {
     "tables": [
