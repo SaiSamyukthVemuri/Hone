@@ -8,6 +8,9 @@ import type {
   PendingInvitation,
   Practitioner,
 } from "@/lib/types/database";
+import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
+import { PLANS } from "@/lib/subscriptions/plans";
+import { isDeskEnabled } from "@/lib/desk/flag";
 import { InviteForm } from "./InviteForm";
 import {
   removePractitionerAction,
@@ -78,9 +81,10 @@ export default async function TeamSettingsPage({ searchParams }: { searchParams:
     return <OwnerOnlyNotice>Only studio owners can manage the team.</OwnerOnlyNotice>;
   }
 
-  const [practitioners, invitations, receptionists] = await Promise.all([
+  const [practitioners, invitations, planSeats, receptionists] = await Promise.all([
     getPractitionersForStudio(studio.id),
     getPendingInvitations(studio.id),
+    getOwnerTeamSeats(studio.id),
     getReceptionists(studio.id),
   ]);
 
@@ -101,15 +105,26 @@ export default async function TeamSettingsPage({ searchParams }: { searchParams:
       <section className="flex flex-col gap-4">
         <div>
           <h2 id="invite-practitioner" className="scroll-mt-24 text-xl font-medium">
-            Invite a practitioner
+            {seats || planSeats ? <>Invite a team member</> : <>Invite a practitioner</>}
           </h2>
           <p className="mt-1 text-sm text-neutral-500">
-            We don&rsquo;t send the email automatically. Share the message we
-            give you with your teammate. They sign in with the same email and
-            join your studio.
+            Teammates sign in with the email on their invitation. You can also copy the invitation instructions to share with them.
           </p>
         </div>
-        <InviteForm receptionistInvites={!seats ? "unknown" : !seats.switchOn ? "off" : seats.seatsAvailable < 1 ? "full" : "available"} />
+        {planSeats && (
+          <div className="space-y-1 text-sm" aria-label="Plan seats">
+            <p className="font-medium">{PLANS[planSeats.plan].label} plan</p>
+            <p>Practitioners: {planSeats.practitioner_used} of {planSeats.practitioner_limit} seats used</p>
+            <p>{planSeats.receptionist_limit === 0 ? "Receptionists are not included in Solo." :
+              `Receptionists: ${planSeats.receptionist_used} of ${planSeats.receptionist_limit} seats used`}</p>
+            <p className="text-neutral-500">The owner counts as a practitioner. Pending invites reserve seats until accepted or revoked.</p>
+          </div>
+        )}
+        <InviteForm
+          seats={planSeats}
+          deskEnabled={isDeskEnabled()}
+          receptionistInvites={!seats ? "unknown" : !seats.switchOn ? "off" : seats.seatsAvailable < 1 ? "full" : "available"}
+        />
       </section>
 
       <PendingInvitations invitations={invitations} />
@@ -346,7 +361,7 @@ function PendingInvitations({
   );
 }
 
-function RoleBadge({ role }: { role: "owner" | "practitioner" | "receptionist" }) {
+function RoleBadge({ role }: { role: PendingInvitation["role"] }) {
   return (
     <span
       className={`rounded-sm px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider ${

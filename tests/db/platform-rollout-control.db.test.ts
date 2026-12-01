@@ -227,17 +227,18 @@ describe("rollback", () => {
     await adminQuery(RB);
     expect((await adminQuery(`select to_regclass('public.platform_rollouts') as t`)).rows[0].t).toBeNull();
     await adminQuery(readFileSync(SQL_PATH, "utf8")); // re-apply so later suites on this stack still find it
-    // The replay recreated the table as 0362 made it. When 0394 is on this stack (the split_payments key and its refusal of mode 'all'), put back
-    // exactly what 0394 adds to this table, or every later file that switches a studio on finds no 'split_payments' row.
-    if ((await adminQuery(`select to_regprocedure('public.ensure_visit_bill(uuid,uuid,integer,text,boolean)') as f`)).rows[0].f) {
+    // The replay recreated the table as 0362 made it. Put back exactly what the later migrations on this stack add to it, or every later file
+    // that switches a studio on finds no row for its key. 0390 (Front Desk, studio_front_desk_seats) adds 'front_desk'; 0394 (split payments,
+    // ensure_visit_bill) adds 'split_payments' and keeps 'front_desk' in its list. Either, both or neither can be on a stack, so build the list.
+    const has390 = !!(await adminQuery(`select to_regclass('public.studio_front_desk_seats') as t`)).rows[0].t;
+    const has394 = !!(await adminQuery(`select to_regprocedure('public.ensure_visit_bill(uuid,uuid,integer,text,boolean)') as f`)).rows[0].f;
+    if (has390 || has394) {
+      const keys = ["charting_new_view_xcell", "front_desk", ...(has394 ? ["split_payments"] : [])];
       await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
-        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments'));
-        alter table public.platform_rollouts add constraint platform_rollouts_split_payments_mode_check check (key <> 'split_payments' or mode in ('off', 'pilot'));
-        insert into public.platform_rollouts (key) values ('split_payments') on conflict do nothing;`);
-      // 0390's own addition to this table, put back too: the Front Desk key's mode CHECK and its seeded row (mode off), or every later file that switches a studio on finds no 'front_desk' row.
-      if ((await adminQuery(`select to_regclass('public.studio_front_desk_seats') as t`)).rows[0].t) {
-        await adminQuery(`alter table public.platform_rollouts add constraint platform_rollouts_front_desk_mode_check check (key <> 'front_desk' or mode in ('off', 'pilot'));
-          insert into public.platform_rollouts (key) values ('front_desk') on conflict do nothing;`);
+        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in (${keys.map((k) => `'${k}'`).join(", ")}));`);
+      for (const k of [...(has390 ? ["front_desk"] : []), ...(has394 ? ["split_payments"] : [])]) {
+        await adminQuery(`alter table public.platform_rollouts add constraint platform_rollouts_${k}_mode_check check (key <> '${k}' or mode in ('off', 'pilot'));
+          insert into public.platform_rollouts (key) values ('${k}') on conflict do nothing;`);
       }
     }
   });

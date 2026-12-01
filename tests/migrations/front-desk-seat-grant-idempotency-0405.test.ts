@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 // 0405: a seat grant is idempotent on an exact operation key. SOURCE contract; the behaviour (six overlapping calls, one grant) is proved on a real
 // database by tests/db/front-desk-seat-grant-idempotency.db.test.ts.
@@ -10,7 +9,6 @@ const DOWN = readFileSync("supabase/rollbacks/0405_front_desk_seat_grant_idempot
 const code = (s: string) => s.replace(/--[^\n]*/g, "");
 
 describe("0405 is shaped like a sealed migration", () => {
-  it("is the repository's newest migration (this file is the current maximum's own test)", () => expect(isRepoMax("0405")).toBe(true));
   it("opens its own transaction and arms lock_timeout inside it, in the up and the down", () => {
     for (const f of [UP, DOWN]) {
       expect(f).toMatch(/^begin;$/m);
