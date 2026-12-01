@@ -2964,6 +2964,10 @@
       ]
     },
     {
+      "version": "0403",
+      "unhosted_below": ["0387", "0388", "0389", "0392", "0395", "0396", "0397"]
+    },
+    {
       "version": "0404",
       "unhosted_below": [
         "0387",
@@ -2993,10 +2997,6 @@
     {
       "version": "0390",
       "apply_record": "01-ops/RECORD-0390-APPLIED-20261127.md"
-    },
-    {
-      "version": "0403",
-      "apply_record": "01-ops/RECORD-0403-APPLIED-20261130.md"
     }
   ]
 }
