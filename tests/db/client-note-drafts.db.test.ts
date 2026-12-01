@@ -38,6 +38,13 @@ async function save(user: string, s: SeededStudio, kind: string, target: string,
 async function discard(user: string, s: SeededStudio, kind: string, target: string, generation = gen(user, kind, target)) {
   return asUser(user, async (q) => (await q(DISCARD, [s.studioId, s.clientId, kind, target, generation])).rows[0].ok as boolean);
 }
+// A raw insert / upsert that NAMES a draft generation, as the save wrappers do (0401 r2: a Save naming none ends nothing).
+const SETGEN = `select set_config('hone.draft_generation', $1, true)`;
+const named = <T>(user: string, generation: string, fn: (q: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>) => Promise<T>) =>
+  asUser(user, async (q) => {
+    await q(SETGEN, [generation]);
+    return fn(q);
+  });
 async function addNote(user: string, s: SeededStudio, kind: string, body: string, supersedes: string | null, generation: string | null) {
   return asUser(user, async (q) => (await q(NOTE_RPC, [s.clientId, kind, body, supersedes, generation])).rows[0].id as string);
 }
@@ -280,8 +287,8 @@ describe("one transaction: saving the record clears the draft", () => {
       );
       await expect(save(a.userId, a, "skin_hair_analysis", "new", { body: "over the cap" }, 0)).rejects.toThrow(); // a LIVE draft is still capped
       // The clinical save must NOT fail: no draft row exists for these keys yet, so each clear inserts a tombstone, which the cap must let through.
-      await asUser(a.userId, (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "skin_hair_analysis", "saved at the cap", null]));
-      await asUser(a.userId, (q) => q(`insert into public.client_budget_context (client_id, studio_id, budget_notes, updated_by_practitioner_id) values ($1, $2, 'saved at the cap', $3) on conflict (client_id) do update set budget_notes = excluded.budget_notes, updated_by_practitioner_id = excluded.updated_by_practitioner_id`, [a.clientId, a.studioId, a.practitionerId]));
+      await named(a.userId, gen(a.userId, "skin_hair_analysis", "new"), (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "skin_hair_analysis", "saved at the cap", null]));
+      await named(a.userId, gen(a.userId, "budget", "current"), (q) => q(`insert into public.client_budget_context (client_id, studio_id, budget_notes, updated_by_practitioner_id) values ($1, $2, 'saved at the cap', $3) on conflict (client_id) do update set budget_notes = excluded.budget_notes, updated_by_practitioner_id = excluded.updated_by_practitioner_id`, [a.clientId, a.studioId, a.practitionerId]));
       expect((await draftRow(a, a.practitionerId, "skin_hair_analysis", "new")).cleared_at).not.toBeNull();
       expect((await draftRow(a, a.practitionerId, "budget", "current")).cleared_at).not.toBeNull();
     } finally {
@@ -295,7 +302,7 @@ describe("one transaction: saving the record clears the draft", () => {
     await save(a.userId, a, "consultation", "new", { body: "mine" }, 0);
     await save(a.userId, a, "skin_hair_analysis", "new", { body: "other kind" }, 0);
     await save(aColleague.userId, a, "consultation", "new", { body: "colleague" }, 0);
-    await asUser(a.userId, (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "saved", null]));
+    await named(a.userId, gen(a.userId, "consultation", "new"), (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "saved", null]));
     const mine = await draftRow(a, a.practitionerId, "consultation", "new");
     expect(mine.fields).toBeNull();
     expect(mine.cleared_at).not.toBeNull();
@@ -307,7 +314,7 @@ describe("one transaction: saving the record clears the draft", () => {
     await wipe();
     const base = await asUser(a.userId, async (q) => (await q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "base", null])).rows[0].id as string);
     const d = await save(a.userId, a, "consultation", base, { body: "rev draft" }, 0);
-    await asUser(a.userId, (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "revised", base]));
+    await named(a.userId, gen(a.userId, "consultation", base), (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "revised", base]));
     const late = await save(a.userId, a, "consultation", base, { body: "late autosave" }, d.revision);
     expect(late.status).toBe("cleared");
     expect(JSON.stringify((await draftRow(a, a.practitionerId, "consultation", base)).fields)).toBe("null");
@@ -355,12 +362,10 @@ describe("one transaction: saving the record clears the draft", () => {
     expect(visible).toBe(0); // the author's own read shows no draft either
   });
 
-  it("ACCEPTED RESIDUAL (named): a raw Data API insert with NO generation leaves a tombstone no lifecycle can be matched to, so a late first write of the author's own can begin a draft", async () => {
+  it("0401 r2 (was the ACCEPTED RESIDUAL): a raw Data API insert with NO generation leaves NO tombstone and ends nothing, so a first write of the author's own simply begins a draft", async () => {
     await wipe();
     await asUser(a.userId, (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "raw insert", null]));
-    const tombstone = await draftRow(a, a.practitionerId, "consultation", "new");
-    expect(tombstone.ended_generation).toBeNull();
-    expect(tombstone.fields).toBeNull();
+    expect(await draftRow(a, a.practitionerId, "consultation", "new")).toBeUndefined();
     expect((await save(a.userId, a, "consultation", "new", { body: "the author's own text" }, 0)).status).toBe("ok");
   });
 
@@ -394,7 +399,7 @@ describe("one transaction: saving the record clears the draft", () => {
   it("a revise target that already has its revision answers cleared with revision 0 (the text can only live as a NEW note)", async () => {
     await wipe();
     const base = await asUser(a.userId, async (q) => (await q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "base2", null])).rows[0].id as string);
-    await asUser(a.userId, (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "rev2", base]));
+    await named(a.userId, randomUUID(), (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "rev2", base]));
     const r = await save(a.userId, a, "consultation", base, { body: "late revise draft" }, 0);
     expect(r).toMatchObject({ status: "cleared", revision: expect.anything() });
     expect(await save(a.userId, a, "consultation", "new", { body: "kept as a new note" }, 0)).toBeTruthy();
@@ -405,7 +410,7 @@ describe("one transaction: saving the record clears the draft", () => {
     await save(a.userId, a, "budget", "current", { budget_notes: "n" }, 0);
     await save(aColleague.userId, a, "budget", "current", { budget_notes: "theirs" }, 0);
     await save(a.userId, a, "consultation", "new", { body: "kept" }, 0);
-    await asUser(a.userId, (q) => q(`insert into public.client_budget_context (client_id, studio_id, budget_notes, updated_by_practitioner_id) values ($1, $2, 'saved', $3) on conflict (client_id) do update set budget_notes = excluded.budget_notes, updated_by_practitioner_id = excluded.updated_by_practitioner_id`, [a.clientId, a.studioId, a.practitionerId]));
+    await named(a.userId, gen(a.userId, "budget", "current"), (q) => q(`insert into public.client_budget_context (client_id, studio_id, budget_notes, updated_by_practitioner_id) values ($1, $2, 'saved', $3) on conflict (client_id) do update set budget_notes = excluded.budget_notes, updated_by_practitioner_id = excluded.updated_by_practitioner_id`, [a.clientId, a.studioId, a.practitionerId]));
     expect((await draftRow(a, a.practitionerId, "budget", "current")).fields).toBeNull();
     expect((await draftRow(a, aColleague.practitionerId, "budget", "current")).fields).toEqual({ budget_notes: "theirs" });
     expect((await draftRow(a, a.practitionerId, "consultation", "new")).fields).toEqual({ body: "kept" });
@@ -421,7 +426,7 @@ describe("one transaction: saving the record clears the draft", () => {
     try {
       let code = "";
       try {
-        await asUser(a.userId, (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "should not exist", null]));
+        await named(a.userId, gen(a.userId, "consultation", "new"), (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "should not exist", null]));
       } catch (e) {
         code = (e as { code?: string }).code ?? "";
       }
@@ -442,7 +447,7 @@ describe("one transaction: saving the record clears the draft", () => {
     await save(m.userId, a, "consultation", "new", { body: "y".repeat(20000) }, 0);
     await adminQuery(`update public.client_note_drafts set expires_at = now() - interval '1 day' where practitioner_id = $1`, [m.practitionerId]);
     // The author inserts the note while still active (policy), then is deactivated before the clear is inspected.
-    await asUser(m.userId, (q) => q(NOTE, [a.clientId, a.studioId, m.practitionerId, "consultation", "saved", null]));
+    await named(m.userId, gen(m.userId, "consultation", "new"), (q) => q(NOTE, [a.clientId, a.studioId, m.practitionerId, "consultation", "saved", null]));
     expect((await draftRow(a, m.practitionerId, "consultation", "new")).fields).toBeNull();
   });
 
@@ -455,7 +460,7 @@ describe("one transaction: saving the record clears the draft", () => {
     });
     await new Promise((r) => setTimeout(r, 300));
     const t0 = Date.now();
-    await asUser(a.userId, (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "waits then saves", null]));
+    await named(a.userId, gen(a.userId, "consultation", "new"), (q) => q(NOTE, [a.clientId, a.studioId, a.practitionerId, "consultation", "waits then saves", null]));
     expect(Date.now() - t0).toBeGreaterThan(500);
     await holder;
     expect((await draftRow(a, a.practitionerId, "consultation", "new")).fields).toBeNull();
@@ -688,25 +693,38 @@ describe("D3 and HN130/HN131: the Save wrapper and the double-save refusal", () 
     }
   });
 
-  it("r3 (Insurance P3): a Save naming G2 over a live row of G1 ends G2, so a RETRIED G2 Save after a lost response is refused; G1 is not the one ended", async () => {
+  it("0401 r2 (was r3 P3): a Save naming G2 over a live row of G1 leaves G1 live, remembers G2 as ended, so a RETRIED G2 Save after a lost response is still refused", async () => {
     await wipe();
     const g1 = randomUUID();
     const g2 = randomUUID();
     await save(a.userId, a, "consultation", "new", { body: "window started G1" }, 0, randomUUID(), g1);
     const n0 = (await adminQuery(`select count(*)::int n from public.client_clinical_notes where client_id = $1`, [a.clientId])).rows[0].n;
     await addNote(a.userId, a, "consultation", "saved naming G2", null, g2); // the response is then lost
-    expect((await draftRow(a, a.practitionerId, "consultation", "new")).ended_generation).toBe(g2); // the named generation, not the live row's G1
+    const live = await draftRow(a, a.practitionerId, "consultation", "new");
+    expect(live.cleared_at).toBeNull(); // G1's text and generation stay: that Save never held them
+    expect(live.generation).toBe(g1);
+    expect(live.fields).toEqual({ body: "window started G1" });
+    expect(live.ended_generations).toContain(g2); // the named generation is what is remembered as ended
     await expect(addNote(a.userId, a, "consultation", "retry of the same Save", null, g2)).rejects.toMatchObject({ code: "HN131" });
     const n1 = (await adminQuery(`select count(*)::int n from public.client_clinical_notes where client_id = $1`, [a.clientId])).rows[0].n;
     expect(n1 - n0).toBe(1);
   });
 
-  it("r3: with NO generation named, the live row's own generation is still what ends", async () => {
+  it("0401 r2 (was r3): with NO generation named, the live draft is NOT ended and no tombstone is created", async () => {
     await wipe();
     const g1 = randomUUID();
     await save(a.userId, a, "consultation", "new", { body: "d" }, 0, randomUUID(), g1);
+    const before = await draftRow(a, a.practitionerId, "consultation", "new");
     await addNote(a.userId, a, "consultation", "no generation", null, null);
-    expect((await draftRow(a, a.practitionerId, "consultation", "new")).ended_generation).toBe(g1);
+    const after = await draftRow(a, a.practitionerId, "consultation", "new");
+    expect(after.fields).toEqual({ body: "d" });
+    expect(after.generation).toBe(g1);
+    expect(after.cleared_at).toBeNull();
+    expect(after.revision).toBe(before.revision);
+    expect(after.ended_generation).toBeNull();
+    await wipe(); // enabled studio, no row: still no row (no empty tombstone)
+    await addNote(a.userId, a, "consultation", "no generation, no draft", null, null);
+    expect(await draftRow(a, a.practitionerId, "consultation", "new")).toBeUndefined();
   });
 
   it("r3 (Insurance P3): reviving a tombstone is a NEW live draft and counts against the 200-live-draft cap; a clinical Save at the cap still never fails", async () => {
@@ -732,9 +750,11 @@ describe("D3 and HN130/HN131: the Save wrapper and the double-save refusal", () 
       expect((await draftRow(a, a.practitionerId, "consultation", "new")).cleared_at).not.toBeNull();
       // Below the cap it revives.
       await adminQuery(`delete from public.client_note_drafts where practitioner_id = $1 and client_id = $2`, [a.practitionerId, ids[0]]);
-      expect((await save(a.userId, a, "consultation", "new", { body: "revive under the cap" }, 0, randomUUID(), randomUUID())).status).toBe("ok");
+      const revived = randomUUID();
+      expect((await save(a.userId, a, "consultation", "new", { body: "revive under the cap" }, 0, randomUUID(), revived)).status).toBe("ok");
       // The revival made it exactly 200 live drafts: a clinical Save at the cap still succeeds and clears (Privacy's rule).
-      await addNote(a.userId, a, "consultation", "saved at the cap", null, null);
+      await addNote(a.userId, a, "consultation", "saved at the cap", null, revived);
+      expect((await draftRow(a, a.practitionerId, "consultation", "new")).cleared_at).not.toBeNull();
     } finally {
       await adminQuery(`delete from public.clients where id = any($1::uuid[])`, [ids]);
     }
