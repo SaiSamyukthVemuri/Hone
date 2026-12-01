@@ -21,7 +21,7 @@ function logInternal(event: string, detail: unknown) {
  * is the second, reviewed call site (scripts/check-stripe-gates). Its idempotency key is the refund row id, so a retry can never make a second refund.
  */
 async function createStripeRefund(
-  stripe: ReturnType<typeof getSessionPaymentStripe>,
+  stripe: Stripe,
   a: { chargeId: string; amountCents: number; accountId: string | null; idempotencyKey: string; metadata: Record<string, string> },
 ): Promise<Stripe.Refund> {
   return stripe.refunds.create(
@@ -68,7 +68,7 @@ const chargeIdOf = (c: string | Stripe.Charge | null | undefined) => (typeof c =
 
 /** The refund Stripe already made for this row, found by the metadata the call always carries; null when there is none. Throws when Stripe cannot be asked. */
 export async function findExistingStripeRefund(
-  stripe: ReturnType<typeof getSessionPaymentStripe>,
+  stripe: Stripe,
   a: { chargeId: string; accountId: string | null; refundRowId: string },
 ): Promise<Stripe.Refund | null> {
   const list = await stripe.refunds.list({ charge: a.chargeId, limit: 100 }, { stripeAccount: a.accountId ?? undefined });
@@ -114,7 +114,7 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
   };
   const lookup = async (): Promise<{ ok: true; refund: Stripe.Refund | null } | { ok: false }> => {
     try {
-      return { ok: true, refund: await findExistingStripeRefund(getSessionPaymentStripe(), { chargeId, accountId, refundRowId: row.id }) };
+      return { ok: true, refund: await findExistingStripeRefund(await getSessionPaymentStripe(row.studioId, "existing_account", { accountId, livemode: attempt.stripe_livemode as boolean }), { chargeId, accountId, refundRowId: row.id }) };
     } catch (err) {
       logInternal("payment_partial_refund_lookup_failed", { refundId: row.id, errorName: err instanceof Error ? err.name : typeof err });
       return { ok: false };
@@ -137,7 +137,7 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
   if (row.stripeRefundId) {
     let refund: Stripe.Refund;
     try {
-      refund = await getSessionPaymentStripe().refunds.retrieve(row.stripeRefundId, undefined, { stripeAccount: accountId ?? undefined });
+      refund = await (await getSessionPaymentStripe(row.studioId, "existing_account", { accountId, livemode: attempt.stripe_livemode as boolean })).refunds.retrieve(row.stripeRefundId, undefined, { stripeAccount: accountId ?? undefined });
     } catch (err) {
       logInternal("payment_partial_refund_retrieve_failed", { refundId: row.id, errorName: err instanceof Error ? err.name : typeof err });
       return UNKNOWN;
@@ -160,7 +160,7 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
   // 3. Create (the key is the row id: a replay inside the window returns the first refund).
   let refund: Stripe.Refund;
   try {
-    refund = await createStripeRefund(getSessionPaymentStripe(), {
+    refund = await createStripeRefund(await getSessionPaymentStripe(row.studioId, "existing_account", { accountId, livemode: attempt.stripe_livemode as boolean }), {
       chargeId, amountCents: row.amountCents, accountId, idempotencyKey: buildPartialRefundIdempotencyKey(row.id),
       metadata: {
         hone_payment_refund_id: row.id,

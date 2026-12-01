@@ -499,6 +499,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
+    path: "lib/stripe/studio-platform.ts",
+    purpose: "HON-90: resolves which Stripe platform account owns a studio: the platform RECORDED on its connected account (0402), else its jurisdiction row.",
+    why: "Server-only helper called by trusted server code with a studio id the caller already resolved (a session studio, an attempt row, a verified event binding); never a request value. It reads the account binding (id presence and the recorded platform) of one studio's settings and returns a verdict, never an id, and it reads the studio's jurisdiction through the one existing reader.",
+    scopeGuard: "readAccountBinding",
+  },
+  {
     path: "app/api/stripe/webhook/route.ts",
     purpose: "Stripe webhook handler.",
     why: "No user session; authenticated by Stripe signature verification (constructEvent). Rows are resolved by the verified event's ids.",
