@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({
 }));
 const blockActions = vi.hoisted(() => ({ updateTreatmentAreaWithEntryAction: vi.fn(), createTreatmentAreaWithEntryAction: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => blockActions);
-const convert = vi.hoisted(() => ({ convertAreaToMultiplexAction: vi.fn() }));
+const convert = vi.hoisted(() => ({ convertAreaToMultiplexAction: vi.fn(), areaPhotoCountAction: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions", () => convert);
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({
   lookupAreaCreateClaimAction: vi.fn(async () => ({ ok: true, status: "absent" })),
@@ -46,7 +46,7 @@ const BASE = {
 const READINGS = { thermolysis_intensity_percent: 40, thermolysis_duration_seconds: 2, pulse_count: 2 };
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => { vi.clearAllMocks(); convert.areaPhotoCountAction.mockResolvedValue({ ok: true, count: 0 }); });
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; });
 
 async function mount(block: Record<string, unknown> | null, firstEntry: Record<string, unknown> | null = null, offer: { deviceId: string } | null = { deviceId: "unit-pur" }) {
@@ -59,7 +59,8 @@ async function mount(block: Record<string, unknown> | null, firstEntry: Record<s
           createElement(BlockSetupForm, {
             sessionId: "s1", clientId: "c1", previousBlock: null, block: block as never, firstEntry: firstEntry as never,
             initialAreas: [{ area: "Chin", side: "left" }] as never, defaultMachineFrequency: null, onCancel: () => undefined,
-            multiplexOffer: offer,
+            multiplexOffer: block ? null : offer,
+            multiplexConvertOffer: block ? offer : null,
           } as never)),
       ),
     ),
@@ -131,6 +132,31 @@ describe("a saved legacy area: MultiPlex asks first, by an explicit step", () =>
     await act(async () => { thermo.click(); });
     await choose("Multiplex");
     expect(host!.querySelector('[data-testid="multiplex-convert-readings"]')!.textContent).toBe("No readings have been entered in this area yet.");
+  });
+});
+
+describe("photos on the area", () => {
+  it("the panel names the real count and says they stay; with none it says nothing about photos", async () => {
+    convert.areaPhotoCountAction.mockResolvedValue({ ok: true, count: 2 });
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await act(async () => { await Promise.resolve(); });
+    expect(convert.areaPhotoCountAction).toHaveBeenCalledWith({ clientId: "c1", sessionId: "s1", blockId: "b1" });
+    expect(host!.querySelector('[data-testid="multiplex-convert-photos"]')?.textContent).toMatch(/^2 photos are attached to this area\. They are not removed or changed\./);
+    expect(byId("multiplex-convert-confirm").disabled).toBe(false);
+  });
+  it("no photos: no photo line", async () => {
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await act(async () => { await Promise.resolve(); });
+    expect(host!.querySelector('[data-testid="multiplex-convert-photos"]')).toBeNull();
+  });
+  it("an unreadable count still says nothing is removed", async () => {
+    convert.areaPhotoCountAction.mockResolvedValue({ ok: false });
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await act(async () => { await Promise.resolve(); });
+    expect(host!.querySelector('[data-testid="multiplex-convert-photos"]')?.textContent).toBe("Any photos on this area are not removed or changed.");
   });
 });
 

@@ -23,7 +23,7 @@
 import { MULTIPLEX_CONVERT_PARTIAL, legacyReadingRows } from "@/lib/machines/multiplex-convert";
 import { fastChartUrl } from "@/lib/sessions/fast-chart-start";
 import { MultiplexConvertPanel } from "./MultiplexConvertPanel";
-import { convertAreaToMultiplexAction } from "./convert-multiplex-actions";
+import { areaPhotoCountAction, convertAreaToMultiplexAction } from "./convert-multiplex-actions";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -231,6 +231,8 @@ type Props = {
   defaultMachineFrequency?: string | null;
   /** MultiPlex is offered to this studio, read with the page. Null = not offered. */
   multiplexOffer?: { deviceId: string } | null;
+  /** HON-8: the MultiPlex route for an EXISTING area, used only by the explicit switch of a saved legacy area (see multiplexConvertOffer in session-blocks-view). */
+  multiplexConvertOffer?: { deviceId: string } | null;
   // Feature A (reliability): most recent lot/batch per probe in this studio,
   // keyed by probe_key AND by normalized probe_label (free-text fallback), each
   // carrying its confirmed flag. The form auto-populates the lot field for the
@@ -477,6 +479,7 @@ export function BlockSetupForm({
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
+  multiplexConvertOffer = null,
   priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
@@ -730,7 +733,7 @@ export function BlockSetupForm({
   const router = useRouter();
   // HON-8: SAVED legacy area -> MultiPlex by an explicit conversion (lib/machines/multiplex-convert.ts). Only an area with no machine identity converts;
   // a saved native area (any machine) never does, and an area whose MultiPlex route is not offered keeps today's label-only behaviour.
-  const convertible = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && !multiplexSaved && multiplexRoute !== null;
+  const convertible = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && !multiplexSaved && multiplexConvertOffer !== null;
   const [convertOpen, setConvertOpen] = useState(false);
   const [convertDismissed, setConvertDismissed] = useState(false);
   const [convertPending, setConvertPending] = useState(false);
@@ -739,12 +742,23 @@ export function BlockSetupForm({
   // select already says MultiPlex, so there is no change event to wait for.
   const convertPanelShown =
     convertible && !convertDismissed && (convertOpen || (block?.apilus_modality === MULTIPLEX_MODALITY && draft.apilusModality === MULTIPLEX_MODALITY));
+  // The panel says how many photos are on the area. null = counting; -1 = could not be read (the panel then says photos are not removed).
+  const [photoCount, setPhotoCount] = useState<number | null>(null);
+  const photoBlockId = block?.id ?? null;
+  useEffect(() => {
+    if (!convertPanelShown || !photoBlockId) return;
+    let live = true;
+    areaPhotoCountAction({ clientId, sessionId, blockId: photoBlockId })
+      .then((r) => { if (live) setPhotoCount(r.ok ? r.count : -1); })
+      .catch(() => { if (live) setPhotoCount(-1); });
+    return () => { live = false; };
+  }, [convertPanelShown, photoBlockId, clientId, sessionId]);
   async function confirmConvert() {
-    if (!block || !multiplexRoute) return;
+    if (!block || !multiplexConvertOffer) return;
     setConvertPending(true);
     setConvertError(null);
     try {
-      const r = await convertAreaToMultiplexAction({ clientId, sessionId, blockId: block.id, multiplexDeviceId: multiplexRoute.deviceId });
+      const r = await convertAreaToMultiplexAction({ clientId, sessionId, blockId: block.id, multiplexDeviceId: multiplexConvertOffer.deviceId });
       if (r.ok) router.replace(fastChartUrl(clientId, sessionId, r.newBlockId), { scroll: false });
       else setConvertError(r.error);
     } catch {
@@ -2413,6 +2427,7 @@ export function BlockSetupForm({
       {convertPanelShown && (
         <MultiplexConvertPanel
           rows={legacyReadingRows(block, firstEntry)}
+          photoCount={photoCount}
           pending={convertPending}
           error={convertError}
           onConfirm={confirmConvert}

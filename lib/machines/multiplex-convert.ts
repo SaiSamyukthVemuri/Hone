@@ -24,8 +24,18 @@ export const MULTIPLEX_CONVERT_NO_READINGS = "No readings have been entered in t
 export const MULTIPLEX_CONVERT_CONFIRM = "Switch this area to MultiPlex";
 export const MULTIPLEX_CONVERT_CANCEL = "Keep this area as it is";
 export const MULTIPLEX_CONVERT_PENDING = "Switching…";
-export const MULTIPLEX_CONVERT_HAS_PHOTOS =
-  "This area has photos attached, and switching would remove them. Nothing was changed. Add a new area with + Add settings block and chart MultiPlex there; the photos stay with this area.";
+export const MULTIPLEX_CONVERT_PHOTOS_CHECKING = "Checking for photos on this area…";
+export const MULTIPLEX_CONVERT_PHOTOS_UNKNOWN = "Any photos on this area are not removed or changed.";
+/** The panel's line about photos. A photo is never removed: it stays in this visit's photos, named for this area (its link stays on the retired area). */
+export function multiplexConvertPhotosLine(count: number): string | null {
+  if (count < 0) return MULTIPLEX_CONVERT_PHOTOS_UNKNOWN;
+  if (count === 0) return null;
+  const n = count === 1 ? "1 photo is" : `${count} photos are`;
+  const them = count === 1 ? "It is" : "They are";
+  const stay = count === 1 ? "It stays" : "They stay";
+  const itWill = count === 1 ? "it will not" : "they will not";
+  return `${n} attached to this area. ${them} not removed or changed. ${stay} in this visit's photos, still named for this area, and ${itWill} appear inside the new MultiPlex area.`;
+}
 export const MULTIPLEX_CONVERT_PARTIAL =
   "The MultiPlex area was made, but the earlier area could not be removed yet. Press Switch again to finish; it will not make a second area.";
 export const MULTIPLEX_CONVERT_FAILED = "Could not switch this area to MultiPlex. Nothing was changed. Try again.";

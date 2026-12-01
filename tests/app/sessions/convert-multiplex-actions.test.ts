@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // HON-8: convertAreaToMultiplexAction composes two EXISTING commands (the identity-carrying create, then the area retire). The safety properties are about
 // ORDER and RETRY, so they are pinned here with the commands faked:
-//   * photos on the area: refused before anything is written, with what to do instead, and the area is untouched;
+//   * photos on the area: 0123 (which voids photos) is NEVER used; passes are voided one by one, then the block alone is retired; a retry finishes it;
 //   * a failed create: the old area is never retired;
 //   * a create that commits and a retire that fails: the answer says to press again, and the press presents the SAME key (so no second new area);
 //   * a retired old area answers from the key and retires nothing again;
@@ -10,11 +10,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   create: vi.fn(),
   remove: vi.fn(),
+  voidEntry: vi.fn(),
+  retireBlock: vi.fn(),
   tables: {} as Record<string, { one?: unknown; rows?: unknown[]; count?: number }>,
 }));
 vi.mock("@/lib/supabase/writing-identity", () => ({ resolveWritingIdentity: async () => ({ ok: true, value: { practitioner: { active: true }, studio: { id: "st1" } } }) }));
 vi.mock("@/lib/sessions/session-lineage", () => ({ assertSessionForClient: async () => undefined, SessionLineageError: class extends Error {} }));
-vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({ createTreatmentAreaWithEntryAction: h.create, removeSessionAreaAction: h.remove }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({ createTreatmentAreaWithEntryAction: h.create, removeSessionAreaAction: h.remove, softDeleteSessionBlockAction: h.retireBlock }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ deleteElectrolysisEntryAction: h.voidEntry }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (t: string) => {
@@ -27,8 +30,8 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-const { convertAreaToMultiplexAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
-const { multiplexConvertKey, MULTIPLEX_CONVERT_HAS_PHOTOS, MULTIPLEX_CONVERT_PARTIAL } = await import("@/lib/machines/multiplex-convert");
+const { convertAreaToMultiplexAction, areaPhotoCountAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
+const { multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL } = await import("@/lib/machines/multiplex-convert");
 
 const OLD: Record<string, unknown> & { id: string } = {
   id: "old-1111-aaaa", session_id: "s1", deleted_at: null, machine_profile_id: null, studio_machine_id: null, minutes_performed: 15,
@@ -41,13 +44,15 @@ function world(over: Record<string, unknown> = {}, images = 0) {
     session_blocks: { one: { ...OLD, ...over } },
     treatment_images: { count: images },
     session_block_areas: { rows: [{ area: "Chin", laterality: "left", display_order: 0 }] },
-    electrolysis_entries: { rows: [{ hairs_treated: 12, comments: "note", observation_chips: ["Fine hair"] }] },
+    electrolysis_entries: { rows: [{ id: "e1", hairs_treated: 12, comments: "note", observation_chips: ["Fine hair"] }, { id: "e2", hairs_treated: null, comments: null, observation_chips: null }] },
   };
 }
 beforeEach(() => {
   vi.clearAllMocks();
   h.create.mockResolvedValue({ ok: true, block: { id: "new-1" } });
   h.remove.mockResolvedValue({ ok: true, entriesRemoved: 1, imagesRemoved: 0 });
+  h.voidEntry.mockResolvedValue(undefined);
+  h.retireBlock.mockResolvedValue({ ok: true });
   world();
 });
 
@@ -69,15 +74,50 @@ describe("convertAreaToMultiplexAction", () => {
     expect(h.create.mock.invocationCallOrder[0]).toBeLessThan(h.remove.mock.invocationCallOrder[0]!);
   });
 
-  it("an area with live photos is refused BEFORE anything is written, and the message says what to do instead", async () => {
+  it("an area with photos is NEVER retired by the 0123 area-remove (it voids photos): passes first, then the block alone, and no photo is touched", async () => {
     world({}, 2);
-    const r = await convertAreaToMultiplexAction(INPUT);
-    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_HAS_PHOTOS });
-    expect(MULTIPLEX_CONVERT_HAS_PHOTOS).toMatch(/Nothing was changed/);
-    expect(MULTIPLEX_CONVERT_HAS_PHOTOS).toMatch(/Add a new area/);
-    expect(MULTIPLEX_CONVERT_HAS_PHOTOS).toMatch(/photos stay with this area/);
-    expect(h.create).not.toHaveBeenCalled();
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.remove, "0123 voids block-scoped photos").not.toHaveBeenCalled();
+    expect(h.voidEntry).toHaveBeenCalledTimes(2);
+    const first = h.voidEntry.mock.calls[0]![0] as FormData;
+    expect([first.get("id"), first.get("session_id"), first.get("client_id")]).toEqual(["e1", "s1", "c1"]);
+    expect(h.retireBlock).toHaveBeenCalledTimes(1);
+    expect(h.retireBlock.mock.calls[0]![0]).toMatchObject({ clientId: "c1", sessionId: "s1", blockId: OLD.id });
+    expect(h.create.mock.invocationCallOrder[0]).toBeLessThan(h.voidEntry.mock.invocationCallOrder[0]!);
+    expect(Math.max(...h.voidEntry.mock.invocationCallOrder)).toBeLessThan(h.retireBlock.mock.invocationCallOrder[0]!);
+  });
+
+  it("with photos, a pass void that fails stops BEFORE the block is touched; the retry reuses the key and finishes (a pass already voided is skipped)", async () => {
+    world({}, 1);
+    h.voidEntry.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Could not remove this pass. Please try again."));
+    const first = await convertAreaToMultiplexAction(INPUT);
+    expect(first).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
+    expect(h.retireBlock, "the block is only retired after every pass is voided").not.toHaveBeenCalled();
+    h.voidEntry.mockRejectedValueOnce(new Error("This pass has already been removed.")).mockResolvedValueOnce(undefined);
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.create.mock.calls[1]![0].createKey).toBe(h.create.mock.calls[0]![0].createKey);
+    expect(h.retireBlock).toHaveBeenCalledTimes(1);
     expect(h.remove).not.toHaveBeenCalled();
+  });
+
+  it("with photos, a block retire that fails after the passes are voided says to press again; the retry finishes it", async () => {
+    world({}, 3);
+    h.retireBlock.mockResolvedValueOnce({ ok: false, error: "nope" });
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.retireBlock).toHaveBeenCalledTimes(2);
+  });
+
+  it("the photo line names the real count and says nothing is removed", () => {
+    expect(multiplexConvertPhotosLine(0)).toBeNull();
+    expect(multiplexConvertPhotosLine(1)).toBe("1 photo is attached to this area. It is not removed or changed. It stays in this visit's photos, still named for this area, and it will not appear inside the new MultiPlex area.");
+    expect(multiplexConvertPhotosLine(3)).toMatch(/^3 photos are attached to this area\. They are not removed or changed\./);
+    expect(multiplexConvertPhotosLine(-1)).toBe("Any photos on this area are not removed or changed.");
+  });
+
+  it("areaPhotoCountAction reads the live photos on this area only", async () => {
+    world({}, 4);
+    await expect(areaPhotoCountAction({ clientId: "c1", sessionId: "s1", blockId: OLD.id })).resolves.toEqual({ ok: true, count: 4 });
   });
 
   it("a failed create never retires the old area", async () => {

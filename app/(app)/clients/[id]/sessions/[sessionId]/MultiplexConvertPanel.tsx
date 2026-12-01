@@ -6,6 +6,8 @@ import {
   MULTIPLEX_CONVERT_CONFIRM,
   MULTIPLEX_CONVERT_NO_READINGS,
   MULTIPLEX_CONVERT_PENDING,
+  MULTIPLEX_CONVERT_PHOTOS_CHECKING,
+  multiplexConvertPhotosLine,
   MULTIPLEX_CONVERT_TITLE,
 } from "@/lib/machines/multiplex-convert";
 
@@ -13,12 +15,15 @@ import {
 // the button is pressed. Cancel only closes it. The work is done by convertAreaToMultiplexAction (see lib/machines/multiplex-convert.ts).
 export function MultiplexConvertPanel({
   rows,
+  photoCount,
   pending,
   error,
   onConfirm,
   onCancel,
 }: {
   rows: readonly { label: string; value: string }[];
+  /** null = still counting, -1 = could not be read, else the live photos on this area. */
+  photoCount: number | null;
   pending: boolean;
   error: string | null;
   onConfirm: () => void;
@@ -49,6 +54,11 @@ export function MultiplexConvertPanel({
           </ul>
         )}
       </div>
+      {photoCount === null ? (
+        <p data-testid="multiplex-convert-photos" className="text-neutral-700 dark:text-neutral-300">{MULTIPLEX_CONVERT_PHOTOS_CHECKING}</p>
+      ) : multiplexConvertPhotosLine(photoCount) ? (
+        <p data-testid="multiplex-convert-photos" className="font-medium">{multiplexConvertPhotosLine(photoCount)}</p>
+      ) : null}
       {error && (
         <p role="alert" data-testid="multiplex-convert-error" className="font-medium text-red-700 dark:text-red-400">
           {error}
@@ -58,7 +68,7 @@ export function MultiplexConvertPanel({
         <button
           type="button"
           data-testid="multiplex-convert-confirm"
-          disabled={pending}
+          disabled={pending || photoCount === null}
           onClick={onConfirm}
           className="min-h-11 rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
         >

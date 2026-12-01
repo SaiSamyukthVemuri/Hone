@@ -8,8 +8,10 @@
 //      hair count, note and chips. The legacy readings are the one thing NOT carried.
 //   2. The NEW native area is created through createTreatmentAreaWithEntryAction, identity only (no readings), keyed by the old area's id. A retry of a press
 //      whose answer was lost presents the same key and is answered with the area already made.
-//   3. Only then is the OLD area retired (block, entries and photos are voided together by the 0123 command; an area with live photos is REFUSED before
-//      anything is written, because voiding photos is not acceptable).
+//   3. Only then is the OLD area retired. With NO photos, by the atomic 0123 area-remove (block and entries together). With photos, 0123 is NEVER used,
+//      because it voids block-scoped photos: the passes are voided one by one with the existing pass-void, then the block alone is retired. Nothing
+//      touches a photo, and a retry finishes whichever steps are left. (A photo's link to its area is immutable, 0093, so it stays on the retired area;
+//      the visit's photos and the client's Photos page read by session and client, not by a live area, and still show it, named for that area.)
 // A failure after step 2 and before step 3 finishes leaves two areas until the practitioner presses again; the press finishes the retire and makes no second
 // area. A failure at step 2 leaves the old area exactly as it was.
 
@@ -20,12 +22,12 @@ import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { XCELL_MULTIPLEX_MODE_KEY } from "@/lib/machines/xcell-route";
 import {
   MULTIPLEX_CONVERT_FAILED,
-  MULTIPLEX_CONVERT_HAS_PHOTOS,
   MULTIPLEX_CONVERT_PARTIAL,
   MULTIPLEX_CONVERT_RETIRE_REASON,
   multiplexConvertKey,
 } from "@/lib/machines/multiplex-convert";
-import { createTreatmentAreaWithEntryAction, removeSessionAreaAction } from "./block-actions";
+import { createTreatmentAreaWithEntryAction, removeSessionAreaAction, softDeleteSessionBlockAction } from "./block-actions";
+import { deleteElectrolysisEntryAction } from "./actions";
 
 export type ConvertToMultiplexResult =
   | { ok: true; newBlockId: string }
@@ -90,6 +92,7 @@ export async function convertAreaToMultiplexAction(input: {
   }
   const oldLive = old.deleted_at === null;
 
+  let photoCount = 0;
   if (oldLive) {
     const { count, error: imgErr } = await supabase
       .from("treatment_images")
@@ -98,7 +101,7 @@ export async function convertAreaToMultiplexAction(input: {
       .eq("session_block_id", old.id)
       .is("deleted_at", null);
     if (imgErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
-    if ((count ?? 0) > 0) return { ok: false, error: MULTIPLEX_CONVERT_HAS_PHOTOS };
+    photoCount = count ?? 0;
   }
 
   const [{ data: areaRows, error: areaErr }, { data: entryRows, error: entryErr }] = await Promise.all([
@@ -150,13 +153,57 @@ export async function convertAreaToMultiplexAction(input: {
   const newBlockId = created.block.id;
 
   if (oldLive) {
-    const removed = await removeSessionAreaAction({
-      clientId: input.clientId,
-      sessionId: input.sessionId,
-      blockId: old.id,
-      reason: MULTIPLEX_CONVERT_RETIRE_REASON,
-    });
-    if (!removed.ok) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
+    if (photoCount === 0) {
+      const removed = await removeSessionAreaAction({
+        clientId: input.clientId,
+        sessionId: input.sessionId,
+        blockId: old.id,
+        reason: MULTIPLEX_CONVERT_RETIRE_REASON,
+      });
+      if (!removed.ok) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
+    } else {
+      // PHOTOS: passes first, then the block alone. Each step is safe to repeat: a pass already voided is skipped and a retry finishes the rest.
+      const { data: live, error: liveErr } = await supabase.from("electrolysis_entries").select("id").eq("block_id", old.id).is("deleted_at", null);
+      if (liveErr) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
+      for (const e of live ?? []) {
+        const form = new FormData();
+        form.set("id", String(e.id));
+        form.set("session_id", input.sessionId);
+        form.set("client_id", input.clientId);
+        form.set("reason", MULTIPLEX_CONVERT_RETIRE_REASON);
+        try {
+          await deleteElectrolysisEntryAction(form);
+        } catch (err) {
+          // Already voided (a retry, or another tab) is the state we want. Anything else stops here, before the block is touched.
+          if (!(err instanceof Error && /already been removed/i.test(err.message))) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
+        }
+      }
+      const retired = await softDeleteSessionBlockAction({ clientId: input.clientId, sessionId: input.sessionId, blockId: old.id, reason: MULTIPLEX_CONVERT_RETIRE_REASON });
+      if (!retired.ok) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
+    }
   }
   return { ok: true, newBlockId };
+}
+
+/** How many live photos are attached to this area, for the panel's line about them. Read-only. */
+export async function areaPhotoCountAction(input: { clientId: string; sessionId: string; blockId: string }): Promise<{ ok: true; count: number } | { ok: false }> {
+  const who = await resolveWritingIdentity();
+  if (!who.ok) return { ok: false };
+  const { studio } = who.value;
+  try {
+    await assertSessionForClient(studio.id, input.clientId, input.sessionId);
+  } catch (cause) {
+    if (cause instanceof SessionLineageError) return { ok: false };
+    throw cause;
+  }
+  const supabase = await createClient();
+  const { count, error } = await supabase
+    .from("treatment_images")
+    .select("id", { count: "exact", head: true })
+    .eq("studio_id", studio.id)
+    .eq("client_id", input.clientId)
+    .eq("session_id", input.sessionId)
+    .eq("session_block_id", input.blockId)
+    .is("deleted_at", null);
+  return error ? { ok: false } : { ok: true, count: count ?? 0 };
 }

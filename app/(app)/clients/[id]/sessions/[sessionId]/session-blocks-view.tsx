@@ -178,6 +178,7 @@ export function SessionBlocksView({
           autoEdit={block.id === autoEditBlockId}
           nativeReadings={nativeReadings}
           nativeUnitNames={nativeUnitNames}
+          multiplexConvertOffer={multiplexOffer}
         />
       ))}
 
@@ -247,7 +248,10 @@ function BlockSection({
   autoEdit = false,
   nativeReadings = {},
   nativeUnitNames = {},
+  multiplexConvertOffer = null,
 }: {
+  /** HON-8: the MultiPlex route, so a SAVED legacy area can be switched to MultiPlex by the explicit step. Not the new-area offer: it never changes how a saved native area edits. */
+  multiplexConvertOffer?: { deviceId: string } | null;
   nativeReadings?: Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
   nativeUnitNames?: Record<string, string>;
   block: SessionBlockWithEntries;
@@ -368,6 +372,7 @@ function BlockSection({
             primary_area: block.primary_area,
             side: block.side,
           })}
+          multiplexConvertOffer={multiplexConvertOffer}
           onCancel={() => setEditing(false)}
         />
       ) : (
