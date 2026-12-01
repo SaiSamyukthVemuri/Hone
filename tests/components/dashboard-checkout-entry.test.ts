@@ -236,6 +236,24 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
     });
 
+    it.each([
+      ["no_session", "card_on_file", "E-transfer", "A treatment chart is needed for card checkout."],
+      ["chargeable", "no_card", "E-transfer", "This client has no saved card."],
+      ["chargeable", "unavailable", null, "Card status could not be verified."],
+    ] as const)("drops a Stripe choice made from the page snapshot when the fresh read (%s / %s) makes Stripe unavailable", async (state, card, label, reason) => {
+      let resolve!: (v: unknown) => void;
+      loadState.mockReturnValue(new Promise(r => { resolve = r; }));
+      await render("confirmed", past, "chargeable", "card_on_file");
+      await click("Checkout");
+      await click("Stripe");
+      expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
+      await act(async () => resolve({ paymentState: state, cardOnFile: card }));
+      expect(button("Stripe").disabled).toBe(true);
+      expect(button("Stripe").getAttribute("aria-pressed")).toBe("false");
+      expect(host.querySelector('[aria-pressed="true"]')?.textContent ?? null).toBe(label);
+      expect(host.textContent).toContain(reason);
+    });
+
     it("ignores a read that answers after the dialog was closed and reopened", async () => {
       const pending: Array<(v: unknown) => void> = [];
       loadState.mockImplementation(() => new Promise(r => { pending.push(r); }));

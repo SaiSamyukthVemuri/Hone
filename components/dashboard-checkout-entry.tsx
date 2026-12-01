@@ -73,7 +73,11 @@ export function DashboardCheckoutEntry({
       getDashboardCheckoutStateAction(appointmentId).then(state => {
         if (request !== quoteRequest.current || !state || !isNewPayment(state.paymentState)) return;
         setFresh(state);
-        if (!methodChosen.current) setMethod(defaultMethod(state.paymentState, state.cardOnFile));
+        // An unchosen default follows the fresh facts. A Stripe choice made from the snapshot is dropped when the fresh read
+        // makes Stripe unavailable (no chart, no card, status unverified); the owner's other choices stand.
+        setMethod(prev => !methodChosen.current || (prev === "stripe" && unavailableReason(state.paymentState, state.cardOnFile))
+          ? defaultMethod(state.paymentState, state.cardOnFile)
+          : prev);
       }).catch(() => {
         // The page's own snapshot stays in force when the fresh read fails.
       });
