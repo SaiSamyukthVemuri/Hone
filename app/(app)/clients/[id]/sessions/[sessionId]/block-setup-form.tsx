@@ -20,6 +20,7 @@
 // actions already accept every field used here, no action behavior
 // change.
 
+import { MULTIPLEX_NEEDS_NEW_AREA, modalityChoices, multiplexHiddenOnSavedArea } from "@/lib/machines/modality-options";
 import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -1904,6 +1905,17 @@ export function BlockSetupForm({
         ? APILUS_MODALITIES_BY_MODE.blend
         : [];
 
+  // HON-8: MultiPlex is bound to a NEW area only, so a saved area's Modality list does not offer it (lib/machines/modality-options.ts).
+  const modalityBase = multiplexSelected ? APILUS_MODALITIES_BY_MODE.thermo : modalityOptions;
+  const modalityShown = modalityChoices({
+    options: modalityBase,
+    multiplexOffered,
+    multiplexSelected,
+    existingArea: Boolean(block),
+    current: draft.apilusModality ?? "",
+  });
+  const modalityHidesMultiplex = multiplexHiddenOnSavedArea({ options: modalityBase, shown: modalityShown });
+
   // PR #279 (Chloe charting feedback): OmniBlend-specific reading layout. For
   // OmniBlend the galvanic settings are charted BEFORE thermolysis, OmniBlend
   // thermolysis has no duration, and galvanic has no intensity. Other modalities
@@ -2469,12 +2481,17 @@ export function BlockSetupForm({
             className="max-w-sm rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
           >
             <option value="">Select…</option>
-            {(multiplexSelected ? APILUS_MODALITIES_BY_MODE.thermo : modalityOptions).map((opt) => (
+            {modalityShown.map((opt) => (
               <option key={opt} value={opt}>
                 {apilusModalityLabel(opt)}
               </option>
             ))}
           </select>
+          {modalityHidesMultiplex && (
+            <span data-testid="multiplex-needs-new-area" className="text-xs text-neutral-600 dark:text-neutral-400">
+              {MULTIPLEX_NEEDS_NEW_AREA}
+            </span>
+          )}
         </label>
       )}
 
