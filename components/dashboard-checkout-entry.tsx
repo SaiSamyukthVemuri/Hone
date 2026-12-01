@@ -59,7 +59,10 @@ export function DashboardCheckoutEntry({
   const [fresh, setFresh] = useState<{ paymentState: AppointmentPaymentState; cardOnFile: CardOnFileStatus | null } | null>(null);
   const quoteRequest = useRef(0);
   const methodChosen = useRef(false);
-  const readInFlight = useRef(false);
+  // The request id whose read is in flight: a stale read (closed, reopened) never blocks or clears the current one.
+  const readInFlight = useRef<number | null>(null);
+  const unavailableNow = useRef(false);
+  const [announce, setAnnounce] = useState(false);
   // The dialog is open (set on open, cleared on cancel or completion). It drives the re-read while Stripe is unavailable.
   const [dialogOpen, setDialogOpen] = useState(false);
   // Mirrors methodChosen for rendering: an unchosen default is not passed to the payment review.
@@ -69,13 +72,16 @@ export function DashboardCheckoutEntry({
   const live = fresh && isNewPayment(fresh.paymentState) ? fresh : { paymentState, cardOnFile };
   const existingOutcome = paymentState === "settled_owing" || paymentState === "refunded_full";
   const stripeUnavailable = unavailableReason(live.paymentState, live.cardOnFile);
+  unavailableNow.current = Boolean(stripeUnavailable);
 
   const readFresh = useCallback((request: number) => {
-    if (readInFlight.current) return Promise.resolve();
-    readInFlight.current = true;
+    if (readInFlight.current === request) return Promise.resolve();
+    readInFlight.current = request;
     return getDashboardCheckoutStateAction(appointmentId).then(state => {
       if (request !== quoteRequest.current || !state || !isNewPayment(state.paymentState)) return;
       setFresh(state);
+      // An unchosen default that flips to Stripe is announced; an owner's own choice is not touched.
+      if (!methodChosen.current && unavailableNow.current && !unavailableReason(state.paymentState, state.cardOnFile)) setAnnounce(true);
       // An unchosen default follows the fresh facts. A Stripe choice made earlier is dropped when the fresh read
       // makes Stripe unavailable (no chart, no card, status unverified); the owner's other choices stand.
       setMethod(prev => !methodChosen.current || (prev === "stripe" && unavailableReason(state.paymentState, state.cardOnFile))
@@ -83,12 +89,12 @@ export function DashboardCheckoutEntry({
         : prev);
     }).catch(() => {
       // The state already shown stays in force when the fresh read fails.
-    }).finally(() => { readInFlight.current = false; });
+    }).finally(() => { if (readInFlight.current === request) readInFlight.current = null; });
   }, [appointmentId]);
 
   // Charted or card added from another device while this dialog stays open: re-read without a reload or reopen.
   useEffect(() => {
-    if (!dialogOpen || !newPayment || !stripeUnavailable) return;
+    if (!dialogOpen || status !== "confirmed" || !newPayment || !stripeUnavailable) return;
     const request = quoteRequest.current;
     const recheck = () => { if (document.visibilityState === "visible") void readFresh(request); };
     document.addEventListener("visibilitychange", recheck);
@@ -99,7 +105,7 @@ export function DashboardCheckoutEntry({
       window.removeEventListener("focus", recheck);
       window.clearInterval(timer);
     };
-  }, [dialogOpen, newPayment, stripeUnavailable, readFresh]);
+  }, [dialogOpen, status, newPayment, stripeUnavailable, readFresh]);
 
   function openCheckout() {
     const request = ++quoteRequest.current;
@@ -109,7 +115,8 @@ export function DashboardCheckoutEntry({
     setFresh(null);
     methodChosen.current = false;
     setChosen(false);
-    readInFlight.current = false;
+    readInFlight.current = null;
+    setAnnounce(false);
     setDialogOpen(true);
     if (newPayment) {
       void readFresh(request);
@@ -171,6 +178,9 @@ export function DashboardCheckoutEntry({
                     {loadingQuote ? "Loading visit fee…" : "No fee could be confirmed for this visit, so nothing is treated as free. Check the fee before you finish the visit."}
                   </p>
                 )}
+                <p role="status" className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
+                  {announce && !stripeUnavailable && !chosen ? "Stripe is now available for this visit." : null}
+                </p>
                 <CheckoutMethodPicker
                   method={method}
                   onSelect={m => { methodChosen.current = true; setChosen(true); setMethod(m); }}

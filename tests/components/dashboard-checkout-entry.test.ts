@@ -344,6 +344,48 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(button("Cash").getAttribute("aria-pressed")).toBe("true");
     });
 
+    it("announces, in a status region, that Stripe is now available when an unchosen default flips", async () => {
+      await openUncharted();
+      expect(host.textContent).not.toContain("Stripe is now available for this visit.");
+      loadState.mockResolvedValue(charted);
+      await tick(5000);
+      const notice = [...host.querySelectorAll('[role="status"]')].find(n => n.textContent === "Stripe is now available for this visit.");
+      expect(notice).toBeTruthy();
+    });
+
+    it("does not announce when the owner already chose a method", async () => {
+      await openUncharted();
+      await click("Cash");
+      loadState.mockResolvedValue(charted);
+      await tick(5000);
+      expect(host.textContent).not.toContain("Stripe is now available for this visit.");
+    });
+
+    it("stops re-reading once the visit is completed elsewhere and the page refreshes", async () => {
+      await openUncharted();
+      const reads = loadState.mock.calls.length;
+      await render("completed", past, "no_session", "card_on_file");
+      await tick(30000);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(loadState.mock.calls.length).toBe(reads);
+    });
+
+    it("keeps at most one read in flight after a fast cancel and reopen with the old read still pending", async () => {
+      vi.useFakeTimers();
+      const pendingReads: Array<(v: unknown) => void> = [];
+      loadState.mockImplementation(() => new Promise(r => { pendingReads.push(r); }));
+      await render("confirmed", past, "no_session", "card_on_file");
+      await click("Checkout");
+      await click("Cancel");
+      await click("Checkout");
+      expect(pendingReads.length).toBe(2);
+      // The old (stale) read settles: it must not clear the flag of the read for the reopened dialog.
+      await act(async () => pendingReads[0](uncharted));
+      await tick(5000);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(pendingReads.length).toBe(2);
+    });
+
     it("falls back when a Stripe choice becomes unavailable on a re-read", async () => {
       vi.useFakeTimers();
       loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "unavailable" });
