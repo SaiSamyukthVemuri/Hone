@@ -192,3 +192,49 @@ it("a Stripe request is keyed by the claimed generation, never by a clock value 
   expect(action.indexOf("claim_hone_checkout_generation")).toBeGreaterThan(-1);
   expect(action.indexOf("claim_hone_checkout_generation")).toBeLessThan(action.indexOf("createSubscriptionCheckout({"));
 });
+
+// Codex P2 (checkout-action.ts): a request that took the two-minute lease and then failed left the owner's immediate retry with no
+// generation and no session. The lease is now handed back on every failure after the claim, and only then.
+const released = () => hooks.rpc.mock.calls.filter((c) => c[0] === "release_hone_checkout_generation");
+function leaseRpc(extra: Record<string, unknown> = {}) {
+  hooks.rpc.mockImplementation(async (fn: string) => {
+    if (fn === "claim_hone_signup") return { data: attempt() };
+    if (fn === "claim_hone_checkout_generation") return { data: 1 };
+    if (fn in extra) return extra[fn];
+    return { data: true };
+  });
+}
+
+it("hands the lease back when price retrieval fails, so an immediate retry can claim a generation", async () => {
+  leaseRpc();
+  hooks.billing.mockReturnValue(fakeBilling({ prices: {}, checkoutUrl }));
+  await expect(submit()).rejects.toThrow("reason=checkout-unavailable");
+  expect(released()).toEqual([["release_hone_checkout_generation", { p_attempt: attempt().id, p_user: user.id, p_generation: 1 }]]);
+});
+
+it("hands the lease back when Stripe refuses to create the session", async () => {
+  leaseRpc();
+  hooks.billing.mockReturnValue(fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, createError: new Error("stripe down") }));
+  await expect(submit()).rejects.toThrow("reason=checkout-unavailable");
+  expect(released()).toHaveLength(1);
+  expect(released()[0][1]).toMatchObject({ p_generation: 1 });
+});
+
+it("hands the lease back when binding the created session fails", async () => {
+  leaseRpc({ bind_hone_checkout: { error: { message: "db" } } });
+  hooks.billing.mockReturnValue(fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl }));
+  await expect(submit()).rejects.toThrow("reason=checkout-unavailable");
+  expect(released()).toHaveLength(1);
+});
+
+it("keeps the lease when the session was created and bound, and when this request never held it", async () => {
+  leaseRpc();
+  hooks.billing.mockReturnValue(fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl }));
+  await expect(submit()).rejects.toThrow("redirect " + checkoutUrl);
+  expect(released()).toHaveLength(0);
+  hooks.rpc.mockReset();
+  hooks.rpc.mockImplementation(async (fn: string) => (fn === "claim_hone_signup" ? { data: attempt() } : fn === "claim_hone_checkout_generation" ? { data: null } : { data: true }));
+  hooks.billing.mockReturnValue(fakeBilling({ prices: {}, checkoutUrl }));
+  await expect(submit()).rejects.toThrow("confirming-payment");
+  expect(released()).toHaveLength(0);
+});
