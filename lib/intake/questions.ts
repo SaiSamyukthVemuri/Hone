@@ -847,6 +847,25 @@ export function isConditionalSatisfied(
   return false;
 }
 
+// A saved answer on a hidden parent cannot make a descendant applicable.
+export function isQuestionVisible(
+  question: Question,
+  responses: Record<string, unknown>,
+  steps: ReadonlyArray<Step> = INTAKE_STEPS,
+): boolean {
+  if (!question.conditional) return true;
+  const seen = new Set<string>();
+  let current = question;
+  while (current.conditional) {
+    if (seen.has(current.key) || !isConditionalSatisfied(responses, current.conditional)) return false;
+    seen.add(current.key);
+    const parent = getQuestionByKey(current.conditional.whenKey, steps);
+    if (!parent) return false;
+    current = parent;
+  }
+  return true;
+}
+
 // Returns true when the given answer value satisfies the question's
 // required predicate. Mirrors the wizard's client-side validateStep
 // rules: multi_select needs a non-empty array, checkbox needs `true`,
@@ -886,7 +905,7 @@ export function findMissingRequiredAnswers(
   for (const step of steps) {
     for (const q of step.questions) {
       if (!q.required) continue;
-      if (!isConditionalSatisfied(responses, q.conditional)) continue;
+      if (!isQuestionVisible(q, responses, steps)) continue;
       if (!isAnswerProvided(q, responses[q.key])) {
         missing.push(q.key);
       }
@@ -936,7 +955,7 @@ export function findInvalidChoiceAnswers(
   for (const step of steps) {
     for (const q of step.questions) {
       if (q.type !== "yes_no" && (q.type !== "single_select" || !q.options)) continue;
-      if (!isConditionalSatisfied(responses, q.conditional)) continue;
+      if (!isQuestionVisible(q, responses, steps)) continue;
       const value = responses[q.key];
       // Absent / cleared: not this function's concern. "Absent" is defined
       // EXACTLY as isAnswerProvided defines it: a trimmed empty string,
@@ -1041,7 +1060,7 @@ export function visibleQuestionsForStep(
   const step = stepById(stepId, steps);
   if (!step) return [];
   return step.questions.filter((q) =>
-    isConditionalSatisfied(responses, q.conditional),
+    isQuestionVisible(q, responses, steps),
   );
 }
 
