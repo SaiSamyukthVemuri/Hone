@@ -87,7 +87,7 @@ export default defineConfig({
           // HON-8: MultiPlex on a brand-new area versus a saved area, on an emulated iPad in WebKit (the engine behind iPad Safari; NOT real Safari). Non-required.
           {
             name: "webkit-ipad-multiplex",
-            testMatch: /multiplex-new-area-ipad\.spec\.ts$/,
+            testMatch: /multiplex-(new|copied)-area-ipad\.spec\.ts$/,
             use: { ...devices["iPad (gen 7)"], bypassCSP: true },
           },
           // The receptionist desk on an emulated iPhone in WebKit. Its sign-in goes through e2e/helpers/desk.ts, which applies the shared WebKit localhost

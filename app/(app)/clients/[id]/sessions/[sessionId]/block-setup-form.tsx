@@ -20,7 +20,10 @@
 // actions already accept every field used here, no action behavior
 // change.
 
-import { MULTIPLEX_NEEDS_NEW_AREA, modalityChoices, multiplexHiddenOnSavedArea } from "@/lib/machines/modality-options";
+import { MULTIPLEX_CONVERT_PARTIAL, legacyReadingRows } from "@/lib/machines/multiplex-convert";
+import { fastChartUrl } from "@/lib/sessions/fast-chart-start";
+import { MultiplexConvertPanel } from "./MultiplexConvertPanel";
+import { convertAreaToMultiplexAction } from "./convert-multiplex-actions";
 import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -722,6 +725,32 @@ export function BlockSetupForm({
    * key has to survive her editing something else.
    */
   const router = useRouter();
+  // HON-8: SAVED legacy area -> MultiPlex by an explicit conversion (lib/machines/multiplex-convert.ts). Only an area with no machine identity converts;
+  // a saved native area (any machine) never does, and an area whose MultiPlex route is not offered keeps today's label-only behaviour.
+  const convertible = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && !multiplexSaved && multiplexRoute !== null;
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [convertDismissed, setConvertDismissed] = useState(false);
+  const [convertPending, setConvertPending] = useState(false);
+  const [convertError, setConvertError] = useState<string | null>(null);
+  // An area already saved with the plain MultiPlex LABEL (what the old label-only choice left behind) gets the panel without choosing it again: the
+  // select already says MultiPlex, so there is no change event to wait for.
+  const convertPanelShown =
+    convertible && !convertDismissed && (convertOpen || (block?.apilus_modality === MULTIPLEX_MODALITY && draft.apilusModality === MULTIPLEX_MODALITY));
+  async function confirmConvert() {
+    if (!block || !multiplexRoute) return;
+    setConvertPending(true);
+    setConvertError(null);
+    try {
+      const r = await convertAreaToMultiplexAction({ clientId, sessionId, blockId: block.id, multiplexDeviceId: multiplexRoute.deviceId });
+      if (r.ok) router.replace(fastChartUrl(clientId, sessionId, r.newBlockId), { scroll: false });
+      else setConvertError(r.error);
+    } catch {
+      // The answer was lost, so the create may have committed. The same press presents the same key and makes no second area.
+      setConvertError(MULTIPLEX_CONVERT_PARTIAL);
+    } finally {
+      setConvertPending(false);
+    }
+  }
   const searchParams = useSearchParams();
   const [resumedSaveKey] = useState<string | null>(() =>
     isEdit ? null : readAreaOperationIdAtMount(searchParams),
@@ -1905,17 +1934,6 @@ export function BlockSetupForm({
         ? APILUS_MODALITIES_BY_MODE.blend
         : [];
 
-  // HON-8: MultiPlex is bound to a NEW area only, so a saved area's Modality list does not offer it (lib/machines/modality-options.ts).
-  const modalityBase = multiplexSelected ? APILUS_MODALITIES_BY_MODE.thermo : modalityOptions;
-  const modalityShown = modalityChoices({
-    options: modalityBase,
-    multiplexOffered,
-    multiplexSelected,
-    existingArea: Boolean(block),
-    current: draft.apilusModality ?? "",
-  });
-  const modalityHidesMultiplex = multiplexHiddenOnSavedArea({ options: modalityBase, shown: modalityShown });
-
   // PR #279 (Chloe charting feedback): OmniBlend-specific reading layout. For
   // OmniBlend the galvanic settings are charted BEFORE thermolysis, OmniBlend
   // thermolysis has no duration, and galvanic has no intensity. Other modalities
@@ -2344,6 +2362,11 @@ export function BlockSetupForm({
               // it stays the plain label it has always been. Offer is decided by route and identity, never by the label's text.
               if (next === MULTIPLEX_MODALITY && multiplexOffered && !multiplexSelected) {
                 dispatchMultiplex({ t: "select" });
+              } else if (next === MULTIPLEX_MODALITY && convertible && !multiplexSelected) {
+                // A SAVED legacy area (the whole-session copy writes one): it cannot take a native identity while it holds legacy readings, and a label alone
+                // would show no MultiPlex fields. Ask first, by an explicit step; nothing changes until it is pressed.
+                setConvertDismissed(false);
+                setConvertOpen(true);
               } else if (multiplexSelected) {
                 // LEAVING MULTIPLEX BY CHOOSING ANOTHER MODALITY: the parked readings come back first under the mode they were typed in (Thermolysis),
                 // then the modality they picked is applied over them. Choosing MultiPlex again changes nothing.
@@ -2375,18 +2398,27 @@ export function BlockSetupForm({
             className="max-w-sm rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
           >
             <option value="">Select…</option>
-            {modalityShown.map((opt) => (
+            {(multiplexSelected ? APILUS_MODALITIES_BY_MODE.thermo : modalityOptions).map((opt) => (
               <option key={opt} value={opt}>
                 {apilusModalityLabel(opt)}
               </option>
             ))}
           </select>
-          {modalityHidesMultiplex && (
-            <span data-testid="multiplex-needs-new-area" className="text-xs text-neutral-600 dark:text-neutral-400">
-              {MULTIPLEX_NEEDS_NEW_AREA}
-            </span>
-          )}
         </label>
+      )}
+
+      {convertPanelShown && (
+        <MultiplexConvertPanel
+          rows={legacyReadingRows(block, firstEntry)}
+          pending={convertPending}
+          error={convertError}
+          onConfirm={confirmConvert}
+          onCancel={() => {
+            setConvertOpen(false);
+            setConvertDismissed(true);
+            setConvertError(null);
+          }}
+        />
       )}
 
       <div className="flex flex-col gap-2">

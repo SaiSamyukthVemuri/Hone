@@ -1,0 +1,220 @@
+import { test, expect, type Page, type TestInfo } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
+import { loginByMagicLink } from "./helpers/flows";
+import { planContractPublication } from "../lib/machines/contract-publication";
+
+// HON-8 (Sam, hone.care): "Start from last session" / copy writes a LEGACY area (no machine identity). Choosing Thermolysis -> Modality -> MultiPlex in that
+// copied area used to select a label only: the structured xCell Pur readings never appeared. The area is converted by an EXPLICIT step instead:
+//   * the panel lists the readings that will be replaced (read-only) before anything changes; Cancel changes nothing;
+//   * Switch creates the native MultiPlex area (same body areas, side, probe, lot, notes, chips) and retires the copied legacy one, this visit only;
+//   * the source session is byte-unchanged (a database digest before and after);
+//   * a failed create leaves the old area exactly as it was; a failed retire followed by a retry leaves exactly ONE area;
+//   * an area that is already structured MultiPlex still reopens and edits.
+// iPad WebKit emulation (the engine behind iPad Safari; NOT real Safari, NOT a real device). Runs only in the non-required `webkit-ipad-multiplex`
+// project (HONE_E2E_WEBKIT=1) and skips everywhere else. Synthetic data only; the studio has no registered xCell unit.
+const T = 30_000;
+test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== "webkit-ipad-multiplex", "runs in the webkit-ipad-multiplex project"); });
+
+const XCELL = "dectro-apilus:xcell-pur";
+const modality = (page: Page) => page.getByTestId("modality-select");
+const inputs = (page: Page) => page.getByTestId("machine-setting-draft").locator("input");
+
+async function seedCopy() {
+  const s = await seedE2eStudio();
+  const member = await seedE2eMember(s);
+  for (const c of planContractPublication().publish.filter((p) => p.p_machine_profile_id === XCELL)) {
+    await sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [c.p_machine_profile_id, c.p_machine_profile_version, c.p_mode_key, c.p_channels_max, c.p_requires_installed_option, JSON.stringify(c.p_fields)]);
+  }
+  const clientId = randomUUID(), previousSessionId = randomUUID(), todaySessionId = randomUUID(), blockId = randomUUID();
+  await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`, [clientId, s.studioId, `Synthetic Client ${s.studioId.slice(0, 4)}`, `c-${s.studioId.slice(0, 8)}@example.test`]);
+  const [{ id: pracId }] = await sql<{ id: string }>(`select id from public.practitioners where studio_id=$1 and user_id is not null order by created_at limit 1`, [s.studioId]);
+  await sql(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at) values ($1,$2,$3,$4,'electrolysis','2026-01-01T10:00:00Z')`, [previousSessionId, s.studioId, clientId, pracId]);
+  await sql(
+    `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, mode, apilus_modality, energy_level, machine_frequency, probe_key, probe_brand, probe_material, probe_piece_type, probe_shank, probe_size_value, probe_length, probe_label)
+     values ($1,$2,$3,1,'Chin','left','thermo','Picoflash',10,'13.56 MHz','sterex-gold-two-piece-f3-short','Sterex','Gold','Two-piece','F','3','Short','Sterex · Gold · Two-piece · F3 Short')`,
+    [blockId, s.studioId, previousSessionId],
+  );
+  await sql(`insert into public.session_block_areas (id, studio_id, session_block_id, area, laterality, display_order) values ($1,$2,$3,'Chin','left',0)`, [randomUUID(), s.studioId, blockId]);
+  await sql(`insert into public.electrolysis_entries (id, session_id, block_id, area, areas, mode, apilus_modality, energy_level, machine_frequency, thermolysis_intensity_percent, thermolysis_duration_seconds, pulse_count) values ($1,$2,$3,'Chin',array['Chin']::text[],'thermo','Picoflash',10,'13.56 MHz',40,3,2)`, [randomUUID(), previousSessionId, blockId]);
+  await sql(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at) values ($1,$2,$3,$4,'electrolysis','2026-06-01T10:00:00Z')`, [todaySessionId, s.studioId, clientId, pracId]);
+  return { s, member, clientId, previousSessionId, todaySessionId };
+}
+
+/** Everything the source session holds, hashed: blocks, areas, entries and recorded setup readings. */
+async function sourceDigest(sessionId: string): Promise<string> {
+  const [{ d }] = await sql<{ d: string }>(
+    `select md5(coalesce((
+       select string_agg(x, '|' order by x) from (
+         select 'b:' || to_jsonb(b)::text as x from public.session_blocks b where b.session_id = $1
+         union all select 'a:' || to_jsonb(a)::text from public.session_block_areas a join public.session_blocks b on b.id = a.session_block_id where b.session_id = $1
+         union all select 'e:' || to_jsonb(e)::text from public.electrolysis_entries e where e.session_id = $1
+         union all select 's:' || to_jsonb(r)::text from public.treatment_setup_readings r join public.session_blocks b on b.id = r.session_block_id where b.session_id = $1
+       ) t), '')) as d`,
+    [sessionId],
+  );
+  return d;
+}
+type Row = { id: string; deleted_at: string | null; mode: string | null; apilus_modality: string | null; machine_profile_id: string | null; machine_mode_key: string | null; primary_area: string | null; side: string | null; probe_key: string | null; probe_lot_number: string | null; probe_lot_confirmed: boolean | null; sort_order: number };
+const blocksOf = (sessionId: string) => sql<Row>(`select id, deleted_at::text, mode, apilus_modality, machine_profile_id, machine_mode_key, primary_area, side, probe_key, probe_lot_number, probe_lot_confirmed, sort_order from public.session_blocks where session_id=$1 order by sort_order, created_at`, [sessionId]);
+
+/** The copy, exactly as Sam did it: the empty chart's "Start from last session", landing in the copied area's editor. Then what the practitioner typed and saved there. */
+async function copyIntoToday(page: Page, f: Awaited<ReturnType<typeof seedCopy>>) {
+  await page.setViewportSize({ width: 810, height: 1080 });
+  await loginByMagicLink(page, f.member.email);
+  await page.goto(`/clients/${f.clientId}/sessions/${f.todaySessionId}`);
+  await page.getByTestId("copy-previous-fast-start").click({ timeout: T });
+  await expect(modality(page)).toBeVisible({ timeout: T });
+  const live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
+  expect(live, "the copy wrote ONE legacy area with no machine identity").toHaveLength(1);
+  expect(live[0]).toMatchObject({ mode: "thermo", apilus_modality: "Picoflash", machine_profile_id: null, probe_key: "sterex-gold-two-piece-f3-short", primary_area: "Chin" });
+  const copied = live[0]!;
+  // What she then charted in it (saved): the lot with its confirmation, a hair count, a note and a chip.
+  await sql(`update public.session_blocks set probe_lot_number='LOT-SYN-77', probe_lot_confirmed=true where id=$1`, [copied.id]);
+  const e = await sql<{ id: string }>(`select id from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [copied.id]);
+  expect(e.length, "the copy wrote a legacy entry").toBeGreaterThan(0);
+  await sql(`update public.electrolysis_entries set hairs_treated=12, comments='synthetic note', observation_chips=array['Fine hair']::text[] where block_id=$1`, [copied.id]);
+  await page.goto(`/clients/${f.clientId}/sessions/${f.todaySessionId}`);
+  await page.getByTestId(`edit-area-${copied.id}`).click({ timeout: T });
+  await expect(modality(page)).toBeVisible({ timeout: T });
+  return copied;
+}
+async function openPanel(page: Page) {
+  await modality(page).selectOption("Multiplex");
+  const panel = page.getByTestId("multiplex-convert-panel");
+  await expect(panel, "choosing MultiPlex in a saved legacy area opens the explicit conversion panel").toBeVisible({ timeout: T });
+  return panel;
+}
+async function expectOneStructuredArea(f: Awaited<ReturnType<typeof seedCopy>>, copiedId: string) {
+  const all = await blocksOf(f.todaySessionId);
+  const live = all.filter((b) => !b.deleted_at);
+  expect(live, "the visit shows exactly one area").toHaveLength(1);
+  expect(live[0]!.id).not.toBe(copiedId);
+  expect(live[0]).toMatchObject({ mode: null, apilus_modality: null, machine_profile_id: XCELL, machine_mode_key: "multiplex", primary_area: "Chin", side: "left", probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", probe_lot_confirmed: true });
+  const old = all.find((b) => b.id === copiedId)!;
+  expect(old.deleted_at, "the copied legacy area is retired, not deleted").not.toBeNull();
+  expect(await sql(`select 1 from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [copiedId]), "no live entry hangs off the retired area (totals and exports read entries)").toHaveLength(0);
+  expect(await sql(`select 1 from public.electrolysis_entries e join public.session_blocks b on b.id=e.block_id where e.session_id=$1 and e.deleted_at is null and b.deleted_at is not null`, [f.todaySessionId])).toHaveLength(0);
+  return live[0]!;
+}
+
+test("a copied area: MultiPlex asks first, then shows the structured readings; the source is untouched and nothing the practitioner entered is lost", async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await seedCopy();
+  const sourceBefore = await sourceDigest(f.previousSessionId);
+  const copied = await copyIntoToday(page, f);
+  const todayBefore = await sourceDigest(f.todaySessionId);
+
+  const panel = await openPanel(page);
+  await expect(page.getByTestId("multiplex-convert-readings"), "the readings that will be replaced are listed, read-only").toContainText(/Thermolysis/);
+  await expect(page.getByTestId("multiplex-convert-readings")).toContainText("40");
+  await expect(page.getByTestId("machine-setting-draft"), "nothing structured yet: the panel asks first").toHaveCount(0);
+  // CANCEL changes nothing, in the page or the database.
+  await panel.getByTestId("multiplex-convert-cancel").click();
+  await expect(panel).toHaveCount(0);
+  expect(await sourceDigest(f.todaySessionId), "Cancel leaves the area byte-unchanged").toBe(todayBefore);
+  await expect(modality(page)).toHaveValue("Picoflash");
+
+  // SWITCH.
+  await openPanel(page);
+  await page.getByTestId("multiplex-convert-confirm").click();
+  await expect(inputs(page)).toHaveCount(7, { timeout: T });
+  await expect(page.getByTestId("reading-displayed_ul"), "no UL under MultiPlex").toHaveCount(0);
+  await expect(page.locator("label", { hasText: "Thermolysis intensity" })).toHaveCount(0);
+  const fresh = await expectOneStructuredArea(f, copied.id);
+  expect(fresh.sort_order, "the new area is appended; the existing create path assigns the position").toBeGreaterThan(copied.sort_order);
+  const entry = await sql<{ hairs_treated: number | null; comments: string | null; observation_chips: string[] | null }>(`select hairs_treated, comments, observation_chips from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [fresh.id]);
+  expect(entry[0], "the hair count, note and chip were carried over").toMatchObject({ hairs_treated: 12, comments: "synthetic note", observation_chips: ["Fine hair"] });
+  expect((await sql(`select area, laterality from public.session_block_areas where session_block_id=$1`, [fresh.id]))).toEqual([{ area: "Chin", laterality: "left" }]);
+
+  // Readings save and reopen on the iPad-sized page.
+  await inputs(page).nth(0).fill("12");
+  await inputs(page).nth(1).fill("1.85");
+  await inputs(page).nth(2).fill("30");
+  await inputs(page).nth(3).fill("0.033");
+  await inputs(page).nth(4).fill("60");
+  await inputs(page).nth(5).fill("3");
+  await page.getByTestId("save-treatment-area").click({ timeout: T });
+  await page.reload();
+  const card = page.getByTestId(`area-section-${fresh.id}`);
+  await expect(card.getByTestId("machine-recorded-setups")).toBeVisible({ timeout: T });
+  await expect(card).toContainText("1.85");
+  await expect(card).toContainText("0.033");
+  await expect(card).toContainText(/Pulse count\s*3/);
+  await expect(page.getByTestId(`area-section-${copied.id}`), "the retired area never renders").toHaveCount(0);
+
+  expect(await sourceDigest(f.previousSessionId), "the source session's chart and readings are byte-unchanged").toBe(sourceBefore);
+});
+
+test("a failed create leaves the copied area exactly as it was; the retry then converts it", async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await seedCopy();
+  const copied = await copyIntoToday(page, f);
+  const before = await sourceDigest(f.todaySessionId);
+  // The database refuses any native area in this visit, for now (a test-only trigger on the throwaway local stack).
+  const fn = `e2e_refuse_${randomUUID().slice(0, 8)}`;
+  await sql(`create function public.${fn}() returns trigger language plpgsql as $$ begin if new.session_id = '${f.todaySessionId}' and new.machine_profile_id is not null then raise exception 'e2e: create refused'; end if; return new; end $$`);
+  await sql(`create trigger ${fn} before insert on public.session_blocks for each row execute function public.${fn}()`);
+  try {
+    await openPanel(page);
+    await page.getByTestId("multiplex-convert-confirm").click();
+    await expect(page.getByTestId("multiplex-convert-error")).toBeVisible({ timeout: T });
+    expect(await sourceDigest(f.todaySessionId), "nothing committed: the copied area is byte-unchanged").toBe(before);
+  } finally {
+    await sql(`drop trigger if exists ${fn} on public.session_blocks`);
+    await sql(`drop function if exists public.${fn}()`);
+  }
+  await page.getByTestId("multiplex-convert-confirm").click(); // same panel, same press
+  await expect(inputs(page)).toHaveCount(7, { timeout: T });
+  await expectOneStructuredArea(f, copied.id);
+});
+
+test("a retire that fails after the create, then a retry, leaves exactly one area and no second new one", async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await seedCopy();
+  const copied = await copyIntoToday(page, f);
+  const fn = `e2e_hold_${randomUUID().slice(0, 8)}`;
+  await sql(`create function public.${fn}() returns trigger language plpgsql as $$ begin if new.id = '${copied.id}' and new.deleted_at is not null and old.deleted_at is null then raise exception 'e2e: retire refused'; end if; return new; end $$`);
+  await sql(`create trigger ${fn} before update on public.session_blocks for each row execute function public.${fn}()`);
+  try {
+    await openPanel(page);
+    await page.getByTestId("multiplex-convert-confirm").click();
+    await expect(page.getByTestId("multiplex-convert-error")).toBeVisible({ timeout: T });
+    const mid = await blocksOf(f.todaySessionId);
+    expect(mid.filter((b) => b.machine_profile_id === XCELL), "the create committed once").toHaveLength(1);
+  } finally {
+    await sql(`drop trigger if exists ${fn} on public.session_blocks`);
+    await sql(`drop function if exists public.${fn}()`);
+  }
+  await page.getByTestId("multiplex-convert-confirm").click(); // the retry
+  await expect(inputs(page)).toHaveCount(7, { timeout: T });
+  await expectOneStructuredArea(f, copied.id);
+  expect((await blocksOf(f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "still one native area after the retry").toHaveLength(1);
+});
+
+test("an area that is already structured MultiPlex reopens and edits as before", async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await seedCopy();
+  await page.setViewportSize({ width: 810, height: 1080 });
+  await loginByMagicLink(page, f.member.email);
+  await page.goto(`/clients/${f.clientId}/sessions/${f.todaySessionId}`);
+  await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+  await page.getByRole("button", { name: "Thermolysis", exact: true }).first().click();
+  await modality(page).selectOption("Multiplex");
+  await expect(inputs(page)).toHaveCount(7, { timeout: T });
+  await expect(page.getByTestId("multiplex-convert-panel"), "a new area converts nothing").toHaveCount(0);
+  await inputs(page).nth(1).fill("1.85");
+  await page.getByRole("button", { name: "Chin", exact: true }).click();
+  await page.getByTestId("laterality-Chin-left").click();
+  await page.getByTestId("save-treatment-area").click({ timeout: T });
+  let live: Row[] = [];
+  await expect.poll(async () => (live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at)).length, { timeout: T }).toBe(1);
+  await page.reload();
+  await page.getByTestId(`edit-area-${live[0]!.id}`).click({ timeout: T });
+  await expect(inputs(page)).toHaveCount(7, { timeout: T });
+  await inputs(page).nth(1).fill("1.9");
+  await page.getByTestId("save-treatment-area").click({ timeout: T });
+  await page.reload();
+  await expect(page.getByTestId(`area-section-${live[0]!.id}`)).toContainText("1.9", { timeout: T });
+  expect((await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at), "editing never creates or retires an area").toHaveLength(1);
+});

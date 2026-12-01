@@ -1,0 +1,70 @@
+// HON-8: an area saved WITHOUT a machine identity (a legacy area: the whole-session copy writes one, and so did every area charted before MultiPlex was native)
+// holds the older machine's readings, and the database refuses to give such an area a native identity (0310: "This area already holds xCell Pur readings").
+// So MultiPlex is chosen in a saved legacy area by an EXPLICIT conversion: a new native area is created from what the practitioner entered, and the old
+// area is retired, this visit only. These are the pure pieces of it: the retry key, the words, the list of readings that will be replaced, and the input the
+// existing create command receives. Nothing here talks to the database.
+
+export const MULTIPLEX_CONVERT_KEY_PREFIX = "mpx-convert-";
+
+/**
+ * THE RETRY KEY IS THE OLD AREA'S ID, so it is stable for exactly one conversion. A retry of a press whose answer was lost presents the same key and the create
+ * command answers it with the area it already made (no second new area). Another conversion needs another old area, which has another id and so another key.
+ * A canonical retry key: letters, digits and `-`, 8 to 128 characters (lib/machines/retry-key.ts).
+ */
+export function multiplexConvertKey(oldBlockId: string): string {
+  return `${MULTIPLEX_CONVERT_KEY_PREFIX}${oldBlockId}`;
+}
+
+export const MULTIPLEX_CONVERT_TITLE = "Switch this area to MultiPlex?";
+export const MULTIPLEX_CONVERT_BODY =
+  "MultiPlex has its own readings (EL, slow and flash thermolysis, pulse count). This area holds readings from the earlier setup, so it cannot hold both. " +
+  "Switching makes a MultiPlex area with the same body areas, probe, lot, notes and observations, and removes this area's earlier readings from this visit. " +
+  "Other visits are not changed. Anything you have typed here and not saved is not carried over.";
+export const MULTIPLEX_CONVERT_NO_READINGS = "No readings have been entered in this area yet.";
+export const MULTIPLEX_CONVERT_CONFIRM = "Switch this area to MultiPlex";
+export const MULTIPLEX_CONVERT_CANCEL = "Keep this area as it is";
+export const MULTIPLEX_CONVERT_PENDING = "Switching…";
+export const MULTIPLEX_CONVERT_HAS_PHOTOS =
+  "This area has photos attached, and switching would remove them. Nothing was changed. Add a new area with + Add settings block and chart MultiPlex there; the photos stay with this area.";
+export const MULTIPLEX_CONVERT_PARTIAL =
+  "The MultiPlex area was made, but the earlier area could not be removed yet. Press Switch again to finish; it will not make a second area.";
+export const MULTIPLEX_CONVERT_FAILED = "Could not switch this area to MultiPlex. Nothing was changed. Try again.";
+export const MULTIPLEX_CONVERT_RETIRE_REASON = "Replaced by a MultiPlex area (explicit switch from this chart).";
+
+type LegacyBlockReadings = {
+  mode?: string | null;
+  apilus_modality?: string | null;
+  energy_level?: number | string | null;
+  machine_frequency?: string | null;
+};
+type LegacyEntryReadings = {
+  thermolysis_intensity_percent?: number | string | null;
+  thermolysis_duration_seconds?: number | string | null;
+  galvanic_ma?: number | string | null;
+  galvanic_duration_seconds?: number | string | null;
+  units_of_lye?: number | string | null;
+  pulse_count?: number | string | null;
+};
+
+const MODE_LABEL: Record<string, string> = { thermo: "Thermolysis", blend: "Blend", galvanic: "Galvanic" };
+
+const present = (v: unknown): boolean => v !== null && v !== undefined && String(v).trim() !== "";
+
+/** The legacy readings this area holds, as label/value rows for the read-only list. The same fields the database guard counts as a reading. */
+export function legacyReadingRows(block: LegacyBlockReadings | null | undefined, entry: LegacyEntryReadings | null | undefined): { label: string; value: string }[] {
+  const rows: { label: string; value: string }[] = [];
+  const add = (label: string, v: unknown, unit = "") => {
+    if (present(v)) rows.push({ label, value: `${String(v).trim()}${unit}` });
+  };
+  if (present(block?.mode)) rows.push({ label: "Mode", value: MODE_LABEL[String(block?.mode)] ?? String(block?.mode) });
+  add("Modality", block?.apilus_modality);
+  add("Energy level", block?.energy_level);
+  add("Frequency", block?.machine_frequency);
+  add("Thermolysis intensity", entry?.thermolysis_intensity_percent, "%");
+  add("Thermolysis duration", entry?.thermolysis_duration_seconds, " s");
+  add("Galvanic current", entry?.galvanic_ma, " mA");
+  add("Galvanic duration", entry?.galvanic_duration_seconds, " s");
+  add("Units of lye", entry?.units_of_lye);
+  if (rows.length > 0) add("Pulse count", entry?.pulse_count);
+  return rows;
+}

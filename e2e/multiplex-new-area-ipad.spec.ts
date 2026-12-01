@@ -7,8 +7,7 @@ import { planContractPublication } from "../lib/machines/contract-publication";
 // HON-8 (Chloe, iPad). MultiPlex under Thermolysis -> Modality is a NATIVE machine, bound to a NEW area only.
 //   1. A brand-new area: choosing MultiPlex shows the structured readings (slow and flash, the pulse count), no UL and no legacy thermolysis box; saving
 //      reopens the area as structured MultiPlex with the recorded values, in the database and on the card.
-//   2. A SAVED area (legacy readings): the Modality list does not offer MultiPlex (it used to write only a label), says a new area is needed, and the
-//      area's existing readings are untouched.
+//   (A SAVED legacy area is converted by an explicit step: see multiplex-copied-area-ipad.spec.ts.)
 // iPad WebKit emulation (the engine behind iPad Safari; NOT real Safari, NOT a real device). Runs only in the non-required `webkit-ipad-multiplex`
 // project (HONE_E2E_WEBKIT=1) and skips everywhere else. Synthetic data only, and no registered xCell unit: the studio has none.
 const T = 30_000;
@@ -64,22 +63,4 @@ test("a brand-new area: MultiPlex shows the structured readings and reopens as s
   await expect(card).toContainText("1.85");
   await expect(card).toContainText("0.033");
   await expect(card).toContainText(/Pulse count\s*3/);
-});
-
-test("a saved area does not offer MultiPlex in Modality, says a new area is needed, and keeps its readings", async ({ page }) => {
-  test.setTimeout(240_000);
-  await page.setViewportSize({ width: 810, height: 1080 });
-  const { s, member, clientId } = await seed();
-  await loginByMagicLink(page, member.email);
-  const sessionId = await startSession(page, clientId);
-  const blockId = randomUUID();
-  await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, mode, apilus_modality, primary_area, side) values ($1,$2,$3,1,'thermo','Picoflash','Chin','left')`, [blockId, s.studioId, sessionId]);
-  await sql(`insert into public.electrolysis_entries (session_id, block_id, area, areas, mode, thermolysis_intensity_percent, thermolysis_duration_seconds, pulse_count) values ($1,$2,'Chin',array['Chin'],'thermo',40,2,1)`, [sessionId, blockId]);
-  await page.goto(page.url());
-  await page.getByTestId(`edit-area-${blockId}`).click({ timeout: T });
-  await expect(modality(page)).toBeVisible({ timeout: T });
-  await expect(modality(page).locator('option[value="Multiplex"]'), "MultiPlex is not offered on a saved area").toHaveCount(0);
-  await expect(page.getByTestId("multiplex-needs-new-area")).toHaveText("To chart MultiPlex, add a new area with + Add settings block. The readings here are kept.");
-  const [e] = await sql<{ thermolysis_intensity_percent: string; apilus: string | null }>(`select e.thermolysis_intensity_percent::text, b.apilus_modality as apilus from public.electrolysis_entries e join public.session_blocks b on b.id=e.block_id where e.block_id=$1`, [blockId]);
-  expect(e, "the saved readings and modality are untouched").toMatchObject({ thermolysis_intensity_percent: "40", apilus: "Picoflash" });
 });

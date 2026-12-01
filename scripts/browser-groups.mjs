@@ -68,6 +68,7 @@ export const BROWSER_GROUPS = {
       "xcell-multiplex-visit.spec.ts",
       "multiplex-no-machine.spec.ts",
       "multiplex-new-area-ipad.spec.ts",
+      "multiplex-copied-area-ipad.spec.ts",
       "machine-mode-then-save.spec.ts",
       // MPX-03: the LOST RESPONSE on the initial save, and pressing Save
       // again. Same surface once more, so the same group - and this one most
