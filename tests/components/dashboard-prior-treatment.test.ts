@@ -6,7 +6,7 @@ import { buildAppointmentPrepMemory, type AppointmentPrepArea, type AppointmentP
 
 const area: AppointmentPrepArea = {
   key: "chin", areaLabel: "Midline chin", areaParts: ["Midline chin"], passCount: 2,
-  setup: { frequency: "27.12 MHz", probeLine: "Ballet F3 · Lot 123", modeLabel: "Thermolysis", modalityLabel: "MeloFlash",
+  setup: { frequency: "27.12 MHz", probeLine: "Ballet F3 · Lot #123 (confirmed)", modeLabel: "Thermolysis", modalityLabel: "MeloFlash",
     energyLevel: 555, readings: [{ field: "energyLevel", label: "Energy level", value: "EL 555" }] },
   outcome: { minutes: 30, hairs: 157, numbing: null, toleranceLine: "4/5", responseLine: null, responseNote: null,
     cautionNote: null, cautionFlag: false, notes: [] },
@@ -24,9 +24,10 @@ const html = (value: AppointmentPrepMemory) => renderToStaticMarkup(createElemen
 describe("dashboard last visit details", () => {
   it("shows each area's settings, result and complete note together on first opening", () => {
     const out = html(memory);
-    for (const text of ["Midline chin", "27.12 MHz", "Ballet F3 · Lot 123", "Thermolysis", "MeloFlash", "EL 555", "157 hairs", "30 min", "Full practitioner note."]) {
+    for (const text of ["Midline chin", "27.12 MHz", "Ballet F3 · Lot #123 (confirmed)", "Thermolysis", "MeloFlash", "EL 555", "157 hairs", "30 min", "Full practitioner note."]) {
       expect(out.split(text)).toHaveLength(2);
     }
+    expect(out).toMatch(/27\.12 MHz[\s\S]*Thermolysis[\s\S]*MeloFlash[\s\S]*Ballet F3 · Lot #123 \(confirmed\)/);
     expect(out).not.toContain("Settings by pass");
     expect(out).not.toContain("<details");
     expect(out).not.toContain("Old reminder");

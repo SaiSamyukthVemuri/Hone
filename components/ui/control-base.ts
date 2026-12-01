@@ -102,13 +102,44 @@ export const NAV_ROW_FEEDBACK = cx(
   NAV_ROW_FOCUS,
 );
 
+/** NAV_ROW_FEEDBACK for a row that sits on a DARK bar (the admin header): the same hover, pressed and focus steps, as lighter fills on the dark ground. The shared focus ring (--color-focus-ring) is neutral-900, the colour of that bar, so it would be invisible there; this row draws a white inset ring instead. */
+export const NAV_ROW_FEEDBACK_ON_DARK = cx(
+  "hover:bg-neutral-800 hover:text-white active:bg-neutral-700 active:text-white",
+  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset",
+);
+
 /** The same three steps for a small text link (a footer link): a hover underline as well as the colour, so the cue is not colour alone. */
 export const TEXT_LINK_FEEDBACK = cx(
   "rounded-sm hover:text-neutral-900 hover:underline active:text-neutral-950 dark:hover:text-neutral-100 dark:active:text-white",
   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
 );
 
+/**
+ * The PRESS ACKNOWLEDGEMENT for a control whose real acknowledgement (the spinner) needs script that may not have run yet (HON-109).
+ *
+ * WHAT IT IS. A pure-CSS `:active` treatment, painted by the stylesheet already in `<head>`, so it appears on the frame after pointer-down even when
+ * the page has not hydrated. It says ONE thing: "your press registered". It ends at release and promises no result; the spinner (PendingLink and
+ * friends) is the separate, JS-driven claim "working", and this deliberately does not look like it: a ring drawn inside the control's own edge, no mark.
+ *
+ * WHY AN OUTLINE AND NOT A FILL OR A SCALE. SURFACE_PRESS and LEAF_CONTROL_PRESS are each safe only on the families they name (see their notes), and
+ * the retired CONTROL_PRESS shows why one string cannot know what it paints on. An outline in `currentColor` is visible on ANY background because the
+ * label is already legible against it; it makes no stacking context and no containing block (unlike scale and opacity); it adds no box (a negative
+ * offset keeps it inside the control, so no neighbour moves and an `overflow` parent cannot clip it); and forced-colors mode repaints outlines in a
+ * system colour where it erases shadows. It is a SHAPE change, not colour alone, and it needs no motion, so reduced motion keeps it unchanged.
+ *
+ * WHAT IT DOES NOT DO. It does not cover the wait after release, and keyboard activation never produces an `:active` frame on a link, so a keyboard
+ * press before hydration is still unacknowledged. State that; do not claim it. NOT a family default: apply it only where a cold measurement over the
+ * 100 ms budget justifies it (today: the Waitlist queue's plain anchors and its native search form).
+ */
+export const ACK_PRESS = "active:outline-2 active:-outline-offset-2 active:outline-current";
+
 export const PRESS_TRANSITION = "hone-transition-press";
+
+/**
+ * A whole logbook row that is a disclosure (<summary>): a mouse hover tints it, a press darkens it, and a keyboard focus draws an inset ring. The ring is INSET because
+ * these rows sit in an `overflow-hidden` rounded card, which would clip an outer ring.
+ */
+export const DISCLOSURE_ROW_FEEDBACK = cx("hover:bg-surface-sunken active:bg-line", NAV_ROW_FOCUS, PRESS_TRANSITION);
 export const UI_TRANSITION = "hone-transition-ui";
 
 /** Disabled/pending look, spelled once. 168 of 191 existing sites use opacity-50. */
