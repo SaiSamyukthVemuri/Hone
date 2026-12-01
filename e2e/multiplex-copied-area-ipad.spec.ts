@@ -326,8 +326,54 @@ test("a copied area WITH a photo: a retire that fails after the passes are voide
   // Finish from a freshly opened visit (the closed-tab case): one press finishes the retire, makes no second area, and leaves the photo alone.
   await page.goto(`/clients/${p.f.clientId}/sessions/${p.f.todaySessionId}`);
   await page.getByTestId("multiplex-convert-pending-finish").click({ timeout: T });
+  await expect(page.getByTestId("multiplex-finish-readings"), "the readings that will be retired are listed, read-only").toContainText(/Thermolysis/, { timeout: T });
+  await expect(page.getByTestId("multiplex-finish-photos")).toContainText("1 photo is attached", { timeout: T });
+  await page.getByTestId("multiplex-finish-confirm").click({ timeout: T });
   await expect(page.getByTestId("multiplex-convert-pending")).toHaveCount(0, { timeout: T });
   await expectOneStructuredArea(p.f, p.copied.id);
   expect((await blocksOf(p.f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "still one native area").toHaveLength(1);
   await expectPhotosKept(page, p);
+});
+
+// ---- a genuine second MultiPlex area: no switch was ever started (Insurance P2) -----------------------------------------------------------------------
+// The page cannot tell a look-alike from an interrupted switch, so it only OFFERS. The finish is retire-only (it never makes an area) and "Keep both areas" leaves
+// the visit exactly as it was.
+test("a look-alike second area with no switch started: Keep both leaves two areas, and finishing retires only the earlier one and never makes a third", async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await seedCopy();
+  const copied = await copyIntoToday(page, f);
+  const twinId = randomUUID();
+  await sql(
+    `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, probe_key, probe_brand, probe_material, probe_piece_type, probe_lot_number, probe_lot_confirmed, machine_profile_id, machine_mode_key)
+     select $1, studio_id, session_id, sort_order + 1, primary_area, side, probe_key, probe_brand, probe_material, probe_piece_type, probe_lot_number, probe_lot_confirmed, $4, 'multiplex' from public.session_blocks where id=$2`,
+    [twinId, copied.id, f.s.studioId, XCELL],
+    f.actor,
+  );
+  await sql(`insert into public.session_block_areas (id, studio_id, session_block_id, area, laterality, display_order) values ($1,$2,$3,'Chin','left',0)`, [randomUUID(), f.s.studioId, twinId]);
+  const total = async () => (await blocksOf(f.todaySessionId)).length;
+  expect(await total()).toBe(2);
+
+  await page.goto(`/clients/${f.clientId}/sessions/${f.todaySessionId}`);
+  await expect(page.getByTestId(`area-section-${copied.id}`).getByTestId("multiplex-convert-pending")).toBeVisible({ timeout: T });
+  await expect(page.getByTestId(`area-section-${twinId}`).getByTestId("multiplex-convert-pending"), "the MultiPlex area itself is never offered anything").toHaveCount(0);
+
+  // KEEP BOTH: nothing changes, and the offer stays dismissed.
+  await page.getByTestId("multiplex-keep-both").click();
+  await expect(page.getByTestId("multiplex-convert-pending")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId(`area-section-${copied.id}`)).toBeVisible({ timeout: T });
+  await expect(page.getByTestId("multiplex-convert-pending")).toHaveCount(0);
+  expect((await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at), "two live areas, unchanged").toHaveLength(2);
+  expect(await total(), "no third area").toBe(2);
+
+  // FINISH (the offer returns once the dismissal is cleared): the earlier area is retired, the MultiPlex area stays, and still no third area.
+  await page.evaluate(() => window.localStorage.clear());
+  await page.reload();
+  await page.getByTestId("multiplex-convert-pending-finish").click({ timeout: T });
+  await expect(page.getByTestId("multiplex-finish-readings")).toContainText(/Thermolysis/, { timeout: T });
+  await page.getByTestId("multiplex-finish-confirm").click();
+  await expect(page.getByTestId(`area-section-${copied.id}`)).toHaveCount(0, { timeout: T });
+  const live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
+  expect(live.map((b) => b.id)).toEqual([twinId]);
+  expect(await total(), "finishing never makes an area").toBe(2);
 });

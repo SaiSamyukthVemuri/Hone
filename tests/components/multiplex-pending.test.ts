@@ -6,7 +6,7 @@ const twin = { ...legacy, id: "N", sort_order: 2, machine_profile_id: "dectro-ap
 
 describe("HON-8: an interrupted switch is found again when the visit is reopened", () => {
   it("a live legacy area with a later MultiPlex twin is pending", () => {
-    expect([...pendingMultiplexConversions([legacy, twin])]).toEqual(["L"]);
+    expect([...pendingMultiplexConversions([legacy, twin])]).toEqual([["L", "N"]]);
   });
   it("it never offers on a finished switch (the old area is retired and no longer in the list)", () => {
     expect(pendingMultiplexConversions([twin]).size).toBe(0);

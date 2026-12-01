@@ -20,7 +20,7 @@
 // actions already accept every field used here, no action behavior
 // change.
 
-import { MULTIPLEX_CONVERT_PARTIAL, legacyReadingRows } from "@/lib/machines/multiplex-convert";
+import { MULTIPLEX_CONVERT_UNKNOWN, legacyReadingRows } from "@/lib/machines/multiplex-convert";
 import { fastChartUrl } from "@/lib/sessions/fast-chart-start";
 import { MultiplexConvertPanel } from "./MultiplexConvertPanel";
 import { areaPhotoCountAction, convertAreaToMultiplexAction } from "./convert-multiplex-actions";
@@ -753,17 +753,21 @@ export function BlockSetupForm({
       .catch(() => { if (live) setPhotoCount(-1); });
     return () => { live = false; };
   }, [convertPanelShown, photoBlockId, clientId, sessionId]);
+  const [convertGeneration, setConvertGeneration] = useState(0);
   async function confirmConvert() {
     if (!block || !multiplexConvertOffer) return;
     setConvertPending(true);
     setConvertError(null);
     try {
-      const r = await convertAreaToMultiplexAction({ clientId, sessionId, blockId: block.id, multiplexDeviceId: multiplexConvertOffer.deviceId });
+      const r = await convertAreaToMultiplexAction({ clientId, sessionId, blockId: block.id, multiplexDeviceId: multiplexConvertOffer.deviceId, generation: convertGeneration });
       if (r.ok) router.replace(fastChartUrl(clientId, sessionId, r.newBlockId), { scroll: false });
-      else setConvertError(r.error);
+      else {
+        if (r.nextGeneration !== undefined) setConvertGeneration(r.nextGeneration);
+        setConvertError(r.error);
+      }
     } catch {
-      // The answer was lost, so the create may have committed. The same press presents the same key and makes no second area.
-      setConvertError(MULTIPLEX_CONVERT_PARTIAL);
+      // The answer was lost: we cannot know whether the create committed, so do not claim it did.
+      setConvertError(MULTIPLEX_CONVERT_UNKNOWN);
     } finally {
       setConvertPending(false);
     }

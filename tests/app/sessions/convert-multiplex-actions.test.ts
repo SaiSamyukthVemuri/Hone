@@ -1,58 +1,79 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-8: convertAreaToMultiplexAction composes two EXISTING commands (the identity-carrying create, then the area retire). The safety properties are about
-// ORDER and RETRY, so they are pinned here with the commands faked:
-//   * photos on the area: 0123 (which voids photos) is NEVER used; passes are voided one by one, then the block alone is retired; a retry finishes it;
-//   * a failed create: the old area is never retired;
-//   * a create that commits and a retire that fails: the answer says to press again, and the press presents the SAME key (so no second new area);
-//   * a retired old area answers from the key and retires nothing again;
-//   * only an area with no machine identity converts; what the practitioner entered is carried and the legacy readings are not.
+// HON-8: convertAreaToMultiplexAction composes EXISTING commands (the identity-carrying create, then a PHOTO-SAFE retire). The safety properties are about ORDER and
+// RETRY, so they are pinned here with the commands faked over a small in-memory chart:
+//   * the retire NEVER uses the 0123 area-remove (it voids block-scoped photos, and a photo added after a count of 0 would be lost): passes are voided one by one,
+//     the block alone is retired, then the area is re-checked for a pass added in between;
+//   * a failed create never retires; a create that commits and a retire that fails presses again with the SAME key;
+//   * a keyed replay that answers with a DELETED area retires nothing and offers a fresh key generation;
+//   * the FINISH action is retire-only: it never creates, and it proves the twin on the server;
+//   * only an area with no machine identity converts; what the practitioner entered is carried, the legacy readings are not, and a pass the practitioner voided is not.
 const h = vi.hoisted(() => ({
   create: vi.fn(),
-  remove: vi.fn(),
   voidEntry: vi.fn(),
   retireBlock: vi.fn(),
-  tables: {} as Record<string, { one?: unknown; rows?: unknown[]; count?: number }>,
+  blocks: {} as Record<string, Record<string, unknown>>,
+  entries: [] as Array<Record<string, unknown>>,
+  images: 0,
+  hook: null as null | (() => void),
 }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { active: true }, studio: { id: "st1" } }) }));
 vi.mock("@/lib/sessions/session-lineage", () => ({ assertSessionForClient: async () => undefined, SessionLineageError: class extends Error {} }));
-vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({ createTreatmentAreaWithEntryAction: h.create, removeSessionAreaAction: h.remove, softDeleteSessionBlockAction: h.retireBlock }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({ createTreatmentAreaWithEntryAction: h.create, softDeleteSessionBlockAction: h.retireBlock }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ deleteElectrolysisEntryAction: h.voidEntry }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (t: string) => {
+      const st: { id?: string; ids?: string[]; live?: boolean; sess?: string } = {};
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "is", "order", "limit"]) q[m] = () => q;
-      q.maybeSingle = async () => ({ data: h.tables[t]?.one ?? null, error: null });
-      q.then = (res: (v: unknown) => unknown) => res({ data: h.tables[t]?.rows ?? [], count: h.tables[t]?.count ?? 0, error: null });
+      for (const m of ["select", "order", "limit", "or"]) q[m] = () => q;
+      q.eq = (c: string, v: string) => { if (c === "id") st.id = v; if (c === "session_id") st.sess = v; return q; };
+      q.in = (_c: string, v: string[]) => { st.ids = v; return q; };
+      q.is = () => { st.live = true; return q; };
+      q.maybeSingle = async () => ({ data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
+      q.then = (res: (v: unknown) => unknown) => {
+        if (t === "session_blocks") return res({ data: (st.ids ?? []).map((i) => h.blocks[i]).filter((b) => b && (st.sess === undefined || b.session_id === st.sess)), error: null });
+        if (t === "treatment_images") return res({ data: [], count: h.images, error: null });
+        if (t === "session_block_areas") return res({ data: [{ area: "Chin", laterality: "left", display_order: 0 }], error: null });
+        return res({ data: st.live ? h.entries.filter((e) => e.deleted_at === null) : h.entries, error: null });
+      };
       return q;
     },
   }),
 }));
 
-const { convertAreaToMultiplexAction, areaPhotoCountAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
-const { multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL } = await import("@/lib/machines/multiplex-convert");
+const { convertAreaToMultiplexAction, areaPhotoCountAction, finishMultiplexSwitchAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
+const { multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
 
 const OLD: Record<string, unknown> & { id: string } = {
-  id: "old-1111-aaaa", session_id: "s1", deleted_at: null, machine_profile_id: null, studio_machine_id: null, minutes_performed: 15,
+  id: "old-1111-aaaa", session_id: "s1", sort_order: 1, deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, minutes_performed: 15,
   probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", probe_inventory_item_id: null, probe_lot_confirmed: true,
   tolerance_rating: 3, reaction_type: null, reaction_notes: null, caution_for_next_session: false, caution_note: null, numbing_status: null, numbing_notes: null,
 };
+const NEW = { id: "new-1", session_id: "s1", sort_order: 2, deleted_at: null, machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex" };
 const INPUT = { clientId: "c1", sessionId: "s1", blockId: OLD.id, multiplexDeviceId: "unit-pur" };
 function world(over: Record<string, unknown> = {}, images = 0) {
-  h.tables = {
-    session_blocks: { one: { ...OLD, ...over } },
-    treatment_images: { count: images },
-    session_block_areas: { rows: [{ area: "Chin", laterality: "left", display_order: 0 }] },
-    electrolysis_entries: { rows: [{ id: "e1", hairs_treated: 12, comments: "note", observation_chips: ["Fine hair"] }, { id: "e2", hairs_treated: null, comments: null, observation_chips: null }] },
-  };
+  h.blocks = { [OLD.id]: { ...OLD, ...over }, "new-1": { ...NEW } };
+  h.images = images;
+  h.entries = [
+    { id: "e1", deleted_at: null, hairs_treated: 12, comments: "note", observation_chips: ["Fine hair"] },
+    { id: "e2", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null },
+  ];
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  h.create.mockResolvedValue({ ok: true, block: { id: "new-1" } });
-  h.remove.mockResolvedValue({ ok: true, entriesRemoved: 1, imagesRemoved: 0 });
-  h.voidEntry.mockResolvedValue(undefined);
-  h.retireBlock.mockResolvedValue({ ok: true });
+  h.hook = null;
+  h.create.mockImplementation(async () => ({ ok: true, block: { id: "new-1" } }));
+  h.voidEntry.mockImplementation(async (f: FormData) => {
+    const e = h.entries.find((x) => x.id === f.get("id"));
+    if (!e || e.deleted_at) throw new Error("This pass has already been removed.");
+    e.deleted_at = "now";
+  });
+  h.retireBlock.mockImplementation(async (a: { blockId: string }) => {
+    h.hook?.();
+    h.blocks[a.blockId]!.deleted_at = "now";
+    return { ok: true };
+  });
   world();
 });
 
@@ -69,43 +90,69 @@ describe("convertAreaToMultiplexAction", () => {
       machineIdentity: { machineId: "unit-pur", modeKey: "multiplex", profileId: "dectro-apilus:xcell-pur" },
     });
     expect(Object.keys(arg.readings).sort(), "no thermolysis, galvanic or UL value rides along").toEqual(["comments", "hairsTreated", "observationChips"]);
-    expect(h.remove).toHaveBeenCalledTimes(1);
-    expect(h.remove.mock.calls[0]![0]).toMatchObject({ clientId: "c1", sessionId: "s1", blockId: OLD.id });
-    expect(h.create.mock.invocationCallOrder[0]).toBeLessThan(h.remove.mock.invocationCallOrder[0]!);
-  });
-
-  it("an area with photos is NEVER retired by the 0123 area-remove (it voids photos): passes first, then the block alone, and no photo is touched", async () => {
-    world({}, 2);
-    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
-    expect(h.remove, "0123 voids block-scoped photos").not.toHaveBeenCalled();
-    expect(h.voidEntry).toHaveBeenCalledTimes(2);
-    const first = h.voidEntry.mock.calls[0]![0] as FormData;
-    expect([first.get("id"), first.get("session_id"), first.get("client_id")]).toEqual(["e1", "s1", "c1"]);
-    expect(h.retireBlock).toHaveBeenCalledTimes(1);
-    expect(h.retireBlock.mock.calls[0]![0]).toMatchObject({ clientId: "c1", sessionId: "s1", blockId: OLD.id });
     expect(h.create.mock.invocationCallOrder[0]).toBeLessThan(h.voidEntry.mock.invocationCallOrder[0]!);
     expect(Math.max(...h.voidEntry.mock.invocationCallOrder)).toBeLessThan(h.retireBlock.mock.invocationCallOrder[0]!);
   });
 
+  it("the retire is the same photo-safe route with or without photos (a photo added after a count of 0 is never voided): passes first, then the block alone", async () => {
+    for (const images of [0, 3]) {
+      world({}, images);
+      h.voidEntry.mockClear(); h.retireBlock.mockClear();
+      await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+      expect(h.voidEntry).toHaveBeenCalledTimes(2);
+      const f = h.voidEntry.mock.calls[0]![0] as FormData;
+      expect([f.get("id"), f.get("session_id"), f.get("client_id")]).toEqual(["e1", "s1", "c1"]);
+      expect(h.retireBlock).toHaveBeenCalledTimes(1);
+      expect(h.retireBlock.mock.calls[0]![0]).toMatchObject({ clientId: "c1", sessionId: "s1", blockId: OLD.id });
+    }
+  });
+
+  it("a pass voided by the practitioner is not carried over, and a retry still reads the passes THIS switch voided", async () => {
+    // The fake returns every entry unless asked for live ones; the real query is "live OR voided by this switch". Pin the query's reason filter in the source.
+    const src = await import("node:fs").then((fs) => fs.readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions.ts", "utf8"));
+    expect(src).toMatch(/\.or\(`deleted_at\.is\.null,delete_reason\.eq\.\$\{MULTIPLEX_CONVERT_RETIRE_REASON\}`\)/);
+  });
+
   it("with photos, a pass void that fails stops BEFORE the block is touched; the retry reuses the key and finishes (a pass already voided is skipped)", async () => {
     world({}, 1);
-    h.voidEntry.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Could not remove this pass. Please try again."));
+    h.voidEntry.mockImplementationOnce(async (f: FormData) => { h.entries.find((x) => x.id === f.get("id"))!.deleted_at = "now"; }).mockRejectedValueOnce(new Error("Could not remove this pass. Please try again."));
     const first = await convertAreaToMultiplexAction(INPUT);
     expect(first).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
     expect(h.retireBlock, "the block is only retired after every pass is voided").not.toHaveBeenCalled();
-    h.voidEntry.mockRejectedValueOnce(new Error("This pass has already been removed.")).mockResolvedValueOnce(undefined);
     await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
     expect(h.create.mock.calls[1]![0].createKey).toBe(h.create.mock.calls[0]![0].createKey);
     expect(h.retireBlock).toHaveBeenCalledTimes(1);
-    expect(h.remove).not.toHaveBeenCalled();
   });
 
-  it("with photos, a block retire that fails after the passes are voided says to press again; the retry finishes it", async () => {
-    world({}, 3);
-    h.retireBlock.mockResolvedValueOnce({ ok: false, error: "nope" });
+  it("a block retire that fails after the passes are voided says to press again; the retry finishes it", async () => {
+    h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
     expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
     await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
     expect(h.retireBlock).toHaveBeenCalledTimes(2);
+  });
+
+  it("a pass added to the area between the void loop and the retire is voided too, never left live on a retired block", async () => {
+    h.hook = () => { h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }); };
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.entries.filter((e) => e.deleted_at === null), "no live pass hangs off the retired area").toHaveLength(0);
+  });
+
+  it("W2: a keyed replay that answers with a DELETED new area retires NOTHING and offers a fresh key generation; the fresh press makes a new area", async () => {
+    h.blocks["new-1"]!.deleted_at = "2026-12-01T20:00:00Z";
+    const r = await convertAreaToMultiplexAction(INPUT);
+    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: 1 });
+    expect(h.voidEntry).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is unchanged").toBeNull();
+    h.blocks["new-1"]!.deleted_at = null;
+    await expect(convertAreaToMultiplexAction({ ...INPUT, generation: 1 })).resolves.toMatchObject({ ok: true });
+    expect(h.create.mock.calls[1]![0].createKey).toBe(multiplexConvertKey(OLD.id, 1));
+    expect(multiplexConvertKey(OLD.id, 1)).not.toBe(multiplexConvertKey(OLD.id));
+  });
+
+  it("a key reused after the area was edited gets a clear sentence, not a raw conflict", async () => {
+    h.create.mockResolvedValueOnce({ ok: false, error: "That save key was already used for a different machine choice." });
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_CHANGED });
   });
 
   it("the photo line names the real count and says nothing is removed", () => {
@@ -122,56 +169,72 @@ describe("convertAreaToMultiplexAction", () => {
 
   it("a failed create never retires the old area", async () => {
     h.create.mockResolvedValue({ ok: false, error: "Could not save.", unresolved: false });
-    const r = await convertAreaToMultiplexAction(INPUT);
-    expect(r).toEqual({ ok: false, error: "Could not save." });
-    expect(h.remove).not.toHaveBeenCalled();
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: "Could not save." });
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.voidEntry).not.toHaveBeenCalled();
   });
 
   it("a create whose answer was lost is held as partial, and presses again with the SAME key", async () => {
     h.create.mockResolvedValueOnce({ ok: false, error: "Not sure it saved.", unresolved: true });
-    const first = await convertAreaToMultiplexAction(INPUT);
-    expect(first).toMatchObject({ ok: false, partial: true });
-    expect(h.remove).not.toHaveBeenCalled();
+    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: false, partial: true });
+    expect(h.retireBlock).not.toHaveBeenCalled();
     await expect(convertAreaToMultiplexAction(INPUT)).resolves.toMatchObject({ ok: true });
     expect(h.create.mock.calls[1]![0].createKey).toBe(h.create.mock.calls[0]![0].createKey);
-  });
-
-  it("a retire that fails after the create says to press again; the retry reuses the key and finishes the retire", async () => {
-    h.remove.mockResolvedValueOnce({ ok: false, error: "Couldn't remove the area right now." });
-    const first = await convertAreaToMultiplexAction(INPUT);
-    expect(first).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
-    expect(h.create).toHaveBeenCalledTimes(1);
-    const second = await convertAreaToMultiplexAction(INPUT);
-    expect(second).toEqual({ ok: true, newBlockId: "new-1" });
-    expect(h.create.mock.calls[1]![0].createKey, "the same key, so the command answers with the area already made").toBe(h.create.mock.calls[0]![0].createKey);
-    expect(h.remove).toHaveBeenCalledTimes(2);
   });
 
   it("an old area already retired answers from the key and retires nothing again", async () => {
     world({ deleted_at: "2026-12-01T20:00:00Z" });
     await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
     expect(h.create).toHaveBeenCalledTimes(1);
-    expect(h.remove).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
   });
 
   it("another old area has another key, so a later deliberate conversion cannot replay this one", async () => {
     await convertAreaToMultiplexAction(INPUT);
     world({ id: "old-2222-bbbb" });
+    h.blocks["old-2222-bbbb"] = { ...OLD, id: "old-2222-bbbb" };
     await convertAreaToMultiplexAction({ ...INPUT, blockId: "old-2222-bbbb" });
     expect(h.create.mock.calls[0]![0].createKey).not.toBe(h.create.mock.calls[1]![0].createKey);
   });
 
   it("an area that already has a machine identity is never rewritten", async () => {
     world({ machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "m1" });
-    const r = await convertAreaToMultiplexAction(INPUT);
-    expect(r.ok).toBe(false);
+    expect((await convertAreaToMultiplexAction(INPUT)).ok).toBe(false);
     expect(h.create).not.toHaveBeenCalled();
-    expect(h.remove).not.toHaveBeenCalled();
   });
 
   it("an area of another session is refused", async () => {
     world({ session_id: "other" });
     expect((await convertAreaToMultiplexAction(INPUT)).ok).toBe(false);
     expect(h.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("finishMultiplexSwitchAction (retire-only)", () => {
+  const FIN = { clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1" };
+  it("retires ONLY the legacy area, photo-safe, and NEVER creates", async () => {
+    await expect(finishMultiplexSwitchAction(FIN)).resolves.toEqual({ ok: true });
+    expect(h.create, "a look-alike with no switch started must never get a third area").not.toHaveBeenCalled();
+    expect(h.retireBlock).toHaveBeenCalledTimes(1);
+    expect(h.blocks["new-1"]!.deleted_at, "the MultiPlex area is untouched").toBeNull();
+    expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(0);
+  });
+  it.each([
+    ["a twin that is deleted", () => { h.blocks["new-1"]!.deleted_at = "x"; }],
+    ["a twin that is not native MultiPlex", () => { h.blocks["new-1"]!.machine_mode_key = "other"; }],
+    ["a twin of another session", () => { h.blocks["new-1"]!.session_id = "other"; }],
+    ["a twin that is EARLIER than the legacy area", () => { h.blocks["new-1"]!.sort_order = 0; }],
+    ["a legacy area that already has a machine identity", () => { h.blocks[OLD.id]!.machine_profile_id = "x"; }],
+    ["a legacy area that is already retired", () => { h.blocks[OLD.id]!.deleted_at = "x"; }],
+  ])("refuses %s and changes nothing", async (_n, mutate) => {
+    mutate();
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });
+    expect(h.voidEntry).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.create).not.toHaveBeenCalled();
+  });
+  it("refuses the same area as legacy and twin", async () => {
+    expect((await finishMultiplexSwitchAction({ ...FIN, twinBlockId: OLD.id })).ok).toBe(false);
+    expect(h.retireBlock).not.toHaveBeenCalled();
   });
 });

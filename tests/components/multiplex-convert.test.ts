@@ -33,7 +33,7 @@ const { createRoot } = await import("react-dom/client");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 const { ChartingVisitSaveProvider } = await import("@/components/charting-visit-save");
 const { ChartingVisitDraftProvider } = await import("@/components/charting-visit-draft");
-const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_CONFIRM } = await import("@/lib/machines/multiplex-convert");
+const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_CONFIRM, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_NEW_AREA_REMOVED } = await import("@/lib/machines/multiplex-convert");
 const { isCanonicalRetryKey } = await import("@/lib/machines/retry-key");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -107,7 +107,7 @@ describe("a saved legacy area: MultiPlex asks first, by an explicit step", () =>
     expect(byId("multiplex-convert-confirm").textContent).toBe(MULTIPLEX_CONVERT_CONFIRM);
     await act(async () => { byId("multiplex-convert-confirm").click(); });
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
-    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledWith({ clientId: "c1", sessionId: "s1", blockId: "b1", multiplexDeviceId: "unit-pur" });
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledWith({ clientId: "c1", sessionId: "s1", blockId: "b1", multiplexDeviceId: "unit-pur", generation: 0 });
     expect(nav.replace).toHaveBeenCalledWith("/clients/c1/sessions/s1?chart=nb9", { scroll: false });
   });
 
@@ -132,6 +132,27 @@ describe("a saved legacy area: MultiPlex asks first, by an explicit step", () =>
     await act(async () => { thermo.click(); });
     await choose("Multiplex");
     expect(host!.querySelector('[data-testid="multiplex-convert-readings"]')!.textContent).toBe("No readings have been entered in this area yet.");
+  });
+});
+
+describe("what the panel says when the switch does not finish", () => {
+  it("a lost answer does not claim an area was made (it cannot know), and says what to check", async () => {
+    convert.convertAreaToMultiplexAction.mockRejectedValue(new Error("network"));
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await act(async () => { byId("multiplex-convert-confirm").click(); });
+    const msg = host!.querySelector('[data-testid="multiplex-convert-error"]')!.textContent;
+    expect(msg).toBe(MULTIPLEX_CONVERT_UNKNOWN);
+    expect(msg).not.toMatch(/was made/i);
+  });
+  it("after the earlier new area was deleted, the next press is a FRESH attempt (the next key generation)", async () => {
+    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: 1 }).mockResolvedValue({ ok: true, newBlockId: "nb9" });
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await act(async () => { byId("multiplex-convert-confirm").click(); });
+    expect(host!.querySelector('[data-testid="multiplex-convert-error"]')!.textContent).toBe(MULTIPLEX_CONVERT_NEW_AREA_REMOVED);
+    await act(async () => { byId("multiplex-convert-confirm").click(); });
+    expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0]).toMatchObject({ generation: 1 });
   });
 });
 

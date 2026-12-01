@@ -8,10 +8,12 @@
 //      hair count, note and chips. The legacy readings are the one thing NOT carried.
 //   2. The NEW native area is created through createTreatmentAreaWithEntryAction, identity only (no readings), keyed by the old area's id. A retry of a press
 //      whose answer was lost presents the same key and is answered with the area already made.
-//   3. Only then is the OLD area retired. With NO photos, by the atomic 0123 area-remove (block and entries together). With photos, 0123 is NEVER used,
-//      because it voids block-scoped photos: the passes are voided one by one with the existing pass-void, then the block alone is retired. Nothing
-//      touches a photo, and a retry finishes whichever steps are left. (A photo's link to its area is immutable, 0093, so it stays on the retired area;
-//      the visit's photos and the client's Photos page read by session and client, not by a live area, and still show it, named for that area.)
+//   3. Only then is the OLD area retired, ALWAYS by the photo-safe route (never the 0123 area-remove, which voids block-scoped photos, and a photo added in another
+//      tab after a count of 0 would be lost): its passes are voided one by one with the existing pass-void, then the block alone is retired, then the area
+//      is re-checked for a pass added in between. Nothing touches a photo; a retry finishes whichever steps are left. (A photo's link to its area is immutable,
+//      0093, so it stays on the retired area; the visit's photos and the client's Photos page read by session and client, not by a live area.)
+//   The keyed create can replay an area that has since been DELETED: then nothing is retired and a fresh attempt (a new key generation) is offered.
+//   A separate FINISH action is retire-only for an interrupted switch: it never creates.
 // A failure after step 2 and before step 3 finishes leaves two areas until the practitioner presses again; the press finishes the retire and makes no second
 // area. A failure at step 2 leaves the old area exactly as it was.
 
@@ -21,17 +23,20 @@ import { assertSessionForClient, SessionLineageError } from "@/lib/sessions/sess
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { XCELL_MULTIPLEX_MODE_KEY } from "@/lib/machines/xcell-route";
 import {
+  MULTIPLEX_CONVERT_CHANGED,
   MULTIPLEX_CONVERT_FAILED,
+  MULTIPLEX_CONVERT_NEW_AREA_REMOVED,
+  MULTIPLEX_FINISH_REFUSED,
   MULTIPLEX_CONVERT_PARTIAL,
   MULTIPLEX_CONVERT_RETIRE_REASON,
   multiplexConvertKey,
 } from "@/lib/machines/multiplex-convert";
-import { createTreatmentAreaWithEntryAction, removeSessionAreaAction, softDeleteSessionBlockAction } from "./block-actions";
+import { createTreatmentAreaWithEntryAction, softDeleteSessionBlockAction } from "./block-actions";
 import { deleteElectrolysisEntryAction } from "./actions";
 
 export type ConvertToMultiplexResult =
   | { ok: true; newBlockId: string }
-  | { ok: false; error: string; /** The create may have committed: press again to finish. */ partial?: boolean };
+  | { ok: false; error: string; /** The create may have committed: press again to finish. */ partial?: boolean; /** Press Switch again with this key generation: a fresh attempt. */ nextGeneration?: number };
 
 type OldBlock = {
   id: string;
@@ -59,6 +64,8 @@ export async function convertAreaToMultiplexAction(input: {
   blockId: string;
   /** The MultiPlex route's unit (the registered xCell unit, or the placeholder), exactly as the new-area MultiPlex choice sends it. */
   multiplexDeviceId: string;
+  /** 0 for the first attempt; a fresh attempt after the area it made was deleted uses the generation the answer named. */
+  generation?: number;
 }): Promise<ConvertToMultiplexResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) return { ok: false, error: "Inactive practitioners cannot log sessions." };
@@ -90,24 +97,14 @@ export async function convertAreaToMultiplexAction(input: {
   }
   const oldLive = old.deleted_at === null;
 
-  let photoCount = 0;
-  if (oldLive) {
-    const { count, error: imgErr } = await supabase
-      .from("treatment_images")
-      .select("id", { count: "exact", head: true })
-      .eq("studio_id", studio.id)
-      .eq("session_block_id", old.id)
-      .is("deleted_at", null);
-    if (imgErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
-    photoCount = count ?? 0;
-  }
-
   const [{ data: areaRows, error: areaErr }, { data: entryRows, error: entryErr }] = await Promise.all([
     supabase.from("session_block_areas").select("area, laterality, display_order").eq("session_block_id", old.id).order("display_order", { ascending: true }),
     supabase
       .from("electrolysis_entries")
       .select("hairs_treated, comments, observation_chips")
       .eq("block_id", old.id)
+      // The area's LIVE passes, plus the passes THIS switch already voided (so a retry reads what the first press read). A pass the practitioner voided is never carried over.
+      .or(`deleted_at.is.null,delete_reason.eq.${MULTIPLEX_CONVERT_RETIRE_REASON}`)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .limit(1),
@@ -141,46 +138,95 @@ export async function convertAreaToMultiplexAction(input: {
     cautionNote: old.caution_note,
     numbingStatus: old.numbing_status,
     numbingNotes: old.numbing_notes,
-    createKey: multiplexConvertKey(old.id),
+    createKey: multiplexConvertKey(old.id, Math.max(0, Math.trunc(input.generation ?? 0))),
     machineIdentity: { machineId: input.multiplexDeviceId, modeKey: XCELL_MULTIPLEX_MODE_KEY, profileId: XCELL_PUR_PROFILE_ID },
   });
   if (!created.ok) {
     // Nothing was retired. An UNRESOLVED answer means the create may have committed; pressing again presents the same key.
+    if (/already used|save key|retry key/i.test(created.error)) return { ok: false, error: MULTIPLEX_CONVERT_CHANGED };
     return { ok: false, error: created.error, ...(created.unresolved ? { partial: true } : {}) };
   }
   const newBlockId = created.block.id;
 
+  // FAIL CLOSED: a replayed key can answer with an area that was deleted since. Retiring this area then would leave the visit with none.
+  const { data: made } = await supabase.from("session_blocks").select("id, deleted_at").eq("studio_id", studio.id).eq("id", newBlockId).maybeSingle();
+  if (!made || made.deleted_at !== null) {
+    return { ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: Math.max(0, Math.trunc(input.generation ?? 0)) + 1 };
+  }
+
   if (oldLive) {
-    if (photoCount === 0) {
-      const removed = await removeSessionAreaAction({
-        clientId: input.clientId,
-        sessionId: input.sessionId,
-        blockId: old.id,
-        reason: MULTIPLEX_CONVERT_RETIRE_REASON,
-      });
-      if (!removed.ok) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
-    } else {
-      // PHOTOS: passes first, then the block alone. Each step is safe to repeat: a pass already voided is skipped and a retry finishes the rest.
-      const { data: live, error: liveErr } = await supabase.from("electrolysis_entries").select("id").eq("block_id", old.id).is("deleted_at", null);
-      if (liveErr) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
-      for (const e of live ?? []) {
-        const form = new FormData();
-        form.set("id", String(e.id));
-        form.set("session_id", input.sessionId);
-        form.set("client_id", input.clientId);
-        form.set("reason", MULTIPLEX_CONVERT_RETIRE_REASON);
-        try {
-          await deleteElectrolysisEntryAction(form);
-        } catch (err) {
-          // Already voided (a retry, or another tab) is the state we want. Anything else stops here, before the block is touched.
-          if (!(err instanceof Error && /already been removed/i.test(err.message))) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
-        }
-      }
-      const retired = await softDeleteSessionBlockAction({ clientId: input.clientId, sessionId: input.sessionId, blockId: old.id, reason: MULTIPLEX_CONVERT_RETIRE_REASON });
-      if (!retired.ok) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
-    }
+    const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: old.id });
+    if (!retired) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
   }
   return { ok: true, newBlockId };
+}
+
+/**
+ * THE ONE RETIRE, photo-safe: void the area's live passes, retire the block alone, then re-check for a pass added in between and void it too. Never the 0123
+ * area-remove (it voids block-scoped photos). Every step is safe to repeat. Returns false when a step failed (a retry finishes the rest).
+ */
+async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof createClient>>; clientId: string; sessionId: string; blockId: string }): Promise<boolean> {
+  const voidLive = async (): Promise<boolean> => {
+    const { data: live, error } = await input.supabase.from("electrolysis_entries").select("id").eq("block_id", input.blockId).is("deleted_at", null);
+    if (error) return false;
+    for (const e of live ?? []) {
+      const form = new FormData();
+      form.set("id", String(e.id));
+      form.set("session_id", input.sessionId);
+      form.set("client_id", input.clientId);
+      form.set("reason", MULTIPLEX_CONVERT_RETIRE_REASON);
+      try {
+        await deleteElectrolysisEntryAction(form);
+      } catch (err) {
+        // Already voided (a retry, or another tab) is the state we want. Anything else stops here.
+        if (!(err instanceof Error && /already been removed/i.test(err.message))) return false;
+      }
+    }
+    return true;
+  };
+  if (!(await voidLive())) return false;
+  const { data: blk } = await input.supabase.from("session_blocks").select("deleted_at").eq("id", input.blockId).maybeSingle();
+  if (blk && blk.deleted_at === null) {
+    const r = await softDeleteSessionBlockAction({ clientId: input.clientId, sessionId: input.sessionId, blockId: input.blockId, reason: MULTIPLEX_CONVERT_RETIRE_REASON });
+    if (!r.ok) return false;
+  }
+  // A pass added to the area between the void loop and the retire would stay live on a retired block: void it now.
+  return voidLive();
+}
+
+/**
+ * FINISH an interrupted switch: RETIRE-ONLY, it NEVER creates. The server proves the twin is live, native MultiPlex, in this session and studio, and LATER than the
+ * legacy area, and that the legacy area is live with no machine identity. Only then is the legacy area retired by the same photo-safe route.
+ */
+export async function finishMultiplexSwitchAction(input: { clientId: string; sessionId: string; legacyBlockId: string; twinBlockId: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (!practitioner.active) return { ok: false, error: "Inactive practitioners cannot log sessions." };
+  try {
+    await assertSessionForClient(studio.id, input.clientId, input.sessionId);
+  } catch (cause) {
+    if (cause instanceof SessionLineageError) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
+    throw cause;
+  }
+  const supabase = await createClient();
+  const { data: rows, error } = await supabase
+    .from("session_blocks")
+    .select("id, session_id, studio_id, sort_order, deleted_at, machine_profile_id, studio_machine_id, machine_mode_key")
+    .eq("studio_id", studio.id)
+    .eq("session_id", input.sessionId)
+    .in("id", [input.legacyBlockId, input.twinBlockId]);
+  if (error) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
+  const legacy = (rows ?? []).find((r) => r.id === input.legacyBlockId);
+  const twin = (rows ?? []).find((r) => r.id === input.twinBlockId);
+  if (
+    !legacy || !twin || legacy.id === twin.id ||
+    legacy.deleted_at !== null || legacy.machine_profile_id !== null || legacy.studio_machine_id !== null ||
+    twin.deleted_at !== null || twin.machine_profile_id !== XCELL_PUR_PROFILE_ID || twin.machine_mode_key !== XCELL_MULTIPLEX_MODE_KEY ||
+    !(Number(twin.sort_order) > Number(legacy.sort_order))
+  ) {
+    return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
+  }
+  const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: legacy.id });
+  return retired ? { ok: true } : { ok: false, error: "The earlier area could not be fully removed yet. Nothing new was made. Press Remove this earlier area again to finish." };
 }
 
 /** How many live photos are attached to this area, for the panel's line about them. Read-only. */

@@ -11,8 +11,8 @@ export const MULTIPLEX_CONVERT_KEY_PREFIX = "mpx-convert-";
  * command answers it with the area it already made (no second new area). Another conversion needs another old area, which has another id and so another key.
  * A canonical retry key: letters, digits and `-`, 8 to 128 characters (lib/machines/retry-key.ts).
  */
-export function multiplexConvertKey(oldBlockId: string): string {
-  return `${MULTIPLEX_CONVERT_KEY_PREFIX}${oldBlockId}`;
+export function multiplexConvertKey(oldBlockId: string, generation = 0): string {
+  return generation > 0 ? `${MULTIPLEX_CONVERT_KEY_PREFIX}${oldBlockId}-g${generation}` : `${MULTIPLEX_CONVERT_KEY_PREFIX}${oldBlockId}`;
 }
 
 export const MULTIPLEX_CONVERT_TITLE = "Switch this area to MultiPlex?";
@@ -79,9 +79,25 @@ export function legacyReadingRows(block: LegacyBlockReadings | null | undefined,
   return rows;
 }
 
-export const MULTIPLEX_PENDING_TITLE = "Switching this area to MultiPlex was not finished.";
-export const MULTIPLEX_PENDING_BODY = "The new MultiPlex area is already in this visit. Finish switching to remove this earlier copy of the area from the visit. Its photos are not removed or changed.";
+export const MULTIPLEX_CONVERT_NEW_AREA_REMOVED =
+  "The MultiPlex area made earlier for this switch was removed, so nothing was retired and this area is unchanged. Press Switch again to make a fresh MultiPlex area.";
+export const MULTIPLEX_CONVERT_UNKNOWN =
+  "The answer was lost, so we cannot tell whether the switch finished. Reload the chart. If a MultiPlex area is there, use Finish switching on the earlier area. If not, press Switch again.";
+export const MULTIPLEX_CONVERT_CHANGED =
+  "This area was changed after you pressed Switch, so the switch cannot be repeated safely. Reload the chart. If a MultiPlex area was already added, use Finish switching on the earlier area.";
+
+// The offer on a legacy area that has a MultiPlex look-alike in the same visit. It RETIRES ONLY: it never makes an area.
+export const MULTIPLEX_PENDING_TITLE = "A MultiPlex area like this one is already in this visit.";
+export const MULTIPLEX_PENDING_BODY =
+  "If you were switching this area to MultiPlex and it was not finished, finish by removing this earlier copy. If this is a second area on purpose, keep both areas.";
 export const MULTIPLEX_PENDING_ACTION = "Finish switching this area";
+export const MULTIPLEX_PENDING_KEEP = "Keep both areas";
+export const MULTIPLEX_FINISH_TITLE = "Remove this earlier area?";
+export const MULTIPLEX_FINISH_BODY =
+  "The MultiPlex area stays. This earlier area, and the readings listed here, are removed from this visit's chart. Nothing new is made. Other visits are not changed.";
+export const MULTIPLEX_FINISH_CONFIRM = "Remove this earlier area";
+export const MULTIPLEX_FINISH_BACK = "Back";
+export const MULTIPLEX_FINISH_REFUSED = "This earlier area can no longer be removed this way. Reload the chart. Nothing was changed.";
 
 type PendingBlock = {
   id: string;
@@ -103,19 +119,19 @@ const areaSignature = (b: PendingBlock): string => {
 /**
  * A switch whose create committed but whose retire did not (the practitioner closed the tab): a LIVE legacy area (no machine identity) with a LATER live native
  * MultiPlex area carrying the same body areas, probe and lot. The create key is not readable (block_write_receipts grants nothing to any role), so this is read
- * from the visit's own areas. It only ever OFFERS "Finish switching this area"; it never retires anything by itself, so a look-alike cannot lose an area.
+ * from the visit's own areas, so a look-alike may be a genuine second area: it only ever OFFERS (with Keep both) "Finish switching this area"; it never retires anything by itself, so a look-alike cannot lose an area.
  */
-export function pendingMultiplexConversions(blocks: ReadonlyArray<PendingBlock>): Set<string> {
+export function pendingMultiplexConversions(blocks: ReadonlyArray<PendingBlock>): Map<string, string> {
   const live = blocks.filter((b) => !b.deleted_at);
-  const out = new Set<string>();
+  const out = new Map<string, string>();
   for (const l of live) {
     if (l.machine_profile_id !== null || l.studio_machine_id !== null) continue;
     const sig = areaSignature(l);
     if (!sig) continue;
-    const twin = live.some(
+    const twin = live.find(
       (n) => n.id !== l.id && n.machine_mode_key === "multiplex" && n.sort_order > l.sort_order && n.probe_key === l.probe_key && n.probe_lot_number === l.probe_lot_number && areaSignature(n) === sig,
     );
-    if (twin) out.add(l.id);
+    if (twin) out.set(l.id, twin.id);
   }
   return out;
 }

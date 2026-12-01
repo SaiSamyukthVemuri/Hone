@@ -1,37 +1,105 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { convertAreaToMultiplexAction } from "./convert-multiplex-actions";
-import { MULTIPLEX_PENDING_ACTION, MULTIPLEX_PENDING_BODY, MULTIPLEX_PENDING_TITLE } from "@/lib/machines/multiplex-convert";
+import { areaPhotoCountAction, finishMultiplexSwitchAction } from "./convert-multiplex-actions";
+import {
+  MULTIPLEX_FINISH_BACK,
+  MULTIPLEX_FINISH_BODY,
+  MULTIPLEX_FINISH_CONFIRM,
+  MULTIPLEX_FINISH_TITLE,
+  MULTIPLEX_CONVERT_NO_READINGS,
+  MULTIPLEX_CONVERT_PHOTOS_CHECKING,
+  MULTIPLEX_PENDING_ACTION,
+  MULTIPLEX_PENDING_BODY,
+  MULTIPLEX_PENDING_KEEP,
+  MULTIPLEX_PENDING_TITLE,
+  multiplexConvertPhotosLine,
+} from "@/lib/machines/multiplex-convert";
 
-// HON-8: a switch that was interrupted after the new MultiPlex area was made. The action is the same one the switch uses: its key answers with the area
-// already made, so pressing this makes no second area, and it finishes the retire (photos are never touched).
-export function MultiplexPendingBanner({ clientId, sessionId, blockId, deviceId }: { clientId: string; sessionId: string; blockId: string; deviceId: string }) {
+// HON-8: a legacy area with a MultiPlex look-alike in the same visit. It may be a switch that was interrupted, or a second area on purpose, and the page cannot
+// tell which, so it only OFFERS. "Finish" RETIRES this earlier area (it never makes one: finishMultiplexSwitchAction verifies the twin on the server); "Keep both
+// areas" dismisses the offer on this device. Photos are never removed or changed.
+const keepKey = (blockId: string) => `hone.mpx-keep-both.${blockId}`;
+function readKept(blockId: string): boolean {
+  try { return window.localStorage.getItem(keepKey(blockId)) === "1"; } catch { return false; }
+}
+
+export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlockId, rows }: { clientId: string; sessionId: string; blockId: string; twinBlockId: string; rows: readonly { label: string; value: string }[] }) {
   const router = useRouter();
+  const [kept, setKept] = useState(false);
+  const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [photoCount, setPhotoCount] = useState<number | null>(null);
+  useEffect(() => { setKept(readKept(blockId)); }, [blockId]);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    areaPhotoCountAction({ clientId, sessionId, blockId })
+      .then((r) => { if (live) setPhotoCount(r.ok ? r.count : -1); })
+      .catch(() => { if (live) setPhotoCount(-1); });
+    return () => { live = false; };
+  }, [open, clientId, sessionId, blockId]);
+  if (kept) return null;
+  function keepBoth() {
+    try { window.localStorage.setItem(keepKey(blockId), "1"); } catch { /* the offer simply returns on reload */ }
+    setKept(true);
+  }
   async function finish() {
     setPending(true);
     setError(null);
     try {
-      const r = await convertAreaToMultiplexAction({ clientId, sessionId, blockId, multiplexDeviceId: deviceId });
+      const r = await finishMultiplexSwitchAction({ clientId, sessionId, legacyBlockId: blockId, twinBlockId });
       if (!r.ok) setError(r.error);
       else router.refresh();
     } catch {
-      setError("Could not finish switching. Nothing was lost. Please try again.");
+      setError("The answer was lost. Reload the chart to see whether the earlier area was removed. Nothing new was made.");
     } finally {
       setPending(false);
     }
   }
+  const photos = photoCount === null ? MULTIPLEX_CONVERT_PHOTOS_CHECKING : multiplexConvertPhotosLine(photoCount);
   return (
     <div data-testid="multiplex-convert-pending" role="status" className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
       <p className="font-medium">{MULTIPLEX_PENDING_TITLE}</p>
       <p>{MULTIPLEX_PENDING_BODY}</p>
-      {error && <p data-testid="multiplex-convert-pending-error">{error}</p>}
-      <button type="button" data-testid="multiplex-convert-pending-finish" disabled={pending} onClick={finish} className="min-h-[44px] self-start rounded-md border border-amber-700 px-4 text-sm font-medium">
-        {pending ? "Finishing…" : MULTIPLEX_PENDING_ACTION}
-      </button>
+      {open && (
+        <section data-testid="multiplex-finish-panel" aria-label={MULTIPLEX_FINISH_TITLE} className="flex flex-col gap-2">
+          <h3 className="text-base font-semibold">{MULTIPLEX_FINISH_TITLE}</h3>
+          <p>{MULTIPLEX_FINISH_BODY}</p>
+          {rows.length === 0 ? (
+            <span data-testid="multiplex-finish-readings">{MULTIPLEX_CONVERT_NO_READINGS}</span>
+          ) : (
+            <ul data-testid="multiplex-finish-readings" className="m-0 flex list-none flex-col gap-0.5 p-0">
+              {rows.map((r) => (
+                <li key={r.label} className="flex flex-wrap gap-x-2"><span>{r.label}</span><span className="font-medium">{r.value}</span></li>
+              ))}
+            </ul>
+          )}
+          {photos && <p data-testid="multiplex-finish-photos" className="font-medium">{photos}</p>}
+        </section>
+      )}
+      {error && <p role="alert" data-testid="multiplex-convert-pending-error" className="font-medium">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        {!open ? (
+          <button type="button" data-testid="multiplex-convert-pending-finish" onClick={() => setOpen(true)} className="min-h-11 rounded-md border border-amber-700 px-4 text-sm font-medium">
+            {MULTIPLEX_PENDING_ACTION}
+          </button>
+        ) : (
+          <>
+            <button type="button" data-testid="multiplex-finish-confirm" disabled={pending || photoCount === null} onClick={finish} className="min-h-11 rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900">
+              {pending ? "Removing…" : MULTIPLEX_FINISH_CONFIRM}
+            </button>
+            <button type="button" data-testid="multiplex-finish-back" disabled={pending} onClick={() => { setOpen(false); setError(null); }} className="min-h-11 rounded-md border border-neutral-300 px-4 text-sm disabled:opacity-50 dark:border-neutral-700">
+              {MULTIPLEX_FINISH_BACK}
+            </button>
+          </>
+        )}
+        <button type="button" data-testid="multiplex-keep-both" disabled={pending} onClick={keepBoth} className="min-h-11 rounded-md border border-neutral-300 px-4 text-sm disabled:opacity-50 dark:border-neutral-700">
+          {MULTIPLEX_PENDING_KEEP}
+        </button>
+      </div>
     </div>
   );
 }

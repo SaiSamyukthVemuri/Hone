@@ -31,6 +31,7 @@ import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { BlockSetupForm } from "./block-setup-form";
 import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
+import { legacyReadingRows } from "@/lib/machines/multiplex-convert";
 import { pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
 import { SimplifiedEntryForm } from "./simplified-entry-form";
 import { RemovePassButton } from "@/components/remove-pass-button";
@@ -182,7 +183,7 @@ export function SessionBlocksView({
           nativeReadings={nativeReadings}
           nativeUnitNames={nativeUnitNames}
           multiplexConvertOffer={multiplexOffer}
-          switchPending={pendingConversions.has(block.id)}
+          pendingTwinId={pendingConversions.get(block.id) ?? null}
         />
       ))}
 
@@ -253,10 +254,10 @@ function BlockSection({
   nativeReadings = {},
   nativeUnitNames = {},
   multiplexConvertOffer = null,
-  switchPending = false,
+  pendingTwinId = null,
 }: {
-  /** HON-8: an interrupted switch to MultiPlex is waiting to be finished on this area. */
-  switchPending?: boolean;
+  /** HON-8: the MultiPlex look-alike of this legacy area (an interrupted switch, or a second area on purpose): the area offers to finish or keep both. */
+  pendingTwinId?: string | null;
   /** HON-8: the MultiPlex route, so a SAVED legacy area can be switched to MultiPlex by the explicit step. Not the new-area offer: it never changes how a saved native area edits. */
   multiplexConvertOffer?: { deviceId: string } | null;
   nativeReadings?: Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
@@ -364,8 +365,8 @@ function BlockSection({
       data-editing={editing ? "true" : "false"}
       className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
     >
-      {switchPending && multiplexConvertOffer && !editing && (
-        <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} deviceId={multiplexConvertOffer.deviceId} />
+      {pendingTwinId && !editing && (
+        <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} twinBlockId={pendingTwinId} rows={legacyReadingRows(block, entriesSorted[0] ?? null)} />
       )}
       {editing ? (
         <BlockSetupForm
