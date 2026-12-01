@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   entries: [] as Array<Record<string, unknown>>,
   images: 0,
   hook: null as null | (() => void),
+  madeError: false,
+  areas: {} as Record<string, Array<{ area: string; laterality: string }>>,
 }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { active: true }, studio: { id: "st1" } }) }));
 vi.mock("@/lib/sessions/session-lineage", () => ({ assertSessionForClient: async () => undefined, SessionLineageError: class extends Error {} }));
@@ -30,11 +32,11 @@ vi.mock("@/lib/supabase/server", () => ({
       q.eq = (c: string, v: string) => { if (c === "id") st.id = v; if (c === "session_id") st.sess = v; return q; };
       q.in = (_c: string, v: string[]) => { st.ids = v; return q; };
       q.is = () => { st.live = true; return q; };
-      q.maybeSingle = async () => ({ data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
+      q.maybeSingle = async () => (h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
       q.then = (res: (v: unknown) => unknown) => {
         if (t === "session_blocks") return res({ data: (st.ids ?? []).map((i) => h.blocks[i]).filter((b) => b && (st.sess === undefined || b.session_id === st.sess)), error: null });
         if (t === "treatment_images") return res({ data: [], count: h.images, error: null });
-        if (t === "session_block_areas") return res({ data: [{ area: "Chin", laterality: "left", display_order: 0 }], error: null });
+        if (t === "session_block_areas") return res({ data: st.ids ? st.ids.flatMap((i) => (h.areas[i] ?? [{ area: "Chin", laterality: "left" }]).map((a) => ({ session_block_id: i, ...a }))) : [{ area: "Chin", laterality: "left", display_order: 0 }], error: null });
         return res({ data: st.live ? h.entries.filter((e) => e.deleted_at === null) : h.entries, error: null });
       };
       return q;
@@ -43,14 +45,14 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const { convertAreaToMultiplexAction, areaPhotoCountAction, finishMultiplexSwitchAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
-const { multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
+const { multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_LATE_PASS, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
 
 const OLD: Record<string, unknown> & { id: string } = {
-  id: "old-1111-aaaa", session_id: "s1", sort_order: 1, deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, minutes_performed: 15,
+  id: "old-1111-aaaa", session_id: "s1", sort_order: 1, primary_area: "Chin", side: "left", deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, minutes_performed: 15,
   probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", probe_inventory_item_id: null, probe_lot_confirmed: true,
   tolerance_rating: 3, reaction_type: null, reaction_notes: null, caution_for_next_session: false, caution_note: null, numbing_status: null, numbing_notes: null,
 };
-const NEW = { id: "new-1", session_id: "s1", sort_order: 2, deleted_at: null, machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex" };
+const NEW = { id: "new-1", session_id: "s1", sort_order: 2, deleted_at: null, probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", primary_area: "Chin", side: "left", machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex" };
 const INPUT = { clientId: "c1", sessionId: "s1", blockId: OLD.id, multiplexDeviceId: "unit-pur" };
 function world(over: Record<string, unknown> = {}, images = 0) {
   h.blocks = { [OLD.id]: { ...OLD, ...over }, "new-1": { ...NEW } };
@@ -63,6 +65,8 @@ function world(over: Record<string, unknown> = {}, images = 0) {
 beforeEach(() => {
   vi.clearAllMocks();
   h.hook = null;
+  h.madeError = false;
+  h.areas = {};
   h.create.mockImplementation(async () => ({ ok: true, block: { id: "new-1" } }));
   h.voidEntry.mockImplementation(async (f: FormData) => {
     const e = h.entries.find((x) => x.id === f.get("id"));
@@ -133,7 +137,7 @@ describe("convertAreaToMultiplexAction", () => {
 
   it("a pass added to the area between the void loop and the retire is voided too, never left live on a retired block", async () => {
     h.hook = () => { h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }); };
-    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toMatchObject({ ok: true, newBlockId: "new-1" });
     expect(h.entries.filter((e) => e.deleted_at === null), "no live pass hangs off the retired area").toHaveLength(0);
   });
 
@@ -150,9 +154,29 @@ describe("convertAreaToMultiplexAction", () => {
     expect(multiplexConvertKey(OLD.id, 1)).not.toBe(multiplexConvertKey(OLD.id));
   });
 
-  it("a key reused after the area was edited gets a clear sentence, not a raw conflict", async () => {
+  it("a key reused after the area was edited gets a clear sentence and a fresh-attempt path that works whether or not any banner shows", async () => {
     h.create.mockResolvedValueOnce({ ok: false, error: "That save key was already used for a different machine choice." });
-    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_CHANGED });
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_CHANGED, nextGeneration: 1 });
+    expect(MULTIPLEX_CONVERT_CHANGED).toMatch(/Press Switch again/);
+  });
+
+  it("Willow #1: a FAILED re-read of the new area is not 'deleted': partial, no fresh key, nothing retired", async () => {
+    h.madeError = true;
+    const r = await convertAreaToMultiplexAction(INPUT);
+    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true });
+    expect((r as { nextGeneration?: number }).nextGeneration, "no fresh key on an unreadable area").toBeUndefined();
+    expect(h.voidEntry).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+  });
+  it("a new area that cannot be found at all is also unknown, never deleted", async () => {
+    delete h.blocks["new-1"];
+    const r = await convertAreaToMultiplexAction(INPUT);
+    expect(r).toMatchObject({ ok: false, partial: true });
+    expect((r as { nextGeneration?: number }).nextGeneration).toBeUndefined();
+  });
+  it("a late pass that the re-check voids is reported to the practitioner", async () => {
+    h.hook = () => { h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }); };
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: true, newBlockId: "new-1", notice: MULTIPLEX_CONVERT_LATE_PASS });
   });
 
   it("the photo line names the real count and says nothing is removed", () => {
@@ -226,6 +250,9 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     ["a twin that is EARLIER than the legacy area", () => { h.blocks["new-1"]!.sort_order = 0; }],
     ["a legacy area that already has a machine identity", () => { h.blocks[OLD.id]!.machine_profile_id = "x"; }],
     ["a legacy area that is already retired", () => { h.blocks[OLD.id]!.deleted_at = "x"; }],
+    ["a twin with other body areas", () => { h.areas["new-1"] = [{ area: "Lip", laterality: "left" }]; }],
+    ["a twin with another probe", () => { h.blocks["new-1"]!.probe_key = "other"; }],
+    ["a twin with another lot", () => { h.blocks["new-1"]!.probe_lot_number = "OTHER"; }],
   ])("refuses %s and changes nothing", async (_n, mutate) => {
     mutate();
     expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });

@@ -115,10 +115,17 @@ test("a copied area: MultiPlex asks first, then shows the structured readings; t
   const f = await seedCopy();
   const sourceBefore = await sourceDigest(f.previousSessionId);
   const copied = await copyIntoToday(page, f);
-  const todayBefore = await sourceDigest(f.todaySessionId);
 
+  // A SECOND pass on the copied area: the retire voids every pass, so the panel must list them all.
+  await sql(`insert into public.electrolysis_entries (id, session_id, block_id, area, areas, mode, thermolysis_intensity_percent, thermolysis_duration_seconds) select $1, session_id, block_id, area, areas, mode, 55, 3 from public.electrolysis_entries where block_id=$2 and deleted_at is null order by created_at limit 1`, [randomUUID(), copied.id], f.actor);
+  await page.reload();
+  await page.getByTestId(`edit-area-${copied.id}`).click({ timeout: T });
+  const todayBefore = await sourceDigest(f.todaySessionId);
   const panel = await openPanel(page);
   await expect(page.getByTestId("multiplex-convert-readings"), "the readings that will be replaced are listed, read-only").toContainText(/Thermolysis/);
+  await expect(page.getByTestId("multiplex-convert-readings"), "every pass that will be voided is listed").toContainText("Pass 2 of 2");
+  await expect(page.getByTestId("multiplex-convert-readings")).toContainText("55");
+  await expect(page.getByTestId("multiplex-convert-pass-count")).toContainText("2 passes");
   await expect(page.getByTestId("multiplex-convert-readings")).toContainText("40");
   await expect(page.getByTestId("machine-setting-draft"), "nothing structured yet: the panel asks first").toHaveCount(0);
   // CANCEL changes nothing, in the page or the database.
@@ -203,6 +210,10 @@ test("a retire that fails after the create, then a retry, leaves exactly one are
   await expectEntry(page);
   await expectOneStructuredArea(f, copied.id);
   expect((await blocksOf(f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "still one native area after the retry").toHaveLength(1);
+  // THE QUOTED `.or(deleted_at.is.null, delete_reason.eq."<reason>")` FILTER, on the real stack: the first press voided the pass, so the retry reaches the keyed create
+  // only with the SAME readings if the filter matched the voided pass (a mismatch is refused by the create). The carried hair count and note prove it did.
+  const carried = await sql<{ hairs_treated: number | null; comments: string | null }>(`select hairs_treated, comments from public.electrolysis_entries where session_id=$1 and block_id <> $2 and deleted_at is null`, [f.todaySessionId, copied.id]);
+  expect(carried[0], "the retry read this switch's own voided pass").toMatchObject({ hairs_treated: 12, comments: "synthetic note" });
 });
 
 test("an area that is already structured MultiPlex reopens and edits as before", async ({ page }) => {

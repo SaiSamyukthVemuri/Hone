@@ -79,12 +79,38 @@ export function legacyReadingRows(block: LegacyBlockReadings | null | undefined,
   return rows;
 }
 
+export type LegacyReadingGroup = { title: string; rows: { label: string; value: string }[] };
+type LegacyPassFields = LegacyEntryReadings & { id?: string; deleted_at?: string | null; hairs_treated?: number | string | null; comments?: string | null };
+
+/**
+ * EVERY reading the switch retires, so nothing is lost without being shown: the area's own setup rows once, then one group per LIVE pass (the retire voids all of
+ * them). Only the FIRST pass's hair count, note and observations are carried to the new area, so the later passes also list those.
+ */
+export function legacyReadingGroups(block: LegacyBlockReadings | null | undefined, entries: ReadonlyArray<LegacyPassFields> | null | undefined): LegacyReadingGroup[] {
+  const live = (entries ?? []).filter((e) => !e.deleted_at);
+  const groups: LegacyReadingGroup[] = [];
+  const area = legacyReadingRows(block, null).filter((r) => r.label !== "Pulse count");
+  if (area.length > 0) groups.push({ title: "This area", rows: area });
+  live.forEach((e, i) => {
+    const rows = legacyReadingRows(null, e);
+    if (i > 0) {
+      if (present(e.hairs_treated)) rows.push({ label: "Hairs treated", value: String(e.hairs_treated).trim() });
+      if (present(e.comments)) rows.push({ label: "Notes", value: String(e.comments).trim() });
+    }
+    if (rows.length > 0) groups.push({ title: live.length > 1 ? `Pass ${i + 1} of ${live.length}` : "Pass", rows });
+  });
+  return groups;
+}
+/** How many passes the retire will void (each is listed above when it holds anything). */
+export const legacyPassCount = (entries: ReadonlyArray<{ deleted_at?: string | null }> | null | undefined): number => (entries ?? []).filter((e) => !e.deleted_at).length;
+
 export const MULTIPLEX_CONVERT_NEW_AREA_REMOVED =
   "The MultiPlex area made earlier for this switch was removed, so nothing was retired and this area is unchanged. Press Switch again to make a fresh MultiPlex area.";
 export const MULTIPLEX_CONVERT_UNKNOWN =
   "The answer was lost, so we cannot tell whether the switch finished. Reload the chart. If a MultiPlex area is there, use Finish switching on the earlier area. If not, press Switch again.";
 export const MULTIPLEX_CONVERT_CHANGED =
-  "This area was changed after you pressed Switch, so the switch cannot be repeated safely. Reload the chart. If a MultiPlex area was already added, use Finish switching on the earlier area.";
+  "This area was changed after you pressed Switch, so that attempt cannot be repeated. Press Switch again to start a fresh switch. If a MultiPlex area from the earlier attempt is already in this visit, remove the extra one afterwards.";
+export const MULTIPLEX_CONVERT_LATE_PASS = "A pass added while switching was set aside with the earlier area; re-enter it in the MultiPlex area if you need it.";
 
 // The offer on a legacy area that has a MultiPlex look-alike in the same visit. It RETIRES ONLY: it never makes an area.
 export const MULTIPLEX_PENDING_TITLE = "A MultiPlex area like this one is already in this visit.";

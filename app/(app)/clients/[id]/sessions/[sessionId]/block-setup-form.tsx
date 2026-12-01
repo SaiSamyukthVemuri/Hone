@@ -20,7 +20,7 @@
 // actions already accept every field used here, no action behavior
 // change.
 
-import { MULTIPLEX_CONVERT_UNKNOWN, legacyReadingRows } from "@/lib/machines/multiplex-convert";
+import { MULTIPLEX_CONVERT_UNKNOWN, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
 import { fastChartUrl } from "@/lib/sessions/fast-chart-start";
 import { MultiplexConvertPanel } from "./MultiplexConvertPanel";
 import { areaPhotoCountAction, convertAreaToMultiplexAction } from "./convert-multiplex-actions";
@@ -221,6 +221,8 @@ type Props = {
   // The block's first/primary entry, if any. In edit mode its readings seed
   // the form and are updated on save; entries 2..N are never touched here.
   firstEntry?: ElectrolysisEntry | null;
+  /** HON-8: every LIVE pass of this area, so the switch lists all the readings it retires (the retire voids every pass, not only the first). */
+  allEntries?: ReadonlyArray<ElectrolysisEntry> | null;
   // Create-mode only: initial value for the treatment area, seeded from the
   // attached treatment plan's primary_area. UI defaulting only: fully
   // editable; never overrides the practitioner's choice on save.
@@ -476,6 +478,7 @@ export function BlockSetupForm({
   savedBlocks,
   block,
   firstEntry,
+  allEntries = null,
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
@@ -754,13 +757,18 @@ export function BlockSetupForm({
     return () => { live = false; };
   }, [convertPanelShown, photoBlockId, clientId, sessionId]);
   const [convertGeneration, setConvertGeneration] = useState(0);
+  const [convertNotice, setConvertNotice] = useState<string | null>(null);
+  const [convertLanding, setConvertLanding] = useState<string | null>(null);
   async function confirmConvert() {
     if (!block || !multiplexConvertOffer) return;
     setConvertPending(true);
     setConvertError(null);
     try {
       const r = await convertAreaToMultiplexAction({ clientId, sessionId, blockId: block.id, multiplexDeviceId: multiplexConvertOffer.deviceId, generation: convertGeneration });
-      if (r.ok) router.replace(fastChartUrl(clientId, sessionId, r.newBlockId), { scroll: false });
+      if (r.ok && r.notice) {
+        setConvertNotice(r.notice);
+        setConvertLanding(r.newBlockId);
+      } else if (r.ok) router.replace(fastChartUrl(clientId, sessionId, r.newBlockId), { scroll: false });
       else {
         if (r.nextGeneration !== undefined) setConvertGeneration(r.nextGeneration);
         setConvertError(r.error);
@@ -2430,7 +2438,10 @@ export function BlockSetupForm({
 
       {convertPanelShown && (
         <MultiplexConvertPanel
-          rows={legacyReadingRows(block, firstEntry)}
+          groups={legacyReadingGroups(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
+          passCount={legacyPassCount(allEntries ?? (firstEntry ? [firstEntry] : []))}
+          notice={convertNotice}
+          onContinue={() => { if (convertLanding) router.replace(fastChartUrl(clientId, sessionId, convertLanding), { scroll: false }); }}
           photoCount={photoCount}
           pending={convertPending}
           error={convertError}

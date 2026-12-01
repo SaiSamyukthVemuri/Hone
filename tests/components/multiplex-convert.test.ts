@@ -49,7 +49,7 @@ let host: HTMLElement | null = null;
 beforeEach(() => { vi.clearAllMocks(); convert.areaPhotoCountAction.mockResolvedValue({ ok: true, count: 0 }); });
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; });
 
-async function mount(block: Record<string, unknown> | null, firstEntry: Record<string, unknown> | null = null, offer: { deviceId: string } | null = { deviceId: "unit-pur" }) {
+async function mount(block: Record<string, unknown> | null, firstEntry: Record<string, unknown> | null = null, offer: { deviceId: string } | null = { deviceId: "unit-pur" }, allEntries: Record<string, unknown>[] | null = null) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () =>
@@ -57,7 +57,7 @@ async function mount(block: Record<string, unknown> | null, firstEntry: Record<s
       createElement(ChartingVisitDraftProvider, null,
         createElement(ChartingVisitSaveProvider, null,
           createElement(BlockSetupForm, {
-            sessionId: "s1", clientId: "c1", previousBlock: null, block: block as never, firstEntry: firstEntry as never,
+            sessionId: "s1", clientId: "c1", previousBlock: null, block: block as never, firstEntry: firstEntry as never, allEntries: (allEntries ?? (firstEntry ? [firstEntry] : [])) as never,
             initialAreas: [{ area: "Chin", side: "left" }] as never, defaultMachineFrequency: null, onCancel: () => undefined,
             multiplexOffer: block ? null : offer,
             multiplexConvertOffer: block ? offer : null,
@@ -132,6 +132,28 @@ describe("a saved legacy area: MultiPlex asks first, by an explicit step", () =>
     await act(async () => { thermo.click(); });
     await choose("Multiplex");
     expect(host!.querySelector('[data-testid="multiplex-convert-readings"]')!.textContent).toBe("No readings have been entered in this area yet.");
+  });
+});
+
+describe("P3-b: the panel lists EVERY pass the switch retires", () => {
+  it("a two-pass area lists both passes and the count, read-only", async () => {
+    const p1 = { id: "e1", deleted_at: null, thermolysis_intensity_percent: 40, thermolysis_duration_seconds: 2, pulse_count: 2 };
+    const p2 = { id: "e2", deleted_at: null, thermolysis_intensity_percent: 55, thermolysis_duration_seconds: 3, hairs_treated: 9, comments: "second pass note" };
+    await mount(BASE, p1, { deviceId: "unit-pur" }, [p1, p2]);
+    await choose("Multiplex");
+    const text = host!.querySelector('[data-testid="multiplex-convert-readings"]')!.textContent ?? "";
+    for (const part of ["Pass 1 of 2", "40%", "Pass 2 of 2", "55%", "3 s", "second pass note"]) expect(text, `lists ${part}`).toContain(part);
+    expect(host!.querySelector('[data-testid="multiplex-convert-pass-count"]')!.textContent).toBe("2 passes in this area are removed with it.");
+  });
+  it("a late pass set aside is told before the new area opens, and Continue then opens it", async () => {
+    convert.convertAreaToMultiplexAction.mockResolvedValue({ ok: true, newBlockId: "nb9", notice: "A pass added while switching was set aside with the earlier area; re-enter it in the MultiPlex area if you need it." });
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await act(async () => { byId("multiplex-convert-confirm").click(); });
+    expect(nav.replace, "not navigated until the notice is read").not.toHaveBeenCalled();
+    expect(host!.querySelector('[data-testid="multiplex-convert-notice"]')!.textContent).toMatch(/set aside/);
+    await act(async () => { byId("multiplex-convert-continue").click(); });
+    expect(nav.replace).toHaveBeenCalledTimes(1);
   });
 });
 

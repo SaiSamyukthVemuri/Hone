@@ -31,7 +31,7 @@ import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { BlockSetupForm } from "./block-setup-form";
 import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
-import { legacyReadingRows } from "@/lib/machines/multiplex-convert";
+import { legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
 import { pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
 import { SimplifiedEntryForm } from "./simplified-entry-form";
 import { RemovePassButton } from "@/components/remove-pass-button";
@@ -371,7 +371,7 @@ function BlockSection({
       className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
     >
       {pendingTwinId && !editing && (
-        <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} twinBlockId={pendingTwinId} rows={legacyReadingRows(block, entriesSorted[0] ?? null)} />
+        <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} twinBlockId={pendingTwinId} groups={legacyReadingGroups(block, entriesSorted)} passCount={legacyPassCount(entriesSorted)} />
       )}
       {editing ? (
         <BlockSetupForm
@@ -380,6 +380,7 @@ function BlockSection({
           previousBlock={null}
           block={block}
           firstEntry={entriesSorted[0] ?? null}
+          allEntries={entriesSorted}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
           // Multi-area (0128): seed the editor from the block's structured

@@ -2,7 +2,7 @@
 
 // HON-8: switch a SAVED legacy treatment area to MultiPlex, by an explicit step. See lib/machines/multiplex-convert.ts for why (0310 refuses a native identity on
 // an area that holds legacy readings). It uses only commands that already exist: the area create command with its identity (0301) and a retry key, then the
-// area retire (0123). No new write path, no migration.
+// photo-safe retire (the existing pass-void and the block-only soft-delete; never the 0123 area-remove, which voids photos). No new write path, no migration.
 //
 //   1. The OLD area is read from the database (never from the browser): its body areas, probe, lot and confirmation, response, minutes and its first entry's
 //      hair count, note and chips. The legacy readings are the one thing NOT carried.
@@ -25,6 +25,8 @@ import { XCELL_MULTIPLEX_MODE_KEY } from "@/lib/machines/xcell-route";
 import {
   MULTIPLEX_CONVERT_CHANGED,
   MULTIPLEX_CONVERT_FAILED,
+  MULTIPLEX_CONVERT_LATE_PASS,
+  MULTIPLEX_CONVERT_UNKNOWN,
   MULTIPLEX_CONVERT_NEW_AREA_REMOVED,
   MULTIPLEX_FINISH_REFUSED,
   MULTIPLEX_CONVERT_PARTIAL,
@@ -35,7 +37,7 @@ import { createTreatmentAreaWithEntryAction, softDeleteSessionBlockAction } from
 import { deleteElectrolysisEntryAction } from "./actions";
 
 export type ConvertToMultiplexResult =
-  | { ok: true; newBlockId: string }
+  | { ok: true; newBlockId: string; /** A line the practitioner must read before moving on (a pass added while switching was set aside). */ notice?: string }
   | { ok: false; error: string; /** The create may have committed: press again to finish. */ partial?: boolean; /** Press Switch again with this key generation: a fresh attempt. */ nextGeneration?: number };
 
 type OldBlock = {
@@ -144,20 +146,24 @@ export async function convertAreaToMultiplexAction(input: {
   });
   if (!created.ok) {
     // Nothing was retired. An UNRESOLVED answer means the create may have committed; pressing again presents the same key.
-    if (/already used|save key|retry key/i.test(created.error)) return { ok: false, error: MULTIPLEX_CONVERT_CHANGED };
+    if (/already used|save key|retry key/i.test(created.error)) return { ok: false, error: MULTIPLEX_CONVERT_CHANGED, nextGeneration: Math.max(0, Math.trunc(input.generation ?? 0)) + 1 };
     return { ok: false, error: created.error, ...(created.unresolved ? { partial: true } : {}) };
   }
   const newBlockId = created.block.id;
 
   // FAIL CLOSED: a replayed key can answer with an area that was deleted since. Retiring this area then would leave the visit with none.
-  const { data: made } = await supabase.from("session_blocks").select("id, deleted_at").eq("studio_id", studio.id).eq("id", newBlockId).maybeSingle();
-  if (!made || made.deleted_at !== null) {
+  // A read that FAILS (or finds no row) is not "deleted": it says nothing about the area, so it must not hand out a fresh key (that would make a second MultiPlex
+  // area and leave this one unretired). Only a row that is read and carries deleted_at offers a fresh attempt.
+  const { data: made, error: madeErr } = await supabase.from("session_blocks").select("id, deleted_at").eq("studio_id", studio.id).eq("id", newBlockId).maybeSingle();
+  if (madeErr || !made) return { ok: false, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true };
+  if (made.deleted_at !== null) {
     return { ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: Math.max(0, Math.trunc(input.generation ?? 0)) + 1 };
   }
 
   if (oldLive) {
     const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: old.id });
-    if (!retired) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
+    if (!retired.ok) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
+    if (retired.latePass) return { ok: true, newBlockId, notice: MULTIPLEX_CONVERT_LATE_PASS };
   }
   return { ok: true, newBlockId };
 }
@@ -166,10 +172,12 @@ export async function convertAreaToMultiplexAction(input: {
  * THE ONE RETIRE, photo-safe: void the area's live passes, retire the block alone, then re-check for a pass added in between and void it too. Never the 0123
  * area-remove (it voids block-scoped photos). Every step is safe to repeat. Returns false when a step failed (a retry finishes the rest).
  */
-async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof createClient>>; clientId: string; sessionId: string; blockId: string }): Promise<boolean> {
-  const voidLive = async (): Promise<boolean> => {
+async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof createClient>>; clientId: string; sessionId: string; blockId: string }): Promise<{ ok: boolean; latePass: boolean }> {
+  // Returns how many live passes it voided (null when a step failed).
+  const voidLive = async (): Promise<number | null> => {
     const { data: live, error } = await input.supabase.from("electrolysis_entries").select("id").eq("block_id", input.blockId).is("deleted_at", null);
-    if (error) return false;
+    if (error) return null;
+    let voided = 0;
     for (const e of live ?? []) {
       const form = new FormData();
       form.set("id", String(e.id));
@@ -178,28 +186,31 @@ async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof cre
       form.set("reason", MULTIPLEX_CONVERT_RETIRE_REASON);
       try {
         await deleteElectrolysisEntryAction(form);
+        voided += 1;
       } catch (err) {
         // Already voided (a retry, or another tab) is the state we want. Anything else stops here.
-        if (!(err instanceof Error && /already been removed/i.test(err.message))) return false;
+        if (!(err instanceof Error && /already been removed/i.test(err.message))) return null;
       }
     }
-    return true;
+    return voided;
   };
-  if (!(await voidLive())) return false;
+  if ((await voidLive()) === null) return { ok: false, latePass: false };
   const { data: blk } = await input.supabase.from("session_blocks").select("deleted_at").eq("id", input.blockId).maybeSingle();
   if (blk && blk.deleted_at === null) {
     const r = await softDeleteSessionBlockAction({ clientId: input.clientId, sessionId: input.sessionId, blockId: input.blockId, reason: MULTIPLEX_CONVERT_RETIRE_REASON });
-    if (!r.ok) return false;
+    if (!r.ok) return { ok: false, latePass: false };
   }
-  // A pass added to the area between the void loop and the retire would stay live on a retired block: void it now.
-  return voidLive();
+  // A pass added to the area between the void loop and the retire would stay live on a retired block: void it now, and say so.
+  const late = await voidLive();
+  if (late === null) return { ok: false, latePass: false };
+  return { ok: true, latePass: late > 0 };
 }
 
 /**
  * FINISH an interrupted switch: RETIRE-ONLY, it NEVER creates. The server proves the twin is live, native MultiPlex, in this session and studio, and LATER than the
  * legacy area, and that the legacy area is live with no machine identity. Only then is the legacy area retired by the same photo-safe route.
  */
-export async function finishMultiplexSwitchAction(input: { clientId: string; sessionId: string; legacyBlockId: string; twinBlockId: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function finishMultiplexSwitchAction(input: { clientId: string; sessionId: string; legacyBlockId: string; twinBlockId: string }): Promise<{ ok: true; notice?: string } | { ok: false; error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) return { ok: false, error: "Inactive practitioners cannot log sessions." };
   try {
@@ -211,7 +222,7 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   const supabase = await createClient();
   const { data: rows, error } = await supabase
     .from("session_blocks")
-    .select("id, session_id, studio_id, sort_order, deleted_at, machine_profile_id, studio_machine_id, machine_mode_key")
+    .select("id, session_id, studio_id, sort_order, deleted_at, machine_profile_id, studio_machine_id, machine_mode_key, probe_key, probe_lot_number, primary_area, side")
     .eq("studio_id", studio.id)
     .eq("session_id", input.sessionId)
     .in("id", [input.legacyBlockId, input.twinBlockId]);
@@ -226,8 +237,18 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   ) {
     return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   }
+  // The twin must be a look-alike in substance too: the same probe and lot, and the same body areas (read here, not trusted from the browser).
+  if (legacy.probe_key !== twin.probe_key || legacy.probe_lot_number !== twin.probe_lot_number) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
+  const { data: areaRows, error: areaErr } = await supabase.from("session_block_areas").select("session_block_id, area, laterality").in("session_block_id", [legacy.id, twin.id]);
+  if (areaErr) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
+  const sigOf = (b: { id: string; primary_area: string | null; side: string | null }) => {
+    const own = (areaRows ?? []).filter((r) => r.session_block_id === b.id).map((r) => `${r.area}|${r.laterality}`);
+    return (own.length > 0 ? own : b.primary_area ? [`${b.primary_area}|${b.side ?? ""}`] : []).sort().join(";");
+  };
+  if (sigOf(legacy) === "" || sigOf(legacy) !== sigOf(twin)) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: legacy.id });
-  return retired ? { ok: true } : { ok: false, error: "The earlier area could not be fully removed yet. Nothing new was made. Press Remove this earlier area again to finish." };
+  if (retired.ok && retired.latePass) return { ok: true, notice: MULTIPLEX_CONVERT_LATE_PASS };
+  return retired.ok ? { ok: true } : { ok: false, error: "The earlier area could not be fully removed yet. Nothing new was made. Press Remove this earlier area again to finish." };
 }
 
 /** How many live photos are attached to this area, for the panel's line about them. Read-only. */

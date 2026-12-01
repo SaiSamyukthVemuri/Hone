@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  type LegacyReadingGroup,
   MULTIPLEX_CONVERT_BODY,
   MULTIPLEX_CONVERT_CANCEL,
   MULTIPLEX_CONVERT_CONFIRM,
@@ -14,14 +15,23 @@ import {
 // HON-8: the explicit step that switches a SAVED legacy area to MultiPlex. It lists, read-only, the readings that will be replaced, and changes NOTHING until
 // the button is pressed. Cancel only closes it. The work is done by convertAreaToMultiplexAction (see lib/machines/multiplex-convert.ts).
 export function MultiplexConvertPanel({
-  rows,
+  groups,
+  passCount,
+  notice,
+  onContinue,
   photoCount,
   pending,
   error,
   onConfirm,
   onCancel,
 }: {
-  rows: readonly { label: string; value: string }[];
+  /** EVERY reading the switch retires: the area's setup, then each live pass. */
+  groups: readonly LegacyReadingGroup[];
+  /** How many live passes the switch voids. */
+  passCount: number;
+  /** Something to read before moving on (a late pass was set aside). While set, the only button continues to the new area. */
+  notice?: string | null;
+  onContinue?: () => void;
   /** null = still counting, -1 = could not be read, else the live photos on this area. */
   photoCount: number | null;
   pending: boolean;
@@ -39,19 +49,31 @@ export function MultiplexConvertPanel({
       <p className="text-neutral-800 dark:text-neutral-200">{MULTIPLEX_CONVERT_BODY}</p>
       <div className="flex flex-col gap-1">
         <span className="font-medium">Readings that will be replaced</span>
-        {rows.length === 0 ? (
+        {groups.length === 0 ? (
           <span data-testid="multiplex-convert-readings" className="text-neutral-700 dark:text-neutral-300">
             {MULTIPLEX_CONVERT_NO_READINGS}
           </span>
         ) : (
-          <ul data-testid="multiplex-convert-readings" className="m-0 flex list-none flex-col gap-0.5 p-0">
-            {rows.map((r) => (
-              <li key={r.label} className="flex flex-wrap gap-x-2">
-                <span className="text-neutral-700 dark:text-neutral-300">{r.label}</span>
-                <span className="font-medium">{r.value}</span>
-              </li>
+          <div data-testid="multiplex-convert-readings" className="flex flex-col gap-2">
+            {groups.map((g) => (
+              <div key={g.title} className="flex flex-col gap-0.5">
+                <span className="text-xs font-medium uppercase tracking-wide text-neutral-600 dark:text-neutral-400">{g.title}</span>
+                <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+                  {g.rows.map((r) => (
+                    <li key={r.label} className="flex flex-wrap gap-x-2">
+                      <span className="text-neutral-700 dark:text-neutral-300">{r.label}</span>
+                      <span className="font-medium">{r.value}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
+        )}
+        {passCount > 0 && (
+          <span data-testid="multiplex-convert-pass-count" className="text-neutral-700 dark:text-neutral-300">
+            {passCount === 1 ? "1 pass in this area is removed with it." : `${passCount} passes in this area are removed with it.`}
+          </span>
         )}
       </div>
       {photoCount === null ? (
@@ -59,31 +81,44 @@ export function MultiplexConvertPanel({
       ) : multiplexConvertPhotosLine(photoCount) ? (
         <p data-testid="multiplex-convert-photos" className="font-medium">{multiplexConvertPhotosLine(photoCount)}</p>
       ) : null}
+      {notice && (
+        <p role="status" data-testid="multiplex-convert-notice" className="font-medium">
+          {notice}
+        </p>
+      )}
       {error && (
         <p role="alert" data-testid="multiplex-convert-error" className="font-medium text-red-700 dark:text-red-400">
           {error}
         </p>
       )}
+      {notice ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" data-testid="multiplex-convert-continue" onClick={onContinue} className="min-h-11 rounded-md bg-neutral-900 px-4 text-sm font-medium text-white dark:bg-neutral-100 dark:text-neutral-900">
+            Open the MultiPlex area
+          </button>
+        </div>
+      ) : (
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          data-testid="multiplex-convert-confirm"
-          disabled={pending || photoCount === null}
-          onClick={onConfirm}
-          className="min-h-11 rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
-        >
-          {pending ? MULTIPLEX_CONVERT_PENDING : MULTIPLEX_CONVERT_CONFIRM}
-        </button>
-        <button
-          type="button"
-          data-testid="multiplex-convert-cancel"
-          disabled={pending}
-          onClick={onCancel}
-          className="min-h-11 rounded-md border border-neutral-300 px-4 text-sm disabled:opacity-50 dark:border-neutral-700"
-        >
-          {MULTIPLEX_CONVERT_CANCEL}
-        </button>
-      </div>
+          <button
+            type="button"
+            data-testid="multiplex-convert-confirm"
+            disabled={pending || photoCount === null}
+            onClick={onConfirm}
+            className="min-h-11 rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+          >
+            {pending ? MULTIPLEX_CONVERT_PENDING : MULTIPLEX_CONVERT_CONFIRM}
+          </button>
+          <button
+            type="button"
+            data-testid="multiplex-convert-cancel"
+            disabled={pending}
+            onClick={onCancel}
+            className="min-h-11 rounded-md border border-neutral-300 px-4 text-sm disabled:opacity-50 dark:border-neutral-700"
+          >
+            {MULTIPLEX_CONVERT_CANCEL}
+          </button>
+        </div>
+      )}
     </section>
   );
 }
