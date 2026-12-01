@@ -11,6 +11,7 @@ import { planContractPublication } from "../lib/machines/contract-publication";
 //   * the source session is byte-unchanged (a database digest before and after);
 //   * a failed create leaves the old area exactly as it was; a failed retire followed by a retry leaves exactly ONE area;
 //   * an area that is already structured MultiPlex still reopens and edits.
+//   * an area WITH photos switches too: the photo is never moved or voided (see the photo block below).
 // iPad WebKit emulation (the engine behind iPad Safari; NOT real Safari, NOT a real device). Runs only in the non-required `webkit-ipad-multiplex`
 // project (HONE_E2E_WEBKIT=1) and skips everywhere else. Synthetic data only; the studio has no registered xCell unit.
 const T = 30_000;
@@ -229,4 +230,83 @@ test("an area that is already structured MultiPlex reopens and edits as before",
   const after = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
   expect(after, "editing never creates or retires an area").toHaveLength(1);
   expect(after[0]).toMatchObject({ id: live[0]!.id, machine_profile_id: XCELL, machine_mode_key: "multiplex" });
+});
+
+// ---- photos on the copied area (HON-8, Sam: refusing photo-bearing areas is not enough) ----------------------------------------------------------
+// A photo's link to its area is immutable (0093), so the switch never moves or voids a photo: the old area's passes are voided, then the block alone is
+// retired (never the 0123 area-remove, which voids block-scoped photos). The photo stays in this visit and on the client's Photos page, named for the area.
+// SYNTHETIC photo rows (no storage object: this stack has no storage-api), so the checks are the row's bytes, the exact filter the visit's Photos section
+// reads by (studio, client, session, not archived), and the client Photos page's area tag (rendered from the row; it needs no storage).
+async function seedPhoto(studioId: string, clientId: string, sessionId: string, blockId: string, pracId: string) {
+  const id = randomUUID();
+  await sql(
+    `insert into public.treatment_images (id, studio_id, client_id, session_id, session_block_id, storage_bucket, storage_path, original_filename, content_type, size_bytes, uploaded_by)
+     values ($1,$2,$3,$4,$5,'treatment-images',$6,'synthetic.png','image/png',1024,$7)`,
+    [id, studioId, clientId, sessionId, blockId, `${studioId}/${clientId}/${id}.png`, pracId],
+  );
+  return id;
+}
+const photoBytes = async (id: string) => (await sql<{ d: string }>(`select md5(to_jsonb(t)::text) as d from public.treatment_images t where id=$1`, [id]))[0]!.d;
+
+async function photoFixture(page: Page) {
+  const f = await seedCopy();
+  const [{ id: pracId }] = await sql<{ id: string }>(`select id from public.practitioners where studio_id=$1 and user_id is not null order by created_at limit 1`, [f.s.studioId]);
+  const copied = await copyIntoToday(page, f);
+  const [src] = await blocksOf(f.previousSessionId);
+  const photoId = await seedPhoto(f.s.studioId, f.clientId, f.todaySessionId, copied.id, pracId!);
+  const sourcePhotoId = await seedPhoto(f.s.studioId, f.clientId, f.previousSessionId, src!.id, pracId!);
+  return { f, copied, photoId, sourcePhotoId, before: { photo: await photoBytes(photoId), source: await photoBytes(sourcePhotoId) } };
+}
+async function expectPhotosKept(page: Page, p: Awaited<ReturnType<typeof photoFixture>>) {
+  expect(await photoBytes(p.photoId), "the copied area's photo row is byte-unchanged (not voided, not re-pointed)").toBe(p.before.photo);
+  expect(await photoBytes(p.sourcePhotoId), "the source session's photo is byte-unchanged").toBe(p.before.source);
+  expect(
+    await sql(`select 1 from public.treatment_images where studio_id=$1 and client_id=$2 and session_id=$3 and deleted_at is null`, [p.f.s.studioId, p.f.clientId, p.f.todaySessionId]),
+    "the visit's photo list (read by studio, client and session) still holds it",
+  ).toHaveLength(1);
+  await page.goto(`/clients/${p.f.clientId}/images`);
+  await expect(page.getByText("Treatment area: Chin").first(), "the client's Photos page still shows it, named for its area").toBeVisible({ timeout: T });
+}
+
+test("a copied area WITH a photo: the panel says how many, the switch keeps the photo, and the new area saves and reopens", async ({ page }) => {
+  test.setTimeout(300_000);
+  const p = await photoFixture(page);
+  const panel = await openPanel(page);
+  await expect(panel.getByTestId("multiplex-convert-photos")).toContainText("1 photo is attached to this area. It is not removed or changed.", { timeout: T });
+  await expect(panel.getByTestId("multiplex-convert-photos")).toContainText("still named for this area");
+  await page.getByTestId("multiplex-convert-confirm").click();
+  await expect(inputs(page)).toHaveCount(7, { timeout: T });
+  const fresh = await expectOneStructuredArea(p.f, p.copied.id);
+  await inputs(page).nth(0).fill("12");
+  await inputs(page).nth(1).fill("1.85");
+  await inputs(page).nth(2).fill("30");
+  await inputs(page).nth(3).fill("0.033");
+  await inputs(page).nth(4).fill("60");
+  await inputs(page).nth(5).fill("3");
+  await page.getByTestId("save-treatment-area").click({ timeout: T });
+  await page.reload();
+  await expect(page.getByTestId(`area-section-${fresh.id}`)).toContainText("1.85", { timeout: T });
+  await expectPhotosKept(page, p);
+});
+
+test("a copied area WITH a photo: a retire that fails after the passes are voided, then a retry, finishes with one area and the photo untouched", async ({ page }) => {
+  test.setTimeout(300_000);
+  const p = await photoFixture(page);
+  const fn = `e2e_hold_${randomUUID().slice(0, 8)}`;
+  await sql(`create function public.${fn}() returns trigger language plpgsql as $$ begin if new.id = '${p.copied.id}' and new.deleted_at is not null and old.deleted_at is null then raise exception 'e2e: retire refused'; end if; return new; end $$`);
+  await sql(`create trigger ${fn} before update on public.session_blocks for each row execute function public.${fn}()`);
+  try {
+    await openPanel(page);
+    await page.getByTestId("multiplex-convert-confirm").click();
+    await expect(page.getByTestId("multiplex-convert-error")).toBeVisible({ timeout: T });
+    expect(await photoBytes(p.photoId), "the photo is untouched even in the partial state").toBe(p.before.photo);
+    expect((await blocksOf(p.f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "the create committed once").toHaveLength(1);
+  } finally {
+    await sql(`drop trigger if exists ${fn} on public.session_blocks`);
+    await sql(`drop function if exists public.${fn}()`);
+  }
+  await page.getByTestId("multiplex-convert-confirm").click(); // the retry
+  await expect(inputs(page)).toHaveCount(7, { timeout: T });
+  await expectOneStructuredArea(p.f, p.copied.id);
+  await expectPhotosKept(page, p);
 });
