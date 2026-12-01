@@ -6,8 +6,8 @@ import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell"
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 
-const { complete, refresh, loadQuote } = vi.hoisted(() => ({ complete: vi.fn(), refresh: vi.fn(), loadQuote: vi.fn() }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getDashboardCheckoutQuoteAction: loadQuote }));
+const { complete, refresh, loadQuote, loadState } = vi.hoisted(() => ({ complete: vi.fn(), refresh: vi.fn(), loadQuote: vi.fn(), loadState: vi.fn() }));
+vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getDashboardCheckoutQuoteAction: loadQuote, getDashboardCheckoutStateAction: loadState }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: complete }));
 vi.mock("@/components/quick-checkout-modal", () => ({
@@ -24,6 +24,7 @@ const past = new Date(Date.now() - 60_000).toISOString();
 beforeEach(() => {
   vi.clearAllMocks();
   loadQuote.mockResolvedValue(null);
+  loadState.mockResolvedValue(null);
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -183,6 +184,219 @@ describe("checkout for a confirmed dashboard visit", () => {
     const completionBody: FormData = complete.mock.calls[0][0];
     expect([...completionBody.entries()]).toEqual([["appointment_id", appointmentId]]);
     expect(checkout()?.getAttribute("data-method")).toBe(method);
+  });
+
+  // HON-11: the roster props are a snapshot from page load. A chart started afterwards, or a card added afterwards, must
+  // not leave Stripe greyed out for a visit that is now eligible. Opening the dialog re-reads both facts.
+  describe("fresh eligibility when the dialog opens", () => {
+    it("enables and preselects Stripe when the visit was charted after the page loaded", async () => {
+      loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "card_on_file" });
+      complete.mockResolvedValue({ ok: true });
+      await render("confirmed", past, "no_session", "card_on_file");
+      await click("Checkout");
+      expect(loadState).toHaveBeenCalledWith(appointmentId);
+      expect(button("Stripe").disabled).toBe(false);
+      expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
+      expect(host.textContent).not.toContain("A treatment chart is needed for card checkout.");
+      expect(button("Finish visit and review card charge").disabled).toBe(false);
+      await click("Finish visit and review card charge");
+      expect(checkout()?.getAttribute("data-method")).toBe("stripe");
+    });
+
+    it("enables Stripe when a card was added after the page loaded", async () => {
+      loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "card_on_file" });
+      await render("confirmed", past, "chargeable", "no_card");
+      await click("Checkout");
+      expect(button("Stripe").disabled).toBe(false);
+      expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("keeps the chart requirement and its copy when the fresh read still has no chart", async () => {
+      loadState.mockResolvedValue({ paymentState: "no_session", cardOnFile: "card_on_file" });
+      await render("confirmed", past, "chargeable", "card_on_file");
+      await click("Checkout");
+      expect(button("Stripe").disabled).toBe(true);
+      expect(host.textContent).toContain("A treatment chart is needed for card checkout.");
+      expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("does not override a method the owner already chose, and falls back to the page values when the read fails", async () => {
+      let resolve!: (v: unknown) => void;
+      loadState.mockReturnValue(new Promise(r => { resolve = r; }));
+      await render("confirmed", past, "no_session", "card_on_file");
+      await click("Checkout");
+      await click("Cash");
+      await act(async () => resolve({ paymentState: "chargeable", cardOnFile: "card_on_file" }));
+      expect(button("Cash").getAttribute("aria-pressed")).toBe("true");
+      expect(button("Stripe").disabled).toBe(false);
+      await click("Cancel");
+      loadState.mockRejectedValue(new Error("offline"));
+      await click("Checkout");
+      expect(button("Stripe").disabled).toBe(true);
+      expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it.each([
+      ["no_session", "card_on_file", "E-transfer", "A treatment chart is needed for card checkout."],
+      ["chargeable", "no_card", "E-transfer", "This client has no saved card."],
+      ["chargeable", "unavailable", null, "Card status could not be verified."],
+    ] as const)("drops a Stripe choice made from the page snapshot when the fresh read (%s / %s) makes Stripe unavailable", async (state, card, label, reason) => {
+      let resolve!: (v: unknown) => void;
+      loadState.mockReturnValue(new Promise(r => { resolve = r; }));
+      await render("confirmed", past, "chargeable", "card_on_file");
+      await click("Checkout");
+      await click("Stripe");
+      expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
+      await act(async () => resolve({ paymentState: state, cardOnFile: card }));
+      expect(button("Stripe").disabled).toBe(true);
+      expect(button("Stripe").getAttribute("aria-pressed")).toBe("false");
+      expect(host.querySelector('[aria-pressed="true"]')?.textContent ?? null).toBe(label);
+      expect(host.textContent).toContain(reason);
+    });
+
+    it("ignores a read that answers after the dialog was closed and reopened", async () => {
+      const pending: Array<(v: unknown) => void> = [];
+      loadState.mockImplementation(() => new Promise(r => { pending.push(r); }));
+      await render("confirmed", past, "no_session", "card_on_file");
+      await click("Checkout");
+      await click("Cancel");
+      await click("Checkout");
+      await act(async () => pending[1]({ paymentState: "no_session", cardOnFile: "card_on_file" }));
+      await act(async () => pending[0]({ paymentState: "chargeable", cardOnFile: "card_on_file" }));
+      expect(button("Stripe").disabled).toBe(true);
+    });
+  });
+
+  describe("eligibility changes while the dialog stays open", () => {
+    const uncharted = { paymentState: "no_session", cardOnFile: "card_on_file" };
+    const charted = { paymentState: "chargeable", cardOnFile: "card_on_file" };
+    afterEach(() => { vi.useRealTimers(); });
+    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    async function openUncharted() {
+      vi.useFakeTimers();
+      loadState.mockResolvedValue(uncharted);
+      complete.mockResolvedValue({ ok: true });
+      await render("confirmed", past, "no_session", "card_on_file");
+      await click("Checkout");
+      expect(button("Stripe").disabled).toBe(true);
+    }
+
+    it("re-reads on an interval and enables and preselects Stripe without reopening", async () => {
+      await openUncharted();
+      loadState.mockResolvedValue(charted);
+      await tick(5000);
+      expect(button("Stripe").disabled).toBe(false);
+      expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
+      expect(host.textContent).not.toContain("A treatment chart is needed for card checkout.");
+      await click("Finish visit and review card charge");
+      expect(checkout()?.getAttribute("data-method")).toBe("stripe");
+    });
+
+    it("re-reads when the window regains focus", async () => {
+      await openUncharted();
+      const reads = loadState.mock.calls.length;
+      loadState.mockResolvedValue(charted);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(loadState.mock.calls.length).toBe(reads + 1);
+      expect(button("Stripe").disabled).toBe(false);
+    });
+
+    it("re-reads when the tab becomes visible", async () => {
+      await openUncharted();
+      const reads = loadState.mock.calls.length;
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(loadState.mock.calls.length).toBe(reads + 1);
+    });
+
+    it("stops re-reading once Stripe is eligible", async () => {
+      await openUncharted();
+      loadState.mockResolvedValue(charted);
+      await tick(5000);
+      const reads = loadState.mock.calls.length;
+      await tick(30000);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(loadState.mock.calls.length).toBe(reads);
+    });
+
+    it("stops re-reading when the dialog is cancelled", async () => {
+      await openUncharted();
+      await click("Cancel");
+      const reads = loadState.mock.calls.length;
+      await tick(30000);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(loadState.mock.calls.length).toBe(reads);
+    });
+
+    it("keeps the current state when a re-read fails", async () => {
+      await openUncharted();
+      loadState.mockRejectedValue(new Error("offline"));
+      await tick(5000);
+      expect(button("Stripe").disabled).toBe(true);
+      expect(host.textContent).toContain("A treatment chart is needed for card checkout.");
+    });
+
+    it("never overrides a method the owner chose, and passes that choice to the payment review", async () => {
+      await openUncharted();
+      await click("Cash");
+      loadState.mockResolvedValue(charted);
+      await tick(5000);
+      expect(button("Stripe").disabled).toBe(false);
+      expect(button("Cash").getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("announces, in a status region, that Stripe is now available when an unchosen default flips", async () => {
+      await openUncharted();
+      expect(host.textContent).not.toContain("Stripe is now available for this visit.");
+      loadState.mockResolvedValue(charted);
+      await tick(5000);
+      const notice = [...host.querySelectorAll('[role="status"]')].find(n => n.textContent === "Stripe is now available for this visit.");
+      expect(notice).toBeTruthy();
+    });
+
+    it("does not announce when the owner already chose a method", async () => {
+      await openUncharted();
+      await click("Cash");
+      loadState.mockResolvedValue(charted);
+      await tick(5000);
+      expect(host.textContent).not.toContain("Stripe is now available for this visit.");
+    });
+
+    it("stops re-reading once the visit is completed elsewhere and the page refreshes", async () => {
+      await openUncharted();
+      const reads = loadState.mock.calls.length;
+      await render("completed", past, "no_session", "card_on_file");
+      await tick(30000);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(loadState.mock.calls.length).toBe(reads);
+    });
+
+    it("keeps at most one read in flight after a fast cancel and reopen with the old read still pending", async () => {
+      vi.useFakeTimers();
+      const pendingReads: Array<(v: unknown) => void> = [];
+      loadState.mockImplementation(() => new Promise(r => { pendingReads.push(r); }));
+      await render("confirmed", past, "no_session", "card_on_file");
+      await click("Checkout");
+      await click("Cancel");
+      await click("Checkout");
+      expect(pendingReads.length).toBe(2);
+      // The old (stale) read settles: it must not clear the flag of the read for the reopened dialog.
+      await act(async () => pendingReads[0](uncharted));
+      await tick(5000);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(pendingReads.length).toBe(2);
+    });
+
+    it("falls back when a Stripe choice becomes unavailable on a re-read", async () => {
+      vi.useFakeTimers();
+      loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "unavailable" });
+      await render("confirmed", past, "chargeable", "card_on_file");
+      await click("Checkout");
+      await click("Stripe");
+      loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "no_card" });
+      await tick(5000);
+      expect(button("Stripe").disabled).toBe(true);
+      expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
+    });
   });
 
   it.each(["paid", "processing", "free", "unavailable", "settled_waived"] as const)(
