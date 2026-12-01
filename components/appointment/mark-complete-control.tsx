@@ -62,6 +62,8 @@ export type MarkAppointmentCompleteControlProps = {
     confirmLabel?: string;
     onCompleted: () => void;
     onOpen: () => void;
+    /** The confirmation was cancelled; nothing was completed. */
+    onCancel?: () => void;
     choices?: (busy: boolean) => ReactNode;
   };
 };
@@ -112,6 +114,7 @@ export function MarkAppointmentCompleteControl({
   function handleCancel() {
     if (pending) return;
     setConfirming(false);
+    checkout?.onCancel?.();
     setError(null);
     setHint("Cancelled, no change made.");
     window.setTimeout(() => setHint(null), 2000);

@@ -1,7 +1,6 @@
 import {
   activeProbeLotOptionsForProbe,
-  isCurrentStock,
-  probeLotOptionsForProbe,
+  matchesNonCurrentProbeLot,
   resolveInventoryAutofill,
   type ProbeLotOption,
 } from "@/lib/record-keeping/probe-lot-inventory";
@@ -70,12 +69,6 @@ export type ProbeLotAutofillResult =
   // Nothing known.
   | { kind: "none" };
 
-// Lot numbers are transcribed off packaging, so compare them the way a human
-// reads them: case- and surrounding-whitespace-insensitively.
-function sameLot(a: string, b: string): boolean {
-  return a.trim().toLowerCase() === b.trim().toLowerCase();
-}
-
 export function resolveProbeLotAutofill(args: {
   probeKey: string;
   inventory: ReadonlyArray<ProbeLotOption>;
@@ -125,10 +118,7 @@ export function resolveProbeLotAutofill(args: {
     // unique, and another probe's same-numbered lot must never block this
     // probe's history (pinned by "an expired lot for ANOTHER probe never blocks
     // this probe's history").
-    const notCurrentForProbe = probeLotOptionsForProbe(inventory, probeKey).some(
-      (o) => !isCurrentStock(o) && sameLot(o.lotNumber, lot),
-    );
-    if (notCurrentForProbe) return { kind: "choose" };
+    if (matchesNonCurrentProbeLot(inventory, probeKey, lot)) return { kind: "choose" };
 
     // Guard 2 — BY IDENTITY, against the AUTHORITY read, and FAIL CLOSED.
     //
