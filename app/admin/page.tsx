@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { loadStudioListSignIns } from "@/lib/admin/studio-list-sign-in";
+import { loadStudioListSignIns, type StudioListSignIn } from "@/lib/admin/studio-list-sign-in";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
@@ -233,7 +233,9 @@ export default async function AdminIndexPage() {
   await requirePlatformAdmin();
   const { studios, overview, practitioners, waitlist, waitlistTotal, demoRequests } =
     await loadConsole();
-  const lastSignIns = loadStudioListSignIns(createAdminClient(), studios.map((studio) => studio.id));
+  const lastSignIns = loadStudioListSignIns(createAdminClient(), studios.map((studio) => studio.id))
+    // An unexpected throw must show "Unknown", never fail the page.
+    .catch(() => new Map<string, StudioListSignIn>());
   // PR B (smart payment status): platform payment summary: capability
   // COUNTS only, current-mode, via the shared presenter. No identifiers.
   const paymentSummary = await loadPlatformPaymentSummary(createAdminClient());
