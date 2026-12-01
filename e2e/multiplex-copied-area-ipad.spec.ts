@@ -25,8 +25,10 @@ const inputs = (page: Page) => page.getByTestId("machine-setting-draft").locator
 // new-area draft. Same fields as a new MultiPlex area: displayed EL, slow and flash thermolysis (duration and intensity), pulse count and the interval.
 const entryInputs = (page: Page) => page.getByTestId("machine-reading-entry").locator("input");
 async function expectEntry(page: Page) {
-  if (await page.getByTestId("multiplex-convert-error").isVisible()) throw new Error(`the switch reported: ${await page.getByTestId("multiplex-convert-error").innerText()}`);
-  await expect(page.getByTestId("machine-reading-entry"), "the structured MultiPlex readings open for the new area").toBeVisible({ timeout: T });
+  const entry = page.getByTestId("machine-reading-entry");
+  const error = page.getByTestId("multiplex-convert-error");
+  await expect(entry.or(error), "the structured MultiPlex readings open for the new area").toBeVisible({ timeout: T });
+  if (await error.isVisible()) throw new Error(`the switch reported: ${await error.innerText()}`);
   expect(await entryInputs(page).count(), "the xCell Pur fields (slow, flash, pulse count)").toBeGreaterThanOrEqual(6);
 }
 
@@ -345,8 +347,8 @@ test("a look-alike second area with no switch started: Keep both leaves two area
   const twinId = randomUUID();
   await sql(
     `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, probe_key, probe_brand, probe_material, probe_piece_type, probe_lot_number, probe_lot_confirmed, machine_profile_id, machine_mode_key)
-     select $1, studio_id, session_id, sort_order + 1, primary_area, side, probe_key, probe_brand, probe_material, probe_piece_type, probe_lot_number, probe_lot_confirmed, $4, 'multiplex' from public.session_blocks where id=$2`,
-    [twinId, copied.id, f.s.studioId, XCELL],
+     select $1, studio_id, session_id, sort_order + 1, primary_area, side, probe_key, probe_brand, probe_material, probe_piece_type, probe_lot_number, probe_lot_confirmed, $3, 'multiplex' from public.session_blocks where id=$2`,
+    [twinId, copied.id, XCELL],
     f.actor,
   );
   await sql(`insert into public.session_block_areas (id, studio_id, session_block_id, area, laterality, display_order) values ($1,$2,$3,'Chin','left',0)`, [randomUUID(), f.s.studioId, twinId]);
