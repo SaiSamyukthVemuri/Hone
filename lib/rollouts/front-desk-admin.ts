@@ -18,15 +18,18 @@ export const enableFrontDeskForStudio = (studioId: string, actor: Actor, rpc: Ro
 export const disableFrontDeskForStudio = (studioId: string, actor: Actor, rpc: RolloutRpc = defaultRpc) =>
   call(rpc, "remove_platform_rollout_studio", { p_key: FRONT_DESK_ROLLOUT_KEY, p_studio: studioId, p_actor_user_id: actor.userId, p_actor_email: actor.email });
 
-/** Grant answers with the new grant's id (a uuid string). */
+/**
+ * Grant answers with the grant's id (a uuid string). `operationKey` is the one key the admin page made for the form it rendered (0405): the database makes a
+ * grant made twice with the same key one grant, so a double submit, a retry or a second tab holding the same form cannot grant twice.
+ */
 export const grantFrontDeskSeats = (
-  a: { studioId: string; seats: number; source: SeatSource; reason: string; expiresAt: string | null },
+  a: { studioId: string; seats: number; source: SeatSource; reason: string; expiresAt: string | null; operationKey: string },
   actor: Actor,
   rpc: RolloutRpc = defaultRpc,
 ) =>
   call(rpc, "admin_grant_front_desk_seats", {
     p_studio_id: a.studioId, p_seats: a.seats, p_source: a.source, p_reason: a.reason, p_expires_at: a.expiresAt,
-    p_actor_user_id: actor.userId, p_actor_email: actor.email,
+    p_actor_user_id: actor.userId, p_actor_email: actor.email, p_operation_key: a.operationKey,
   });
 
 /** Revoke answers with jsonb, not a string, so it reads its own result. Same three outcomes as the other commands. */
@@ -89,7 +92,7 @@ const FIXED_NOTICES: readonly string[] = [
   "Enter the expiry as a date.",
   "The expiry must be in the future.",
   "Seats granted.",
-  "Already granted.",
+  "Reload the page and try again.",
   "Choose a grant from the list.",
   "That grant was not found.",
   "Already revoked.",
@@ -101,41 +104,4 @@ export function safeNotice(notice: unknown, ok: boolean): string | null {
   if (typeof notice !== "string" || notice === "") return null;
   if (FIXED_NOTICES.includes(notice) || OVER_LIMIT_NOTICE.test(notice)) return notice;
   return ok ? "Done." : "That did not go through.";
-}
-
-/** A grant made this recently with the same seats, source, reason and expiry is the same click arriving twice. */
-export const DUPLICATE_GRANT_WINDOW_MS = 60_000;
-
-export function hasRecentIdenticalGrant(
-  listing: FrontDeskListing | null,
-  a: { seats: number; source: string; reason: string; expiresAt: string | null },
-  now: number = Date.now(),
-): boolean {
-  if (!listing) return false;
-  const day = (v: string | null) => (v ? v.slice(0, 10) : null);
-  return listing.seats.some(
-    (g) =>
-      g.state === "live" &&
-      g.seats === a.seats &&
-      g.source === a.source &&
-      g.reason === a.reason &&
-      day(g.expiresAt) === day(a.expiresAt) &&
-      now - Date.parse(g.grantedAt) >= 0 &&
-      now - Date.parse(g.grantedAt) < DUPLICATE_GRANT_WINDOW_MS,
-  );
-}
-
-/** Reads the studio's grants (service role) and answers whether this exact grant was just made. A read that fails answers false: the database still decides. */
-export async function grantAlreadyMade(
-  studioId: string,
-  a: { seats: number; source: string; reason: string; expiresAt: string | null },
-  rpc: RolloutRpc = defaultRpc,
-): Promise<boolean> {
-  try {
-    const { data, error } = await rpc("admin_list_front_desk", { p_studio_id: studioId });
-    if (error) return false;
-    return hasRecentIdenticalGrant(parseFrontDeskListing(data), a);
-  } catch {
-    return false;
-  }
 }

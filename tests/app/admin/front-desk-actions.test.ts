@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 // The platform admin's Front Desk controls (0390). Admin identity comes from the authenticated session, never the request; a reason is required and is
 // never echoed back; the key can never be put in "all" mode from here.
 
-const S = vi.hoisted(() => ({ user: null as null | { id: string; email: string | null }, admins: ["op@example.invalid"], calls: [] as unknown[][], already: false }));
+const S = vi.hoisted(() => ({ user: null as null | { id: string; email: string | null }, admins: ["op@example.invalid"], calls: [] as unknown[][] }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: S.user } }) } }) }));
@@ -17,7 +17,6 @@ vi.mock("@/lib/rollouts/front-desk-admin", async (orig) => {
     setFrontDeskKeyPilot: vi.fn(async (...a: unknown[]) => { S.calls.push(["pilot", ...a]); return { kind: "ok", value: "changed" }; }),
     enableFrontDeskForStudio: vi.fn(async (...a: unknown[]) => { S.calls.push(["on", ...a]); return { kind: "ok", value: "added" }; }),
     disableFrontDeskForStudio: vi.fn(async (...a: unknown[]) => { S.calls.push(["off", ...a]); return { kind: "ok", value: "removed" }; }),
-    grantAlreadyMade: vi.fn(async () => S.already),
     grantFrontDeskSeats: vi.fn(async (...a: unknown[]) => { S.calls.push(["grant", ...a]); return { kind: "ok", value: "11111111-aaaa-4aaa-8aaa-111111111111" }; }),
     revokeFrontDeskSeats: vi.fn(async (...a: unknown[]) => { S.calls.push(["revoke", ...a]); return { kind: "ok", status: "revoked", seatsOverLimit: 2 }; }),
   };
@@ -25,13 +24,13 @@ vi.mock("@/lib/rollouts/front-desk-admin", async (orig) => {
 
 import { grantSeatsAction, revokeSeatsAction, setStudioFrontDeskAction } from "@/app/admin/front-desk/actions";
 
-const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
+const form = (o: Record<string, string>) => { const f = new FormData(); f.set("operationKey", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 const ADMIN = { id: "11111111-1111-4111-8111-111111111111", email: "op@example.invalid" };
 const STUDIO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const SEAT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const SECRET = "synthetic-reason-text-that-must-not-travel";
 const future = () => new Date(Date.now() + 40 * 86400000).toISOString().slice(0, 10);
-beforeEach(() => { S.user = ADMIN; S.calls = []; S.already = false; });
+beforeEach(() => { S.user = ADMIN; S.calls = []; });
 
 describe("who may act", () => {
   it("a signed-in NON-admin, and no session at all: refused, and no command runs", async () => {
@@ -59,7 +58,7 @@ describe("who may act", () => {
 
   it("source: the actions read only the named fields, and every action authorizes before any command", () => {
     const src = readFileSync("app/admin/front-desk/actions.ts", "utf8").replace(/\/\/.*$/gm, "");
-    expect([...src.matchAll(/(?:formData|fd)\.get\("(\w+)"\)/g)].map((m) => m[1]).sort()).toEqual(["expiresAt", "on", "reason", "seatId", "seats", "source", "studioId"]);
+    expect([...src.matchAll(/(?:formData|fd)\.get\("(\w+)"\)/g)].map((m) => m[1]).sort()).toEqual(["expiresAt", "on", "operationKey", "reason", "seatId", "seats", "source", "studioId"]);
     expect(src).not.toMatch(/formData\.(getAll|entries|keys)|Object\.fromEntries/);
     for (const n of ["setStudioFrontDeskAction", "grantSeatsAction", "revokeSeatsAction"]) {
       const body = src.slice(src.indexOf(`export async function ${n}`));
@@ -113,15 +112,24 @@ describe("seat grants", () => {
   });
 });
 
-describe("a grant that arrives twice", () => {
-  it("is answered as already granted and is NOT sent to the database a second time", async () => {
-    S.already = true;
-    const out = await grantSeatsAction(form({ studioId: STUDIO, seats: "1", source: "pilot", reason: "pilot seat" }));
-    expect(out).toEqual({ ok: true, message: "Already granted." });
-    expect(S.calls.map((c) => c[0])).not.toContain("grant");
-    S.already = false;
-    expect(await grantSeatsAction(form({ studioId: STUDIO, seats: "1", source: "pilot", reason: "pilot seat" }))).toMatchObject({ ok: true, message: "Seats granted." });
-    expect(S.calls.map((c) => c[0])).toContain("grant");
+describe("a grant that arrives twice carries the form's one operation key", () => {
+  const KEY = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  it("passes the key to the database command, lower-cased, and refuses a missing or malformed key before any command runs", async () => {
+    const base = { studioId: STUDIO, seats: "1", source: "pilot", reason: "pilot seat" };
+    for (const bad of [undefined, "", "not-a-uuid", `${KEY}x`]) {
+      const f = form(bad === undefined ? base : { ...base, operationKey: bad });
+      if (bad === undefined) f.delete("operationKey");
+      expect(await grantSeatsAction(f), String(bad)).toEqual({ ok: false, message: "Reload the page and try again." });
+    }
+    expect(S.calls).toEqual([]);
+    expect(await grantSeatsAction(form({ ...base, operationKey: KEY.toUpperCase() }))).toEqual({ ok: true, message: "Seats granted." });
+    expect((S.calls[0] as [string, { operationKey: string }])[1].operationKey).toBe(KEY);
+  });
+  it("the same key twice is sent twice (the database makes it one grant); the action keeps no memory of its own", async () => {
+    const f = () => form({ studioId: STUDIO, seats: "1", source: "pilot", reason: "pilot seat", operationKey: KEY });
+    await grantSeatsAction(f());
+    await grantSeatsAction(f());
+    expect(S.calls.filter((c) => c[0] === "grant")).toHaveLength(2);
   });
 });
 

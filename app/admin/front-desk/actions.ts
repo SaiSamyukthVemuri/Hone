@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/admin";
 import {
-  disableFrontDeskForStudio, enableFrontDeskForStudio, grantAlreadyMade, grantFrontDeskSeats, revokeFrontDeskSeats, REASON_MAX, SEAT_SOURCES, setFrontDeskKeyPilot,
+  disableFrontDeskForStudio, enableFrontDeskForStudio, grantFrontDeskSeats, revokeFrontDeskSeats, REASON_MAX, SEAT_SOURCES, setFrontDeskKeyPilot,
   type SeatSource,
 } from "@/lib/rollouts/front-desk-admin";
 
@@ -77,6 +77,10 @@ export async function grantSeatsAction(formData: FormData): Promise<FrontDeskAct
   if (typeof source !== "string" || !(SEAT_SOURCES as readonly string[]).includes(source)) return { ok: false, message: "Choose where the seats come from." };
   const reason = reasonOf(formData);
   if (!reason) return { ok: false, message: `A reason of 1 to ${REASON_MAX} characters is required.` };
+  // One key per rendered form (the page makes it): the database turns the same key arriving twice, overlapping or not, into ONE grant.
+  const keyRaw = formData.get("operationKey");
+  if (typeof keyRaw !== "string" || !UUID.test(keyRaw)) return { ok: false, message: "Reload the page and try again." };
+  const operationKey = keyRaw;
   let expiresAt: string | null = null;
   const exp = formData.get("expiresAt");
   if (typeof exp === "string" && exp.trim() !== "") {
@@ -86,13 +90,7 @@ export async function grantSeatsAction(formData: FormData): Promise<FrontDeskAct
     if (!Number.isFinite(t) || t <= Date.now()) return { ok: false, message: "The expiry must be in the future." };
     expiresAt = new Date(t).toISOString();
   }
-  // The same click arriving twice (a double submit, a retry) must not grant twice: the pilot needs exactly the seats asked for. The button is also
-  // disabled while pending; this is the server's own check. It cannot close two truly simultaneous requests, which the sealed schema has no key to refuse.
-  if (await grantAlreadyMade(studioId, { seats, source, reason, expiresAt })) {
-    done("/admin/front-desk");
-    return { ok: true, message: "Already granted." };
-  }
-  const out = await grantFrontDeskSeats({ studioId, seats, source: source as SeatSource, reason, expiresAt }, auth.actor);
+  const out = await grantFrontDeskSeats({ studioId, seats, source: source as SeatSource, reason, expiresAt, operationKey: operationKey.toLowerCase() }, auth.actor);
   if (out.kind === "refused") return { ok: false, message: REFUSED };
   if (out.kind === "unknown") { done("/admin/front-desk"); return { ok: false, message: UNKNOWN }; }
   done("/admin/front-desk");

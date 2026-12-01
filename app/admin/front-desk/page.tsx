@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { PendingButton } from "@/components/pending-button";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
@@ -99,6 +100,8 @@ export default async function FrontDeskAdminPage({ searchParams }: { searchParam
             )}
             <form action={grant} className="mt-4 flex flex-wrap items-end gap-3">
               <input type="hidden" name="studioId" value={studio.id} />
+              {/* One key per rendered form: a double click, a retry or a replayed post carries the same key and is one grant (0405). */}
+              <input type="hidden" name="operationKey" value={randomUUID()} />
               <label className="text-sm">Seats <input name="seats" type="number" min={1} max={50} defaultValue={1} required className="ml-2 w-16 rounded border px-2 py-1" /></label>
               <label className="text-sm">Source
                 <select name="source" defaultValue="pilot" className="ml-2 rounded border px-2 py-1">

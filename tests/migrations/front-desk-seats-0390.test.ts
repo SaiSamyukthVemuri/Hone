@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 // 0390: the per-studio Front Desk switch and admin-granted receptionist seats. SOURCE contract; the behaviour is proved on a real database by
 // tests/db/front-desk-seats.db.test.ts.
@@ -10,8 +9,6 @@ const DOWN = readFileSync("supabase/rollbacks/0390_front_desk_rollout_and_seats.
 const code = (s: string) => s.replace(/--[^\n]*/g, "");
 
 describe("0390 is shaped like a sealed migration", () => {
-  it("is the repository's newest migration (this file is the current maximum's own test)", () => expect(isRepoMax("0390")).toBe(true));
-
   it("opens its own transaction and arms lock_timeout inside it, in the up and the down", () => {
     expect(UP).toMatch(/^begin;$/m);
     expect(UP).toMatch(/^commit;$/m);
