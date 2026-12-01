@@ -30,6 +30,8 @@ import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { BlockSetupForm } from "./block-setup-form";
+import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
+import { pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
 import { SimplifiedEntryForm } from "./simplified-entry-form";
 import { RemovePassButton } from "@/components/remove-pass-button";
 import { RemoveAreaButton } from "@/components/remove-area-button";
@@ -146,6 +148,7 @@ export function SessionBlocksView({
   // block is written only when the practitioner saves (existing create action).
   const [adding, setAdding] = useState(false);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
+  const pendingConversions = pendingMultiplexConversions(blocks);
 
   // The fast-start param is a ONE-SHOT instruction ("open the editor for the
   // area I just created"), not durable page state. Consume it here with a
@@ -179,6 +182,7 @@ export function SessionBlocksView({
           nativeReadings={nativeReadings}
           nativeUnitNames={nativeUnitNames}
           multiplexConvertOffer={multiplexOffer}
+          switchPending={pendingConversions.has(block.id)}
         />
       ))}
 
@@ -249,7 +253,10 @@ function BlockSection({
   nativeReadings = {},
   nativeUnitNames = {},
   multiplexConvertOffer = null,
+  switchPending = false,
 }: {
+  /** HON-8: an interrupted switch to MultiPlex is waiting to be finished on this area. */
+  switchPending?: boolean;
   /** HON-8: the MultiPlex route, so a SAVED legacy area can be switched to MultiPlex by the explicit step. Not the new-area offer: it never changes how a saved native area edits. */
   multiplexConvertOffer?: { deviceId: string } | null;
   nativeReadings?: Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
@@ -357,6 +364,9 @@ function BlockSection({
       data-editing={editing ? "true" : "false"}
       className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
     >
+      {switchPending && multiplexConvertOffer && !editing && (
+        <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} deviceId={multiplexConvertOffer.deviceId} />
+      )}
       {editing ? (
         <BlockSetupForm
           sessionId={sessionId}

@@ -78,3 +78,44 @@ export function legacyReadingRows(block: LegacyBlockReadings | null | undefined,
   if (rows.length > 0) add("Pulse count", entry?.pulse_count);
   return rows;
 }
+
+export const MULTIPLEX_PENDING_TITLE = "Switching this area to MultiPlex was not finished.";
+export const MULTIPLEX_PENDING_BODY = "The new MultiPlex area is already in this visit. Finish switching to remove this earlier copy of the area from the visit. Its photos are not removed or changed.";
+export const MULTIPLEX_PENDING_ACTION = "Finish switching this area";
+
+type PendingBlock = {
+  id: string;
+  sort_order: number;
+  deleted_at?: string | null;
+  machine_profile_id: string | null;
+  studio_machine_id: string | null;
+  machine_mode_key: string | null;
+  probe_key: string | null;
+  probe_lot_number: string | null;
+  primary_area: string | null;
+  side: string | null;
+  structured_areas?: ReadonlyArray<{ area: string; laterality: string }> | null;
+};
+const areaSignature = (b: PendingBlock): string => {
+  const rows = b.structured_areas && b.structured_areas.length > 0 ? b.structured_areas.map((a) => `${a.area}|${a.laterality}`) : b.primary_area ? [`${b.primary_area}|${b.side ?? ""}`] : [];
+  return rows.sort().join(";");
+};
+/**
+ * A switch whose create committed but whose retire did not (the practitioner closed the tab): a LIVE legacy area (no machine identity) with a LATER live native
+ * MultiPlex area carrying the same body areas, probe and lot. The create key is not readable (block_write_receipts grants nothing to any role), so this is read
+ * from the visit's own areas. It only ever OFFERS "Finish switching this area"; it never retires anything by itself, so a look-alike cannot lose an area.
+ */
+export function pendingMultiplexConversions(blocks: ReadonlyArray<PendingBlock>): Set<string> {
+  const live = blocks.filter((b) => !b.deleted_at);
+  const out = new Set<string>();
+  for (const l of live) {
+    if (l.machine_profile_id !== null || l.studio_machine_id !== null) continue;
+    const sig = areaSignature(l);
+    if (!sig) continue;
+    const twin = live.some(
+      (n) => n.id !== l.id && n.machine_mode_key === "multiplex" && n.sort_order > l.sort_order && n.probe_key === l.probe_key && n.probe_lot_number === l.probe_lot_number && areaSignature(n) === sig,
+    );
+    if (twin) out.add(l.id);
+  }
+  return out;
+}

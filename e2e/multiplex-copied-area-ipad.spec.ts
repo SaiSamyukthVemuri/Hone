@@ -25,6 +25,7 @@ const inputs = (page: Page) => page.getByTestId("machine-setting-draft").locator
 // new-area draft. Same fields as a new MultiPlex area: displayed EL, slow and flash thermolysis (duration and intensity), pulse count and the interval.
 const entryInputs = (page: Page) => page.getByTestId("machine-reading-entry").locator("input");
 async function expectEntry(page: Page) {
+  if (await page.getByTestId("multiplex-convert-error").isVisible()) throw new Error(`the switch reported: ${await page.getByTestId("multiplex-convert-error").innerText()}`);
   await expect(page.getByTestId("machine-reading-entry"), "the structured MultiPlex readings open for the new area").toBeVisible({ timeout: T });
   expect(await entryInputs(page).count(), "the xCell Pur fields (slow, flash, pulse count)").toBeGreaterThanOrEqual(6);
 }
@@ -144,6 +145,7 @@ test("a copied area: MultiPlex asks first, then shows the structured readings; t
   await entryInputs(page).nth(4).fill("60");
   await entryInputs(page).nth(5).fill("3");
   await page.getByTestId("machine-reading-save").click({ timeout: T });
+  await expect(page.getByTestId("machine-reading-saved"), "the readings are saved before the page is reloaded").toBeVisible({ timeout: T });
   await page.reload();
   const card = page.getByTestId(`area-section-${fresh.id}`);
   await expect(card.getByTestId("machine-recorded-setups")).toBeVisible({ timeout: T });
@@ -292,6 +294,7 @@ test("a copied area WITH a photo: the panel says how many, the switch keeps the 
   await entryInputs(page).nth(4).fill("60");
   await entryInputs(page).nth(5).fill("3");
   await page.getByTestId("machine-reading-save").click({ timeout: T });
+  await expect(page.getByTestId("machine-reading-saved"), "the readings are saved before the page is reloaded").toBeVisible({ timeout: T });
   await page.reload();
   await expect(page.getByTestId(`area-section-${fresh.id}`)).toContainText("1.85", { timeout: T });
   await expectPhotosKept(page, p);
@@ -309,12 +312,22 @@ test("a copied area WITH a photo: a retire that fails after the passes are voide
     await expect(page.getByTestId("multiplex-convert-error")).toBeVisible({ timeout: T });
     expect(await photoBytes(p.photoId), "the photo is untouched even in the partial state").toBe(p.before.photo);
     expect((await blocksOf(p.f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "the create committed once").toHaveLength(1);
+    // THE TAB IS CLOSED HERE: a brand-new page opens the visit again. The unfinished switch is found by itself and offered, never left as two silent areas.
+    const reopened = await page.context().newPage();
+    await reopened.setViewportSize({ width: 810, height: 1080 });
+    await reopened.goto(`/clients/${p.f.clientId}/sessions/${p.f.todaySessionId}`);
+    await expect(reopened.getByTestId("multiplex-convert-pending"), "the reopened visit offers to finish the switch").toBeVisible({ timeout: T });
+    await expect(reopened.getByTestId(`area-section-${p.copied.id}`).getByTestId("multiplex-convert-pending")).toBeVisible();
+    await reopened.close();
   } finally {
     await sql(`drop trigger if exists ${fn} on public.session_blocks`);
     await sql(`drop function if exists public.${fn}()`);
   }
-  await page.getByTestId("multiplex-convert-confirm").click(); // the retry
-  await expectEntry(page);
+  // Finish from a freshly opened visit (the closed-tab case): one press finishes the retire, makes no second area, and leaves the photo alone.
+  await page.goto(`/clients/${p.f.clientId}/sessions/${p.f.todaySessionId}`);
+  await page.getByTestId("multiplex-convert-pending-finish").click({ timeout: T });
+  await expect(page.getByTestId("multiplex-convert-pending")).toHaveCount(0, { timeout: T });
   await expectOneStructuredArea(p.f, p.copied.id);
+  expect((await blocksOf(p.f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "still one native area").toHaveLength(1);
   await expectPhotosKept(page, p);
 });
