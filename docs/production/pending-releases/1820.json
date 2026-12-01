@@ -1,0 +1,9 @@
+{
+  "pr": 1820,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0390_front_desk_rollout_and_seats.sql",
+    "supabase/migrations/0405_front_desk_seat_grant_idempotency.sql"
+  ],
+  "release_receipt": "01-ops/1820-release-receipt.json"
+}

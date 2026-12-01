@@ -2993,10 +2993,6 @@
     {
       "version": "0303",
       "apply_record": "01-ops/rmin-0303-apply-20261108/NOTES.md"
-    },
-    {
-      "version": "0390",
-      "apply_record": "01-ops/RECORD-0390-APPLIED-20261127.md"
     }
   ]
 }
