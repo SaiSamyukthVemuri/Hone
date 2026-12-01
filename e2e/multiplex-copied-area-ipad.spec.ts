@@ -21,6 +21,14 @@ const XCELL = "dectro-apilus:xcell-pur";
 const modality = (page: Page) => page.getByTestId("modality-select");
 const inputs = (page: Page) => page.getByTestId("machine-setting-draft").locator("input");
 
+// After the switch the new area is an EXISTING native area, so the structured readings are the reading-entry form (its own "Save these settings"), not the
+// new-area draft. Same fields as a new MultiPlex area: displayed EL, slow and flash thermolysis (duration and intensity), pulse count and the interval.
+const entryInputs = (page: Page) => page.getByTestId("machine-reading-entry").locator("input");
+async function expectEntry(page: Page) {
+  await expect(page.getByTestId("machine-reading-entry"), "the structured MultiPlex readings open for the new area").toBeVisible({ timeout: T });
+  expect(await entryInputs(page).count(), "the xCell Pur fields (slow, flash, pulse count)").toBeGreaterThanOrEqual(6);
+}
+
 async function seedCopy() {
   const s = await seedE2eStudio();
   const member = await seedE2eMember(s);
@@ -119,7 +127,7 @@ test("a copied area: MultiPlex asks first, then shows the structured readings; t
   // SWITCH.
   await openPanel(page);
   await page.getByTestId("multiplex-convert-confirm").click();
-  await expect(inputs(page)).toHaveCount(7, { timeout: T });
+  await expectEntry(page);
   await expect(page.getByTestId("reading-displayed_ul"), "no UL under MultiPlex").toHaveCount(0);
   await expect(page.locator("label", { hasText: "Thermolysis intensity" })).toHaveCount(0);
   const fresh = await expectOneStructuredArea(f, copied.id);
@@ -129,13 +137,13 @@ test("a copied area: MultiPlex asks first, then shows the structured readings; t
   expect((await sql(`select area, laterality from public.session_block_areas where session_block_id=$1`, [fresh.id]))).toEqual([{ area: "Chin", laterality: "left" }]);
 
   // Readings save and reopen on the iPad-sized page.
-  await inputs(page).nth(0).fill("12");
-  await inputs(page).nth(1).fill("1.85");
-  await inputs(page).nth(2).fill("30");
-  await inputs(page).nth(3).fill("0.033");
-  await inputs(page).nth(4).fill("60");
-  await inputs(page).nth(5).fill("3");
-  await page.getByTestId("save-treatment-area").click({ timeout: T });
+  await entryInputs(page).nth(0).fill("12");
+  await entryInputs(page).nth(1).fill("1.85");
+  await entryInputs(page).nth(2).fill("30");
+  await entryInputs(page).nth(3).fill("0.033");
+  await entryInputs(page).nth(4).fill("60");
+  await entryInputs(page).nth(5).fill("3");
+  await page.getByTestId("machine-reading-save").click({ timeout: T });
   await page.reload();
   const card = page.getByTestId(`area-section-${fresh.id}`);
   await expect(card.getByTestId("machine-recorded-setups")).toBeVisible({ timeout: T });
@@ -155,7 +163,7 @@ test("a failed create leaves the copied area exactly as it was; the retry then c
   // The database refuses any native area in this visit, for now (a test-only trigger on the throwaway local stack).
   const fn = `e2e_refuse_${randomUUID().slice(0, 8)}`;
   await sql(`create function public.${fn}() returns trigger language plpgsql as $$ begin if new.session_id = '${f.todaySessionId}' and new.machine_profile_id is not null then raise exception 'e2e: create refused'; end if; return new; end $$`);
-  await sql(`create trigger ${fn} before insert on public.session_blocks for each row execute function public.${fn}()`);
+  await sql(`create trigger ${fn} before insert or update on public.session_blocks for each row execute function public.${fn}()`);
   try {
     await openPanel(page);
     await page.getByTestId("multiplex-convert-confirm").click();
@@ -166,7 +174,7 @@ test("a failed create leaves the copied area exactly as it was; the retry then c
     await sql(`drop function if exists public.${fn}()`);
   }
   await page.getByTestId("multiplex-convert-confirm").click(); // same panel, same press
-  await expect(inputs(page)).toHaveCount(7, { timeout: T });
+  await expectEntry(page);
   await expectOneStructuredArea(f, copied.id);
 });
 
@@ -188,7 +196,7 @@ test("a retire that fails after the create, then a retry, leaves exactly one are
     await sql(`drop function if exists public.${fn}()`);
   }
   await page.getByTestId("multiplex-convert-confirm").click(); // the retry
-  await expect(inputs(page)).toHaveCount(7, { timeout: T });
+  await expectEntry(page);
   await expectOneStructuredArea(f, copied.id);
   expect((await blocksOf(f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "still one native area after the retry").toHaveLength(1);
 });
@@ -275,15 +283,15 @@ test("a copied area WITH a photo: the panel says how many, the switch keeps the 
   await expect(panel.getByTestId("multiplex-convert-photos")).toContainText("1 photo is attached to this area. It is not removed or changed.", { timeout: T });
   await expect(panel.getByTestId("multiplex-convert-photos")).toContainText("still named for this area");
   await page.getByTestId("multiplex-convert-confirm").click();
-  await expect(inputs(page)).toHaveCount(7, { timeout: T });
+  await expectEntry(page);
   const fresh = await expectOneStructuredArea(p.f, p.copied.id);
-  await inputs(page).nth(0).fill("12");
-  await inputs(page).nth(1).fill("1.85");
-  await inputs(page).nth(2).fill("30");
-  await inputs(page).nth(3).fill("0.033");
-  await inputs(page).nth(4).fill("60");
-  await inputs(page).nth(5).fill("3");
-  await page.getByTestId("save-treatment-area").click({ timeout: T });
+  await entryInputs(page).nth(0).fill("12");
+  await entryInputs(page).nth(1).fill("1.85");
+  await entryInputs(page).nth(2).fill("30");
+  await entryInputs(page).nth(3).fill("0.033");
+  await entryInputs(page).nth(4).fill("60");
+  await entryInputs(page).nth(5).fill("3");
+  await page.getByTestId("machine-reading-save").click({ timeout: T });
   await page.reload();
   await expect(page.getByTestId(`area-section-${fresh.id}`)).toContainText("1.85", { timeout: T });
   await expectPhotosKept(page, p);
@@ -306,7 +314,7 @@ test("a copied area WITH a photo: a retire that fails after the passes are voide
     await sql(`drop function if exists public.${fn}()`);
   }
   await page.getByTestId("multiplex-convert-confirm").click(); // the retry
-  await expect(inputs(page)).toHaveCount(7, { timeout: T });
+  await expectEntry(page);
   await expectOneStructuredArea(p.f, p.copied.id);
   await expectPhotosKept(page, p);
 });
