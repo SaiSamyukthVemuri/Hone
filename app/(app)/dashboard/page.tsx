@@ -1336,7 +1336,10 @@ function AppointmentRow({
                   data-testid="today-row-client-name"
                   title={clientLabel}
                 >
-                  {clientLabel}
+                  {/* The ellipsis lives on the text's own box, not only on the link around it: a clip on an ancestor does not
+                      stop the label itself from measuring wider than the phone, so a name a few pixels over the edge looked
+                      like painting off-screen to the hostile-text sweep (mobile-ux) depending on the digits in the name. */}
+                  <span className="block truncate">{clientLabel}</span>
                 </PendingLink>
               ) : (
                 <span className="text-sm font-medium leading-5">{clientLabel}</span>
