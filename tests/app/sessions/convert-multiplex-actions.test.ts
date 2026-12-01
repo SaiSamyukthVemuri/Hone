@@ -110,7 +110,7 @@ describe("convertAreaToMultiplexAction", () => {
   it("a pass voided by the practitioner is not carried over, and a retry still reads the passes THIS switch voided", async () => {
     // The fake returns every entry unless asked for live ones; the real query is "live OR voided by this switch". Pin the query's reason filter in the source.
     const src = await import("node:fs").then((fs) => fs.readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions.ts", "utf8"));
-    expect(src).toMatch(/\.or\(`deleted_at\.is\.null,delete_reason\.eq\.\$\{MULTIPLEX_CONVERT_RETIRE_REASON\}`\)/);
+    expect(src).toMatch(/\.or\(`deleted_at\.is\.null,delete_reason\.eq\."\$\{MULTIPLEX_CONVERT_RETIRE_REASON\}"`\)/);
   });
 
   it("with photos, a pass void that fails stops BEFORE the block is touched; the retry reuses the key and finishes (a pass already voided is skipped)", async () => {

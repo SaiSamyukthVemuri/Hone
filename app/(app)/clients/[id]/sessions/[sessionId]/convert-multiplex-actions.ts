@@ -103,8 +103,9 @@ export async function convertAreaToMultiplexAction(input: {
       .from("electrolysis_entries")
       .select("hairs_treated, comments, observation_chips")
       .eq("block_id", old.id)
+      // (The reason is QUOTED: it holds parentheses, which an unquoted filter value would misread.)
       // The area's LIVE passes, plus the passes THIS switch already voided (so a retry reads what the first press read). A pass the practitioner voided is never carried over.
-      .or(`deleted_at.is.null,delete_reason.eq.${MULTIPLEX_CONVERT_RETIRE_REASON}`)
+      .or(`deleted_at.is.null,delete_reason.eq."${MULTIPLEX_CONVERT_RETIRE_REASON}"`)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .limit(1),
