@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   retireBlock: vi.fn(),
   tables: {} as Record<string, { one?: unknown; rows?: unknown[]; count?: number }>,
 }));
-vi.mock("@/lib/supabase/writing-identity", () => ({ resolveWritingIdentity: async () => ({ ok: true, value: { practitioner: { active: true }, studio: { id: "st1" } } }) }));
+vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { active: true }, studio: { id: "st1" } }) }));
 vi.mock("@/lib/sessions/session-lineage", () => ({ assertSessionForClient: async () => undefined, SessionLineageError: class extends Error {} }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({ createTreatmentAreaWithEntryAction: h.create, removeSessionAreaAction: h.remove, softDeleteSessionBlockAction: h.retireBlock }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ deleteElectrolysisEntryAction: h.voidEntry }));

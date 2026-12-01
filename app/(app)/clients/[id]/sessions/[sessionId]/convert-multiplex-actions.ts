@@ -16,7 +16,7 @@
 // area. A failure at step 2 leaves the old area exactly as it was.
 
 import { createClient } from "@/lib/supabase/server";
-import { resolveWritingIdentity } from "@/lib/supabase/writing-identity";
+import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { assertSessionForClient, SessionLineageError } from "@/lib/sessions/session-lineage";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { XCELL_MULTIPLEX_MODE_KEY } from "@/lib/machines/xcell-route";
@@ -60,9 +60,7 @@ export async function convertAreaToMultiplexAction(input: {
   /** The MultiPlex route's unit (the registered xCell unit, or the placeholder), exactly as the new-area MultiPlex choice sends it. */
   multiplexDeviceId: string;
 }): Promise<ConvertToMultiplexResult> {
-  const who = await resolveWritingIdentity();
-  if (!who.ok) return { ok: false, error: who.error };
-  const { practitioner, studio } = who.value;
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) return { ok: false, error: "Inactive practitioners cannot log sessions." };
   try {
     await assertSessionForClient(studio.id, input.clientId, input.sessionId);
@@ -187,9 +185,8 @@ export async function convertAreaToMultiplexAction(input: {
 
 /** How many live photos are attached to this area, for the panel's line about them. Read-only. */
 export async function areaPhotoCountAction(input: { clientId: string; sessionId: string; blockId: string }): Promise<{ ok: true; count: number } | { ok: false }> {
-  const who = await resolveWritingIdentity();
-  if (!who.ok) return { ok: false };
-  const { studio } = who.value;
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (!practitioner.active) return { ok: false };
   try {
     await assertSessionForClient(studio.id, input.clientId, input.sessionId);
   } catch (cause) {
