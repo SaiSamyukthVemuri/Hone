@@ -126,6 +126,9 @@ describe("a saved legacy area: MultiPlex asks first, by an explicit step", () =>
 
   it("a saved area with NO readings yet is converted the same way, and says so", async () => {
     await mount({ ...BASE, mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);
+    // Sam's own path: Thermolysis first, then Modality.
+    const thermo = Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "Thermolysis")!;
+    await act(async () => { thermo.click(); });
     await choose("Multiplex");
     expect(host!.querySelector('[data-testid="multiplex-convert-readings"]')!.textContent).toBe("No readings have been entered in this area yet.");
   });

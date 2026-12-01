@@ -28,7 +28,7 @@ async function seedCopy() {
   }
   const clientId = randomUUID(), previousSessionId = randomUUID(), todaySessionId = randomUUID(), blockId = randomUUID();
   await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`, [clientId, s.studioId, `Synthetic Client ${s.studioId.slice(0, 4)}`, `c-${s.studioId.slice(0, 8)}@example.test`]);
-  const [{ id: pracId }] = await sql<{ id: string }>(`select id from public.practitioners where studio_id=$1 and user_id is not null order by created_at limit 1`, [s.studioId]);
+  const [{ id: pracId, user_id: actor }] = await sql<{ id: string; user_id: string }>(`select id, user_id from public.practitioners where studio_id=$1 and user_id is not null order by created_at limit 1`, [s.studioId]);
   await sql(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at) values ($1,$2,$3,$4,'electrolysis','2026-01-01T10:00:00Z')`, [previousSessionId, s.studioId, clientId, pracId]);
   await sql(
     `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, mode, apilus_modality, energy_level, machine_frequency, probe_key, probe_brand, probe_material, probe_piece_type, probe_shank, probe_size_value, probe_length, probe_label)
@@ -38,7 +38,7 @@ async function seedCopy() {
   await sql(`insert into public.session_block_areas (id, studio_id, session_block_id, area, laterality, display_order) values ($1,$2,$3,'Chin','left',0)`, [randomUUID(), s.studioId, blockId]);
   await sql(`insert into public.electrolysis_entries (id, session_id, block_id, area, areas, mode, apilus_modality, energy_level, machine_frequency, thermolysis_intensity_percent, thermolysis_duration_seconds, pulse_count) values ($1,$2,$3,'Chin',array['Chin']::text[],'thermo','Picoflash',10,'13.56 MHz',40,3,2)`, [randomUUID(), previousSessionId, blockId]);
   await sql(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at) values ($1,$2,$3,$4,'electrolysis','2026-06-01T10:00:00Z')`, [todaySessionId, s.studioId, clientId, pracId]);
-  return { s, member, clientId, previousSessionId, todaySessionId };
+  return { s, member, clientId, previousSessionId, todaySessionId, actor };
 }
 
 /** Everything the source session holds, hashed: blocks, areas, entries and recorded setup readings. */
@@ -70,10 +70,10 @@ async function copyIntoToday(page: Page, f: Awaited<ReturnType<typeof seedCopy>>
   expect(live[0]).toMatchObject({ mode: "thermo", apilus_modality: "Picoflash", machine_profile_id: null, probe_key: "sterex-gold-two-piece-f3-short", primary_area: "Chin" });
   const copied = live[0]!;
   // What she then charted in it (saved): the lot with its confirmation, a hair count, a note and a chip.
-  await sql(`update public.session_blocks set probe_lot_number='LOT-SYN-77', probe_lot_confirmed=true where id=$1`, [copied.id]);
+  await sql(`update public.session_blocks set probe_lot_number='LOT-SYN-77', probe_lot_confirmed=true where id=$1`, [copied.id], f.actor);
   const e = await sql<{ id: string }>(`select id from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [copied.id]);
   expect(e.length, "the copy wrote a legacy entry").toBeGreaterThan(0);
-  await sql(`update public.electrolysis_entries set hairs_treated=12, comments='synthetic note', observation_chips=array['Fine hair']::text[] where block_id=$1`, [copied.id]);
+  await sql(`update public.electrolysis_entries set hairs_treated=12, comments='synthetic note', observation_chips='["Fine hair"]'::jsonb where block_id=$1`, [copied.id], f.actor);
   await page.goto(`/clients/${f.clientId}/sessions/${f.todaySessionId}`);
   await page.getByTestId(`edit-area-${copied.id}`).click({ timeout: T });
   await expect(modality(page)).toBeVisible({ timeout: T });
@@ -203,7 +203,12 @@ test("an area that is already structured MultiPlex reopens and edits as before",
   await modality(page).selectOption("Multiplex");
   await expect(inputs(page)).toHaveCount(7, { timeout: T });
   await expect(page.getByTestId("multiplex-convert-panel"), "a new area converts nothing").toHaveCount(0);
+  await inputs(page).nth(0).fill("12");
   await inputs(page).nth(1).fill("1.85");
+  await inputs(page).nth(2).fill("30");
+  await inputs(page).nth(3).fill("0.033");
+  await inputs(page).nth(4).fill("60");
+  await inputs(page).nth(5).fill("3");
   await page.getByRole("button", { name: "Chin", exact: true }).click();
   await page.getByTestId("laterality-Chin-left").click();
   await page.getByTestId("save-treatment-area").click({ timeout: T });
@@ -211,10 +216,17 @@ test("an area that is already structured MultiPlex reopens and edits as before",
   await expect.poll(async () => (live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at)).length, { timeout: T }).toBe(1);
   await page.reload();
   await page.getByTestId(`edit-area-${live[0]!.id}`).click({ timeout: T });
-  await expect(inputs(page)).toHaveCount(7, { timeout: T });
-  await inputs(page).nth(1).fill("1.9");
+  // Reopened: the recorded captures are shown (they are permanent and read-only), the area keeps its machine identity, and the rest of the area edits as before.
+  const editor = page.getByTestId(`area-section-${live[0]!.id}`);
+  await expect(editor).toContainText("Slow thermolysis", { timeout: T });
+  await expect(editor).toContainText(/Pulse count\s*3/);
+  await expect(page.getByTestId("multiplex-convert-panel"), "an already-structured area is never offered a conversion").toHaveCount(0);
+  await page.getByLabel("Minutes performed (optional)").fill("25");
   await page.getByTestId("save-treatment-area").click({ timeout: T });
+  await expect.poll(async () => (await sql<{ m: string | null }>(`select minutes_performed::text as m from public.session_blocks where id=$1`, [live[0]!.id]))[0]?.m, { timeout: T }).toBe("25");
   await page.reload();
-  await expect(page.getByTestId(`area-section-${live[0]!.id}`)).toContainText("1.9", { timeout: T });
-  expect((await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at), "editing never creates or retires an area").toHaveLength(1);
+  await expect(page.getByTestId(`area-section-${live[0]!.id}`)).toContainText("1.85", { timeout: T });
+  const after = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
+  expect(after, "editing never creates or retires an area").toHaveLength(1);
+  expect(after[0]).toMatchObject({ id: live[0]!.id, machine_profile_id: XCELL, machine_mode_key: "multiplex" });
 });

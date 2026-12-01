@@ -30,13 +30,13 @@ vi.mock("@/lib/supabase/server", () => ({
 const { convertAreaToMultiplexAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
 const { multiplexConvertKey, MULTIPLEX_CONVERT_HAS_PHOTOS, MULTIPLEX_CONVERT_PARTIAL } = await import("@/lib/machines/multiplex-convert");
 
-const OLD = {
+const OLD: Record<string, unknown> & { id: string } = {
   id: "old-1111-aaaa", session_id: "s1", deleted_at: null, machine_profile_id: null, studio_machine_id: null, minutes_performed: 15,
   probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", probe_inventory_item_id: null, probe_lot_confirmed: true,
   tolerance_rating: 3, reaction_type: null, reaction_notes: null, caution_for_next_session: false, caution_note: null, numbing_status: null, numbing_notes: null,
 };
 const INPUT = { clientId: "c1", sessionId: "s1", blockId: OLD.id, multiplexDeviceId: "unit-pur" };
-function world(over: Partial<typeof OLD> = {}, images = 0) {
+function world(over: Record<string, unknown> = {}, images = 0) {
   h.tables = {
     session_blocks: { one: { ...OLD, ...over } },
     treatment_images: { count: images },
