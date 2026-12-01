@@ -275,7 +275,7 @@ async function expectPhotosKept(page: Page, p: Awaited<ReturnType<typeof photoFi
     "the visit's photo list (read by studio, client and session) still holds it",
   ).toHaveLength(1);
   await page.goto(`/clients/${p.f.clientId}/images`);
-  await expect(page.getByText("Treatment area: Chin").first(), "the client's Photos page still shows it, named for its area").toBeVisible({ timeout: T });
+  await expect(page.getByText(/Treatment area: .*Chin/).first(), "the client's Photos page still shows it, named for its area (the retired block still labels it)").toBeVisible({ timeout: T });
 }
 
 test("a copied area WITH a photo: the panel says how many, the switch keeps the photo, and the new area saves and reopens", async ({ page }) => {
