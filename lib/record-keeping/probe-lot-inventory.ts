@@ -147,6 +147,19 @@ export function probeLotOptionsForProbe(
   return options.filter((o) => o.probeKey === key);
 }
 
+// Manual lot numbers have no inventory identity. Refuse a known non-current
+// match even if another row for the same probe and number is still active.
+export function matchesNonCurrentProbeLot(
+  inventory: readonly ProbeLotOption[],
+  probeKey: string,
+  lot: string,
+): boolean {
+  const number = lot.trim().toLowerCase();
+  return probeLotOptionsForProbe(inventory, probeKey).some(
+    (item) => !isCurrentStock(item) && item.lotNumber.trim().toLowerCase() === number,
+  );
+}
+
 // Search across lot number, description, and manufacturer (case-insensitive).
 // An empty query returns everything unchanged (no reordering).
 export function filterProbeLotOptions(
