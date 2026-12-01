@@ -267,6 +267,96 @@ describe("checkout for a confirmed dashboard visit", () => {
     });
   });
 
+  describe("eligibility changes while the dialog stays open", () => {
+    const uncharted = { paymentState: "no_session", cardOnFile: "card_on_file" };
+    const charted = { paymentState: "chargeable", cardOnFile: "card_on_file" };
+    afterEach(() => { vi.useRealTimers(); });
+    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    async function openUncharted() {
+      vi.useFakeTimers();
+      loadState.mockResolvedValue(uncharted);
+      complete.mockResolvedValue({ ok: true });
+      await render("confirmed", past, "no_session", "card_on_file");
+      await click("Checkout");
+      expect(button("Stripe").disabled).toBe(true);
+    }
+
+    it("re-reads on an interval and enables and preselects Stripe without reopening", async () => {
+      await openUncharted();
+      loadState.mockResolvedValue(charted);
+      await tick(5000);
+      expect(button("Stripe").disabled).toBe(false);
+      expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
+      expect(host.textContent).not.toContain("A treatment chart is needed for card checkout.");
+      await click("Finish visit and review card charge");
+      expect(checkout()?.getAttribute("data-method")).toBe("stripe");
+    });
+
+    it("re-reads when the window regains focus", async () => {
+      await openUncharted();
+      const reads = loadState.mock.calls.length;
+      loadState.mockResolvedValue(charted);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(loadState.mock.calls.length).toBe(reads + 1);
+      expect(button("Stripe").disabled).toBe(false);
+    });
+
+    it("re-reads when the tab becomes visible", async () => {
+      await openUncharted();
+      const reads = loadState.mock.calls.length;
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(loadState.mock.calls.length).toBe(reads + 1);
+    });
+
+    it("stops re-reading once Stripe is eligible", async () => {
+      await openUncharted();
+      loadState.mockResolvedValue(charted);
+      await tick(5000);
+      const reads = loadState.mock.calls.length;
+      await tick(30000);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(loadState.mock.calls.length).toBe(reads);
+    });
+
+    it("stops re-reading when the dialog is cancelled", async () => {
+      await openUncharted();
+      await click("Cancel");
+      const reads = loadState.mock.calls.length;
+      await tick(30000);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(loadState.mock.calls.length).toBe(reads);
+    });
+
+    it("keeps the current state when a re-read fails", async () => {
+      await openUncharted();
+      loadState.mockRejectedValue(new Error("offline"));
+      await tick(5000);
+      expect(button("Stripe").disabled).toBe(true);
+      expect(host.textContent).toContain("A treatment chart is needed for card checkout.");
+    });
+
+    it("never overrides a method the owner chose, and passes that choice to the payment review", async () => {
+      await openUncharted();
+      await click("Cash");
+      loadState.mockResolvedValue(charted);
+      await tick(5000);
+      expect(button("Stripe").disabled).toBe(false);
+      expect(button("Cash").getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("falls back when a Stripe choice becomes unavailable on a re-read", async () => {
+      vi.useFakeTimers();
+      loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "unavailable" });
+      await render("confirmed", past, "chargeable", "card_on_file");
+      await click("Checkout");
+      await click("Stripe");
+      loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "no_card" });
+      await tick(5000);
+      expect(button("Stripe").disabled).toBe(true);
+      expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
+    });
+  });
+
   it.each(["paid", "processing", "free", "unavailable", "settled_waived"] as const)(
     "keeps completion accessible without new tenders for a %s visit", async state => {
       complete.mockResolvedValue({ok: true});

@@ -57,6 +57,18 @@ async function chartElsewhere(studioId: string, clientId: string, appointmentId:
 const stripe = (page: Page) => page.locator('[data-testid="settlement-open-stripe"]');
 const openCheckout = (page: Page, appointmentId: string) =>
   page.locator(`#appointment-${appointmentId}`).getByRole("button", { name: "Checkout", exact: true }).click();
+// Opening the dialog sends two server actions (eligibility and the fee quote). A live-case test must let both settle, so the
+// "chart linked while open" step cannot land before the open-time read and be mistaken for a re-read.
+async function openCheckoutSettled(page: Page, appointmentId: string) {
+  let done = 0;
+  const bothSettled = new Promise<void>(resolve => {
+    page.on("response", r => {
+      if (r.request().method() === "POST" && r.request().headers()["next-action"] && ++done === 2) resolve();
+    });
+  });
+  await openCheckout(page, appointmentId);
+  await bothSettled;
+}
 const attempts = (studioId: string) => sql("select id from public.payment_charge_attempts where studio_id = $1", [studioId]);
 
 test.describe("the dashboard checkout dialog re-reads eligibility when it opens", () => {
@@ -111,6 +123,41 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     await openCheckout(page, appointmentId);
     await expect(stripe(page)).toBeEnabled();
     await expect(stripe(page)).toHaveAttribute("aria-pressed", "true");
+    expect(await attempts(studio.studioId)).toEqual([]);
+  });
+
+  // HON-11 V5, the live case. The dialog is already open and uncharted; the practitioner charts the visit from another context
+  // (the way it happens on the iPad). This page is neither reloaded nor is the dialog reopened.
+  test("a chart linked while the dialog stays open enables Stripe, and the payment review defaults to Stripe", async ({ page }) => {
+    const studio = await seedEligiblePaymentWithLogin({ appointmentStatus: "confirmed", bookedService: { name: "Fresh state service", priceCents: 12000 } });
+    const { appointmentId, sessionId } = studio;
+    // The card was saved before #1821: its binding carries no recorded platform.
+    const platforms = await sql<{ stripe_platform: string | null }>("select stripe_platform from public.studio_payment_settings where studio_id = $1 and stripe_account_id is not null", [studio.studioId]);
+    expect(platforms.length).toBeGreaterThan(0);
+    for (const row of platforms) expect(row.stripe_platform).toBeNull();
+    await sql("update public.sessions set deleted_at = now() where id = $1", [sessionId]);
+    await loginAsOwner(page, studio);
+    await page.goto("/dashboard");
+    await expect(page.locator(`#appointment-${appointmentId}`)).toBeVisible();
+
+    await openCheckoutSettled(page, appointmentId);
+    await expect(stripe(page)).toBeDisabled();
+    await expect(stripe(page)).toHaveAttribute("title", NEEDS_CHART);
+    await expect(page.locator('[data-testid="settlement-open-paid_e_transfer"]')).toHaveAttribute("aria-pressed", "true");
+
+    // Charted elsewhere. The dialog stays open: no reload, no reopen, no click.
+    await sql("update public.sessions set deleted_at = null where id = $1", [sessionId]);
+
+    await expect(stripe(page)).toBeEnabled({ timeout: 15_000 });
+    await expect(stripe(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("alertdialog")).not.toContainText(NEEDS_CHART);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Finish visit and review card charge", exact: true }).click();
+
+    const modal = page.getByRole("dialog");
+    await expect(modal).toBeVisible();
+    await expect(modal.locator('[data-testid="settlement-open-stripe"]')).toBeEnabled();
+    await expect(modal.locator('[data-testid="settlement-open-stripe"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(modal).not.toContainText("Stripe is unavailable for this visit.");
     expect(await attempts(studio.studioId)).toEqual([]);
   });
 });
