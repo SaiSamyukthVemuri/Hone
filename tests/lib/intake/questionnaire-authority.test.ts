@@ -7,6 +7,7 @@ import {
   TOTAL_STEPS,
   isAnswerProvided,
   findInvalidChoiceAnswers,
+  findMissingRequiredAnswers,
   isConditionalSatisfied,
   isValidIntakeDate,
   isValidIntakeEmail,
@@ -199,16 +200,47 @@ describe("conditional visibility matches the original wizard predicate", () => {
     expect(visibleFalse).toBeGreaterThan(0);
   });
 
-  it("visibleQuestionsForStep equals the original filter, step by step", () => {
+  it("applies the original condition to every ancestor in the issued catalogue", () => {
     for (const map of MAPS) {
       for (const step of INTAKE_STEPS) {
         const shared = visibleQuestionsForStep(step.id, map).map((q) => q.key);
+        function ancestorsMatch(q: Question): boolean {
+          const condition = q.conditional;
+          if (!condition) return true;
+          const parent = ALL_QUESTIONS.find((candidate) => candidate.key === condition.whenKey);
+          return !!parent && isVisibleOriginal(q, map) && ancestorsMatch(parent);
+        }
         const original = step.questions
-          .filter((q) => isVisibleOriginal(q, map))
+          .filter(ancestorsMatch)
           .map((q) => q.key);
         expect(shared).toEqual(original);
       }
     }
+  });
+
+  it("hides the metal description after the client changes metal allergy to No", () => {
+    const question = ALL_QUESTIONS.find((q) => q.key === "metal_allergy_other_text")!;
+    const responses = { metal_allergy: "no", metal_allergy_types: ["other"] };
+    const answered = { ...responses, [question.key]: "Synthetic detail" };
+    expect.soft(visibleQuestionsForStep(3, responses)).not.toContainEqual(question);
+    expect.soft(findMissingRequiredAnswers(responses)).not.toContain(question.key);
+    expect.soft(reviewAnswerState(question, answered, "submitted")).toBe("not_applicable");
+
+    const applicable = { ...responses, metal_allergy: "yes" };
+    expect(findMissingRequiredAnswers(applicable)).toContain(question.key);
+    expect(reviewAnswerState(question, { ...answered, ...applicable }, "submitted")).toBe("answered");
+  });
+
+  it("reads ancestor conditions from the same catalogue as the question", () => {
+    const step = stepById(3)!;
+    const question = step.questions.find((q) => q.key === "metal_allergy_other_text")!;
+    const steps = [{ ...step, questions: step.questions.map((q) => q.key === "metal_allergy_types"
+      ? { ...q, conditional: { whenKey: "latex_allergy", whenEquals: ["yes"] } }
+      : q) }];
+    const responses = { metal_allergy: "yes", metal_allergy_types: ["other"], latex_allergy: "no" };
+    expect(visibleQuestionsForStep(3, responses, steps)).not.toContainEqual(question);
+    expect(findMissingRequiredAnswers(responses, steps)).not.toContain(question.key);
+    expect(reviewAnswerState(question, responses, "reviewed", steps)).toBe("not_applicable");
   });
 
   it("returns nothing for an unknown step id", () => {
