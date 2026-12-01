@@ -303,13 +303,17 @@ test("P2: Cancel then Add note reopens with the LATEST draft", async ({ page }) 
 test("P2: a revision whose note was revised elsewhere becomes read-only with Discard only; Discard asks first", async ({ page }) => {
   test.setTimeout(150_000);
   const tag = Math.random().toString(36).slice(2, 8);
+  // Its OWN client: the earlier serial tests leave live drafts on the shared one (e.g. "keep me"), and since 0401 a raw insert that names no draft
+  // generation ends nothing, so a leftover consultation draft would reopen as a New note form and hide "Revise current".
+  const own = await sql<{ id: string }>(`insert into public.clients (id, studio_id, name, email) values (gen_random_uuid(), $1, $2, $3) returning id`, [seed.studioId, `Synthetic Revise ${tag}`, `revise-${tag}@harness.local`]);
+  const reviseClientId = own[0].id;
   const note = await sql<{ id: string; practitioner_id: string }>(
     `insert into public.client_clinical_notes (client_id, studio_id, practitioner_id, kind, body)
      select $1, $2, p.id, 'consultation', $3 from public.practitioners p where p.studio_id = $2 limit 1 returning id, practitioner_id`,
-    [clientId, seed.studioId, `base ${tag}`],
+    [reviseClientId, seed.studioId, `base ${tag}`],
   );
   await login(page);
-  await page.goto(treatment(clientId));
+  await page.goto(treatment(reviseClientId));
   const c = card(page, "Consultation notes");
   await c.getByRole("button", { name: "Revise current" }).click();
   const box = c.locator("textarea[name=body]");
@@ -317,7 +321,7 @@ test("P2: a revision whose note was revised elsewhere becomes read-only with Dis
   await box.fill(text);
   await expect(c.getByText(/Draft saved \d\d:\d\d/)).toBeVisible({ timeout: T });
   // Another window saves a revision of that same note.
-  await sql(`insert into public.client_clinical_notes (client_id, studio_id, practitioner_id, kind, body, supersedes_note_id) values ($1, $2, $3, 'consultation', $4, $5)`, [clientId, seed.studioId, note[0].practitioner_id, `elsewhere ${tag}`, note[0].id]);
+  await sql(`insert into public.client_clinical_notes (client_id, studio_id, practitioner_id, kind, body, supersedes_note_id) values ($1, $2, $3, 'consultation', $4, $5)`, [reviseClientId, seed.studioId, note[0].practitioner_id, `elsewhere ${tag}`, note[0].id]);
   await box.fill(`${text} more`);
   // The server refuses a write for a revised target (cleared at revision 0): the editor turns read-only with the revised copy and Discard only.
   await expect(c.getByText(/This note was revised since you started this draft/)).toBeVisible({ timeout: 30_000 });
@@ -329,7 +333,7 @@ test("P2: a revision whose note was revised elsewhere becomes read-only with Dis
   await expect(page.getByText("Discard this draft?")).toBeVisible();
   await page.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(c.getByText(/This note was revised since you started this draft/)).toHaveCount(0, { timeout: T });
-  const rows = await sql<{ target: string }>(`select target from public.client_note_drafts where client_id = $1 and kind = 'consultation' and fields->>'body' = $2`, [clientId, `${text} more`]);
+  const rows = await sql<{ target: string }>(`select target from public.client_note_drafts where client_id = $1 and kind = 'consultation' and fields->>'body' = $2`, [reviseClientId, `${text} more`]);
   expect(rows).toEqual([]); // nothing was moved to a new-note draft
 });
 
