@@ -429,6 +429,25 @@ it("locks only new bookings and new unscheduled sessions once cancellation takes
   expect((await billingState(await signup("studio"))).status).toBe("active");
 });
 
+it("keeps a pending tier change that Stripe accepted when the owner then asks to cancel (0406)", async () => {
+  // Stripe accepted the upgrade but Hone's own settlement failed, so the change stays pending for the worker.
+  const t = await signup("solo");
+  const up = await requestChange(t, "studio");
+  expect(up.result).toBe("pending");
+  // A cancellation, with or without the displayed version, must not overwrite that change's id or target.
+  expect((await requestChange(t, "cancel")).result).toBe("stale");
+  expect((await requestChange(t, "cancel", up.id)).result).toBe("stale");
+  const pending = (await adminQuery("select change_id, change_target, canceled_at from public.hone_signup_attempts where studio_id=$1", [t.studio])).rows[0];
+  expect(pending).toMatchObject({ change_id: up.id, change_target: "studio", canceled_at: null });
+  // The worker can still settle the tier change, so the plan follows what Stripe did.
+  expect(await settle(up.id)).toBe(true);
+  expect(await usage(t)).toMatchObject({ plan: "studio" });
+  // With nothing pending, the owner can cancel as before.
+  const change = await requestChange(t, "cancel", up.id);
+  expect(change.result).toBe("pending");
+  expect(await requestChange(t, "cancel")).toEqual(change);
+});
+
 it("applies the same narrow lock at the seven-day non-payment deadline and lifts it on payment", async () => {
   const t = await signup("studio");
   const client = (await adminQuery("insert into public.clients(studio_id,name) values($1,'Example') returning id", [t.studio])).rows[0].id;
