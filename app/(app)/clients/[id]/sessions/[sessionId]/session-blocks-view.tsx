@@ -1,5 +1,6 @@
 "use client";
 
+import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FAST_CHART_PARAM } from "@/lib/sessions/fast-chart-start";
 import type { ProbeLotSuggestions } from "@/lib/record-keeping/probe-lot-suggestion";
@@ -90,6 +91,7 @@ function areaTitle(
 }
 
 type Props = {
+  priorProbe?: PreviousVisitProbe | null;
   sessionId: string;
   clientId: string;
   blocks: SessionBlockWithEntries[];
@@ -132,6 +134,7 @@ export function SessionBlocksView({
   defaultPrimaryArea = null,
   defaultMachineFrequency = null,
   multiplexOffer = null,
+  priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
   autoEditBlockId = null,
@@ -203,6 +206,7 @@ export function SessionBlocksView({
           clientId={clientId}
           previousBlock={previousBlock}
           savedBlocks={blocks}
+          priorProbe={priorProbe}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
           // PR #191 (Chloe smoke feedback): the plan-area seed applies
