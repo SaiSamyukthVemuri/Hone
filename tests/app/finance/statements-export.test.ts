@@ -246,7 +246,7 @@ describe("print: what a visit's amount is called leaves the app too", () => {
   });
   it("the CSV an owner downloads says the same, row by row", async () => {
     h.read.mockResolvedValue(granted({ visits: [visit(), card] }));
-    const text = await (await call()).text();
+    const text = await (await call("?month=2026-11")).text();
     expect(text).toMatch(/Agreed fee,60\.00/);
     expect(text).toMatch(/Charged,70\.00/);
     expect(text).not.toMatch(/Fee recorded/);
