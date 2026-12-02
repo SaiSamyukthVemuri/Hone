@@ -31,7 +31,7 @@ import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { BlockSetupForm } from "./block-setup-form";
 import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
-import { legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
+import { legacyCarriedRows, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
 import { pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
 import { SimplifiedEntryForm } from "./simplified-entry-form";
 import { RemovePassButton } from "@/components/remove-pass-button";
@@ -371,7 +371,7 @@ function BlockSection({
       className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
     >
       {pendingTwinId && !editing && (
-        <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} twinBlockId={pendingTwinId} groups={legacyReadingGroups(block, entriesSorted)} passCount={legacyPassCount(entriesSorted)} />
+        <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} twinBlockId={pendingTwinId} carried={legacyCarriedRows(block, entriesSorted)} groups={legacyReadingGroups(block, entriesSorted)} passCount={legacyPassCount(entriesSorted)} />
       )}
       {editing ? (
         <BlockSetupForm

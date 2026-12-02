@@ -71,7 +71,7 @@ type Row = { id: string; deleted_at: string | null; mode: string | null; apilus_
 const blocksOf = (sessionId: string) => sql<Row>(`select id, deleted_at::text, mode, apilus_modality, machine_profile_id, machine_mode_key, primary_area, side, probe_key, probe_lot_number, probe_lot_confirmed, sort_order from public.session_blocks where session_id=$1 order by sort_order, created_at`, [sessionId]);
 
 /** The copy, exactly as Sam did it: the empty chart's "Start from last session", landing in the copied area's editor. Then what the practitioner typed and saved there. */
-async function copyIntoToday(page: Page, f: Awaited<ReturnType<typeof seedCopy>>) {
+async function copyIntoToday(page: Page, f: Awaited<ReturnType<typeof seedCopy>>, opts: { legacyShapes?: boolean } = {}) {
   await page.setViewportSize({ width: 810, height: 1080 });
   await loginByMagicLink(page, f.member.email);
   await page.goto(`/clients/${f.clientId}/sessions/${f.todaySessionId}`);
@@ -79,7 +79,7 @@ async function copyIntoToday(page: Page, f: Awaited<ReturnType<typeof seedCopy>>
   await expect(modality(page)).toBeVisible({ timeout: T });
   const live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
   expect(live, "the copy wrote ONE legacy area with no machine identity").toHaveLength(1);
-  expect(live[0]).toMatchObject({ mode: "thermo", apilus_modality: "Picoflash", machine_profile_id: null, probe_key: "sterex-gold-two-piece-f3-short", primary_area: "Chin" });
+  expect(live[0]).toMatchObject(opts.legacyShapes ? { mode: "thermo", machine_profile_id: null } : { mode: "thermo", apilus_modality: "Picoflash", machine_profile_id: null, probe_key: "sterex-gold-two-piece-f3-short", primary_area: "Chin" });
   const copied = live[0]!;
   // What she then charted in it (saved): the lot with its confirmation, a hair count, a note and a chip.
   await sql(`update public.session_blocks set probe_lot_number='LOT-SYN-77', probe_lot_confirmed=true where id=$1`, [copied.id], f.actor);
@@ -126,6 +126,9 @@ test("a copied area: MultiPlex asks first, then shows the structured readings; t
   await expect(page.getByTestId("multiplex-convert-readings"), "every pass that will be voided is listed").toContainText("Pass 2 of 2");
   await expect(page.getByTestId("multiplex-convert-readings")).toContainText("55");
   await expect(page.getByTestId("multiplex-convert-pass-count")).toContainText("2 passes");
+  await expect(page.getByTestId("multiplex-convert-carried"), "what carries forward is stated apart from the history").toContainText("Carried into the MultiPlex area");
+  await expect(page.getByTestId("multiplex-convert-carried")).toContainText("Chin");
+  await expect(panel).toContainText("Kept in history with the earlier area");
   await expect(page.getByTestId("multiplex-convert-readings")).toContainText("40");
   await expect(page.getByTestId("machine-setting-draft"), "nothing structured yet: the panel asks first").toHaveCount(0);
   // CANCEL changes nothing, in the page or the database.
@@ -145,6 +148,12 @@ test("a copied area: MultiPlex asks first, then shows the structured readings; t
   const entry = await sql<{ hairs_treated: number | null; comments: string | null; observation_chips: string[] | null }>(`select hairs_treated, comments, observation_chips from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [fresh.id]);
   expect(entry[0], "the hair count, note and chip were carried over").toMatchObject({ hairs_treated: 12, comments: "synthetic note", observation_chips: ["Fine hair"] });
   expect((await sql(`select area, laterality from public.session_block_areas where session_block_id=$1`, [fresh.id]))).toEqual([{ area: "Chin", laterality: "left" }]);
+
+  // HISTORY: the earlier area's passes stay as voided rows with their readings and the switch's reason; nothing was deleted.
+  const hist = await sql<{ n: number; reasons: string; kept: number }>(`select count(*)::int n, string_agg(distinct delete_reason, '|') reasons, count(*) filter (where thermolysis_intensity_percent is not null)::int kept from public.electrolysis_entries where block_id=$1 and deleted_at is not null`, [copied.id]);
+  expect(hist[0]!.n, "both earlier passes remain as history").toBe(2);
+  expect(hist[0]!.reasons).toMatch(/^Replaced by a MultiPlex area/);
+  expect(hist[0]!.kept, "their readings are kept").toBe(2);
 
   // Readings save and reopen on the iPad-sized page.
   await entryInputs(page).nth(0).fill("12");
@@ -389,4 +398,33 @@ test("a look-alike second area with no switch started: Keep both leaves two area
   const live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
   expect(live.map((b) => b.id)).toEqual([twinId]);
   expect(await total(), "finishing never makes an area").toBe(2);
+});
+
+test("OLDER CHART shapes: areas only in primary_area/side, a probe typed as free text, and a pass with only intensity/duration. Copy from, then MultiPlex: the panel lists every legacy reading, the area and side carry, nothing is dropped silently", async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await seedCopy();
+  // Rewrite the SOURCE visit into the three legacy shapes BEFORE it is copied.
+  await sql(`delete from public.session_block_areas where session_block_id in (select id from public.session_blocks where session_id=$1)`, [f.previousSessionId], f.actor);
+  await sql(`update public.session_blocks set probe_key=null, probe_brand=null, probe_material=null, probe_piece_type=null, probe_shank=null, probe_size_value=null, probe_length=null, probe_label=null, probe_type='Sterex gold', probe_size='F3' where session_id=$1`, [f.previousSessionId], f.actor);
+  await sql(`update public.electrolysis_entries set thermolysis_intensity_percent=null, thermolysis_duration_seconds=null, intensity=35, duration_seconds=2 where session_id=$1`, [f.previousSessionId], f.actor);
+  const copied = await copyIntoToday(page, f, { legacyShapes: true });
+  const [row] = await sql<{ primary_area: string | null; side: string | null; probe_key: string | null; probe_type: string | null; probe_size: string | null }>(`select primary_area, side, probe_key, probe_type, probe_size from public.session_blocks where id=$1`, [copied.id]);
+  const [inten] = await sql<{ intensity: number | null }>(`select intensity from public.electrolysis_entries where block_id=$1 and deleted_at is null limit 1`, [copied.id]);
+  expect(row!.primary_area, "the copy kept the body area").toBe("Chin");
+  const panel = await openPanel(page);
+  // Every legacy reading the chart shows is in the preview.
+  if (inten?.intensity != null) await expect(page.getByTestId("multiplex-convert-readings")).toContainText("Intensity (earlier record)");
+  await expect(page.getByTestId("multiplex-convert-readings"), "the panel never says there is nothing to replace").not.toContainText("No readings");
+  await expect(page.getByTestId("multiplex-convert-carried")).toContainText("Chin");
+  if (!row!.probe_key && (row!.probe_type || row!.probe_size)) await expect(panel, "a free-text probe is shown as kept, not dropped").toContainText(/Probe \(typed in the earlier record\)/);
+  await page.getByTestId("multiplex-convert-confirm").click();
+  await expectEntry(page);
+  const live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
+  expect(live, "exactly one area").toHaveLength(1);
+  expect(live[0]).toMatchObject({ machine_profile_id: XCELL, machine_mode_key: "multiplex", primary_area: "Chin", side: "left" });
+  expect((await sql(`select area, laterality from public.session_block_areas where session_block_id=$1`, [live[0]!.id])), "the body area and side carried").toEqual([{ area: "Chin", laterality: "left" }]);
+  const old = await sql<{ intensity: number | null; delete_reason: string | null }>(`select intensity, delete_reason from public.electrolysis_entries where block_id=$1 and deleted_at is not null`, [copied.id]);
+  expect(old.length, "the earlier pass is history, not deleted").toBeGreaterThan(0);
+  expect(old[0]!.delete_reason).toMatch(/^Replaced by a MultiPlex area/);
+  expect(await sql(`select 1 from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [copied.id]), "no stranded live pass").toHaveLength(0);
 });

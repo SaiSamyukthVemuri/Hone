@@ -20,7 +20,7 @@
 // actions already accept every field used here, no action behavior
 // change.
 
-import { MULTIPLEX_CONVERT_UNKNOWN, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
+import { MULTIPLEX_CONVERT_UNKNOWN, legacyCarriedRows, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
 import { fastChartUrl } from "@/lib/sessions/fast-chart-start";
 import { MultiplexConvertPanel } from "./MultiplexConvertPanel";
 import { areaPhotoCountAction, convertAreaToMultiplexAction } from "./convert-multiplex-actions";
@@ -2438,6 +2438,7 @@ export function BlockSetupForm({
 
       {convertPanelShown && (
         <MultiplexConvertPanel
+          carried={legacyCarriedRows(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
           groups={legacyReadingGroups(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
           passCount={legacyPassCount(allEntries ?? (firstEntry ? [firstEntry] : []))}
           notice={convertNotice}

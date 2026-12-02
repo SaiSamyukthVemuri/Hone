@@ -5,7 +5,7 @@
 //   * PASSES     the structured thermolysis / galvanic fields, else the old intensity and duration_seconds the pass row still shows, plus pulse count and delay.
 // Anything that cannot be carried is SHOWN as "kept with the earlier area" (the retired area stays in the record); nothing is dropped silently.
 import { resolveBlockAreas, type BlockArea } from "@/lib/sessions/block-areas";
-import { findProbeOptionByKey } from "@/lib/probes";
+import { findProbeOptionByKey, getProbeDisplayLabel } from "@/lib/probes";
 
 type Num = number | string | null | undefined;
 export type LegacyBlock = {
@@ -23,6 +23,7 @@ export type LegacyBlock = {
   probe_type?: string | null;
   probe_size?: string | null;
   probe_inventory_item_id?: string | null;
+  probe_lot_number?: string | null;
   structured_areas?: ReadonlyArray<BlockArea> | null;
 };
 export type LegacyPass = {
@@ -150,3 +151,19 @@ export function normalizeLegacyArea(block: LegacyBlock | null | undefined, entri
 }
 export const legacyReadingGroups = (block: LegacyBlock | null | undefined, entries: ReadonlyArray<LegacyPass> | null | undefined): LegacyReadingGroup[] => normalizeLegacyArea(block, entries).groups;
 export const legacyPassCount = (entries: ReadonlyArray<{ deleted_at?: string | null }> | null | undefined): number => (entries ?? []).filter((e) => !e.deleted_at).length;
+
+export const MULTIPLEX_CARRIED_TITLE = "Carried into the MultiPlex area";
+export const MULTIPLEX_HISTORY_TITLE = "Kept in history with the earlier area";
+/** What the switch copies to the new area, from the SAME reader the carry uses (so the list cannot say something the carry does not do). */
+export function legacyCarriedRows(block: LegacyBlock | null | undefined, entries: ReadonlyArray<LegacyPass> | null | undefined): LegacyReadingRow[] {
+  const shape = normalizeLegacyArea(block, entries);
+  const rows: LegacyReadingRow[] = [];
+  if (shape.areas.length > 0) rows.push({ label: "Body areas", value: shape.areas.map((a) => (a.laterality && a.laterality !== "n/a" ? `${a.area} (${a.laterality})` : a.area)).join(" · ") });
+  const opt = shape.probeKey ? findProbeOptionByKey(shape.probeKey) : null;
+  if (opt) rows.push({ label: "Probe", value: getProbeDisplayLabel(opt) });
+  if (present(block?.probe_lot_number)) rows.push({ label: "Lot", value: text(block?.probe_lot_number) });
+  if (shape.carried.hairsTreated !== null) rows.push({ label: "Hairs treated (first pass)", value: String(shape.carried.hairsTreated) });
+  if (present(shape.carried.comments)) rows.push({ label: "Notes (first pass)", value: text(shape.carried.comments) });
+  if (shape.carried.observationChips && shape.carried.observationChips.length > 0) rows.push({ label: "Observations (first pass)", value: shape.carried.observationChips.join(", ") });
+  return rows;
+}

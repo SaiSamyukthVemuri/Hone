@@ -144,6 +144,9 @@ describe("P3-b: the panel lists EVERY pass the switch retires", () => {
     const text = host!.querySelector('[data-testid="multiplex-convert-readings"]')!.textContent ?? "";
     for (const part of ["Pass 1 of 2", "40%", "Pass 2 of 2", "55%", "3 s", "second pass note"]) expect(text, `lists ${part}`).toContain(part);
     expect(host!.querySelector('[data-testid="multiplex-convert-pass-count"]')!.textContent).toBe("2 passes in this area are removed with it.");
+    const carried = host!.querySelector('[data-testid="multiplex-convert-carried"]')!.textContent ?? "";
+    expect(carried).toContain("Carried into the MultiPlex area");
+    expect(host!.textContent).toContain("Kept in history with the earlier area");
   });
   it("a late pass set aside is told before the new area opens, and Continue then opens it", async () => {
     convert.convertAreaToMultiplexAction.mockResolvedValue({ ok: true, newBlockId: "nb9", notice: "A pass added while switching was set aside with the earlier area; re-enter it in the MultiPlex area if you need it." });

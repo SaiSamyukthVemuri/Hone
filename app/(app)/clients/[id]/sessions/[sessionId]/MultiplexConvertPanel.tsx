@@ -2,6 +2,8 @@
 
 import {
   type LegacyReadingGroup,
+  MULTIPLEX_CARRIED_TITLE,
+  MULTIPLEX_HISTORY_TITLE,
   MULTIPLEX_CONVERT_BODY,
   MULTIPLEX_CONVERT_CANCEL,
   MULTIPLEX_CONVERT_CONFIRM,
@@ -15,6 +17,7 @@ import {
 // HON-8: the explicit step that switches a SAVED legacy area to MultiPlex. It lists, read-only, the readings that will be replaced, and changes NOTHING until
 // the button is pressed. Cancel only closes it. The work is done by convertAreaToMultiplexAction (see lib/machines/multiplex-convert.ts).
 export function MultiplexConvertPanel({
+  carried,
   groups,
   passCount,
   notice,
@@ -25,6 +28,8 @@ export function MultiplexConvertPanel({
   onConfirm,
   onCancel,
 }: {
+  /** What the switch copies to the new area. */
+  carried: readonly { label: string; value: string }[];
   /** EVERY reading the switch retires: the area's setup, then each live pass. */
   groups: readonly LegacyReadingGroup[];
   /** How many live passes the switch voids. */
@@ -47,8 +52,18 @@ export function MultiplexConvertPanel({
     >
       <h3 className="text-base font-semibold">{MULTIPLEX_CONVERT_TITLE}</h3>
       <p className="text-neutral-800 dark:text-neutral-200">{MULTIPLEX_CONVERT_BODY}</p>
+      {carried.length > 0 && (
+        <div className="flex flex-col gap-1" data-testid="multiplex-convert-carried">
+          <span className="font-medium">{MULTIPLEX_CARRIED_TITLE}</span>
+          <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+            {carried.map((r) => (
+              <li key={r.label} className="flex flex-wrap gap-x-2"><span className="text-neutral-700 dark:text-neutral-300">{r.label}</span><span className="font-medium">{r.value}</span></li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="flex flex-col gap-1">
-        <span className="font-medium">Readings that will be replaced</span>
+        <span className="font-medium">{MULTIPLEX_HISTORY_TITLE}: the readings below are replaced by new MultiPlex readings</span>
         {groups.length === 0 ? (
           <span data-testid="multiplex-convert-readings" className="text-neutral-700 dark:text-neutral-300">
             {MULTIPLEX_CONVERT_NO_READINGS}

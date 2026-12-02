@@ -9,6 +9,8 @@ import {
   MULTIPLEX_FINISH_CONFIRM,
   MULTIPLEX_FINISH_TITLE,
   type LegacyReadingGroup,
+  MULTIPLEX_CARRIED_TITLE,
+  MULTIPLEX_HISTORY_TITLE,
   MULTIPLEX_CONVERT_NO_READINGS,
   MULTIPLEX_CONVERT_PHOTOS_CHECKING,
   MULTIPLEX_PENDING_ACTION,
@@ -26,7 +28,7 @@ function readKept(blockId: string): boolean {
   try { return window.localStorage.getItem(keepKey(blockId)) === "1"; } catch { return false; }
 }
 
-export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlockId, groups, passCount }: { clientId: string; sessionId: string; blockId: string; twinBlockId: string; groups: readonly LegacyReadingGroup[]; passCount: number }) {
+export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlockId, groups, passCount, carried }: { carried: readonly { label: string; value: string }[]; clientId: string; sessionId: string; blockId: string; twinBlockId: string; groups: readonly LegacyReadingGroup[]; passCount: number }) {
   const router = useRouter();
   const [kept, setKept] = useState(false);
   const [open, setOpen] = useState(false);
@@ -71,6 +73,13 @@ export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlock
         <section data-testid="multiplex-finish-panel" aria-label={MULTIPLEX_FINISH_TITLE} className="flex flex-col gap-2">
           <h3 className="text-base font-semibold">{MULTIPLEX_FINISH_TITLE}</h3>
           <p>{MULTIPLEX_FINISH_BODY}</p>
+          {carried.length > 0 && (
+            <div className="flex flex-col gap-1" data-testid="multiplex-finish-carried">
+              <span className="font-medium">{MULTIPLEX_CARRIED_TITLE}</span>
+              <ul className="m-0 flex list-none flex-col gap-0.5 p-0">{carried.map((r) => <li key={r.label} className="flex flex-wrap gap-x-2"><span>{r.label}</span><span className="font-medium">{r.value}</span></li>)}</ul>
+            </div>
+          )}
+          <span className="font-medium">{MULTIPLEX_HISTORY_TITLE}</span>
           {groups.length === 0 ? (
             <span data-testid="multiplex-finish-readings">{MULTIPLEX_CONVERT_NO_READINGS}</span>
           ) : (
