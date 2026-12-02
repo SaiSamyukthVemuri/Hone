@@ -24,6 +24,15 @@ export type LegacyBlock = {
   probe_size?: string | null;
   probe_inventory_item_id?: string | null;
   probe_lot_number?: string | null;
+  minutes_performed?: Num;
+  probe_lot_confirmed?: boolean | null;
+  tolerance_rating?: Num;
+  reaction_type?: string | null;
+  reaction_notes?: string | null;
+  caution_for_next_session?: boolean | null;
+  caution_note?: string | null;
+  numbing_status?: string | null;
+  numbing_notes?: string | null;
   structured_areas?: ReadonlyArray<BlockArea> | null;
 };
 export type LegacyPass = {
@@ -178,17 +187,48 @@ export const legacyPassCount = (entries: ReadonlyArray<{ deleted_at?: string | n
 
 export const MULTIPLEX_CARRIED_TITLE = "Carried into the MultiPlex area";
 export const MULTIPLEX_HISTORY_TITLE = "Kept in history with the earlier area";
-/** What the switch copies to the new area, from the SAME reader the carry uses (so the list cannot say something the carry does not do). */
-export function legacyCarriedRows(block: LegacyBlock | null | undefined, entries: ReadonlyArray<LegacyPass> | null | undefined): LegacyReadingRow[] {
+/** EXACTLY what the switch hands to the create command (besides the key and machine identity). The action spreads this; the preview's "carried" list is built from it, so they cannot drift. */
+export function buildLegacyCarry(block: LegacyBlock | null | undefined, entries: ReadonlyArray<LegacyPass> | null | undefined) {
   const shape = normalizeLegacyArea(block, entries);
+  const num = (v: unknown): number | null => (present(v) && Number.isFinite(Number(v)) ? Number(v) : null);
+  return {
+    shape,
+    payload: {
+      minutesPerformed: num(block?.minutes_performed),
+      probeOptionKey: shape.probeKey,
+      probeLotNumber: block?.probe_lot_number ?? null,
+      probeInventoryItemId: shape.carryInventoryItemId,
+      probeLotConfirmed: Boolean(block?.probe_lot_confirmed),
+      areas: shape.areas,
+      readings: { hairsTreated: shape.carried.hairsTreated, comments: shape.carried.comments, observationChips: shape.carried.observationChips },
+      toleranceRating: num(block?.tolerance_rating),
+      reactionType: block?.reaction_type ?? null,
+      reactionNotes: block?.reaction_notes ?? null,
+      cautionForNextSession: Boolean(block?.caution_for_next_session),
+      cautionNote: block?.caution_note ?? null,
+      numbingStatus: block?.numbing_status ?? null,
+      numbingNotes: block?.numbing_notes ?? null,
+    },
+  };
+}
+/** The "carried" list, derived from the carry payload itself. */
+export function legacyCarriedRows(block: LegacyBlock | null | undefined, entries: ReadonlyArray<LegacyPass> | null | undefined): LegacyReadingRow[] {
+  const { payload: p } = buildLegacyCarry(block, entries);
   const rows: LegacyReadingRow[] = [];
-  if (shape.areas.length > 0) rows.push({ label: "Body areas", value: shape.areas.map((a) => (a.laterality && a.laterality !== "n/a" ? `${a.area} (${a.laterality})` : a.area)).join(" · ") });
-  const opt = shape.probeKey ? findProbeOptionByKey(shape.probeKey) : null;
+  if (p.areas.length > 0) rows.push({ label: "Body areas", value: p.areas.map((a) => (a.laterality && a.laterality !== "n/a" ? `${a.area} (${a.laterality})` : a.area)).join(" · ") });
+  const opt = p.probeOptionKey ? findProbeOptionByKey(p.probeOptionKey) : null;
   if (opt) rows.push({ label: "Probe", value: getProbeDisplayLabel(opt) });
-  if (present(block?.probe_lot_number)) rows.push({ label: "Lot", value: text(block?.probe_lot_number) });
-  if (shape.carried.hairsTreated !== null) rows.push({ label: "Hairs treated (first pass)", value: String(shape.carried.hairsTreated) });
-  if (present(shape.carried.comments)) rows.push({ label: "Notes (first pass)", value: text(shape.carried.comments) });
-  if (shape.carried.observationChips && shape.carried.observationChips.length > 0) rows.push({ label: "Observations (first pass)", value: shape.carried.observationChips.join(", ") });
+  if (present(p.probeLotNumber)) rows.push({ label: "Lot", value: text(p.probeLotNumber) + (p.probeLotConfirmed ? " (confirmed)" : "") });
+  if (p.minutesPerformed !== null) rows.push({ label: "Minutes performed", value: String(p.minutesPerformed) });
+  if (p.readings.hairsTreated !== null) rows.push({ label: "Hairs treated (first pass)", value: String(p.readings.hairsTreated) });
+  if (present(p.readings.comments)) rows.push({ label: "Notes (first pass)", value: text(p.readings.comments) });
+  if (p.readings.observationChips && p.readings.observationChips.length > 0) rows.push({ label: "Observations (first pass)", value: p.readings.observationChips.join(", ") });
+  if (p.toleranceRating !== null) rows.push({ label: "Client tolerance", value: String(p.toleranceRating) });
+  if (present(p.reactionType)) rows.push({ label: "Reaction", value: text(p.reactionType) });
+  if (present(p.reactionNotes)) rows.push({ label: "Reaction notes", value: text(p.reactionNotes) });
+  if (p.cautionForNextSession) rows.push({ label: "Caution for next session", value: present(p.cautionNote) ? text(p.cautionNote) : "Yes" });
+  else if (present(p.cautionNote)) rows.push({ label: "Caution note", value: text(p.cautionNote) });
+  if (present(p.numbingStatus)) rows.push({ label: "Numbing", value: text(p.numbingStatus) + (present(p.numbingNotes) ? ` · ${text(p.numbingNotes)}` : "") });
   return rows;
 }
 

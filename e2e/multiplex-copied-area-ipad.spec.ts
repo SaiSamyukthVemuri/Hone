@@ -437,13 +437,13 @@ test("PER-PASS settings on an older chart: two passes with different mode, energ
   const copied = await copyIntoToday(page, f);
   // The area's own frequency is empty, and each pass carries its OWN settings (what entry-row shows per pass).
   await sql(`update public.session_blocks set machine_frequency=null where id=$1`, [copied.id], f.actor);
-  await sql(`update public.electrolysis_entries set mode='thermo', apilus_modality='Picoflash', energy_level=12, machine_frequency='13.56 MHz', minutes_performed=15, probe_type='TypeAlpha', probe_size='SizeOne' where block_id=$1`, [copied.id], f.actor);
-  await sql(`insert into public.electrolysis_entries (id, session_id, block_id, area, areas, mode, apilus_modality, energy_level, machine_frequency, minutes_performed, probe_type, probe_size, thermolysis_intensity_percent, thermolysis_duration_seconds) select $1, session_id, block_id, area, areas, 'blend', apilus_modality, 20, machine_frequency, 25, 'TypeBeta', 'SizeTwo', 55, 3 from public.electrolysis_entries where block_id=$2 and deleted_at is null order by created_at limit 1`, [randomUUID(), copied.id], f.actor);
+  await sql(`update public.electrolysis_entries set mode='thermo', apilus_modality='Picoflash', energy_level=12, machine_frequency='13.56 MHz', minutes_performed=15, probe_type='IBL', probe_size='SizeOne' where block_id=$1`, [copied.id], f.actor);
+  await sql(`insert into public.electrolysis_entries (id, session_id, block_id, area, areas, mode, apilus_modality, energy_level, machine_frequency, minutes_performed, probe_type, probe_size, thermolysis_intensity_percent, thermolysis_duration_seconds) select $1, session_id, block_id, area, areas, 'blend', apilus_modality, 20, machine_frequency, 25, 'ITH', 'SizeTwo', 55, 3 from public.electrolysis_entries where block_id=$2 and deleted_at is null order by created_at limit 1`, [randomUUID(), copied.id], f.actor);
   await page.reload();
   await page.getByTestId(`edit-area-${copied.id}`).click({ timeout: T });
   await openPanel(page);
   const listed = page.getByTestId("multiplex-convert-readings");
-  for (const part of ["Pass 1 of 2", "Pass 2 of 2", "Energy level (this pass)", "12", "20", "Minutes (this pass)", "15", "25", "Frequency (this pass)", "13.56 MHz", "Probe type (this pass)", "TypeAlpha", "TypeBeta", "Probe size (this pass)", "SizeOne", "SizeTwo", "Blend"]) {
+  for (const part of ["Pass 1 of 2", "Pass 2 of 2", "Energy level (this pass)", "12", "20", "Minutes (this pass)", "15", "25", "Frequency (this pass)", "13.56 MHz", "Probe type (this pass)", "IBL", "ITH", "Probe size (this pass)", "SizeOne", "SizeTwo", "Blend"]) {
     await expect(listed, `the confirmation lists ${part}`).toContainText(part);
   }
   await page.getByTestId("multiplex-convert-confirm").click();

@@ -233,7 +233,7 @@ describe("convertAreaToMultiplexAction", () => {
   });
 
   it("an old area already retired answers from the key and retires nothing again", async () => {
-    world({ deleted_at: "2026-12-01T20:00:00Z" });
+    world({ deleted_at: "2026-12-01T20:00:00Z", delete_reason: MULTIPLEX_CONVERT_RETIRE_REASON });
     await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
     expect(h.create).toHaveBeenCalledTimes(1);
     expect(h.retireBlock).not.toHaveBeenCalled();
@@ -285,12 +285,14 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     expect(h.retireBlock).not.toHaveBeenCalled();
     expect(h.create).not.toHaveBeenCalled();
   });
-  it("Willow #1: a legacy area retired by a PLAIN delete keeps its orphan pass untouched: finish refuses, convert skips the cleanup", async () => {
+  it("Willow #1 / stale tab: a legacy area retired by a PLAIN delete keeps its orphan pass untouched: finish refuses, convert refuses before any create", async () => {
     h.blocks[OLD.id]!.deleted_at = "x";
     h.blocks[OLD.id]!.delete_reason = "Removed by the practitioner";
     h.entries = [{ id: "orphan", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }];
     expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });
-    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: true, newBlockId: "new-1" });
+    // A stale panel: refused BEFORE any create, so no MultiPlex area is made and nothing is retired.
+    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: false });
+    expect(h.create, "no create for an area retired elsewhere").not.toHaveBeenCalled();
     expect(h.voidEntry, "the orphan is not re-stamped with the switch's reason").not.toHaveBeenCalled();
     expect(h.entries[0]!.deleted_at).toBeNull();
   });

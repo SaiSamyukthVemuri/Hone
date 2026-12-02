@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LEGACY_KEPT_TITLE, normalizeLegacyArea, legacyPassRows } from "@/lib/machines/legacy-area-shape";
+import { LEGACY_KEPT_TITLE, buildLegacyCarry, legacyCarriedRows, normalizeLegacyArea, legacyPassRows } from "@/lib/machines/legacy-area-shape";
 
 // HON-8: ONE reader of a legacy area, as the chart displays it, feeds the preview AND the carry-forward. One fixture per legacy shape.
 const flat = (g: { rows: { label: string; value: string }[] }[]) => g.flatMap((x) => x.rows.map((r) => `${r.label}=${r.value}`));
@@ -45,5 +45,18 @@ describe("legacy area shapes", () => {
     ]);
     expect(s.carried).toMatchObject({ hairsTreated: 12, comments: "one" });
     expect(flat(s.groups)).toEqual(expect.arrayContaining(["Hairs treated=7", "Notes=two"]));
+  });
+  it("the carried list names EVERYTHING the carry payload sends (derived from the payload, so a new carried field fails here)", () => {
+    const block = { primary_area: "Chin", side: "left", probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-9", probe_lot_confirmed: true, minutes_performed: 14, tolerance_rating: 4, reaction_type: "redness", reaction_notes: "RxNote", caution_for_next_session: true, caution_note: "CautionNote", numbing_status: "used", numbing_notes: "NumbNote" };
+    const entries = [{ id: "a", deleted_at: null, hairs_treated: 12, comments: "FirstNote", observation_chips: ["ChipOne"] }];
+    const { payload } = buildLegacyCarry(block, entries);
+    const text = JSON.stringify(legacyCarriedRows(block, entries));
+    const expected: Record<string, string> = { minutesPerformed: "14", probeOptionKey: "Sterex", probeLotNumber: "LOT-9", areas: "Chin", readings: "FirstNote", toleranceRating: "4", reactionType: "redness", reactionNotes: "RxNote", cautionForNextSession: "CautionNote", cautionNote: "CautionNote", numbingStatus: "used", numbingNotes: "NumbNote" };
+    const skipped = ["probeInventoryItemId", "probeLotConfirmed"]; // shown inside the lot / probe lines
+    for (const k of Object.keys(payload)) {
+      if (skipped.includes(k)) continue;
+      expect(expected[k], `new carried field ${k}: add it to legacyCarriedRows and here`).toBeDefined();
+      expect(text, `${k} is listed as carried`).toContain(expected[k]!);
+    }
   });
 });

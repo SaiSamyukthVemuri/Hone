@@ -33,7 +33,7 @@ import {
   MULTIPLEX_CONVERT_RETIRE_REASON,
   multiplexConvertKey,
 } from "@/lib/machines/multiplex-convert";
-import { areaSignature, carriedProbeKey, normalizeLegacyArea } from "@/lib/machines/legacy-area-shape";
+import { areaSignature, buildLegacyCarry, carriedProbeKey } from "@/lib/machines/legacy-area-shape";
 import { createTreatmentAreaWithEntryAction, softDeleteSessionBlockAction } from "./block-actions";
 import { deleteElectrolysisEntryAction } from "./actions";
 
@@ -123,10 +123,14 @@ export async function convertAreaToMultiplexAction(input: {
   ]);
   if (areaErr || entryErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
   // ONE reader of the legacy area, shared with the preview: body areas (rows, else primary_area + side), the probe, and the first pass's carried content.
-  const shape = normalizeLegacyArea(
+  const { payload } = buildLegacyCarry(
     { ...old, structured_areas: (areaRows ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as never })) },
     (entryRows ?? []) as never,
   );
+  // A stale panel: the area was retired elsewhere by something other than this switch. Refuse BEFORE any create (it would make a MultiPlex area and retire nothing).
+  if (old.deleted_at !== null && old.delete_reason !== MULTIPLEX_CONVERT_RETIRE_REASON) {
+    return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
+  }
 
   const created = await createTreatmentAreaWithEntryAction({
     clientId: input.clientId,
@@ -136,24 +140,7 @@ export async function convertAreaToMultiplexAction(input: {
     apilusModality: null,
     energyLevel: null,
     machineFrequency: null,
-    minutesPerformed: old.minutes_performed,
-    probeOptionKey: shape.probeKey,
-    probeLotNumber: old.probe_lot_number,
-    probeInventoryItemId: shape.carryInventoryItemId,
-    probeLotConfirmed: Boolean(old.probe_lot_confirmed),
-    areas: shape.areas,
-    readings: {
-      hairsTreated: shape.carried.hairsTreated,
-      comments: shape.carried.comments,
-      observationChips: shape.carried.observationChips,
-    },
-    toleranceRating: old.tolerance_rating,
-    reactionType: old.reaction_type,
-    reactionNotes: old.reaction_notes,
-    cautionForNextSession: Boolean(old.caution_for_next_session),
-    cautionNote: old.caution_note,
-    numbingStatus: old.numbing_status,
-    numbingNotes: old.numbing_notes,
+    ...payload,
     createKey: multiplexConvertKey(old.id, Math.max(0, Math.trunc(input.generation ?? 0))),
     machineIdentity: { machineId: input.multiplexDeviceId, modeKey: XCELL_MULTIPLEX_MODE_KEY, profileId: XCELL_PUR_PROFILE_ID },
   });
@@ -175,8 +162,6 @@ export async function convertAreaToMultiplexAction(input: {
 
   {
     // EVERY press runs the idempotent retire, even when the block is already retired: a pass added late whose cleanup failed after the block was retired is finished by the retry.
-    // A block retired by anything OTHER than this switch (a plain delete) may hold orphan passes that are not ours to re-stamp: skip the cleanup, answer from the key.
-    if (old.deleted_at !== null && old.delete_reason !== MULTIPLEX_CONVERT_RETIRE_REASON) return { ok: true, newBlockId };
     const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: old.id });
     if (!retired.ok) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
     if (retired.latePass) return { ok: true, newBlockId, notice: MULTIPLEX_CONVERT_LATE_PASS };
