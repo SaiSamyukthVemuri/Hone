@@ -44,7 +44,7 @@ beforeEach(() => {
 
 describe("subscription Checkout is USD only and card only, per session", () => {
   for (const plan of ["solo", "studio"] as const) {
-    it(`${plan}: the create call carries card-only methods, Adaptive Pricing off, and tax off`, async () => {
+    it(`${plan}: the create call carries card-only methods, Adaptive Pricing off, Link off and tax off`, async () => {
       const result = await createSubscriptionCheckout({
         client: createBillingStripeClient(ENV),
         env: ENV,
@@ -61,6 +61,8 @@ describe("subscription Checkout is USD only and card only, per session", () => {
       expect(params.payment_method_types).toEqual(["card"]);
       expect(params.adaptive_pricing).toEqual({ enabled: false });
       expect(params.automatic_tax).toEqual({ enabled: false });
+      // payment_method_types ["card"] still lets Checkout surface Link, including its bank-payment row. Link is turned off per session.
+      expect(params.wallet_options).toEqual({ link: { display: "never" } });
       expect(params.mode).toBe("subscription");
       expect(params.line_items).toEqual([{ price: plan === "studio" ? STUDIO : SOLO, quantity: 1 }]);
       // A fixed-USD price is not overridden by a currency parameter.
@@ -68,14 +70,14 @@ describe("subscription Checkout is USD only and card only, per session", () => {
     });
   }
 
-  it("nothing else about the create call changed: the same keys as before plus the two new ones", async () => {
+  it("nothing else about the create call changed: the same keys as before plus the three new ones", async () => {
     await createSubscriptionCheckout({
       client: createBillingStripeClient(ENV), env: ENV, plan: "solo", origin: "https://app.example.test",
       user: { id: "user-1", email: "owner@example.test" }, attemptId: "00000000-0000-4000-8000-000000000001", generation: 1, nowSeconds: 1_800_000_000,
     });
     expect(Object.keys(create.mock.calls[0][0]).sort()).toEqual([
       "adaptive_pricing", "automatic_tax", "cancel_url", "client_reference_id", "customer_email", "expires_at",
-      "line_items", "metadata", "mode", "payment_method_types", "subscription_data", "success_url",
+      "line_items", "metadata", "mode", "payment_method_types", "subscription_data", "success_url", "wallet_options",
     ]);
   });
 });
