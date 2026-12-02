@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   images: 0,
   hook: null as null | (() => void),
   madeError: false,
+  itemLot: "LOT-SYN-77" as string | null,
   areas: {} as Record<string, Array<{ area: string; laterality: string }>>,
 }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { active: true }, studio: { id: "st1" } }) }));
@@ -32,7 +33,7 @@ vi.mock("@/lib/supabase/server", () => ({
       q.eq = (c: string, v: string) => { if (c === "id") st.id = v; if (c === "session_id") st.sess = v; if (c === "session_block_id") st.ids = [v]; return q; };
       q.in = (_c: string, v: string[]) => { st.ids = v; return q; };
       q.is = () => { st.live = true; return q; };
-      q.maybeSingle = async () => (h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
+      q.maybeSingle = async () => (t === "record_keeping_sterile_items" ? { data: h.itemLot === null ? null : { lot_number: h.itemLot }, error: null } : h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
       q.then = (res: (v: unknown) => unknown) => {
         if (t === "session_blocks") return res({ data: (st.ids ?? []).map((i) => h.blocks[i]).filter((b) => b && (st.sess === undefined || b.session_id === st.sess)), error: null });
         if (t === "treatment_images") return res({ data: [], count: h.images, error: null });
@@ -66,6 +67,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.hook = null;
   h.madeError = false;
+  h.itemLot = "LOT-SYN-77";
   h.areas = {};
   h.create.mockImplementation(async () => ({ ok: true, block: { id: "new-1" } }));
   h.voidEntry.mockImplementation(async (f: FormData) => {
@@ -191,6 +193,26 @@ describe("convertAreaToMultiplexAction", () => {
     h.areas[OLD.id] = [];
     await convertAreaToMultiplexAction(INPUT);
     expect(h.create.mock.calls[0]![0].areas).toEqual([{ area: "Chin", laterality: "left" }]);
+  });
+  it("Codex: an inventory-linked area whose item lot was EDITED after charting carries the RECORDED lot, with no link (the create would re-derive the current lot)", async () => {
+    h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1" };
+    h.itemLot = "LOT-EDITED-LATER";
+    await convertAreaToMultiplexAction(INPUT);
+    const c = h.create.mock.calls[0]![0];
+    expect(c.probeInventoryItemId).toBeNull();
+    expect(c.probeLotNumber).toBe("LOT-SYN-77");
+    expect(c.probeLotConfirmed).toBe(true);
+  });
+  it("an inventory-linked area whose item lot still equals the recorded one keeps the link", async () => {
+    h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1" };
+    await convertAreaToMultiplexAction(INPUT);
+    expect(h.create.mock.calls[0]![0].probeInventoryItemId).toBe("inv-1");
+  });
+  it("an inventory item that cannot be read drops the link and keeps the recorded lot", async () => {
+    h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1" };
+    h.itemLot = null;
+    await convertAreaToMultiplexAction(INPUT);
+    expect(h.create.mock.calls[0]![0]).toMatchObject({ probeInventoryItemId: null, probeLotNumber: "LOT-SYN-77" });
   });
   it("P2: a probe typed only as probe_type / probe_size / probe_label is not turned into a probe; the lot is carried and the inventory link is not", async () => {
     h.blocks[OLD.id] = { ...OLD, probe_key: null, probe_label: "Sterex gold F3", probe_type: "gold", probe_size: "F3", probe_inventory_item_id: "inv-1" };

@@ -127,6 +127,13 @@ export async function convertAreaToMultiplexAction(input: {
     { ...old, structured_areas: (areaRows ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as never })) },
     (entryRows ?? []) as never,
   );
+  // THE RECORDED LOT IS WHAT IS STORED. A linked create re-derives the lot from the inventory item's CURRENT row, which differs when the lot was edited in Records after
+  // charting. So the link rides along only while the item's lot still equals the recorded one; otherwise the recorded lot is carried as the typed snapshot (no link).
+  if (payload.probeInventoryItemId) {
+    const { data: item, error: itemErr } = await supabase.from("record_keeping_sterile_items").select("lot_number").eq("studio_id", studio.id).eq("id", payload.probeInventoryItemId).maybeSingle();
+    const same = !itemErr && item && String(item.lot_number ?? "").trim() === String(old.probe_lot_number ?? "").trim();
+    if (!same) payload.probeInventoryItemId = null;
+  }
   // A stale panel: the area was retired elsewhere by something other than this switch. Refuse BEFORE any create (it would make a MultiPlex area and retire nothing).
   if (old.deleted_at !== null && old.delete_reason !== MULTIPLEX_CONVERT_RETIRE_REASON) {
     return { ok: false, error: MULTIPLEX_CONVERT_FAILED };

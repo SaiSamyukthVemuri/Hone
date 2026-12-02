@@ -219,6 +219,7 @@ export function legacyCarriedRows(block: LegacyBlock | null | undefined, entries
   const opt = p.probeOptionKey ? findProbeOptionByKey(p.probeOptionKey) : null;
   if (opt) rows.push({ label: "Probe", value: getProbeDisplayLabel(opt) });
   if (present(p.probeLotNumber)) rows.push({ label: "Lot", value: text(p.probeLotNumber) + (p.probeLotConfirmed ? " (confirmed)" : "") });
+  if (p.probeInventoryItemId) rows.push({ label: "Inventory link", value: "Kept while the inventory lot still equals the lot recorded here; if it was edited since, the recorded lot is stored as typed and the link stays with the earlier area" });
   if (p.minutesPerformed !== null) rows.push({ label: "Minutes performed", value: String(p.minutesPerformed) });
   if (p.readings.hairsTreated !== null) rows.push({ label: "Hairs treated (first pass)", value: String(p.readings.hairsTreated) });
   if (present(p.readings.comments)) rows.push({ label: "Notes (first pass)", value: text(p.readings.comments) });
