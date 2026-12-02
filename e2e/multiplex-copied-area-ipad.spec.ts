@@ -450,8 +450,11 @@ test("PER-PASS settings on an older chart: two passes with different mode, energ
   await expectEntry(page);
   const fresh = await expectOneStructuredArea(f, copied.id);
   // The new MultiPlex slow, flash and pulse readings save and reopen.
+  await entryInputs(page).nth(0).fill("12");
   await entryInputs(page).nth(1).fill("1.85");
+  await entryInputs(page).nth(2).fill("30");
   await entryInputs(page).nth(3).fill("0.033");
+  await entryInputs(page).nth(4).fill("60");
   await entryInputs(page).nth(5).fill("3");
   await page.getByTestId("machine-reading-save").click({ timeout: T });
   await expect(page.getByTestId("machine-reading-saved")).toBeVisible({ timeout: T });
