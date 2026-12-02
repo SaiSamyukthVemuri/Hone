@@ -42,7 +42,7 @@ export const MULTIPLEX_CONVERT_FAILED = "Could not switch this area to MultiPlex
 export const MULTIPLEX_CONVERT_RETIRE_REASON = "Replaced by a MultiPlex area (explicit switch from this chart).";
 
 // The reader of a legacy area (preview and carry-forward) lives in legacy-area-shape.ts so both come from ONE function.
-export { legacyReadingRows, legacyReadingGroups, legacyPassCount, legacyCarriedRows, normalizeLegacyArea, LEGACY_KEPT_TITLE, MULTIPLEX_CARRIED_TITLE, MULTIPLEX_HISTORY_TITLE } from "./legacy-area-shape";
+export { legacyReadingRows, legacyReadingGroups, legacyPassCount, legacyCarriedRows, finishCarriedSplit, normalizeLegacyArea, LEGACY_KEPT_TITLE, MULTIPLEX_CARRIED_TITLE, MULTIPLEX_HISTORY_TITLE } from "./legacy-area-shape";
 export type { LegacyReadingGroup } from "./legacy-area-shape";
 
 export const MULTIPLEX_CONVERT_NEW_AREA_REMOVED =

@@ -213,8 +213,10 @@ async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof cre
     return voided;
   };
   if ((await voidLive()) === null) return { ok: false, latePass: false };
-  const { data: blk } = await input.supabase.from("session_blocks").select("deleted_at").eq("id", input.blockId).maybeSingle();
-  if (blk && blk.deleted_at === null) {
+  // An unreadable (or missing) state is NOT "already retired": report it so the press is retried, never success with the old area still live.
+  const { data: blk, error: blkErr } = await input.supabase.from("session_blocks").select("deleted_at").eq("id", input.blockId).maybeSingle();
+  if (blkErr || !blk) return { ok: false, latePass: false };
+  if (blk.deleted_at === null) {
     const r = await softDeleteSessionBlockAction({ clientId: input.clientId, sessionId: input.sessionId, blockId: input.blockId, reason: MULTIPLEX_CONVERT_RETIRE_REASON });
     if (!r.ok) return { ok: false, latePass: false };
   }

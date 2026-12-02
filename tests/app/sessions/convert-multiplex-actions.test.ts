@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   images: 0,
   hook: null as null | (() => void),
   madeError: false,
+  retireReadError: false,
   itemLot: "LOT-SYN-77" as string | null,
   item: {} as Record<string, unknown>,
   areas: {} as Record<string, Array<{ area: string; laterality: string }>>,
@@ -28,13 +29,14 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ delete
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (t: string) => {
-      const st: { id?: string; ids?: string[]; live?: boolean; sess?: string } = {};
+      const st: { id?: string; ids?: string[]; live?: boolean; sess?: string; cols?: string } = {};
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "order", "limit", "or"]) q[m] = () => q;
+      for (const m of ["order", "limit", "or"]) q[m] = () => q;
+      q.select = (c?: string) => { st.cols = c; return q; };
       q.eq = (c: string, v: string) => { if (c === "id") st.id = v; if (c === "session_id") st.sess = v; if (c === "session_block_id") st.ids = [v]; return q; };
       q.in = (_c: string, v: string[]) => { st.ids = v; return q; };
       q.is = () => { st.live = true; return q; };
-      q.maybeSingle = async () => (t === "record_keeping_sterile_items" ? { data: h.itemLot === null ? null : { lot_number: h.itemLot, probe_key: "sterex-gold-two-piece-f3-short", expiry_date: null, date_discarded: null, ...h.item }, error: null } : h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
+      q.maybeSingle = async () => (h.retireReadError && t === "session_blocks" && st.cols === "deleted_at" ? { data: null, error: { message: "rls" } } : t === "record_keeping_sterile_items" ? { data: h.itemLot === null ? null : { lot_number: h.itemLot, probe_key: "sterex-gold-two-piece-f3-short", expiry_date: null, date_discarded: null, ...h.item }, error: null } : h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
       q.then = (res: (v: unknown) => unknown) => {
         if (t === "session_blocks") return res({ data: (st.ids ?? []).map((i) => h.blocks[i]).filter((b) => b && (st.sess === undefined || b.session_id === st.sess)), error: null });
         if (t === "treatment_images") return res({ data: [], count: h.images, error: null });
@@ -68,6 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.hook = null;
   h.madeError = false;
+  h.retireReadError = false;
   h.itemLot = "LOT-SYN-77";
   h.item = {};
   h.areas = {};
@@ -295,6 +298,21 @@ describe("convertAreaToMultiplexAction", () => {
     world({ session_id: "other" });
     expect((await convertAreaToMultiplexAction(INPUT)).ok).toBe(false);
     expect(h.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("a failed read of the legacy area\'s retire state is PARTIAL, never success (HON-8 convert 3bab)", () => {
+  it("convert: the read errors after the create and the voids: partial, no success, the new area is reported so a retry finishes", async () => {
+    h.retireReadError = true;
+    const r = await convertAreaToMultiplexAction(INPUT);
+    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
+    expect(h.retireBlock, "the block was not retired on an unreadable state").not.toHaveBeenCalled();
+  });
+  it("finish: the same read error is a failure with the 'press again' sentence, not ok", async () => {
+    h.retireReadError = true;
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1" });
+    expect(r.ok).toBe(false);
+    expect(h.retireBlock).not.toHaveBeenCalled();
   });
 });
 

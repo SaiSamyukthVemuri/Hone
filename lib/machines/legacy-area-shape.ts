@@ -233,6 +233,24 @@ export function legacyCarriedRows(block: LegacyBlock | null | undefined, entries
   return rows;
 }
 
+/**
+ * The FINISH panel's two lists, from the TWIN's actual values (what the interrupted switch really left in the new area), never from the legacy area's.
+ * `carried` = what the twin holds now. `history` = what the legacy area holds that the twin does not hold identically; it is kept with the earlier area.
+ * The inventory-link row is a switch-time promise, not a stored value of either area, so it is in neither list here.
+ */
+export function finishCarriedSplit(
+  legacy: LegacyBlock | null | undefined,
+  legacyEntries: ReadonlyArray<LegacyPass> | null | undefined,
+  twin: LegacyBlock | null | undefined,
+  twinEntries: ReadonlyArray<LegacyPass> | null | undefined,
+): { carried: LegacyReadingRow[]; history: LegacyReadingRow[] } {
+  const notLink = (r: LegacyReadingRow) => r.label !== "Inventory link";
+  const carried = legacyCarriedRows(twin, twinEntries).filter(notLink);
+  const held = new Set(carried.map((r) => `${r.label}\u0000${r.value}`));
+  const history = legacyCarriedRows(legacy, legacyEntries).filter(notLink).filter((r) => !held.has(`${r.label}\u0000${r.value}`));
+  return { carried, history };
+}
+
 /** The body-area signature of a block as the chart shows it AND as the new area stores it: `${area}|${laterality}` through resolveBlockAreas (so side null -> not_applicable, center -> midline). */
 export function areaSignature(block: { primary_area?: string | null; side?: string | null; structured_areas?: ReadonlyArray<{ area: string; laterality: string }> | null }): string {
   return resolveBlockAreas((block.structured_areas ?? []) as never, { primary_area: block.primary_area, side: block.side }).map((a) => `${a.area}|${a.laterality}`).sort().join(";");

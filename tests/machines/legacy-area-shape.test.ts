@@ -60,3 +60,33 @@ describe("legacy area shapes", () => {
     }
   });
 });
+
+describe("finish panel: carried list is the TWIN's actual values; legacy-only values go to history (HON-8)", () => {
+  const legacy = { primary_area: "Chin", side: "left", probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "L1", minutes_performed: 12, tolerance_rating: 3, reaction_type: "redness", reaction_notes: "mild" } as never;
+  const legacyPass = [{ id: "p1", deleted_at: null, hairs_treated: 40, comments: "legacy note" }] as never;
+  // The twin an interrupted switch left: same area/probe/lot, but nothing else was copied.
+  const twin = { primary_area: "Chin", side: "left", probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "L1" } as never;
+  it("lists only what the twin holds as carried, and the rest as kept in history", async () => {
+    const { finishCarriedSplit } = await import("@/lib/machines/legacy-area-shape");
+    const s = finishCarriedSplit(legacy, legacyPass, twin, []);
+    const carried = s.carried.map((r) => r.label);
+    expect(carried).toEqual(expect.arrayContaining(["Body areas", "Probe", "Lot"]));
+    for (const l of ["Minutes performed", "Hairs treated (first pass)", "Notes (first pass)", "Client tolerance", "Reaction", "Reaction notes"]) expect(carried, l).not.toContain(l);
+    const hist = s.history.map((r) => r.label);
+    expect(hist).toEqual(expect.arrayContaining(["Minutes performed", "Hairs treated (first pass)", "Notes (first pass)", "Client tolerance", "Reaction", "Reaction notes"]));
+  });
+  it("a value the twin does hold, equal to the legacy value, is carried and not repeated in history", async () => {
+    const { finishCarriedSplit } = await import("@/lib/machines/legacy-area-shape");
+    const twin2 = { ...(twin as object), minutes_performed: 12 } as never;
+    const s = finishCarriedSplit(legacy, legacyPass, twin2, []);
+    expect(s.carried.map((r) => r.label)).toContain("Minutes performed");
+    expect(s.history.map((r) => r.label)).not.toContain("Minutes performed");
+  });
+  it("a value the twin holds that DIFFERS from the legacy one is carried as the twin's and the legacy value goes to history", async () => {
+    const { finishCarriedSplit } = await import("@/lib/machines/legacy-area-shape");
+    const twin3 = { ...(twin as object), minutes_performed: 20 } as never;
+    const s = finishCarriedSplit(legacy, legacyPass, twin3, []);
+    expect(s.carried.find((r) => r.label === "Minutes performed")?.value).toBe("20");
+    expect(s.history.find((r) => r.label === "Minutes performed")?.value).toBe("12");
+  });
+});
