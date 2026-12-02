@@ -147,7 +147,8 @@ describe("block form: optional capture, round-trip on edit", () => {
 
   it("both submit paths send the response payload", () => {
     const spreads = FORM.match(/\.\.\.clinicalResponse,/g) ?? [];
-    expect(spreads.length).toBe(2);
+    // The edit save, the create save, and (HON-8) the in-place MultiPlex switch, which carries the same response fields to the new area.
+    expect(spreads.length).toBe(3);
   });
 });
 
