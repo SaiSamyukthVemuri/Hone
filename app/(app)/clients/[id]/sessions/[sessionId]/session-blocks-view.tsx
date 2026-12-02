@@ -116,6 +116,8 @@ type Props = {
   multiplexOffer?: { deviceId: string } | null;
   /** Conversions recorded for this visit (the keyed create's own record), so an interrupted switch is found without matching the two areas by look. */
   convertClaims?: ReadonlyArray<ConvertClaim>;
+  /** False when the conversion record could not be read: then no recovery banner is shown (never a look-alike guess). */
+  convertClaimsOk?: boolean;
   // PR #279 (Chloe charting feedback): latest lot/batch per probe (probe_key) from the
   // studio's session blocks, auto-populated per selected probe (never auto-confirmed).
   probeLotSuggestions?: ProbeLotSuggestions;
@@ -140,6 +142,7 @@ export function SessionBlocksView({
   defaultMachineFrequency = null,
   multiplexOffer = null,
   convertClaims = [],
+  convertClaimsOk = false,
   priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
@@ -152,7 +155,7 @@ export function SessionBlocksView({
   // block is written only when the practitioner saves (existing create action).
   const [adding, setAdding] = useState(false);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
-  const pendingConversions = pendingMultiplexConversions(blocks, convertClaims);
+  const pendingConversions = pendingMultiplexConversions(blocks, convertClaims, convertClaimsOk);
 
   // The fast-start param is a ONE-SHOT instruction ("open the editor for the
   // area I just created"), not durable page state. Consume it here with a

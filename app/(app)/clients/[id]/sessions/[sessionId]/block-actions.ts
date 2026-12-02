@@ -1461,6 +1461,13 @@ export async function createTreatmentAreaWithEntryAction(
   ) {
     return { ok: false, error: NON_CANONICAL_KEY_MESSAGE };
   }
+  // THE CONVERSION KEY NAMESPACE (`mpx-convert-<area id>[-gN]`) belongs to the MultiPlex switch, which derives it on the server from a real area id. A key in that namespace that is not of that exact
+  // shape is refused here, so no other save can collide with or imitate a conversion's record.
+  for (const k of [withSetup ? input.initialSetup!.idempotencyKey : null, input.createKey]) {
+    if (typeof k === "string" && k.startsWith("mpx-convert-") && !/^mpx-convert-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-g\d+)?$/i.test(k)) {
+      return { ok: false, error: NON_CANONICAL_KEY_MESSAGE };
+    }
+  }
   // A SETTINGS-FREE CREATE CARRIES A KEY TOO. 0223's command takes a key with no groups (its settings half is nullable
   // and it still writes the claim), so a retry of a bare save whose answer was lost is answered with the original area.
   const bareKey =

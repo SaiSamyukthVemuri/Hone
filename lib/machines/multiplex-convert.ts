@@ -76,13 +76,20 @@ type PendingBlock = {
   structured_areas?: ReadonlyArray<{ area: string; laterality: string }> | null;
 };
 import { areaSignature, carriedProbeKey } from "./legacy-area-shape";
+import { XCELL_PUR_PROFILE_ID } from "./xcell-pur";
+import { XCELL_MULTIPLEX_MODE_KEY } from "./xcell-route";
 /** The old area a conversion key names, or null for any other key. `mpx-convert-<old id>` or `mpx-convert-<old id>-g<N>`. */
 export function convertClaimOldId(key: string): string | null {
   const m = /^mpx-convert-(.+?)(?:-g\d+)?$/.exec(key);
   return m ? m[1]!.toLowerCase() : null;
 }
 /** One recorded conversion: the create claim the keyed create wrote (read-only to members) maps the conversion key to the area it made. */
-export type ConvertClaim = { oldId: string; newId: string };
+export type ConvertClaim = { oldId: string; newId: string; /** The key's generation (0 for the first attempt). Absent reads as 0. */ generation?: number };
+/** The generation a conversion key carries: 0 for `mpx-convert-<id>`, N for `mpx-convert-<id>-gN`. */
+export function convertClaimGeneration(key: string): number {
+  const m = /-g(\d+)$/.exec(key);
+  return m ? Number(m[1]) : 0;
+}
 
 /**
  * A switch whose create committed but whose retire did not (the practitioner closed the tab): a LIVE legacy area (no machine identity) paired with the live native
@@ -94,23 +101,45 @@ export type ConvertClaim = { oldId: string; newId: string };
  * It only ever OFFERS (with Keep both) "Finish switching this area"; it never retires anything by itself, and an unrelated look-alike with no record is only
  * offered through the fallback, so it still cannot lose an area without the practitioner's confirmation.
  */
-export function pendingMultiplexConversions(blocks: ReadonlyArray<PendingBlock>, claims: ReadonlyArray<ConvertClaim> = []): Map<string, string> {
-  const live = blocks.filter((b) => !b.deleted_at);
+/**
+ * THE ONE PAIR PREDICATE, used by the banner (via `resolveConversionPair`) and by Finish. `twin` is a replacement of `legacy` when it is a native xCell Pur MultiPlex
+ * area later in the sort order AND
+ *   - the conversion's own record (a claim of `legacy`, in ANY generation) names it, or
+ *   - FALLBACK, only when the claims were read successfully and there is NO claim at all for `legacy` (a pair made before the record was read): it looks alike (same
+ *     probe, lot and body areas). A recorded conversion whose replacements were all deleted never falls back, and a failed claim read never does either.
+ * Liveness of the two areas is the caller's.
+ */
+export function pairsWith(legacy: PendingBlock, twin: PendingBlock, claims: ReadonlyArray<ConvertClaim>, claimsOk: boolean): boolean {
+  if (twin.id === legacy.id || twin.machine_profile_id !== XCELL_PUR_PROFILE_ID || twin.machine_mode_key !== XCELL_MULTIPLEX_MODE_KEY || !(Number(twin.sort_order) > Number(legacy.sort_order))) return false;
+  const mine = claims.filter((c) => c.oldId === legacy.id.toLowerCase());
+  if (mine.some((c) => c.newId === twin.id)) return true;
+  if (!claimsOk || mine.length > 0) return false;
+  // A twin that ANOTHER legacy area's record names is that area's replacement, never a look-alike of this one (order of processing must not matter).
+  if (claims.some((c) => c.newId === twin.id)) return false;
+  const sig = areaSignature(legacy);
+  return sig !== "" && carriedProbeKey(twin) === carriedProbeKey(legacy) && twin.probe_lot_number === legacy.probe_lot_number && areaSignature(twin) === sig;
+}
+
+/** The live replacement of ONE legacy area, or null. Two live recorded replacements: the highest generation. (Finish accepts any recorded one through `pairsWith`.) */
+export function resolveConversionPair(legacy: PendingBlock, blocks: ReadonlyArray<PendingBlock>, claims: ReadonlyArray<ConvertClaim>, claimsOk = true, taken: ReadonlySet<string> = new Set()): string | null {
+  if (legacy.deleted_at || legacy.machine_profile_id !== null || legacy.studio_machine_id !== null) return null;
+  const mine = claims.filter((c) => c.oldId === legacy.id.toLowerCase());
+  const live = blocks.filter((n) => !n.deleted_at && pairsWith(legacy, n, claims, claimsOk));
+  const recorded = live.filter((n) => mine.some((c) => c.newId === n.id)).sort((a, b) => Math.max(...mine.filter((c) => c.newId === b.id).map((c) => c.generation ?? 0)) - Math.max(...mine.filter((c) => c.newId === a.id).map((c) => c.generation ?? 0)));
+  if (recorded[0]) return recorded[0].id;
+  // A look-alike twin belongs to at most ONE legacy area (the first by sort order that claims it).
+  return live.find((n) => !taken.has(n.id))?.id ?? null;
+}
+
+export function pendingMultiplexConversions(blocks: ReadonlyArray<PendingBlock>, claims: ReadonlyArray<ConvertClaim> = [], claimsOk = true): Map<string, string> {
   const out = new Map<string, string>();
-  for (const l of live) {
-    if (l.machine_profile_id !== null || l.studio_machine_id !== null) continue;
-    const claimed = claims.find((c) => c.oldId === l.id.toLowerCase());
-    const byClaim = claimed ? live.find((n) => n.id === claimed.newId && n.id !== l.id && n.machine_mode_key === "multiplex" && n.sort_order > l.sort_order) : undefined;
-    if (byClaim) {
-      out.set(l.id, byClaim.id);
-      continue;
+  const taken = new Set<string>();
+  for (const l of [...blocks].sort((a, b) => Number(a.sort_order) - Number(b.sort_order) || a.id.localeCompare(b.id))) {
+    const twin = resolveConversionPair(l, blocks, claims, claimsOk, taken);
+    if (twin) {
+      out.set(l.id, twin);
+      taken.add(twin);
     }
-    const sig = areaSignature(l);
-    if (!sig) continue;
-    const twin = live.find(
-      (n) => n.id !== l.id && n.machine_mode_key === "multiplex" && n.sort_order > l.sort_order && carriedProbeKey(n) === carriedProbeKey(l) && n.probe_lot_number === l.probe_lot_number && areaSignature(n) === sig,
-    );
-    if (twin) out.set(l.id, twin.id);
   }
   return out;
 }

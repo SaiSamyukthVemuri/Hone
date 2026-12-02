@@ -261,6 +261,8 @@ export type MachineFirstSetupPanelProps = {
   nativeLocked?: boolean;
   /** HON-8: a legacy area being switched to MultiPlex in place: the other native machines stay disabled, but the 'add a new area' note is not shown. */
   hideNativeLockedNote?: boolean;
+  /** Where typed native readings are parked per machine and mode. The host may own it so the readings survive a remount of this panel (a switch back and forth between MultiPlex and another mode). */
+  parkStore?: { current: Map<string, ParkedSettingDraft> };
   /**
    * The unit stored on the area's own record (its studio_machine_id), or null. This, not the panel's current pick, decides that a saved
    * area is native when its unit is no longer selectable.
@@ -385,6 +387,7 @@ function MachineFirstSetupPanelImpl({
   initialLegacyChosen = false,
   nativeLocked = false,
   hideNativeLockedNote = false,
+  parkStore,
   savedDeviceId = null,
   savedModeKey = null,
   onKindChange,
@@ -689,7 +692,8 @@ function MachineFirstSetupPanelImpl({
       : "none";
   // WHAT SHE TYPED FOR EACH NATIVE IDENTITY, kept in memory while this NEW area is open, so choosing another machine or mode and coming back
   // restores exactly her entries. Never stored. Cleared when the area is saved (a block exists) and dies with the panel.
-  const parkedNative = useRef(new Map<string, ParkedSettingDraft>());
+  const ownParkedNative = useRef(new Map<string, ParkedSettingDraft>());
+  const parkedNative = parkStore ?? ownParkedNative;
   useEffect(() => {
     if (blockId) parkedNative.current.clear();
   }, [blockId]);

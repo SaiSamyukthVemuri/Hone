@@ -25,7 +25,7 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", (
   rememberMachineSelectionAction: vi.fn(async () => ({ ok: true })),
   clearMachineSelectionAction: vi.fn(async () => ({ ok: true })),
 }));
-const panel = vi.hoisted(() => ({ props: null as null | Record<string, (...a: unknown[]) => unknown> & Record<string, unknown> }));
+const panel = vi.hoisted(() => ({ fail: false, props: null as null | Record<string, (...a: unknown[]) => unknown> & Record<string, unknown> }));
 vi.mock("@/components/machines/machine-first-setup-connected", async () => {
   const { createElement, useEffect } = await import("react");
   return {
@@ -34,6 +34,10 @@ vi.mock("@/components/machines/machine-first-setup-connected", async () => {
       const req = p.multiplexRequest as unknown as { seq: number; want: boolean } | null;
       useEffect(() => {
         if (!req) return;
+        if (req.want && panel.fail) {
+          (p.onMultiplexSettled as (t: number, r: string) => void)(req.seq, "error");
+          return;
+        }
         if (req.want) {
           (p.onIdentityDraft as ((c: unknown, e: boolean) => void) | undefined)?.({ deviceId: "unit-pur", modeKey: "multiplex", profileId: null }, true);
           (p.onKindChange as (k: string) => void)("native");
@@ -55,7 +59,7 @@ const { createRoot } = await import("react-dom/client");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 const { ChartingVisitSaveProvider } = await import("@/components/charting-visit-save");
 const { ChartingVisitDraftProvider } = await import("@/components/charting-visit-draft");
-const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_LATE_PASS, pendingMultiplexConversions, convertClaimOldId } = await import("@/lib/machines/multiplex-convert");
+const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_LATE_PASS, pendingMultiplexConversions, convertClaimOldId, pairsWith } = await import("@/lib/machines/multiplex-convert");
 const { isCanonicalRetryKey } = await import("@/lib/machines/retry-key");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -68,7 +72,7 @@ const BASE = {
 const READINGS = { id: "e1", thermolysis_intensity_percent: 40, thermolysis_duration_seconds: 2, pulse_count: 2, comments: "first note", hairs_treated: 12 };
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
-beforeEach(() => { vi.clearAllMocks(); panel.props = null; convert.convertAreaToMultiplexAction.mockResolvedValue({ ok: true, newBlockId: "n1" }); });
+beforeEach(() => { vi.clearAllMocks(); panel.props = null; panel.fail = false; convert.convertAreaToMultiplexAction.mockResolvedValue({ ok: true, newBlockId: "n1" }); });
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; });
 
 async function mount(block: Record<string, unknown> | null, firstEntry: Record<string, unknown> | null = null, offer: { deviceId: string } | null = { deviceId: "unit-pur" }) {
@@ -124,6 +128,14 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
     expect(panel.props!.convertFromLegacy).toBe(false);
     expect(panel.props!.onSettingDraft).toBeUndefined();
     expect(panel.props!.holdAutoSelect, "the remounted saved-area panel must not auto-select the machine the choice just remembered").toBe(true);
+  });
+  it("a saved area whose Modality ALREADY says MultiPlex (label only) starts the MultiPlex load on open: no change event is needed, and Save converts it", async () => {
+    await mount({ ...BASE, apilus_modality: "Multiplex" }, READINGS);
+    expect(panel.props!.convertFromLegacy, "convert mode starts from eligibility, not from a load phase that begins off").toBe(true);
+    expect(summary()).not.toBeNull();
+    await enterReadings();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
   });
   it("choosing MultiPlex shows the MultiPlex route at once, opens no confirmation panel and calls nothing", async () => {
     await mount(BASE, READINGS);
@@ -276,6 +288,79 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
   });
 });
 
+describe("a form open on MultiPlex only because the saved label says so", () => {
+  const LABEL = { ...BASE, apilus_modality: "Multiplex" };
+  const retry = () => host!.querySelector('[data-testid="multiplex-label-retry"]');
+  it("an unrelated edit alone is the ORDINARY edit: no conversion, and the saved label and legacy values are written back unchanged", async () => {
+    blockActions.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { id: "b1" } });
+    await mount(LABEL, READINGS);
+    expect(summary()).not.toBeNull();
+    await typeNotes("only a note");
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+    expect(blockActions.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
+    expect(blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0]![0]).toMatchObject({ apilusModality: "Multiplex", mode: "thermo", energyLevel: 10 });
+  });
+  it("a MultiPlex reading entered makes Save the conversion", async () => {
+    await mount(LABEL, READINGS);
+    await enterReadings();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+  });
+  it("when the MultiPlex load FAILS the form offers Retry and an ordinary Save still goes through; Retry loads it", async () => {
+    panel.fail = true;
+    blockActions.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { id: "b1" } });
+    await mount(LABEL, READINGS);
+    expect(retry(), "the failure is shown with a way out").not.toBeNull();
+    await press(save());
+    expect(blockActions.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
+    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+    panel.fail = false;
+    await press(retry()!.querySelector("button")!);
+    expect(retry()).toBeNull();
+    expect(summary()).not.toBeNull();
+  });
+  it("an explicit Modality choice ends the label-only state: choosing MultiPlex again and saving converts even with no reading entered", async () => {
+    await mount(LABEL, READINGS);
+    await choose("Picoflash");
+    await choose("Multiplex");
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("flips while loading or saving, and typed MultiPlex readings across a flip", () => {
+  it("MultiPlex -> Picoflash -> MultiPlex: the form hands the panel ONE host-owned park store both times, so typed readings survive the remount", async () => {
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    const first = panel.props!.parkStore;
+    expect(first, "a host-owned store").toBeTruthy();
+    await choose("Picoflash");
+    await choose("Multiplex");
+    expect(panel.props!.parkStore).toBe(first);
+  });
+  it("flipping back while the load is still pending leaves the saved-area panel and no convert Save", async () => {
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await choose("Picoflash");
+    expect(panel.props!.convertFromLegacy).toBe(false);
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+  });
+  it("a Save in flight holds the choice: a second Save press while the first is unresolved is not a second conversion call", async () => {
+    let release!: (v: unknown) => void;
+    convert.convertAreaToMultiplexAction.mockImplementationOnce(() => new Promise((r) => { release = r; }));
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    await act(async () => { release({ ok: true, newBlockId: "n1" }); });
+  });
+});
+
 describe("an unrelated Add-area save's recovery key (area_op) survives a conversion editor", () => {
   afterEach(() => { window.history.replaceState(null, "", "/"); });
   it("open -> MultiPlex -> readings reported -> empty report -> back -> conversion Save: the URL keeps the other save's area_op", async () => {
@@ -296,6 +381,17 @@ describe("an unrelated Add-area save's recovery key (area_op) survives a convers
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
     expect(window.location.search, "a conversion Save leaves another save's key alone").toContain(opId);
+  });
+  it("closing the conversion editor and the next Add: the unrelated key is still in the URL, and a conversion key never looks like a create key", async () => {
+    const opId = crypto.randomUUID();
+    window.history.replaceState(null, "", `/?area_op=${opId}`);
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    expect(window.location.search).toContain(opId);
+    expect(multiplexConvertKey("11111111-1111-4111-8111-111111111111")).not.toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(convertClaimOldId(opId), "a plain create key is not in the conversion namespace").toBeNull();
   });
 });
 
@@ -400,6 +496,71 @@ describe("recovery finds an interrupted switch by the conversion's own record", 
     expect(convertClaimOldId(multiplexConvertKey(L.id))).toBe(L.id);
     expect(convertClaimOldId(multiplexConvertKey(L.id, 3))).toBe(L.id);
     expect(convertClaimOldId("not-a-convert-key")).toBeNull();
+  });
+  it("EVERY claim of the area counts: an earlier replacement that was deleted leaves its claim, and a later generation made the live one with an edited shape", () => {
+    const gone = { ...N, id: "55555555-5555-4555-8555-555555555555", deleted_at: "2026-11-06T10:00:00.000Z" };
+    const claims = [{ oldId: L.id, newId: gone.id }, { oldId: L.id, newId: N.id }];
+    expect(pendingMultiplexConversions([L, gone, N], claims).get(L.id)).toBe(N.id);
+    expect(pendingMultiplexConversions([L, gone, N], [claims[1]!, claims[0]!]).get(L.id)).toBe(N.id);
+  });
+  it("the banner and Finish share ONE predicate: pairsWith agrees with the banner on a fixture table (including claims-read failure)", () => {
+    const earlier = { ...N, sort_order: 0 };
+    const notMulti = { ...N, machine_mode_key: "other" };
+    const noProfile = { ...N, machine_profile_id: "some-other-profile" };
+    const cases: Array<[string, typeof N, Array<{ oldId: string; newId: string }>, boolean]> = [
+      ["recorded", N, [{ oldId: L.id, newId: N.id }], true], ["look-alike, no claims", N, [], true], ["look-alike but the read failed", N, [], false],
+      ["earlier twin", earlier, [{ oldId: L.id, newId: earlier.id }], true], ["not multiplex", notMulti, [{ oldId: L.id, newId: notMulti.id }], true],
+      ["other profile", noProfile, [{ oldId: L.id, newId: noProfile.id }], true], ["claim for another area", N, [{ oldId: "33333333-3333-4333-8333-333333333333", newId: N.id }], true],
+      ["a claim exists but names another block", N, [{ oldId: L.id, newId: "44444444-4444-4444-8444-444444444444" }], true],
+    ];
+    for (const [name, twin, claims, ok] of cases) {
+      expect(pairsWith(L, twin, claims, ok), name).toBe(pendingMultiplexConversions([L, twin], claims, ok).get(L.id) === twin.id);
+    }
+  });
+  const sameShape = { probe_key: L.probe_key, probe_lot_number: L.probe_lot_number };
+  it("g0 deleted, g1 live with an EDITED shape: the live one is found (every claim counts)", () => {
+    const g0 = { ...N, id: "55555555-5555-4555-8555-555555555555", deleted_at: "x" };
+    const g1 = { ...N, probe_lot_number: "EDITED" };
+    const claims = [{ oldId: L.id, newId: g0.id, generation: 0 }, { oldId: L.id, newId: g1.id, generation: 1 }];
+    expect(pendingMultiplexConversions([L, g0, g1], claims).get(L.id)).toBe(g1.id);
+  });
+  it("two live recorded twins: the HIGHEST generation is the banner's pick, and Finish accepts either", () => {
+    const a = { ...N, id: "66666666-6666-4666-8666-666666666666" };
+    const claims = [{ oldId: L.id, newId: a.id, generation: 0 }, { oldId: L.id, newId: N.id, generation: 2 }];
+    expect(pendingMultiplexConversions([L, a, N], claims).get(L.id)).toBe(N.id);
+    expect(pairsWith(L, a, claims, true)).toBe(true);
+    expect(pairsWith(L, N, claims, true)).toBe(true);
+  });
+  it("a claim exists but every replacement is deleted: NO look-alike fallback (a deleted-and-redone area is not re-offered as a pair)", () => {
+    const gone = { ...N, id: "77777777-7777-4777-8777-777777777777", deleted_at: "x" };
+    const lookalike = { ...N, id: "88888888-8888-4888-8888-888888888888", ...sameShape };
+    expect(pendingMultiplexConversions([L, gone, lookalike], [{ oldId: L.id, newId: gone.id, generation: 0 }]).size).toBe(0);
+  });
+  it("a failed claim read shows NO banner at all (never a look-alike guess); no claims and a good read falls back to the look-alike", () => {
+    const lookalike = { ...N, ...sameShape, primary_area: L.primary_area, side: L.side };
+    expect(pendingMultiplexConversions([L, lookalike], [], false).size).toBe(0);
+    expect(pendingMultiplexConversions([L, lookalike], [], true).get(L.id)).toBe(lookalike.id);
+  });
+  it("two identical legacy areas and ONE look-alike twin: one offer only (the earlier by sort order)", () => {
+    const L2 = { ...L, id: "99999999-9999-4999-8999-999999999999", sort_order: 1.5 };
+    const twin = { ...N, ...sameShape, primary_area: L.primary_area, side: L.side };
+    const out = pendingMultiplexConversions([L, L2, twin], [], true);
+    expect(out.size).toBe(1);
+    expect(out.get(L.id)).toBe(twin.id);
+  });
+  it("two identical legacy areas, the replacement claimed by the LATER one: the earlier one is never paired with it (order-independent), and pairsWith refuses the fallback", () => {
+    const L2 = { ...L, id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", sort_order: 1.5 };
+    const twin = { ...N, ...sameShape, primary_area: L.primary_area, side: L.side };
+    const claims = [{ oldId: L2.id, newId: twin.id, generation: 0 }];
+    const out = pendingMultiplexConversions([L, L2, twin], claims);
+    expect(out.get(L2.id)).toBe(twin.id);
+    expect(out.has(L.id)).toBe(false);
+    expect(pairsWith(L, twin, claims, true), "Finish agrees with the banner").toBe(false);
+    expect(pairsWith(L2, twin, claims, true)).toBe(true);
+  });
+  it("a MultiPlex area made by a PLAIN create is never a recorded twin (the conversion namespace is its own)", () => {
+    expect(convertClaimOldId("a-plain-uuid-1111-2222-3333-444444444444")).toBeNull();
+    expect(convertClaimOldId("mpx-capture-abcdef")).toBeNull();
   });
   it("a pair whose areas, probe and lot DIFFER (edited in the same Save) is found by its record", () => {
     expect(pendingMultiplexConversions([L, N], [{ oldId: L.id, newId: N.id }]).get(L.id)).toBe(N.id);

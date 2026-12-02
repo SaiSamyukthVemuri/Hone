@@ -32,11 +32,15 @@ import {
   MULTIPLEX_FINISH_REFUSED,
   MULTIPLEX_CONVERT_PARTIAL,
   MULTIPLEX_CONVERT_RETIRE_REASON,
+  convertClaimGeneration,
   convertClaimOldId,
+  pairsWith,
   multiplexConvertKey,
 } from "@/lib/machines/multiplex-convert";
-import { areaSignature, buildLegacyCarry, carriedProbeKey } from "@/lib/machines/legacy-area-shape";
-import { createTreatmentAreaWithEntryAction, softDeleteSessionBlockAction } from "./block-actions";
+import { buildLegacyCarry } from "@/lib/machines/legacy-area-shape";
+import { createTreatmentAreaWithEntryAction, softDeleteSessionBlockAction, updateTreatmentAreaWithEntryAction } from "./block-actions";
+import { readingsForBlockAction, recordSetupSubmissionAction } from "./machine-setup-actions";
+import { createHash } from "node:crypto";
 import type { InitialSetupInput } from "./block-actions";
 import { deleteElectrolysisEntryAction } from "./actions";
 
@@ -53,6 +57,7 @@ type OldBlock = {
   id: string;
   session_id: string;
   deleted_at: string | null;
+  sort_order?: number | null;
   machine_profile_id: string | null;
   studio_machine_id: string | null;
   minutes_performed: number | null;
@@ -77,6 +82,77 @@ type OldBlock = {
   numbing_status: string | null;
   numbing_notes: string | null;
 };
+
+
+const READ_REFUSED = "This switch could not be read. Reload the chart. Nothing was changed.";
+const STALE_REFUSED = "This settings block was changed elsewhere. Reload the session and re-apply your edit.";
+const LOT_TOO_LONG = "The lot number is too long (120 characters at most). Nothing was changed.";
+const MULTIPLEX_CONVERT_MANY_GROUPS = "This MultiPlex area holds more than one set of readings, so the readings cannot be changed from this switch. Open the MultiPlex area and record them there. Nothing was changed.";
+const NO_AREA = "Choose a treatment area before saving treatment details.";
+const CARRY_COLUMNS =
+  "id, session_id, updated_at, deleted_at, delete_reason, machine_profile_id, studio_machine_id, machine_mode_key, minutes_performed, probe_key, probe_label, probe_type, probe_size, primary_area, side, custom_area_detail, block_name, block_notes, probe_lot_number, probe_inventory_item_id, probe_lot_confirmed, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, numbing_status, numbing_notes";
+
+type CarryPayload = ReturnType<typeof buildLegacyCarry>["payload"];
+
+/**
+ * THE FORM'S SHARED FIELDS LAID OVER THE SAVED BASE, through an ALLOWLIST with runtime type checks: only the 14 shared keys (and the three readings subkeys) are read, anything else the
+ * caller sent is ignored, and a value of the wrong type refuses the whole switch before anything is written. EVERY key the form sent wins, an empty value included
+ * (an empty `areas` is the practitioner's removal of every body area; the create's own validation, plus the check in the action, decides). A key left out keeps the saved value.
+ */
+function overlayShared(base: CarryPayload, raw: unknown): { ok: true; payload: CarryPayload } | { ok: false } {
+  const out: CarryPayload = { ...base, readings: { ...base.readings } };
+  if (raw === undefined || raw === null) return { ok: true, payload: out };
+  if (typeof raw !== "object" || Array.isArray(raw)) return { ok: false };
+  const r = raw as Record<string, unknown>;
+  const isNum = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isFinite(v));
+  const isStr = (v: unknown): v is string | null => v === null || typeof v === "string";
+  const o = out as Record<string, unknown>;
+  const take = (k: string, ok: (v: unknown) => boolean): boolean => {
+    if (r[k] === undefined) return true;
+    if (!ok(r[k])) return false;
+    o[k] = r[k];
+    return true;
+  };
+  const fine =
+    take("minutesPerformed", isNum) && take("probeOptionKey", isStr) && take("probeLotNumber", isStr) && take("probeInventoryItemId", isStr) &&
+    take("probeLotConfirmed", (v) => typeof v === "boolean") && take("toleranceRating", isNum) && take("reactionType", isStr) && take("reactionNotes", isStr) &&
+    take("cautionForNextSession", (v) => typeof v === "boolean") && take("cautionNote", isStr) && take("numbingStatus", isStr) && take("numbingNotes", isStr);
+  if (!fine) return { ok: false };
+  if (r.areas !== undefined) {
+    if (!Array.isArray(r.areas)) return { ok: false };
+    const areas: Array<{ area: string; laterality: string }> = [];
+    for (const a of r.areas) {
+      if (!a || typeof a !== "object" || typeof (a as { area?: unknown }).area !== "string") return { ok: false };
+      const lat = (a as { laterality?: unknown }).laterality;
+      if (lat !== undefined && lat !== null && typeof lat !== "string") return { ok: false };
+      areas.push({ area: (a as { area: string }).area, laterality: typeof lat === "string" ? lat : "not_applicable" });
+    }
+    o.areas = areas;
+  }
+  if (r.readings !== undefined) {
+    if (!r.readings || typeof r.readings !== "object" || Array.isArray(r.readings)) return { ok: false };
+    const rd = r.readings as Record<string, unknown>;
+    if (rd.hairsTreated !== undefined) {
+      if (!isNum(rd.hairsTreated)) return { ok: false };
+      out.readings.hairsTreated = rd.hairsTreated;
+    }
+    if (rd.comments !== undefined) {
+      if (!isStr(rd.comments)) return { ok: false };
+      out.readings.comments = rd.comments;
+    }
+    if (rd.observationChips !== undefined) {
+      if (rd.observationChips !== null && !(Array.isArray(rd.observationChips) && rd.observationChips.every((c) => typeof c === "string"))) return { ok: false };
+      out.readings.observationChips = rd.observationChips as string[] | null;
+    }
+  }
+  return { ok: true, payload: out };
+}
+
+/** A UUID-shaped, DETERMINISTIC retry key for a capture recorded on an adopted replacement: the same payload on the same area is the same key (never a second capture). */
+function captureKey(oldId: string, newId: string, groups: unknown, revision: number): string {
+  const h = createHash("sha256").update(`${oldId}|${newId}|${revision}|${JSON.stringify(groups)}`).digest("hex");
+  return `mpx-capture-${h.slice(0, 32)}`;
+}
 
 export async function convertAreaToMultiplexAction(input: {
   clientId: string;
@@ -109,7 +185,7 @@ export async function convertAreaToMultiplexAction(input: {
   const { data: oldRow, error: oldErr } = await supabase
     .from("session_blocks")
     .select(
-      "id, session_id, updated_at, deleted_at, delete_reason, machine_profile_id, studio_machine_id, minutes_performed, probe_key, probe_label, probe_type, probe_size, primary_area, side, custom_area_detail, block_name, block_notes, probe_lot_number, probe_inventory_item_id, probe_lot_confirmed, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, numbing_status, numbing_notes",
+      "id, session_id, sort_order, updated_at, deleted_at, delete_reason, machine_profile_id, studio_machine_id, minutes_performed, probe_key, probe_label, probe_type, probe_size, primary_area, side, custom_area_detail, block_name, block_notes, probe_lot_number, probe_inventory_item_id, probe_lot_confirmed, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, numbing_status, numbing_notes",
     )
     .eq("studio_id", studio.id)
     .eq("id", input.blockId)
@@ -136,26 +212,34 @@ export async function convertAreaToMultiplexAction(input: {
       .limit(1),
   ]);
   if (areaErr || entryErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
-  // A STALE FORM (another tab saved this area since it opened) is refused like a stale edit. Only while the area is still LIVE: a retry after this switch retired it has
-  // a newer version by construction and must still finish.
-  if (old.deleted_at === null && input.expectedUpdatedAt && old.updated_at !== input.expectedUpdatedAt) {
-    return { ok: false, error: "This settings block was changed elsewhere. Reload the session and re-apply your edit." };
-  }
+  // A STALE FORM (another tab saved this area since it opened) is refused like a stale edit, and the version is REQUIRED while the area is live. Only while the area is still LIVE:
+  // a retry after this switch retired it has a newer version by construction and must still finish.
+  if (old.deleted_at === null && (!input.expectedUpdatedAt || old.updated_at !== input.expectedUpdatedAt)) return { ok: false, error: STALE_REFUSED };
   // ONE reader of the legacy area, shared with the preview: body areas (rows, else primary_area + side), the probe, and the first pass's carried content.
   const { payload: base } = buildLegacyCarry(
     { ...old, structured_areas: (areaRows ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as never })) },
     (entryRows ?? []) as never,
   );
-  // THE FORM'S CURRENT SHARED FIELDS WIN over what was last saved (the practitioner's unsaved edits, notes included). Only keys the form sent are laid over; a key the
-  // form left out keeps the saved value. `readings` merges field by field so the first pass's hair count, note and observations each stay independent.
-  const sharedIn = input.shared ?? {};
-  const payload = {
-    ...base,
-    ...Object.fromEntries(Object.entries(sharedIn).filter(([k, v]) => v !== undefined && k !== "readings" && !(k === "areas" && Array.isArray(v) && v.length === 0))),
-    readings: { ...base.readings, ...(sharedIn.readings ?? {}) },
-  } as typeof base;
-  // THE RECORDED LOT IS WHAT IS STORED. A linked create re-derives the lot from the inventory item's CURRENT row, which differs when the lot was edited in Records after
-  // charting. So the link rides along only while the item's lot still equals the recorded one; otherwise the recorded lot is carried as the typed snapshot (no link).
+  const overlaid = overlayShared(base, input.shared);
+  if (!overlaid.ok) return { ok: false, error: READ_REFUSED };
+  const payload = overlaid.payload;
+  const withSetup = input.initialSetup != null && input.initialSetup.groups.length > 0;
+  // VALIDATION of "every key the form sends wins": nothing is written (and the old area stays live) when a value is not acceptable.
+  if ((payload.probeLotNumber ?? "").trim().length > 120) return { ok: false, error: LOT_TOO_LONG };
+  if (payload.areas.length === 0 && withSetup) return { ok: false, error: NO_AREA };
+  // A CLEARED lot or probe drops the inventory link and the lot confirmation with it.
+  if (!(payload.probeLotNumber ?? "").trim()) {
+    payload.probeLotNumber = null;
+    payload.probeInventoryItemId = null;
+    payload.probeLotConfirmed = false;
+  }
+  if (!(payload.probeOptionKey ?? "").trim()) {
+    payload.probeOptionKey = null;
+    payload.probeInventoryItemId = null;
+    payload.probeLotConfirmed = false;
+  }
+  // THE RECORDED LOT IS WHAT IS STORED (the decision of the earlier panel, kept): a linked create re-derives the lot from the inventory item's CURRENT row, which differs when the
+  // lot was edited in Records after charting. So the link rides along only while the item's lot still equals the recorded one; otherwise the recorded lot is carried as the typed snapshot (no link).
   if (payload.probeInventoryItemId) {
     const { data: item, error: itemErr } = await supabase
       .from("record_keeping_sterile_items")
@@ -176,10 +260,45 @@ export async function convertAreaToMultiplexAction(input: {
     return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
   }
 
-  const generation = Math.max(0, Math.trunc(input.generation ?? 0));
+  // EVERY CLAIM OF THIS AREA is read BEFORE any create. A claimed replacement that is still LIVE means an earlier press made it: this press NEVER creates (a changed payload under the same key
+  // would otherwise be refused as CHANGED and a new generation would make a SECOND live MultiPlex area). It finishes the retire, applies the form's shared fields to that replacement through the
+  // ordinary area update, and records changed MultiPlex readings as a NEW capture on it (the chart's own rule: the earlier capture stays). A fresh generation is offered only when every claimed
+  // replacement is deleted (below, from the create's own answer).
+  const { data: claimRows, error: claimErr } = await supabase
+    .from("treatment_area_create_claims")
+    .select("idempotency_key, block_id")
+    .eq("session_id", input.sessionId)
+    .like("idempotency_key", `mpx-convert-${old.id}%`);
+  if (claimErr) return { ok: false, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true };
+  const claims = (claimRows ?? []).flatMap((r) => {
+    const oldId = convertClaimOldId(String(r.idempotency_key));
+    return oldId === old.id.toLowerCase() && typeof r.block_id === "string" ? [{ oldId, newId: r.block_id, generation: convertClaimGeneration(String(r.idempotency_key)) }] : [];
+  });
+  if (claims.length > 0) {
+    const { data: claimed, error: claimedErr } = await supabase
+      .from("session_blocks")
+      .select("id, deleted_at, machine_profile_id, machine_mode_key, sort_order")
+      .eq("studio_id", studio.id)
+      .eq("session_id", input.sessionId)
+      .in("id", claims.map((c) => c.newId));
+    if (claimedErr) return { ok: false, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true };
+    // The SAME pair predicate as the banner and Finish decides which claimed replacement counts.
+    const liveTwins = (claimed ?? [])
+      .filter((b) => b.deleted_at === null && pairsWith({ id: old.id, sort_order: Number(old.sort_order ?? 0) } as never, b as never, claims, true))
+      .sort((x, y) => Math.max(...claims.filter((c) => c.newId === y.id).map((c) => c.generation)) - Math.max(...claims.filter((c) => c.newId === x.id).map((c) => c.generation)));
+    if (liveTwins[0]) {
+      return adoptExistingReplacement({
+        supabase, studioId: studio.id, input, oldId: old.id, targetId: liveTwins[0].id as string, payload, base, withSetup,
+      });
+    }
+  }
+  // THE SERVER DERIVES THE GENERATION: one past the highest ever claimed for this area (every claimed replacement is deleted here). The browser's number is not trusted.
+
+  const generation = claims.length > 0 ? Math.max(...claims.map((c) => c.generation ?? 0)) + 1 : 0;
   const key = multiplexConvertKey(old.id, generation);
-  const withSetup = input.initialSetup != null && input.initialSetup.groups.length > 0;
   const created = await createTreatmentAreaWithEntryAction({
+    // THE SHARED PAYLOAD FIRST, then the fixed fields, so nothing a caller sent can override them.
+    ...payload,
     clientId: input.clientId,
     sessionId: input.sessionId,
     // The native area carries no legacy mode, modality, energy or frequency: those are the readings being replaced.
@@ -187,7 +306,6 @@ export async function convertAreaToMultiplexAction(input: {
     apilusModality: null,
     energyLevel: null,
     machineFrequency: null,
-    ...payload,
     createKey: key,
     // With readings, the create's own retry key is the one the SETUP carries: the conversion key (and the MultiPlex unit and mode) replace whatever the browser sent, so a double or retried Save
     // presents the same key every time and is answered with the area already made (never a second one).
@@ -196,7 +314,7 @@ export async function convertAreaToMultiplexAction(input: {
   });
   if (!created.ok) {
     // Nothing was retired. An UNRESOLVED answer means the create may have committed; pressing again presents the same key.
-    if (/already used|save key|retry key/i.test(created.error)) return { ok: false, error: MULTIPLEX_CONVERT_CHANGED, nextGeneration: Math.max(0, Math.trunc(input.generation ?? 0)) + 1 };
+    if (/already used|save key|retry key/i.test(created.error)) return { ok: false, error: MULTIPLEX_CONVERT_CHANGED, nextGeneration: generation + 1 };
     return { ok: false, error: created.error, ...(created.unresolved ? { partial: true } : {}) };
   }
   const newBlockId = created.block.id;
@@ -207,7 +325,7 @@ export async function convertAreaToMultiplexAction(input: {
   const { data: made, error: madeErr } = await supabase.from("session_blocks").select("id, deleted_at").eq("studio_id", studio.id).eq("id", newBlockId).maybeSingle();
   if (madeErr || !made) return { ok: false, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true };
   if (made.deleted_at !== null) {
-    return { ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: Math.max(0, Math.trunc(input.generation ?? 0)) + 1 };
+    return { ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: generation + 1 };
   }
 
   {
@@ -217,6 +335,140 @@ export async function convertAreaToMultiplexAction(input: {
     if (retired.latePass) return { ok: true, newBlockId, notice: MULTIPLEX_CONVERT_LATE_PASS };
   }
   return { ok: true, newBlockId };
+}
+
+
+type ConvertInputShape = Parameters<typeof convertAreaToMultiplexAction>[0];
+
+const valueKey = (v: { kind: string; value?: unknown; reason?: unknown }): string => (v.kind === "value" ? `n:${Number(v.value)}` : v.kind === "text" ? `t:${String(v.value)}` : `a:${String(v.reason)}`);
+const comparable = (p: CarryPayload) => ({
+  ...p,
+  probeLotNumber: (p.probeLotNumber ?? "").trim() || null,
+  probeOptionKey: p.probeOptionKey || null,
+  areas: [...p.areas].map((a) => `${a.area}|${a.laterality ?? ""}`).sort(),
+  readings: { hairsTreated: p.readings.hairsTreated ?? null, comments: (p.readings.comments ?? "").trim() || null, observationChips: [...(p.readings.observationChips ?? [])].sort() },
+});
+
+/**
+ * A LIVE REPLACEMENT ALREADY EXISTS for this area (an earlier press made it): finish the retire, apply the form's shared fields to the replacement through the ordinary area update (with the
+ * replacement's own version), and record changed MultiPlex readings as a NEW capture on it. Never a create, so an edit between a partial and its retry makes no second area.
+ */
+async function adoptExistingReplacement(ctx: {
+  supabase: Awaited<ReturnType<typeof createClient>>;
+  studioId: string;
+  input: ConvertInputShape;
+  oldId: string;
+  targetId: string;
+  payload: CarryPayload;
+  /** What the LEGACY area itself holds: only the keys the form changed from it are the practitioner's edits (the replacement may have been edited since, in its own form). */
+  base: CarryPayload;
+  withSetup: boolean;
+}): Promise<ConvertToMultiplexResult> {
+  const { supabase, input, payload, targetId } = ctx;
+  const unfinished = { ok: false as const, error: MULTIPLEX_CONVERT_PARTIAL, partial: true as const };
+
+  // READ EVERYTHING FIRST, so a refusal below has written nothing.
+  const [{ data: tRow, error: tErr }, { data: tAreas, error: tAreaErr }, { data: tEntries, error: tEntryErr }] = await Promise.all([
+    supabase.from("session_blocks").select(CARRY_COLUMNS).eq("studio_id", ctx.studioId).eq("id", targetId).maybeSingle(),
+    supabase.from("session_block_areas").select("area, laterality, display_order").eq("session_block_id", targetId).order("display_order", { ascending: true }),
+    supabase.from("electrolysis_entries").select("id, deleted_at, hairs_treated, comments, observation_chips").eq("block_id", targetId).is("deleted_at", null).order("created_at", { ascending: true }).order("id", { ascending: true }).limit(1),
+  ]);
+  if (tErr || !tRow || tAreaErr || tEntryErr) return unfinished;
+  const target = tRow as unknown as OldBlock;
+  const { payload: have } = buildLegacyCarry({ ...target, structured_areas: (tAreas ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as never })) }, (tEntries ?? []) as never);
+
+  // (b) ONLY THE KEYS THE FORM CHANGED FROM THE LEGACY AREA are applied, laid over the replacement's CURRENT values: a lot fixed in the replacement's own form is never reverted by a form
+  // opened from the untouched legacy area.
+  const formC = comparable(payload) as Record<string, unknown>;
+  const baseC = comparable(ctx.base) as Record<string, unknown>;
+  const changed = (k: string) => JSON.stringify(formC[k]) !== JSON.stringify(baseC[k]);
+  const readingsC = formC.readings as Record<string, unknown>;
+  const baseReadingsC = baseC.readings as Record<string, unknown>;
+  const changedReading = (k: string) => JSON.stringify(readingsC[k]) !== JSON.stringify(baseReadingsC[k]);
+  const SHARED_KEYS = ["minutesPerformed", "probeOptionKey", "probeLotNumber", "probeLotConfirmed", "probeInventoryItemId", "areas", "toleranceRating", "reactionType", "reactionNotes", "cautionForNextSession", "cautionNote", "numbingStatus", "numbingNotes"] as const;
+  const edits = SHARED_KEYS.filter(changed);
+  const readingEdits = (["hairsTreated", "comments", "observationChips"] as const).filter(changedReading);
+  const next: CarryPayload = { ...have, readings: { ...have.readings } };
+  for (const k of edits) (next as Record<string, unknown>)[k] = (payload as Record<string, unknown>)[k];
+  for (const k of readingEdits) (next.readings as Record<string, unknown>)[k] = (payload.readings as Record<string, unknown>)[k];
+  // A lot or probe the form changed drags its link and confirmation with it (the form's own cleared-field rule), whichever of those keys it sent.
+  if (edits.includes("probeLotNumber") || edits.includes("probeOptionKey")) {
+    next.probeInventoryItemId = payload.probeInventoryItemId;
+    next.probeLotConfirmed = payload.probeLotConfirmed;
+  }
+  const needsUpdate = (edits.length > 0 || readingEdits.length > 0) && JSON.stringify(comparable(have)) !== JSON.stringify(comparable(next));
+
+  // (c) CHANGED MULTIPLEX READINGS: read BEFORE anything is written. More than one reading group cannot be revised from here: refuse plainly (the form stays editable, nothing partial is recorded).
+  let capture: null | { groups: Array<{ groupKey: string | null; newGroupRef: string | null; channels: unknown; readings: unknown }>; revision: number } = null;
+  if (ctx.withSetup) {
+    const read = await readingsForBlockAction({ blockId: targetId, clientId: input.clientId, sessionId: input.sessionId });
+    if (!read.ok) return unfinished;
+    const groupKeys = [...new Set(read.readings.map((r) => r.groupKey))];
+    const sent = input.initialSetup!.groups;
+    const wanted = new Map<string, string>();
+    for (const g of sent) for (const r of g.readings) wanted.set(`${r.stageKey ?? ""}|${r.fieldKey}`, valueKey(r.value));
+    if (groupKeys.length > 1) {
+      return { ok: false, error: MULTIPLEX_CONVERT_MANY_GROUPS };
+    }
+    const latest = new Map<string, string>();
+    let top = 0;
+    if (groupKeys[0]) {
+      top = Math.max(...read.readings.filter((r) => r.groupKey === groupKeys[0]).map((r) => r.revision));
+      for (const r of read.readings.filter((x) => x.groupKey === groupKeys[0] && x.revision === top)) latest.set(`${r.stageKey ?? ""}|${r.fieldKey}`, valueKey(r.value));
+    }
+    const same = wanted.size === latest.size && [...wanted].every(([k, v]) => latest.get(k) === v);
+    if (!same && wanted.size > 0) {
+      capture = { groups: sent.map((g) => (groupKeys[0] ? { groupKey: groupKeys[0], newGroupRef: null, channels: g.channels, readings: g.readings } : g)) as never, revision: top };
+    }
+  }
+
+  if (needsUpdate) {
+    const res = await updateTreatmentAreaWithEntryAction({
+      clientId: input.clientId,
+      sessionId: input.sessionId,
+      blockId: targetId,
+      firstEntryId: (tEntries ?? [])[0]?.id ? String((tEntries ?? [])[0]!.id) : null,
+      expectedUpdatedAt: target.updated_at,
+      mode: null,
+      apilusModality: null,
+      energyLevel: null,
+      machineFrequency: null,
+      minutesPerformed: next.minutesPerformed,
+      probeOptionKey: next.probeOptionKey || null,
+      probeLotNumber: next.probeLotNumber,
+      probeLotConfirmed: next.probeLotConfirmed,
+      probeInventoryItemId: next.probeInventoryItemId,
+      areas: next.areas,
+      readings: next.readings,
+      toleranceRating: next.toleranceRating,
+      reactionType: next.reactionType,
+      reactionNotes: next.reactionNotes,
+      cautionForNextSession: next.cautionForNextSession,
+      cautionNote: next.cautionNote,
+      numbingStatus: next.numbingStatus,
+      numbingNotes: next.numbingNotes,
+    } as never).catch(() => ({ ok: false as const, error: MULTIPLEX_CONVERT_PARTIAL, unresolved: true }));
+    // A DEFINITIVE refusal (an invalid value, a stale version) is a plain refusal with its own message: the form stays editable. Only an UNRESOLVED answer (it may have committed) is partial.
+    if (!res.ok) return res.unresolved ? { ok: false, error: res.error, partial: true } : { ok: false, error: res.error };
+  }
+  if (capture) {
+    const rec = await recordSetupSubmissionAction({
+      blockId: targetId,
+      machineId: input.multiplexDeviceId,
+      modeKey: XCELL_MULTIPLEX_MODE_KEY,
+      // The key names the revision it revises: A, then B, then A again is a THIRD capture (never answered with the first), while a double press of one change is one key.
+      idempotencyKey: captureKey(ctx.oldId, targetId, capture.groups, capture.revision),
+      groups: capture.groups as never,
+      clientId: input.clientId,
+      sessionId: input.sessionId,
+    });
+    if (!rec.ok) return rec.code === "unknown" ? { ok: false, error: rec.error ?? MULTIPLEX_CONVERT_PARTIAL, partial: true } : { ok: false, error: rec.error ?? MULTIPLEX_CONVERT_PARTIAL };
+  }
+
+  // (a) THE RETIRE, every press (idempotent), once the replacement holds what the practitioner entered.
+  const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: ctx.oldId });
+  if (!retired.ok) return unfinished;
+  return { ok: true, newBlockId: targetId, ...(retired.latePass ? { notice: MULTIPLEX_CONVERT_LATE_PASS } : {}) };
 }
 
 /**
@@ -298,16 +550,17 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
     .from("treatment_area_create_claims")
     .select("idempotency_key, block_id")
     .eq("session_id", input.sessionId)
-    .like("idempotency_key", `mpx-convert-${legacy.id}%`);
-  if (claimErr) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
-  const recorded = (claimRows ?? []).some((r) => convertClaimOldId(String(r.idempotency_key)) === legacy.id.toLowerCase() && r.block_id === twin.id);
-  if (!recorded) {
-  if (carriedProbeKey(legacy) !== carriedProbeKey(twin) || legacy.probe_lot_number !== twin.probe_lot_number) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
+    .like("idempotency_key", "mpx-convert-%");
   const { data: areaRows, error: areaErr } = await supabase.from("session_block_areas").select("session_block_id, area, laterality").in("session_block_id", [legacy.id, twin.id]);
   if (areaErr) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
-  const withRows = (b: { id: string; primary_area: string | null; side: string | null }) => ({ ...b, structured_areas: (areaRows ?? []).filter((r) => r.session_block_id === b.id).map((r) => ({ area: r.area as string, laterality: r.laterality as string })) });
-  if (areaSignature(withRows(legacy)) === "" || areaSignature(withRows(legacy)) !== areaSignature(withRows(twin))) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
-  }
+  const withRows = (b: { id: string; primary_area: string | null; side: string | null }) => ({ ...b, structured_areas: (areaRows ?? []).filter((r) => r.session_block_id === b.id).map((r) => ({ area: r.area as string, laterality: r.laterality as never })) });
+  const claims = (claimRows ?? []).flatMap((r) => {
+    const oldId = convertClaimOldId(String(r.idempotency_key));
+    return oldId && typeof r.block_id === "string" ? [{ oldId, newId: r.block_id, generation: convertClaimGeneration(String(r.idempotency_key)) }] : [];
+  });
+  // THE SAME PAIR PREDICATE the banner uses: ANY recorded replacement of this area is accepted (not only the highest generation); the look-alike fallback applies only with no claim at all
+  // and a successful claim read.
+  if (!pairsWith(withRows(legacy) as never, withRows(twin) as never, claims, !claimErr)) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: legacy.id });
   if (retired.ok && retired.latePass) return { ok: true, notice: MULTIPLEX_CONVERT_LATE_PASS };
   return retired.ok ? { ok: true } : { ok: false, error: "The earlier area could not be fully removed yet. Nothing new was made. Press Remove this earlier area again to finish." };

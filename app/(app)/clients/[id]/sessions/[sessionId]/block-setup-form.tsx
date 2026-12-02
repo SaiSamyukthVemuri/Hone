@@ -99,6 +99,7 @@ import {
   syncAreaOperationParam,
 } from "@/lib/machines/area-operation";
 import { AreaPicker } from "@/components/area-picker";
+import type { ParkedSettingDraft } from "@/components/machines/machine-setting-draft";
 import { isCanonicalTreatmentArea } from "@/lib/sessions/area-validation";
 import { BodyMapAreaPicker } from "@/components/body-map-area-picker";
 import { MultiAreaEditor } from "@/components/multi-area-editor";
@@ -540,6 +541,8 @@ export function BlockSetupForm({
   // Once MultiPlex has been chosen on this saved area, leaving it must NOT let the remounted saved-area panel auto-select the machine the choice just remembered (that would
   // hide the legacy fields and the Modality control the practitioner is going back to). Auto-selection stays held for the rest of this edit.
   const [convertEntered, setConvertEntered] = useState(false);
+  // The MultiPlex readings typed in convert mode live HERE, not in the panel: leaving MultiPlex (another mode) remounts the panel, and choosing MultiPlex again must find them.
+  const convertParkStore = useRef(new Map<string, ParkedSettingDraft>());
   useEffect(() => {
     if (convertEligible) setConvertEntered(true);
   }, [convertEligible]);
@@ -675,14 +678,19 @@ export function BlockSetupForm({
     multiplexSaved || (multiplexRoute !== null && (!legacyDataLocked || convertEligible) && createLike && (machineKind === "legacy" || machineKind === "none" || multiplexSelected));
   const showModeControl = machineKind !== "native" || multiplexSelected;
   // An area an older version saved with the plain MultiPlex LABEL already says MultiPlex in its Modality, so there is no change event to wait for: open it on the
-  // MultiPlex fields (still nothing written; Save performs the switch, switching back restores the label).
+  // MultiPlex fields (still nothing written; Save performs the switch, switching back restores the label). Gated on ELIGIBILITY, never on the load phase: the phase starts "off", so
+  // gating on convert mode would never start the load.
   const labelOnlyAutoSelected = useRef(false);
+  // TRUE while the form is open on MultiPlex ONLY because the saved label said so (the practitioner has not chosen it). Such a form converts on Save only once a MultiPlex reading was
+  // entered; a Save with only unrelated edits is the ordinary edit and keeps the label. Any explicit Modality choice clears it.
+  const [labelOnlyOpen, setLabelOnlyOpen] = useState(false);
   useEffect(() => {
-    if (labelOnlyAutoSelected.current || !convertEligible || multiplexRoute === null || multiplexSelected) return;
+    if (labelOnlyAutoSelected.current || !identityless || multiplexRoute === null || multiplexSelected) return;
     if (block?.apilus_modality !== MULTIPLEX_MODALITY) return;
     labelOnlyAutoSelected.current = true;
+    setLabelOnlyOpen(true);
     dispatchMultiplex({ t: "select" });
-  }, [convertEligible, multiplexRoute, multiplexSelected, block?.apilus_modality]);
+  }, [identityless, multiplexRoute, multiplexSelected, block?.apilus_modality]);
   // The Mode controls are held with every other identity control (Codex P1): while this form's save or the panel's identity write is
   // pending or unresolved, no click may start or undo a MultiPlex choice. `draftFrozen` and `identityWritePending` are declared below.
   const showLegacyFields = machineKind !== "native";
@@ -1194,6 +1202,13 @@ export function BlockSetupForm({
       identityDraftRef.current = null;
     }
   }, [block, convertEligible, machineDraft]);
+  // LEAVING CONVERT MODE returns the area to what it is saved as. The create-mode panel reported "native" while MultiPlex was chosen and the remounted saved-area panel does not report
+  // again, so without this the kind stays native and the Mode and legacy fields stay hidden.
+  const wasConvertEligible = useRef(false);
+  useEffect(() => {
+    if (wasConvertEligible.current && !convertEligible && block && !block.machine_profile_id && !block.studio_machine_id) setMachineKind("none");
+    wasConvertEligible.current = convertEligible;
+  }, [convertEligible, block, setMachineKind]);
 
   // THE SAVE STATE, derived from what the form already knows rather than kept
   // as a second account of it: Saving while the save runs, Couldn't save after
@@ -1597,6 +1612,11 @@ export function BlockSetupForm({
   // THE ONE SAVE. The Save button and Save visit both run it, so there is ONE path (same gates, same retry key). It returns what happened on
   // EVERY exit: a validation refusal, a hold, a refusal, a lost answer or a save, never a promise that stays pending.
   function runSave(): Promise<SaveOutcome> {
+    // A form open on MultiPlex only from the saved label, with no MultiPlex reading entered, is an ORDINARY edit: the parked legacy values go back into the save, so the label and values are kept.
+    const labelOnlyIdle = labelOnlyOpen && !(machineDraft && machineDraft.groups.length > 0);
+    return runSaveFor(labelOnlyIdle && parkedLegacyRef.current ? { ...draft, ...parkedLegacyRef.current } : draft, labelOnlyIdle);
+  }
+  function runSaveFor(draft: Draft, labelOnlyIdle: boolean): Promise<SaveOutcome> {
     if (saveBlocked) return Promise.resolve({ status: "held", message: heldMessage });
     const fail = (message: string): Promise<SaveOutcome> => {
       setError(message);
@@ -1604,7 +1624,7 @@ export function BlockSetupForm({
     };
     setError(null);
     // A MULTIPLEX CHOICE THAT COULD NOT LOAD: saving now would write the previous machine's (legacy) area. Refuse, keep the draft.
-    if (multiplexLoad === "failed") return fail(MULTIPLEX_LOAD_FAILED_MESSAGE);
+    if (multiplexLoad === "failed" && !labelOnlyIdle) return fail(MULTIPLEX_LOAD_FAILED_MESSAGE);
     // THE MACHINE DRAFT BLOCKS THE SAVE WHEN IT IS HALF-FINISHED, and says
     // which group and why. Skipping it would discard numbers she typed;
     // sending it would be refused by the command after a round trip.
@@ -1748,7 +1768,7 @@ export function BlockSetupForm({
     // defect the key exists to prevent.
     // A CONVERSION mints NO key here: machineSetupForSave() stores one and writes it to the URL (area_op), which a conversion never uses (the server derives its own), and
     // closeForm leaves it in an edit form, so the next Add area would offer recovery for a save that never existed.
-    const convertSave = Boolean(block && convertEligible && multiplexSelected && multiplexRoute);
+    const convertSave = Boolean(block && convertEligible && multiplexSelected && multiplexRoute && !labelOnlyIdle);
     const attachedSetup = convertSave ? null : machineSetupForSave();
     return (async (): Promise<SaveOutcome> => {
       // HON-8: SAVE IS THE SWITCH. A saved legacy area with MultiPlex chosen is converted by the one convert action: it creates the MultiPlex area (readings, shared
@@ -1968,7 +1988,7 @@ export function BlockSetupForm({
       return Promise.resolve<SaveOutcome>({ status: "held", message: heldMessage });
     }
     // A FAILED MultiPlex load has nothing dirty to save, so the generic "nothing to save" answer below would let Save visit pass silently: refuse it.
-    if (multiplexLoad === "failed") {
+    if (multiplexLoad === "failed" && !(labelOnlyOpen && !(machineDraft && machineDraft.groups.length > 0))) {
       setVisitNoticeSeq(multiplexState.seq);
       return Promise.resolve<SaveOutcome>({ status: "held", message: MULTIPLEX_LOAD_FAILED_MESSAGE });
     }
@@ -2221,8 +2241,9 @@ export function BlockSetupForm({
         onIdentityWritePending={setIdentityWritePending}
         // A studio-default frequency is prefilled, not typed: it does not count as entered work.
         // A persisted frequency counts even when it equals the default (autoSelectHeld).
-        holdAutoSelect={convertEligible || convertEntered || autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
+        holdAutoSelect={convertEligible || convertEntered || identityless || autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
         convertFromLegacy={convertEligible}
+        parkStore={convertParkStore}
         // THE SAVED CHOICE of this area (the record), not a preference.
         savedIdentity={
           block
@@ -2436,6 +2457,7 @@ export function BlockSetupForm({
             disabled={multiplexSaved || draftFrozen || identityWritePending}
             onChange={(e) => {
               const next = e.target.value;
+              setLabelOnlyOpen(false);
               // MULTIPLEX UNDER THERMOLYSIS: where the route is offered (a NEW area), choosing MultiPlex starts the native xCell Pur load. The stored
               // modality label is NOT set; the native area carries no legacy modality. Where it is not offered (an existing legacy entry, no route)
               // it stays the plain label it has always been. Offer is decided by route and identity, never by the label's text.
@@ -2481,6 +2503,13 @@ export function BlockSetupForm({
         </label>
       )}
 
+      {labelOnlyOpen && multiplexLoad === "failed" && (
+        <div role="status" data-testid="multiplex-label-retry" className="flex flex-col gap-2 text-sm">
+          <p>{MULTIPLEX_LOAD_FAILED_MESSAGE}</p>
+          <button type="button" onClick={() => dispatchMultiplex({ t: "select" })} className="min-h-11 self-start rounded-md border border-neutral-400 px-4 text-sm font-medium">Retry</button>
+          <p className="text-xs text-neutral-600">You can still save this area as it is.</p>
+        </div>
+      )}
       {convertEligible && multiplexSelected && (
         <InPlaceSummary notice={convertNotice} onContinue={() => { setConvertNotice(null); closeForm(); router.refresh(); }} />
       )}

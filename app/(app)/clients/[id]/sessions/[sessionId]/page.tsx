@@ -240,8 +240,8 @@ export default async function SessionDetailPage({
       getProbeLotInventory(studio.id),
       getSessionNumberForClient(studio.id, id, session.id),
       getPriorLaserSessionCount(studio.id, id, session.started_at),
-    ]).then(([blockChain, multiplexOffer, convertClaims, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
-      blockChain, multiplexOffer, convertClaims, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
+    ]).then(([blockChain, multiplexOffer, convertRead, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
+      blockChain, multiplexOffer, convertRead, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
     }));
 
   const [
@@ -450,7 +450,8 @@ export default async function SessionDetailPage({
   const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = electrolysisContext?.blockChain.nativeReadings ?? {};
   const nativeUnitNames: Record<string, string> = electrolysisContext?.blockChain.nativeUnitNames ?? {};
   const multiplexOffer = electrolysisContext?.multiplexOffer ?? null;
-  const convertClaims = electrolysisContext?.convertClaims ?? [];
+  const convertClaims = electrolysisContext?.convertRead?.claims ?? [];
+  const convertClaimsOk = electrolysisContext?.convertRead?.ok ?? false;
   const probeLotSuggestions = electrolysisContext?.probeLotSuggestions ?? { byKey: {}, byLabel: {} };
   const probeLotInventory = electrolysisContext?.probeLotInventory ?? [];
   const runningTotal = electrolysisContext?.runningTotal ?? null;
@@ -895,6 +896,7 @@ export default async function SessionDetailPage({
           autoEditBlockId={autoEditBlockId}
           multiplexOffer={multiplexOffer}
           convertClaims={convertClaims}
+          convertClaimsOk={convertClaimsOk}
         />
       ) : (
         <>

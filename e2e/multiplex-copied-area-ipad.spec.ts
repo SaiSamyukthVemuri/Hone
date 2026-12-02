@@ -577,7 +577,8 @@ async function editShape(page: Page) {
   await page.getByTestId("probe-lot-input").fill(EDITED_LOT); // another lot
 }
 async function expectEditedArea(f: Awaited<ReturnType<typeof seedCopy>>, copiedId: string) {
-  await expect.poll(async () => (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at).length, { timeout: T, message: "exactly one live area" }).toBe(1);
+  // The copied area is live until the switch finishes, so wait for the live area to BE the new one (a bare "one live area" is true before Save too).
+  await expect.poll(async () => (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at).map((b) => b.id), { timeout: T, message: "exactly one live area, and it is the new one" }).toEqual([expect.not.stringMatching(copiedId)]);
   const all = await blocksOf(f.todaySessionId);
   const fresh = all.find((b) => !b.deleted_at)!;
   expect(fresh.id).not.toBe(copiedId);
@@ -663,5 +664,55 @@ test("EDITED shape + an interrupted Save, then a RELOAD: the Finish offer is fou
   const fresh = await expectEditedArea(p.f, p.copied.id);
   expect((await blocksOf(p.f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "Finish made no second area").toHaveLength(1);
   await expectReadingsOnCard(page, fresh.id);
+  await expectPhotosKept(page, p);
+});
+
+// ---- LABEL-ONLY MultiPlex (saved by an older version with only the Modality label): there is no change event, so the form must open ON the MultiPlex fields. -----
+test("a saved area whose Modality already says MultiPlex (label only) opens on the MultiPlex fields; nothing is written until Save, and Save makes ONE MultiPlex area", async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await seedCopy();
+  await page.setViewportSize({ width: 810, height: 1080 });
+  await loginByMagicLink(page, f.member.email);
+  const labelId = randomUUID();
+  await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, apilus_modality) values ($1,$2,$3,1,'Chin','left','Multiplex')`, [labelId, f.s.studioId, f.todaySessionId], f.actor);
+  await sql(`insert into public.session_block_areas (id, studio_id, session_block_id, area, laterality, display_order) values ($1,$2,$3,'Chin','left',0)`, [randomUUID(), f.s.studioId, labelId], f.actor);
+  await page.goto(`/clients/${f.clientId}/sessions/${f.todaySessionId}`);
+  const before = await sourceDigest(f.todaySessionId);
+  await page.getByTestId(`edit-area-${labelId}`).click({ timeout: T });
+  await expect(modality(page)).toHaveValue("Multiplex", { timeout: T });
+  await expectInPlaceFields(page); // no change event was fired: the fields are there on open
+  expect(await sourceDigest(f.todaySessionId), "opening it writes nothing").toBe(before);
+  await fillMultiplex(page);
+  await page.getByTestId(SAVE).click({ timeout: T });
+  await expect.poll(async () => (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at).length, { timeout: T, message: "exactly one area" }).toBe(1);
+  const live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
+  expect(live[0]).toMatchObject({ machine_profile_id: XCELL, machine_mode_key: "multiplex" });
+  expect((await blocksOf(f.todaySessionId)).find((b) => b.id === labelId)!.deleted_at, "the label-only area is retired").not.toBeNull();
+  await expectReadingsOnCard(page, live[0]!.id);
+});
+
+test("an interrupted Save, then a further EDIT (a lot typo fixed), then Save again: exactly ONE live MultiPlex area, holding the edit; the earlier area retired; the photo still on it", async ({ page }) => {
+  test.setTimeout(300_000);
+  const p = await photoFixture(page);
+  const release = await holdRetire(p.copied.id);
+  try {
+    await chooseMultiplex(page);
+    await editShape(page);
+    await fillMultiplex(page);
+    await page.getByTestId(SAVE).click({ timeout: T });
+    await expect(formError(page)).toContainText(/Press Save again to finish/, { timeout: T });
+  } finally {
+    await release();
+  }
+  await page.getByTestId("probe-lot-input").fill("LOT-FIXED-77"); // the edit made between the partial and the retry
+  await page.getByTestId(SAVE).click({ timeout: T });
+  await expect.poll(async () => (await blocksOf(p.f.todaySessionId)).filter((b) => !b.deleted_at).map((b) => b.id), { timeout: T, message: "one live area, the new one" }).toEqual([expect.not.stringMatching(p.copied.id)]);
+  const all = await blocksOf(p.f.todaySessionId);
+  expect(all.filter((b) => b.machine_profile_id === XCELL), "never a second MultiPlex area").toHaveLength(1);
+  const fresh = all.find((b) => !b.deleted_at)!;
+  expect(fresh, "the edit is on the one live replacement").toMatchObject({ probe_lot_number: "LOT-FIXED-77", probe_key: EDITED_PROBE });
+  expect(all.find((b) => b.id === p.copied.id)!.deleted_at).not.toBeNull();
+  await expectReadingsOnCard(page, fresh.id);
+  expect((await sql<{ session_block_id: string }>(`select session_block_id from public.treatment_images where id=$1`, [p.photoId]))[0]!.session_block_id, "the photo stays on the earlier area").toBe(p.copied.id);
   await expectPhotosKept(page, p);
 });

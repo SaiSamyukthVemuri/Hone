@@ -10,10 +10,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 //   * only an area with no machine identity converts; what the practitioner entered is carried, the legacy readings are not, and a pass the practitioner voided is not.
 const h = vi.hoisted(() => ({
   create: vi.fn(),
+  update: vi.fn(),
+  readings: vi.fn(),
+  record: vi.fn(),
   voidEntry: vi.fn(),
   retireBlock: vi.fn(),
   blocks: {} as Record<string, Record<string, unknown>>,
   entries: [] as Array<Record<string, unknown>>,
+  newEntries: null as null | Array<Record<string, unknown>>,
   images: 0,
   hook: null as null | (() => void),
   madeError: false,
@@ -25,16 +29,17 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { active: true }, studio: { id: "st1" } }) }));
 vi.mock("@/lib/sessions/session-lineage", () => ({ assertSessionForClient: async () => undefined, SessionLineageError: class extends Error {} }));
-vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({ createTreatmentAreaWithEntryAction: h.create, softDeleteSessionBlockAction: h.retireBlock }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({ createTreatmentAreaWithEntryAction: h.create, softDeleteSessionBlockAction: h.retireBlock, updateTreatmentAreaWithEntryAction: h.update }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({ readingsForBlockAction: h.readings, recordSetupSubmissionAction: h.record }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ deleteElectrolysisEntryAction: h.voidEntry }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (t: string) => {
-      const st: { id?: string; ids?: string[]; live?: boolean; sess?: string; cols?: string; like?: string } = {};
+      const st: { id?: string; ids?: string[]; live?: boolean; sess?: string; cols?: string; like?: string; blk?: string } = {};
       const q: Record<string, unknown> = {};
       for (const m of ["order", "limit", "or"]) q[m] = () => q;
       q.select = (c?: string) => { st.cols = c; return q; };
-      q.eq = (c: string, v: string) => { if (c === "id") st.id = v; if (c === "session_id") st.sess = v; if (c === "session_block_id") st.ids = [v]; return q; };
+      q.eq = (c: string, v: string) => { if (c === "id") st.id = v; if (c === "session_id") st.sess = v; if (c === "session_block_id") st.ids = [v]; if (c === "block_id") st.blk = v; return q; };
       q.in = (_c: string, v: string[]) => { st.ids = v; return q; };
       q.is = () => { st.live = true; return q; };
       q.like = (_c: string, v: string) => { st.like = v; return q; };
@@ -44,6 +49,7 @@ vi.mock("@/lib/supabase/server", () => ({
         if (t === "session_blocks") return res({ data: (st.ids ?? []).map((i) => h.blocks[i]).filter((b) => b && (st.sess === undefined || b.session_id === st.sess)), error: null });
         if (t === "treatment_images") return res({ data: [], count: h.images, error: null });
         if (t === "session_block_areas") return res({ data: st.ids ? st.ids.flatMap((i) => (h.areas[i] ?? [{ area: "Chin", laterality: "left" }]).map((a) => ({ session_block_id: i, ...a }))) : [{ area: "Chin", laterality: "left", display_order: 0 }], error: null });
+        if (st.blk === "new-1" && h.newEntries) return res({ data: h.newEntries, error: null });
         return res({ data: st.live ? h.entries.filter((e) => e.deleted_at === null) : h.entries, error: null });
       };
       return q;
@@ -55,12 +61,12 @@ const { convertAreaToMultiplexAction, areaPhotoCountAction, finishMultiplexSwitc
 const { MULTIPLEX_CONVERT_RETIRE_REASON, multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_LATE_PASS, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
 
 const OLD: Record<string, unknown> & { id: string } = {
-  id: "old-1111-aaaa", session_id: "s1", sort_order: 1, primary_area: "Chin", side: "left", deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, minutes_performed: 15,
+  id: "old-1111-aaaa", session_id: "s1", updated_at: "2026-06-01T10:00:00.000Z", sort_order: 1, primary_area: "Chin", side: "left", deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, minutes_performed: 15,
   probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", probe_inventory_item_id: null, probe_lot_confirmed: true,
   tolerance_rating: 3, reaction_type: null, reaction_notes: null, caution_for_next_session: false, caution_note: null, numbing_status: null, numbing_notes: null,
 };
-const NEW = { id: "new-1", session_id: "s1", sort_order: 2, deleted_at: null, probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", primary_area: "Chin", side: "left", machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex" };
-const INPUT = { clientId: "c1", sessionId: "s1", blockId: OLD.id, multiplexDeviceId: "unit-pur" };
+const NEW = { id: "new-1", session_id: "s1", updated_at: "2026-06-02T10:00:00.000Z", sort_order: 2, deleted_at: null, probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", primary_area: "Chin", side: "left", machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex" };
+const INPUT = { clientId: "c1", sessionId: "s1", blockId: OLD.id, multiplexDeviceId: "unit-pur", expectedUpdatedAt: "2026-06-01T10:00:00.000Z" };
 function world(over: Record<string, unknown> = {}, images = 0) {
   h.blocks = { [OLD.id]: { ...OLD, ...over }, "new-1": { ...NEW } };
   h.images = images;
@@ -74,11 +80,20 @@ beforeEach(() => {
   h.hook = null;
   h.madeError = false;
   h.claims = [];
+  h.newEntries = null;
   h.retireReadError = false;
   h.itemLot = "LOT-SYN-77";
   h.item = {};
   h.areas = {};
-  h.create.mockImplementation(async () => ({ ok: true, block: { id: "new-1" } }));
+  // The keyed create records its claim (key -> the area it made), as the database command does in the same transaction.
+  h.create.mockImplementation(async (a: { createKey?: string; initialSetup?: { idempotencyKey: string } }) => {
+    const key = a.initialSetup?.idempotencyKey ?? a.createKey;
+    if (key && !h.claims.some((c) => c.idempotency_key === key)) h.claims.push({ idempotency_key: key, block_id: "new-1" });
+    return { ok: true, block: { id: "new-1" } };
+  });
+  h.update.mockResolvedValue({ ok: true, block: { id: "new-1" } });
+  h.readings.mockResolvedValue({ ok: true, readings: [], unitNames: {} });
+  h.record.mockResolvedValue({ ok: true });
   h.voidEntry.mockImplementation(async (f: FormData) => {
     const e = h.entries.find((x) => x.id === f.get("id"));
     if (!e || e.deleted_at) throw new Error("This pass has already been removed.");
@@ -128,8 +143,9 @@ describe("convertAreaToMultiplexAction", () => {
     const setup = { machineId: "unit-pur", modeKey: "multiplex", idempotencyKey: "k-1-aaaaaaaa", groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: [{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 717 }, observationSource: "machine-displayed" }] }] };
     await convertAreaToMultiplexAction({ ...INPUT, initialSetup: setup as never });
     await convertAreaToMultiplexAction({ ...INPUT, initialSetup: { ...setup, idempotencyKey: "a-different-browser-key" } as never });
-    const keys = h.create.mock.calls.map((c) => c[0].initialSetup.idempotencyKey);
-    expect(keys).toEqual([multiplexConvertKey(OLD.id), multiplexConvertKey(OLD.id)]);
+    // The first press made the area (and its claim); the second finds the live claimed replacement and NEVER creates again.
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.create.mock.calls[0]![0].initialSetup.idempotencyKey).toBe(multiplexConvertKey(OLD.id));
     expect(h.retireBlock).toHaveBeenCalledTimes(1);
   });
   it("HON-8 in place: no readings entered is an identity-only create (no initialSetup is sent)", async () => {
@@ -152,15 +168,14 @@ describe("convertAreaToMultiplexAction", () => {
     expect(h.create.mock.calls[0]![0]).toMatchObject({ areas: [{ area: "Lip", laterality: "left" }], probeOptionKey: "sterex-gold-two-piece-f3-long", probeLotNumber: "LOT-TYPED-NOW", minutesPerformed: 9, createKey: multiplexConvertKey(OLD.id) });
     expect(h.create.mock.calls[0]![0].readings.comments).toBe("edited");
   });
-  it("with those edits, a double Save is one conversion (same key, same payload) and a retire failure then Save again finishes it with no second create payload", async () => {
+  it("with those edits, a retire failure then Save again finishes the retire and applies the edits to the SAME replacement: one create, no second area", async () => {
     const edited = { ...INPUT, shared: { areas: [{ area: "Lip", laterality: "left" }], probeLotNumber: "LOT-TYPED-NOW" } };
     h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
     expect(await convertAreaToMultiplexAction(edited as never)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
     await expect(convertAreaToMultiplexAction(edited as never)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
-    const [first, second] = h.create.mock.calls.map((c) => c[0]);
-    expect(second.createKey).toBe(first.createKey);
-    expect(second.areas).toEqual(first.areas);
-    expect(second.probeLotNumber).toBe("LOT-TYPED-NOW");
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.update).toHaveBeenCalledTimes(1);
+    expect(h.update.mock.calls[0]![0]).toMatchObject({ blockId: "new-1", areas: [{ area: "Lip", laterality: "left" }], probeLotNumber: "LOT-TYPED-NOW", expectedUpdatedAt: "2026-06-02T10:00:00.000Z" });
   });
   it("the same areas, probe and lot as saved (untouched form values) still pass, with the other shared fields laid over", async () => {
     await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { areas: [{ area: "Chin", laterality: "left" }], probeOptionKey: "sterex-gold-two-piece-f3-short", probeLotNumber: " LOT-SYN-77 ", minutesPerformed: 9 } })).resolves.toMatchObject({ ok: true });
@@ -176,9 +191,14 @@ describe("convertAreaToMultiplexAction", () => {
     world({ updated_at: "2026-06-01T10:05:00.000Z", deleted_at: "2026-06-01T10:05:00.000Z", delete_reason: MULTIPLEX_CONVERT_RETIRE_REASON });
     await expect(convertAreaToMultiplexAction({ ...INPUT, expectedUpdatedAt: "2026-06-01T10:00:00.000Z" })).resolves.toMatchObject({ ok: true });
   });
-  it("HON-8 in place: an empty body-area set from the form never wipes the saved areas", async () => {
+  it("every key the form sends wins, an empty one included: removing every body area is passed to the create (whose validation decides), never replaced by the saved areas", async () => {
     await convertAreaToMultiplexAction({ ...INPUT, shared: { areas: [] } });
-    expect(h.create.mock.calls[0]![0].areas).toEqual([{ area: "Chin", laterality: "left" }]);
+    expect(h.create.mock.calls[0]![0].areas).toEqual([]);
+  });
+  it("a key the form leaves out keeps the saved value", async () => {
+    h.blocks[OLD.id] = { ...OLD, probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SAVED" };
+    await convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 5 } });
+    expect(h.create.mock.calls[0]![0].probeLotNumber).toBe("LOT-SAVED");
   });
   it("the retire is the same photo-safe route with or without photos (a photo added after a count of 0 is never voided): passes first, then the block alone", async () => {
     for (const images of [0, 3]) {
@@ -206,7 +226,7 @@ describe("convertAreaToMultiplexAction", () => {
     expect(first).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
     expect(h.retireBlock, "the block is only retired after every pass is voided").not.toHaveBeenCalled();
     await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
-    expect(h.create.mock.calls[1]![0].createKey).toBe(h.create.mock.calls[0]![0].createKey);
+    expect(h.create, "the retry finds the live claimed replacement: it never creates again").toHaveBeenCalledTimes(1);
     expect(h.retireBlock).toHaveBeenCalledTimes(1);
   });
 
@@ -230,7 +250,11 @@ describe("convertAreaToMultiplexAction", () => {
     expect(h.voidEntry).not.toHaveBeenCalled();
     expect(h.retireBlock).not.toHaveBeenCalled();
     expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is unchanged").toBeNull();
-    h.blocks["new-1"]!.deleted_at = null;
+    h.blocks["new-2"] = { ...NEW, id: "new-2" };
+    h.create.mockImplementationOnce(async (a: { createKey?: string; initialSetup?: { idempotencyKey: string } }) => {
+      h.claims.push({ idempotency_key: a.initialSetup?.idempotencyKey ?? a.createKey!, block_id: "new-2" });
+      return { ok: true, block: { id: "new-2" } };
+    });
     await expect(convertAreaToMultiplexAction({ ...INPUT, generation: 1 })).resolves.toMatchObject({ ok: true });
     expect(h.create.mock.calls[1]![0].createKey).toBe(multiplexConvertKey(OLD.id, 1));
     expect(multiplexConvertKey(OLD.id, 1)).not.toBe(multiplexConvertKey(OLD.id));
@@ -387,6 +411,188 @@ describe("a failed read of the legacy area\'s retire state is PARTIAL, never suc
     const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1" });
     expect(r.ok).toBe(false);
     expect(h.retireBlock).not.toHaveBeenCalled();
+  });
+});
+
+describe("a retry never creates a second area; every key the form sends wins and is validated; the shared fields are an allowlist", () => {
+  const SETUP = (el: number) => ({ machineId: "unit-pur", modeKey: "multiplex", idempotencyKey: "browser-key-1", groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: [{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: el }, observationSource: "machine-displayed" }] }] });
+  const asMade = () => { h.blocks["new-1"] = { ...OLD, id: "new-1", sort_order: 2, updated_at: "2026-06-02T10:00:00.000Z", machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex" }; };
+  it("a partial, then an EDIT (a lot typo), then Save again: ONE create in total, the edit lands on the live replacement, and the earlier area ends retired", async () => {
+    h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
+    expect(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never })).toMatchObject({ ok: false, partial: true });
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-FIXED" }, initialSetup: SETUP(12) as never })).resolves.toMatchObject({ ok: true, newBlockId: "new-1" });
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.update.mock.calls[0]![0]).toMatchObject({ blockId: "new-1", probeLotNumber: "LOT-FIXED" });
+    expect(h.blocks[OLD.id]!.deleted_at).not.toBeNull();
+  });
+  it("the same-form retry with nothing changed writes nothing to the replacement", async () => {
+    h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
+    await convertAreaToMultiplexAction(INPUT);
+    asMade();
+    h.newEntries = [{ id: "n1", deleted_at: null, hairs_treated: 12, comments: "note", observation_chips: ["Fine hair"] }];
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toMatchObject({ ok: true });
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+  });
+  it("changed MultiPlex readings on the retry are a NEW capture on the same area (the group is revised, never a second group); the same readings write nothing; a double press has one key", async () => {
+    h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    asMade();
+    h.readings.mockResolvedValue({ ok: true, unitNames: {}, readings: [{ groupKey: "g-1", revision: 1, stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 12 } }] });
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    expect(h.record, "same readings: nothing recorded").not.toHaveBeenCalled();
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(14) as never });
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(14) as never });
+    expect(h.record).toHaveBeenCalledTimes(2);
+    const [a, b] = h.record.mock.calls.map((c) => c[0]);
+    expect(a).toMatchObject({ blockId: "new-1", machineId: "unit-pur", modeKey: "multiplex" });
+    expect(a.groups[0]).toMatchObject({ groupKey: "g-1", newGroupRef: null });
+    expect(a.idempotencyKey).toMatch(/^mpx-capture-/);
+    expect(b.idempotencyKey, "the same payload is the same key: never a duplicate capture").toBe(a.idempotencyKey);
+    expect(h.create).toHaveBeenCalledTimes(1);
+  });
+  it("a claim whose replacement is deleted, or lives in another session, is not adopted: the create runs", async () => {
+    h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id, 3), block_id: "elsewhere" }, { idempotency_key: multiplexConvertKey(OLD.id, 2), block_id: "gone" }];
+    h.blocks.elsewhere = { ...NEW, id: "elsewhere", session_id: "s2" };
+    h.blocks.gone = { ...NEW, id: "gone", deleted_at: "2026-12-01T00:00:00Z" };
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toMatchObject({ ok: true });
+    expect(h.create).toHaveBeenCalledTimes(1);
+  });
+  it("a crafted `shared` with extra keys cannot override the fixed fields; wrong types refuse the whole switch before anything is made", async () => {
+    for (const bad of [{ minutesPerformed: "5" }, { areas: "Chin" }, { areas: [{ area: 3 }] }, { readings: { hairsTreated: "x" } }, { probeLotConfirmed: "yes" }, { readings: { observationChips: [1] } }]) {
+      const r = await convertAreaToMultiplexAction({ ...INPUT, shared: bad as never });
+      expect(r).toMatchObject({ ok: false });
+    }
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
+    await convertAreaToMultiplexAction({ ...INPUT, shared: { clientId: "evil", sessionId: "evil", mode: "thermo", energyLevel: 9, createKey: "mpx-convert-evil", machineIdentity: { machineId: "x" }, minutesPerformed: 7 } as never });
+    const c = h.create.mock.calls[0]![0];
+    expect(c).toMatchObject({ clientId: "c1", sessionId: "s1", mode: null, energyLevel: null, createKey: multiplexConvertKey(OLD.id), machineIdentity: { machineId: "unit-pur" }, minutesPerformed: 7 });
+  });
+  it("areas: [] with readings is refused (choose a treatment area); areas: [] with nothing else goes to the create", async () => {
+    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { areas: [] }, initialSetup: SETUP(12) as never });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/Choose a treatment area/) });
+    expect(h.create).not.toHaveBeenCalled();
+    await convertAreaToMultiplexAction({ ...INPUT, shared: { areas: [] } });
+    expect(h.create.mock.calls[0]![0].areas).toEqual([]);
+  });
+  it("a CLEARED lot drops the link and the confirmation; a CLEARED probe drops the link and the confirmation and keeps the typed lot", async () => {
+    h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1", probe_lot_confirmed: true };
+    await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "" } });
+    expect(h.create.mock.calls[0]![0]).toMatchObject({ probeLotNumber: null, probeInventoryItemId: null, probeLotConfirmed: false });
+    h.create.mockClear();
+    h.claims = [];
+    world({ probe_inventory_item_id: "inv-1", probe_lot_confirmed: true });
+    await convertAreaToMultiplexAction({ ...INPUT, shared: { probeOptionKey: "" } });
+    expect(h.create.mock.calls[0]![0]).toMatchObject({ probeOptionKey: null, probeLotNumber: "LOT-SYN-77", probeInventoryItemId: null, probeLotConfirmed: false });
+  });
+  it("a lot over 120 characters is rejected, never truncated; nothing is made and the earlier area stays live", async () => {
+    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "L".repeat(121) } });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/too long/) });
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "L".repeat(120) } })).resolves.toMatchObject({ ok: true });
+  });
+  it("the version is REQUIRED while the earlier area is live (missing and stale are refused, nothing made); after the retire it is not", async () => {
+    for (const expectedUpdatedAt of [undefined, null, "2020-01-01T00:00:00.000Z"]) {
+      const r = await convertAreaToMultiplexAction({ ...INPUT, expectedUpdatedAt });
+      expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    }
+    expect(h.create).not.toHaveBeenCalled();
+    await convertAreaToMultiplexAction(INPUT);
+    const { expectedUpdatedAt: _drop, ...noVersion } = INPUT;
+    await expect(convertAreaToMultiplexAction(noVersion)).resolves.toMatchObject({ ok: true });
+  });
+  it("a refusal by the create (an invalid enum, range or probe key) writes nothing and leaves the earlier area live", async () => {
+    h.create.mockResolvedValueOnce({ ok: false, error: "That probe is not in the catalog." });
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { probeOptionKey: "nope" } })).resolves.toEqual({ ok: false, error: "That probe is not in the catalog." });
+    expect(h.voidEntry).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
+  });
+  it("the inventory link is judged on an INJECTED CLOCK: an item that expires between the two dates keeps the link before, and drops it after (unconfirmed block)", async () => {
+    vi.useFakeTimers();
+    try {
+      for (const [now, link] of [["2026-06-01T00:00:00Z", "inv-1"], ["2026-07-01T00:00:00Z", null]] as const) {
+        vi.setSystemTime(new Date(now));
+        h.create.mockClear();
+        h.claims = [];
+        world({ probe_inventory_item_id: "inv-1", probe_lot_confirmed: false });
+        h.item = { expiry_date: "2026-06-15" };
+        await convertAreaToMultiplexAction(INPUT);
+        expect(h.create.mock.calls[0]![0].probeInventoryItemId, now).toBe(link);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("adopt applies only the form's own edits, refuses plainly, and keys captures by revision", () => {
+  const SETUP = (el: number) => ({ machineId: "unit-pur", modeKey: "multiplex", idempotencyKey: "browser-key-1", groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: [{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: el }, observationSource: "machine-displayed" }] }] });
+  const partialThenReplacement = async (replacement: Record<string, unknown>) => {
+    h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
+    await convertAreaToMultiplexAction(INPUT);
+    h.blocks["new-1"] = { ...OLD, id: "new-1", sort_order: 2, updated_at: "2026-06-02T10:00:00.000Z", machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex", ...replacement };
+    h.newEntries = [{ id: "n1", deleted_at: null, hairs_treated: 12, comments: "note", observation_chips: ["Fine hair"] }];
+    h.update.mockClear();
+  };
+  it("a lot fixed in the REPLACEMENT's own form is not reverted by a Save from the untouched legacy form", async () => {
+    await partialThenReplacement({ probe_lot_number: "LOT-FIXED-ELSEWHERE" });
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toMatchObject({ ok: true });
+    expect(h.update, "the form changed nothing from the legacy area").not.toHaveBeenCalled();
+  });
+  it("a form edit is applied over the replacement's CURRENT values, and keys the form did not change keep them", async () => {
+    await partialThenReplacement({ probe_lot_number: "LOT-FIXED-ELSEWHERE" });
+    await convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 } });
+    expect(h.update.mock.calls[0]![0]).toMatchObject({ minutesPerformed: 9, probeLotNumber: "LOT-FIXED-ELSEWHERE" });
+  });
+  it("a DEFINITIVE update refusal is a plain refusal (no partial, the form stays editable) and a retry still adopts", async () => {
+    await partialThenReplacement({});
+    h.update.mockResolvedValueOnce({ ok: false, error: "That probe is not in the catalog." });
+    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 } });
+    expect(r).toEqual({ ok: false, error: "That probe is not in the catalog." });
+    expect(h.create).toHaveBeenCalledTimes(1);
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 } })).resolves.toMatchObject({ ok: true });
+  });
+  it("an UNRESOLVED update answer is partial", async () => {
+    await partialThenReplacement({});
+    h.update.mockResolvedValueOnce({ ok: false, error: "unsure", unresolved: true });
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 } })).resolves.toMatchObject({ ok: false, partial: true });
+  });
+  it("more than one reading group: refused plainly, nothing recorded, nothing updated, not partial", async () => {
+    await partialThenReplacement({});
+    h.readings.mockResolvedValue({ ok: true, unitNames: {}, readings: [
+      { groupKey: "g-1", revision: 1, stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 12 } },
+      { groupKey: "g-2", revision: 1, stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 13 } },
+    ] });
+    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 }, initialSetup: SETUP(14) as never });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/more than one set of readings/) });
+    expect(r).not.toHaveProperty("partial");
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.update).not.toHaveBeenCalled();
+  });
+  it("A then B then A again is a THIRD capture: the key names the revision it revises", async () => {
+    await partialThenReplacement({});
+    const at = (el: number, revision: number) => h.readings.mockResolvedValue({ ok: true, unitNames: {}, readings: [{ groupKey: "g-1", revision, stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: el } }] });
+    at(12, 1);
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(14) as never });
+    at(14, 2);
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    at(12, 3);
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(14) as never });
+    const keys = h.record.mock.calls.map((c) => c[0].idempotencyKey);
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(3);
+  });
+  it("the generation is derived on the SERVER (one past the highest claimed), never taken from the browser", async () => {
+    h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id, 4), block_id: "gone" }];
+    h.blocks.gone = { ...NEW, id: "gone", deleted_at: "2026-12-01T00:00:00Z" };
+    await convertAreaToMultiplexAction({ ...INPUT, generation: 0 });
+    expect(h.create.mock.calls[0]![0].createKey).toBe(multiplexConvertKey(OLD.id, 5));
+  });
+  it("the lot length limit is measured on the TRIMMED lot", async () => {
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: `  ${"L".repeat(120)}  ` } })).resolves.toMatchObject({ ok: true });
   });
 });
 

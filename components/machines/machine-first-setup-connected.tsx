@@ -95,6 +95,8 @@ export type MachineFirstSetupConnectedProps = {
    * saved native area.
    */
   convertFromLegacy?: boolean;
+  /** Host-owned store for typed native readings (see the panel). */
+  parkStore?: { current: Map<string, import("./machine-setting-draft").ParkedSettingDraft> };
   /** Injected by tests; production uses the server action. */
   load?: () => Promise<MachineSetupContext>;
   /** Injected by tests; production uses the server action. */
@@ -229,6 +231,7 @@ export function relayRecordResult(out: {
 export function MachineFirstSetupConnected({
   blockId: blockIdProp = null,
   convertFromLegacy = false,
+  parkStore,
   clientId,
   sessionId,
   load,
@@ -758,6 +761,7 @@ export function MachineFirstSetupConnected({
       multiplexReadingsHost={multiplexReadingsHost}
       nativeLocked={convertFromLegacy || (Boolean(blockId) && legacyReadingsLocked)}
       hideNativeLockedNote={convertFromLegacy}
+      parkStore={parkStore}
       // THE SAVED UNIT, from the area's own record: not from the panel's current pick, which can be a remembered
       // preference on an area that never saved an identity.
       savedDeviceId={blockId ? (savedIdentity?.deviceId ?? null) : null}
