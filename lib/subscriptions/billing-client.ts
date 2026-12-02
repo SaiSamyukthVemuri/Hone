@@ -367,6 +367,10 @@ export function createBillingStripeClient(
           cancel_url: params.cancelUrl,
           expires_at: params.expiresAt,
           automatic_tax: { enabled: false },
+          // Hone subscriptions are USD only and card only. Both are set PER SESSION, never in the Stripe dashboard: this account
+          // also serves studio treatment payments, and a dashboard-level Adaptive Pricing or payment-method change would reach them.
+          payment_method_types: ["card"],
+          adaptive_pricing: { enabled: false },
         },
         params.attemptId
           // Keyed by the generation the database handed out for THIS submission (never a clock value, which two
