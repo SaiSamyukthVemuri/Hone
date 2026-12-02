@@ -134,6 +134,8 @@ async function chooseMultiplex(page: Page) {
 }
 const formError = (page: Page) => page.getByRole("alert").filter({ hasText: /\S/ });
 async function expectOneStructuredArea(f: Awaited<ReturnType<typeof seedCopy>>, copiedId: string) {
+  // The create lands first and the retire follows inside the same action, so wait for the retire to settle before judging.
+  await expect.poll(async () => (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at).length, { timeout: T, message: "the visit shows exactly one area" }).toBe(1);
   const all = await blocksOf(f.todaySessionId);
   const live = all.filter((b) => !b.deleted_at);
   expect(live, "the visit shows exactly one area").toHaveLength(1);
@@ -439,6 +441,7 @@ test("OLDER CHART shapes: areas only in primary_area/side, a probe typed as free
   await fillMultiplex(page);
   await page.getByTestId(SAVE).click({ timeout: T });
   await expect.poll(async () => (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at && b.machine_profile_id === XCELL).length, { timeout: T }).toBe(1);
+  await expect.poll(async () => (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at).length, { timeout: T, message: "exactly one area" }).toBe(1);
   const live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
   expect(live, "exactly one area").toHaveLength(1);
   expect(live[0]).toMatchObject({ machine_profile_id: XCELL, machine_mode_key: "multiplex", primary_area: "Chin", side: "left" });
