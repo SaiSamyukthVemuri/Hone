@@ -428,3 +428,95 @@ test("OLDER CHART shapes: areas only in primary_area/side, a probe typed as free
   expect(old[0]!.delete_reason).toMatch(/^Replaced by a MultiPlex area/);
   expect(await sql(`select 1 from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [copied.id]), "no stranded live pass").toHaveLength(0);
 });
+
+// ---- Sam's acceptance bar: older charts, per-pass settings, interrupted switches on older shapes, unrelated history -----------------------------------------------
+
+test("PER-PASS settings on an older chart: two passes with different mode, energy, minutes, frequency and probe text are ALL listed in the confirmation; the new slow, flash and pulse readings then save and reopen", async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await seedCopy();
+  const copied = await copyIntoToday(page, f);
+  // The area's own frequency is empty, and each pass carries its OWN settings (what entry-row shows per pass).
+  await sql(`update public.session_blocks set machine_frequency=null where id=$1`, [copied.id], f.actor);
+  await sql(`update public.electrolysis_entries set mode='thermo', apilus_modality='Picoflash', energy_level=12, machine_frequency='13.56 MHz', minutes_performed=15, probe_type='TypeAlpha', probe_size='SizeOne' where block_id=$1`, [copied.id], f.actor);
+  await sql(`insert into public.electrolysis_entries (id, session_id, block_id, area, areas, mode, apilus_modality, energy_level, machine_frequency, minutes_performed, probe_type, probe_size, thermolysis_intensity_percent, thermolysis_duration_seconds) select $1, session_id, block_id, area, areas, 'blend', apilus_modality, 20, machine_frequency, 25, 'TypeBeta', 'SizeTwo', 55, 3 from public.electrolysis_entries where block_id=$2 and deleted_at is null order by created_at limit 1`, [randomUUID(), copied.id], f.actor);
+  await page.reload();
+  await page.getByTestId(`edit-area-${copied.id}`).click({ timeout: T });
+  await openPanel(page);
+  const listed = page.getByTestId("multiplex-convert-readings");
+  for (const part of ["Pass 1 of 2", "Pass 2 of 2", "Energy level (this pass)", "12", "20", "Minutes (this pass)", "15", "25", "Frequency (this pass)", "13.56 MHz", "Probe type (this pass)", "TypeAlpha", "TypeBeta", "Probe size (this pass)", "SizeOne", "SizeTwo", "Blend"]) {
+    await expect(listed, `the confirmation lists ${part}`).toContainText(part);
+  }
+  await page.getByTestId("multiplex-convert-confirm").click();
+  await expectEntry(page);
+  const fresh = await expectOneStructuredArea(f, copied.id);
+  // The new MultiPlex slow, flash and pulse readings save and reopen.
+  await entryInputs(page).nth(1).fill("1.85");
+  await entryInputs(page).nth(3).fill("0.033");
+  await entryInputs(page).nth(5).fill("3");
+  await page.getByTestId("machine-reading-save").click({ timeout: T });
+  await expect(page.getByTestId("machine-reading-saved")).toBeVisible({ timeout: T });
+  await page.reload();
+  const card = page.getByTestId(`area-section-${fresh.id}`);
+  await expect(card).toContainText("1.85", { timeout: T });
+  await expect(card).toContainText("0.033");
+  await expect(card).toContainText(/Pulse count\s*3/);
+});
+
+for (const [label, side, laterality] of [["side null", null, "not_applicable"], ["side center", "center", "midline"]] as const) {
+  test(`INTERRUPTED switch on an older chart (primary_area only, ${label}): reopen shows the Finish banner, Finish leaves exactly one area, and an unrelated plain-deleted area keeps its labels`, async ({ page }) => {
+    test.setTimeout(300_000);
+    const f = await seedCopy();
+    const copied = await copyIntoToday(page, f);
+    // The older shape: the body area lives only in primary_area + side (no area rows).
+    await sql(`delete from public.session_block_areas where session_block_id=$1`, [copied.id], f.actor);
+    await sql(`update public.session_blocks set side=$2 where id=$1`, [copied.id, side], f.actor);
+    // UNRELATED HISTORY: an area retired by the plain delete, with an orphan live pass and a pass voided for another reason.
+    const otherId = randomUUID();
+    await sql(
+      `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, deleted_at, delete_reason)
+       select $1, studio_id, session_id, 9, 'Lip', 'left', now(), 'Removed by the practitioner (plain delete)' from public.session_blocks where id=$2`,
+      [otherId, copied.id],
+      f.actor,
+    );
+    for (const [reason, deleted] of [[null, false], ["Entered in error (unrelated)", true]] as const) {
+      await sql(
+        `insert into public.electrolysis_entries (id, session_id, block_id, area, areas, mode, thermolysis_intensity_percent, thermolysis_duration_seconds, deleted_at, delete_reason)
+         select $1, session_id, $3, area, areas, mode, 33, 2, ${deleted ? "now()" : "null"}, $4 from public.electrolysis_entries where block_id=$2 and deleted_at is null order by created_at limit 1`,
+        [randomUUID(), copied.id, otherId, reason],
+        f.actor,
+      );
+    }
+    const unrelated = () => sql<{ k: string }>(`select 'b:' || coalesce(delete_reason,'-') || ':' || (deleted_at is not null)::text as k from public.session_blocks where id=$1 union all select 'e:' || coalesce(delete_reason,'-') || ':' || (deleted_at is not null)::text from public.electrolysis_entries where block_id=$1 order by 1`, [otherId]);
+    const before = await unrelated();
+    expect(before.length).toBe(3);
+
+    await page.reload();
+    await page.getByTestId(`edit-area-${copied.id}`).click({ timeout: T });
+    const fn = `e2e_hold_${randomUUID().slice(0, 8)}`;
+    await sql(`create function public.${fn}() returns trigger language plpgsql as $$ begin if new.id = '${copied.id}' and new.deleted_at is not null and old.deleted_at is null then raise exception 'e2e: retire refused'; end if; return new; end $$`);
+    await sql(`create trigger ${fn} before update on public.session_blocks for each row execute function public.${fn}()`);
+    try {
+      await openPanel(page);
+      await page.getByTestId("multiplex-convert-confirm").click(); // a convert press nearby the unrelated history
+      await expect(page.getByTestId("multiplex-convert-error")).toBeVisible({ timeout: T });
+      expect((await blocksOf(f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "the create committed once").toHaveLength(1);
+      const twinRows = await sql<{ area: string; laterality: string }>(`select area, laterality from public.session_block_areas where session_block_id in (select id from public.session_blocks where session_id=$1 and machine_profile_id=$2)`, [f.todaySessionId, XCELL]);
+      expect(twinRows, "the new area stores the area the way the chart reads the older one").toEqual([{ area: "Chin", laterality }]);
+    } finally {
+      await sql(`drop trigger if exists ${fn} on public.session_blocks`);
+      await sql(`drop function if exists public.${fn}()`);
+    }
+    // The tab is "closed": a fresh visit load finds the interrupted switch and offers Finish.
+    await page.goto(`/clients/${f.clientId}/sessions/${f.todaySessionId}`);
+    await expect(page.getByTestId(`area-section-${copied.id}`).getByTestId("multiplex-convert-pending"), "the Finish banner shows on an older chart").toBeVisible({ timeout: T });
+    await page.getByTestId("multiplex-convert-pending-finish").click();
+    await expect(page.getByTestId("multiplex-finish-carried")).toContainText("Chin");
+    await page.getByTestId("multiplex-finish-confirm").click();
+    await expect(page.getByTestId(`area-section-${copied.id}`)).toHaveCount(0, { timeout: T });
+    const live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
+    expect(live, "exactly one area").toHaveLength(1);
+    expect(live[0]!.machine_profile_id).toBe(XCELL);
+    expect(await sql(`select 1 from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [copied.id]), "no stranded pass on the retired area").toHaveLength(0);
+    expect(await unrelated(), "the unrelated plain-deleted area, its orphan pass and its voided pass keep their original labels").toEqual(before);
+  });
+}
