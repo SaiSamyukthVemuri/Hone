@@ -10,7 +10,9 @@
 import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import type { PaymentCountry } from "@/lib/billing/payment-jurisdiction";
-import { getStripe, inferStripeLivemode } from "./server";
+import { inferStripeLivemode } from "./server";
+import { requireStripeForStudio, resolveStudioPlatform, stripeForStampedCountry, StripePlatformUnavailableError } from "./studio-platform";
+import { connectedAccountCreateParams, usAccountCreateParams } from "./account-create-params";
 import { dbErrorCode, stripeErrorFields, thrownErrorClass } from "@/lib/logging/error-class";
 
 function logInternalStripeError(event: string, detail: unknown) {
@@ -50,8 +52,23 @@ export async function createOrLoadConnectedAccountForStudio(
   studioId: string,
 ): Promise<CreateOrLoadResult> {
   const admin = createAdminClient();
-  const stripe = getStripe();
   const livemode = inferStripeLivemode();
+
+  // HON-90 (Insurance P2): a cheap, NON-AUTHORITATIVE availability probe BEFORE the claim. The claim leaves a provisioning attempt row even
+  // when it is later marked failed, and 0214's set_studio_payment_jurisdiction treats ANY attempt as a payment trace and then refuses to
+  // change the country (refused_payment_account). So a studio wrongly recorded as US, on a deployment with no US platform, must be refused
+  // HERE, with no row and no Stripe call, or one press of Connect would freeze its wrong country for good. The probe only routes the studio's
+  // CURRENT jurisdiction (no client is built). The post-claim stamped-country selection below stays the authority: the probe can only be
+  // wrong if the country changes between the probe and the claim AND the new country's platform is also unavailable.
+  // The probe uses "existing_account", NOT "new_money", on purpose. This function also LOADS: a legacy studio with no jurisdiction row
+  // but an already-bound connected account resumes onboarding through the already-provisioned short-circuit below, and "new_money" (which
+  // requires a verified row) would refuse it as "missing". The permissive purpose cannot create anything for such a studio: the 0214
+  // trigger still raises payment_jurisdiction_missing on a provisioning-attempt INSERT without a row, so a studio with neither a row nor
+  // an account is still stopped at the claim.
+  const probe = await resolveStudioPlatform(studioId, "existing_account");
+  // A transient read failure is not a country problem: it gets the generic retry sentence, not the payment-country wording.
+  if (!probe.ok && probe.reason === "read_failed") throw new Error("Could not start Stripe onboarding. Please try again.");
+  if (!probe.ok) throw new StripePlatformUnavailableError(probe.reason);
 
   const { data: claimRows, error: claimErr } = await admin.rpc(
     "create_or_claim_stripe_account_provisioning",
@@ -115,24 +132,39 @@ export async function createOrLoadConnectedAccountForStudio(
     );
   }
 
+  // HON-90 (Codex P2): the platform is chosen from THIS claim's stamped country, after the claim, so the Stripe client and the account
+  // payload come from one authoritative read. A lookup before the claim could see a different country than the one the claim stamps
+  // (set_studio_payment_jurisdiction can run in between for a studio with no provisioning history), which would create the account on
+  // one platform and bind it locally under the other. An unavailable platform refuses here, before any Stripe call.
+  const platform = stripeForStampedCountry(country);
+  if (!platform.ok) {
+    await markProvisioningFailed(admin, claim, "payment_platform_unavailable", "payment_platform_unavailable");
+    throw new StripePlatformUnavailableError(platform.reason);
+  }
+  const stripe = platform.stripe;
+
   // We own the claim. Call Stripe.accounts.create with the RPC-supplied
   // idempotency key so retries collapse on Stripe's side.
-  let account: Stripe.Account;
+  // HON-90 (Codex P2): the connected account's id is persisted (the claim completed) as soon as Stripe has created it, BEFORE any follow-up read.
+  // For a US studio the v1 view is fetched only after the binding exists, so a failed read there can never leave a created account unbound (which
+  // would let a retry mint a SECOND account).
+  let accountId: string;
+  let account: Stripe.Account | null = null;
   try {
-    account = await stripe.accounts.create(
-      {
-        type: "express",
-        country,
-        capabilities: {
-          card_payments: { requested: true },
-          transfers: { requested: true },
-        },
-        metadata: {
-          hone_studio_id: studioId,
-        },
-      },
-      { idempotencyKey: claim.out_idempotency_key ?? undefined },
-    );
+    if (country === "CA") {
+      // Canada: the legacy v1 Express creation, unchanged and pinned byte-for-byte.
+      account = await stripe.accounts.create(
+        connectedAccountCreateParams("CA", studioId),
+        { idempotencyKey: claim.out_idempotency_key ?? undefined },
+      );
+      accountId = account.id;
+    } else {
+      // US (HON-90 Option A): Accounts v2, then the v1 view of the same account, which is what the rest of Hone reads and records.
+      const created = await stripe.v2.core.accounts.create(usAccountCreateParams(studioId), {
+        idempotencyKey: claim.out_idempotency_key ?? undefined,
+      });
+      accountId = created.id;
+    }
   } catch (err) {
     logInternalStripeError("stripe_accounts_create_failed", {
       studioId,
@@ -153,15 +185,17 @@ export async function createOrLoadConnectedAccountForStudio(
     {
       p_attempt_id: claim.attempt_id,
       p_claim_token: claim.out_processing_claim_token,
-      p_stripe_account_id: account.id,
+      p_stripe_account_id: accountId,
       p_stripe_livemode: livemode,
+      // 0404 (Codex P2): the owning platform is saved IN the binding, in one statement, from the client that created the account.
+      p_stripe_platform: platform.platform,
     },
   );
   if (completeErr) {
     logInternalStripeError("complete_provisioning_failed", {
       code: dbErrorCode(completeErr),
       studioId,
-      stripeAccountId: account.id,
+      stripeAccountId: accountId,
     });
     // Stripe account exists on Stripe's side; the local binding failed
     // to install. Surface a clear error; the next call will see the
@@ -177,7 +211,16 @@ export async function createOrLoadConnectedAccountForStudio(
   // a reply that stored nothing) is reported as unconfirmed rather than thrown: the eligibility verdict and the
   // 0214 charge guard already refuse an unconfirmed non-CA account.
   let accountCountryConfirmed = false;
+  if (account === null) {
+    // US: the binding is saved; now read the v1 view. A failure here is reported as unconfirmed (like a failed record), never thrown or rolled back.
+    try {
+      account = await stripe.accounts.retrieve(accountId);
+    } catch (readErr) {
+      logInternalStripeError("us_account_retrieve_after_create_failed", { studioId, stripeAccountId: accountId, errorClass: thrownErrorClass(readErr) });
+    }
+  }
   try {
+    if (account === null) throw new Error("account_view_unavailable");
     const recorded = await recordAccountJurisdiction(admin, {
       studioId,
       stripeAccountId: account.id,
@@ -188,13 +231,13 @@ export async function createOrLoadConnectedAccountForStudio(
   } catch (recordErr) {
     logInternalStripeError("record_account_jurisdiction_after_create_failed", {
       studioId,
-      stripeAccountId: account.id,
+      stripeAccountId: accountId,
       errorClass: thrownErrorClass(recordErr),
     });
   }
 
   return {
-    stripeAccountId: account.id,
+    stripeAccountId: accountId,
     livemode,
     alreadyProvisioned: false,
     accountCountryConfirmed,
@@ -350,10 +393,11 @@ export async function recordAccountJurisdiction(
 // server action that called this helper.
 // ---------------------------------------------------------------------------
 export async function createConnectOnboardingLink(params: {
+  studioId: string;
   stripeAccountId: string;
   appOrigin: string;
 }): Promise<string> {
-  const stripe = getStripe();
+  const stripe = await requireStripeForStudio(params.studioId, "existing_account");
   try {
     const link = await stripe.accountLinks.create({
       account: params.stripeAccountId,
@@ -382,10 +426,17 @@ export async function createConnectOnboardingLink(params: {
 // charges_enabled || payouts_enabled is true; Stripe rejects login
 // link requests for accounts that haven't completed onboarding.
 // ---------------------------------------------------------------------------
+export const FULL_DASHBOARD_SIGN_IN_URL = "https://dashboard.stripe.com/login";
+
 export async function createExpressDashboardLoginLink(
+  studioId: string,
   stripeAccountId: string,
 ): Promise<string> {
-  const stripe = getStripe();
+  // US accounts are Option A: a FULL Stripe Dashboard. Stripe has no Express login link for them (createLoginLink is refused), so the
+  // studio signs in at Stripe directly. Canada is the unchanged Express login link below.
+  const route = await resolveStudioPlatform(studioId, "existing_account");
+  if (route.ok && route.platform === "US") return FULL_DASHBOARD_SIGN_IN_URL;
+  const stripe = await requireStripeForStudio(studioId, "existing_account");
   try {
     const link = await stripe.accounts.createLoginLink(stripeAccountId);
     return link.url;
@@ -421,7 +472,7 @@ export async function refreshAccountStatusFromStripe(params: {
   studioId: string;
   stripeAccountId: string;
 }): Promise<AccountStatusSnapshot> {
-  const stripe = getStripe();
+  const stripe = await requireStripeForStudio(params.studioId, "existing_account");
   const livemode = inferStripeLivemode();
 
   let account: Stripe.Account;

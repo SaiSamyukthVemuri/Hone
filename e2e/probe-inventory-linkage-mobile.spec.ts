@@ -77,14 +77,49 @@ test("Velona inventory registration, chart save and next-visit recall keep the c
   await expect(page.getByText("Velona · Insulated · One-piece · F4", { exact: true }).first()).toBeVisible();
 
   // Two eligible lots on the next visit distinguish history recall from a single-stock default.
-  await seedE2eProbeInventoryItem(studio, { probeKey: key, lotNumber: "DIFFERENT-F4" });
+  const alternative = await seedE2eProbeInventoryItem(studio, { probeKey: key, lotNumber: "DIFFERENT-F4" });
   const [nextVisit] = await sql<{ id: string }>(
     `insert into public.sessions (studio_id, client_id, practitioner_id, modality)
      select studio_id, client_id, practitioner_id, modality from public.sessions where id = $1 returning id`,
     [sessionId],
   );
   await pickForVisit(nextVisit.id);
+  // WHICH lot is recalled: the one confirmed last visit, not the other eligible lot (and not blank).
+  const recalled = page.getByTestId("probe-lot-input");
+  await expect(recalled).toHaveValue(lot);
+  await expect(recalled).not.toHaveValue("DIFFERENT-F4");
+  // Recalled is not confirmed: the practitioner still confirms it on this visit.
   await expect(page.getByRole("button", { name: "Confirm lot/batch" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirmed ✓" })).toHaveCount(0);
+
+  // Reopen the unsaved visit and take the one-tap path with no probe re-entry.
+  await page.reload();
+  await page.getByTestId("add-settings-block-cta").click();
+  await page.getByRole("button", { name: "Chin", exact: true }).click();
+  const repeat = page.getByTestId("confirm-last-visit-probe");
+  await expect(repeat).toContainText(lot);
+  await expect(repeat).toContainText("Velona");
+  await expect(page.getByTestId("probe-lot-input")).toHaveValue("");
+  await repeat.click();
+  await expect(page.getByRole("button", { name: "Confirmed ✓" })).toBeVisible();
+  await page.getByTestId("save-treatment-area").click();
+  await expect.poll(() => getSessionBlockInventoryLinks(nextVisit.id), { timeout: T })
+    .toEqual([{ lot, itemId: item.id }]);
+  await page.reload();
+  await page.getByTestId(/^edit-area-/).first().click();
+  await expect(page.getByTestId("probe-lot-input")).toHaveValue(lot);
+  await expect(page.getByText("Velona · Insulated · One-piece · F4", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirmed ✓" })).toBeVisible();
+
+  // A different package must get its own confirmation and inventory link.
+  await page.getByTestId("probe-lot-input").click();
+  await page.getByTestId(`probe-lot-option-${alternative.itemId}`).click();
+  await expect(page.getByRole("button", { name: "Confirmed ✓" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Confirm lot/batch" }).click();
+  await page.getByTestId("save-treatment-area").click();
+  await expect.poll(() => getSessionBlockInventoryLinks(nextVisit.id), { timeout: T })
+    .toEqual([{ lot: "DIFFERENT-F4", itemId: alternative.itemId }]);
+  expect(await getSessionBlockInventoryLinks(sessionId)).toEqual([{ lot, itemId: item.id }]);
 });
 
 test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload preserves link, probe switch re-resolves", async ({
@@ -124,6 +159,17 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
     ).toBeVisible({ timeout: T });
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await expect(page.getByTestId("area-row-Chin")).toBeVisible();
+    const frequency = page.getByRole("button", { name: "27.12 MHz", exact: true });
+    const thermo = page.getByRole("button", { name: "Thermolysis", exact: true });
+    if (await frequency.getAttribute("aria-pressed") !== "true") await frequency.click();
+    if (await thermo.getAttribute("aria-pressed") !== "true") await thermo.click();
+    const modality = page.getByTestId("modality-select");
+    await modality.selectOption("Meloflash");
+    const probe = page.getByRole("button", { name: "Sterex", exact: true });
+    const lotInput = page.getByTestId("probe-lot-input");
+    const controls = [frequency, thermo, modality, probe, lotInput];
+    const positions = await Promise.all(controls.map(control => control.evaluate(el => el.getBoundingClientRect().top)));
+    for (let i = 1; i < positions.length; i++) expect(positions[i]).toBeGreaterThan(positions[i - 1]);
     await selectF3Probe(page);
     // Auto-filled from the one active lot for THIS probe, linked but not confirmed.
     await expect(page.getByTestId("probe-lot-input")).toHaveValue("F3-ACTIVE", {
@@ -149,6 +195,9 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
       })
       .toBe(JSON.stringify([{ lot: "F3-ACTIVE", itemId: f3Id }]));
     const saved = await getSavedBlockSetup(sessionId);
+    expect(saved).toMatchObject({
+      machine_frequency: "27.12 MHz", mode: "thermo", apilus_modality: "Meloflash",
+    });
     expect(saved?.probe_lot_confirmed).toBe(true);
     expect(saved?.probe_key).toBe(F3_KEY);
   });
@@ -160,6 +209,8 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
       timeout: T,
     });
     await page.getByTestId(/^edit-area-/).first().click();
+    await expect(page.getByRole("button", { name: "27.12 MHz", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("modality-select")).toHaveValue("Meloflash");
     await expect(page.getByTestId("probe-lot-input")).toHaveValue("F3-ACTIVE", {
       timeout: T,
     });

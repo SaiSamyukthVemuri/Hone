@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { PortalReviewedForm } from "./PortalReviewedForm";
 import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { PortalHomeLayout } from "./PortalHomeLayout";
 import { PortalIdentityUnavailable } from "./PortalIdentityUnavailable";
@@ -36,7 +37,7 @@ import {
 import { PortalConsentForms } from "./PortalConsentForms";
 import { withRenderedTemplateHash } from "@/lib/consent/template-snapshot";
 import { readActiveCardForStudioClient } from "@/lib/payment-methods/queries";
-import { resolveStripePublishableKey } from "@/lib/stripe/publishable-key";
+import { resolveStudioPublishableKey } from "@/lib/stripe/studio-publishable-key";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import {
   LIVE_SAVE_CARD_NOTE,
@@ -199,7 +200,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     cardAuthTemplate != null &&
     cardAuthSignatureSummary != null &&
     cardAuthSignatureSummary.template_version !== cardAuthTemplate.version;
-  const publishableKeyResolution = resolveStripePublishableKey();
+  const publishableKeyResolution = await resolveStudioPublishableKey(session.studioId);
   // PR #323: the deployment mode, so client-facing card-authorization copy is
   // accurate. In test env this is false (existing "no live card" copy shows);
   // in live env (after #324) the live wording shows. NOTE (docs/16): the live
@@ -559,24 +560,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                           {m.body}
                         </p>
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                          <form action={markPortalMessageReviewedAction}>
-                            <input
-                              type="hidden"
-                              name="message_id"
-                              value={m.id}
-                            />
-                            <button
-                              type="submit"
-                              className="px-5 py-2 text-[12px] font-medium uppercase"
-                              style={{
-                                backgroundColor: "#0A0A0A",
-                                color: "#FAFAF7",
-                                letterSpacing: "0.1em",
-                              }}
-                            >
-                              Mark as reviewed
-                            </button>
-                          </form>
+                          <PortalReviewedForm action={markPortalMessageReviewedAction} messageId={m.id} />
                         </div>
 
                         {messageReplies.length > 0 && (

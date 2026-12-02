@@ -13,6 +13,14 @@ function formBody(src: string, action: string): string[] {
   const out: string[] = [];
   const re = new RegExp(`<form[^>]*\\baction=\\{${action}\\}`, "g");
   for (const m of src.matchAll(re)) out.push(src.slice(m.index!, src.indexOf("</form>", m.index!)));
+  // A row-remove wrapper component that owns the <form> (it adds the typed failure sentence) carries the same rule: the action reaches the
+  // component as a prop, so the form's PendingButton is pinned inside the component's own <form>.
+  const usedViaWrapper = new RegExp(`<RemoveRowForm\\s+action=\\{${action}\\}`).test(src);
+  if (usedViaWrapper) {
+    const fn = src.indexOf("function RemoveRowForm(");
+    const start = src.indexOf("<form", fn);
+    if (fn > -1 && start > -1) out.push(src.slice(start, src.indexOf("</form>", start)));
+  }
   return out;
 }
 
@@ -37,6 +45,20 @@ describe("mutation forms submit through PendingButton", () => {
       });
     }
   }
+  it("availability: the override and blockout removals reach the page only through RemoveRowForm, never a bare <form action>", () => {
+    const src = read("app/(app)/settings/availability/AvailabilityClient.tsx");
+    for (const action of ["deleteOverrideAction", "deleteBlockoutAction"]) {
+      expect(src, `${action} is passed to RemoveRowForm`).toMatch(new RegExp(`<RemoveRowForm\\s+action=\\{${action}\\}`));
+      expect(src, `no bare <form action={${action}}> is left`).not.toMatch(new RegExp(`<form[^>]*\\baction=\\{${action}\\}`));
+    }
+    // (a) the wrapper's own <form> renders PendingButton and no raw submit button.
+    const fn = src.indexOf("function RemoveRowForm(");
+    const start = src.indexOf("<form", fn);
+    const body = src.slice(start, src.indexOf("</form>", start));
+    expect(fn).toBeGreaterThan(-1);
+    expect(body).toContain("<PendingButton");
+    expect(body).not.toMatch(/<button\b/);
+  });
   it("the waitlist row actions (a form per action) use PendingButton too", () => {
     const src = read("app/(app)/settings/waitlist/page.tsx");
     const i = src.indexOf("<form key={action} action={formAction}>");

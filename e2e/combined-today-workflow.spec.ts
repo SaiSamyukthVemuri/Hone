@@ -82,14 +82,10 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
         const section = todaySection(page);
         // Exactly one appointment card in the one appointment list.
         await expect(section.locator("li")).toHaveCount(1);
-        const name = (
-          await section
-            .locator("span.font-medium")
-            .filter({ hasText: /Memory Client/ })
-            .first()
-            .innerText()
-        ).trim();
-        expect(name.length).toBeGreaterThan(0);
+        const profile = section.getByRole("link", { name: /^Memory Client/ });
+        await expect(profile).toHaveCount(1);
+        await expect(profile).toHaveAttribute("href", `/clients/${clientId}`);
+        const name = (await profile.innerText()).trim();
         // ...and the client is named once WITHIN that workflow. (Other
         // dashboard sections — Needs Attention, Follow-up Assistant, birthdays
         // — legitimately name clients for their own purposes; the redundancy

@@ -222,6 +222,7 @@ describe("the dashboard is wired to it, and nothing else was swept up", () => {
   // by the pre-implementation experiment: with zero loading.tsx the old tree
   // and the tapped control both stay mounted while the destination is pending.
   const SEGMENT_NAV = [
+    "today-row-client-name",
     "today-next-action",
     "today-chart",
     "today-rebook",
@@ -414,16 +415,15 @@ describe("UI-01C: the row body and the calendar toolbar are wired to it", () => 
   const toolbar = codeOnly(toolbarSrc);
   const toggle = codeOnly(toggleSrc);
 
-  it("the appointment row body uses the container form, once", () => {
-    expect(dash.match(/<PendingContainerLink\b/g) ?? []).toHaveLength(1);
+  it("the appointment row body uses the container form, once (plus the owner's Practice capacity link, HON-109)", () => {
+    expect(dash.match(/<PendingContainerLink\b/g) ?? []).toHaveLength(2);
+    expect(dash.match(/<PendingContainerLink[\s\S]{0,120}href=\{`\/calendar\//g) ?? []).toHaveLength(1);
     expect(dash).toMatch(
       /<PendingContainerLink[\s\S]{0,300}href=\{`\/calendar\/\$\{appt\.id\}`\}/,
     );
-    // Destination unchanged. The layout classes follow the compact row (#1308): the body is a direct flex
-    // item of the row, full width above Visit details and Open at every width.
-    expect(dash).toMatch(
-      /<PendingContainerLink[\s\S]{0,300}className="flex min-w-0 basis-full gap-3"/,
-    );
+    expect(dash).toContain('data-testid="today-row-appointment-link"');
+    // Only a client returned by the scoped roster read gets a profile link.
+    expect(dash).toMatch(/\{appt\.client \? \(\s*<PendingLink\s+href=\{`\/clients\/\$\{appt\.client\.id\}`\}\s+prefetch=\{false\}/);
     expect(dash).toContain('pendingLabel="Opening appointment…"');
   });
 

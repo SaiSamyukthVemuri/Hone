@@ -135,6 +135,15 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
+    path: "app/api/cron/sweep-note-drafts/route.ts",
+    purpose: "HON-130: scheduled retention sweep of autosaved note drafts (expired drafts and cleared rows).",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest, a constant-time compare) before building a client, then calls the " +
+      "service_role-only sweep_client_note_drafts() command, which deletes by updated_at in small skip-locked batches and returns a COUNT. It never reads " +
+      "or returns draft text and never touches the clinical or budget tables.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
     path: "app/api/cron/stuck-fee-sweep/route.ts",
     purpose: "Monitoring for the manual-fee feature: a non-mutating sweep that raises the critical ops alert for a stuck fee attempt.",
     why:
@@ -310,6 +319,30 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
+    path: "app/(app)/visit-payment-actions.ts",
+    purpose: "Authenticated OWNER server action (split payments, HON-123).",
+    why: "Service-role reads the visit's card attempts and writes the prepared attempt row (the card wall in 0394 caps its amount under the visit lock); the studio comes from getCurrentPractitionerWithStudio() and every query is scoped to that studio.id.",
+    scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
+    path: "lib/billing/visit-payments.ts",
+    purpose: "Split-payments read helper (HON-123).",
+    why: "Service-role reads the rollout switch and the visit's card attempts, which the owner session cannot read through RLS; invoked only by owner actions and always scoped to the caller-supplied studio_id and appointment_id.",
+    scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "lib/billing/payment-partial-refund.ts",
+    purpose: "Partial card refund runner (HON-122).",
+    why: "Service-role reads the refunded attempt and records Stripe's outcome through finish_payment_refund (service_role only); the refund row is read by the owner action under RLS first and every query is scoped to that row's studio_id.",
+    scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "lib/billing/refund-review-flag.ts",
+    purpose: "Webhook refund-review flag for a split-payment card payment (HON-122).",
+    why: "Service-role calls flag_payment_refund_review (service_role only), called from the signed Stripe webhook after the event is bound to its attempt; the database derives the studio and currency from the ATTEMPT (never the caller) and decides under the visit lock.",
+    scopeGuard: "p_attempt_id",
+  },
+  {
     path: "app/(app)/settings/availability/actions.ts",
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
@@ -464,6 +497,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Google Calendar Phase B2.3-c2 worker-drain runtime — the server-only seam behind /api/cron/calendar-sync (dormant; route unscheduled, worker OFF).",
     why: "The admin client is built only after handleWorkerRoute authenticates the CRON_SECRET bearer (isAuthorizedCronRequest, before any admin client). It drives ONLY the service-role-only claim_calendar_sync_op / record_calendar_sync_result RPCs (the claim RPC self-gates on worker_enabled and re-derives every tenant id from the row — the route supplies NO caller-selected studio/connection/provider id) plus a studio-scoped google_calendar_outbound_sync_enabled read; the handler re-validates tenant + destination before any op.",
     scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "lib/stripe/studio-platform.ts",
+    purpose: "HON-90: resolves which Stripe platform account owns a studio: the platform RECORDED on its connected account (0402), else its jurisdiction row.",
+    why: "Server-only helper called by trusted server code with a studio id the caller already resolved (a session studio, an attempt row, a verified event binding); never a request value. It reads the account binding (id presence and the recorded platform) of one studio's settings and returns a verdict, never an id, and it reads the studio's jurisdiction through the one existing reader.",
+    scopeGuard: "readAccountBinding",
   },
   {
     path: "app/api/stripe/webhook/route.ts",

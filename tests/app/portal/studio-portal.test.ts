@@ -49,7 +49,7 @@ vi.mock("@/lib/consent/queries", () => ({
   getLatestSignaturesByTemplateForPortal: async () => data.signatures,
 }));
 vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient: async () => data.activeCard === undefined ? undefined : data.activeCard ? { brand: "Visa", last4: "4242", expMonth: 2, expYear: 2030 } : null }));
-vi.mock("@/lib/stripe/publishable-key", () => ({ resolveStripePublishableKey: () => ({ ok: false }) }));
+vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: async () => ({ ok: false }) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 import Page from "@/app/portal/page";
 
