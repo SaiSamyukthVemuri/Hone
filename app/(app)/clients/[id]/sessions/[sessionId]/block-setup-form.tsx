@@ -20,6 +20,10 @@
 // actions already accept every field used here, no action behavior
 // change.
 
+import { MULTIPLEX_CONVERT_UNKNOWN, legacyCarriedRows, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
+import { fastChartUrl } from "@/lib/sessions/fast-chart-start";
+import { MultiplexConvertPanel } from "./MultiplexConvertPanel";
+import { areaPhotoCountAction, convertAreaToMultiplexAction } from "./convert-multiplex-actions";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -217,6 +221,8 @@ type Props = {
   // The block's first/primary entry, if any. In edit mode its readings seed
   // the form and are updated on save; entries 2..N are never touched here.
   firstEntry?: ElectrolysisEntry | null;
+  /** HON-8: every LIVE pass of this area, so the switch lists all the readings it retires (the retire voids every pass, not only the first). */
+  allEntries?: ReadonlyArray<ElectrolysisEntry> | null;
   // Create-mode only: initial value for the treatment area, seeded from the
   // attached treatment plan's primary_area. UI defaulting only: fully
   // editable; never overrides the practitioner's choice on save.
@@ -227,6 +233,8 @@ type Props = {
   defaultMachineFrequency?: string | null;
   /** MultiPlex is offered to this studio, read with the page. Null = not offered. */
   multiplexOffer?: { deviceId: string } | null;
+  /** HON-8: the MultiPlex route for an EXISTING area, used only by the explicit switch of a saved legacy area (see multiplexConvertOffer in session-blocks-view). */
+  multiplexConvertOffer?: { deviceId: string } | null;
   // Feature A (reliability): most recent lot/batch per probe in this studio,
   // keyed by probe_key AND by normalized probe_label (free-text fallback), each
   // carrying its confirmed flag. The form auto-populates the lot field for the
@@ -470,9 +478,11 @@ export function BlockSetupForm({
   savedBlocks,
   block,
   firstEntry,
+  allEntries = null,
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
+  multiplexConvertOffer = null,
   priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
@@ -724,6 +734,52 @@ export function BlockSetupForm({
    * key has to survive her editing something else.
    */
   const router = useRouter();
+  // HON-8: SAVED legacy area -> MultiPlex by an explicit conversion (lib/machines/multiplex-convert.ts). Only an area with no machine identity converts;
+  // a saved native area (any machine) never does, and an area whose MultiPlex route is not offered keeps today's label-only behaviour.
+  const convertible = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && !multiplexSaved && multiplexConvertOffer !== null;
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [convertDismissed, setConvertDismissed] = useState(false);
+  const [convertPending, setConvertPending] = useState(false);
+  const [convertError, setConvertError] = useState<string | null>(null);
+  // An area already saved with the plain MultiPlex LABEL (what the old label-only choice left behind) gets the panel without choosing it again: the
+  // select already says MultiPlex, so there is no change event to wait for.
+  const convertPanelShown =
+    convertible && !convertDismissed && (convertOpen || (block?.apilus_modality === MULTIPLEX_MODALITY && draft.apilusModality === MULTIPLEX_MODALITY));
+  // The panel says how many photos are on the area. null = counting; -1 = could not be read (the panel then says photos are not removed).
+  const [photoCount, setPhotoCount] = useState<number | null>(null);
+  const photoBlockId = block?.id ?? null;
+  useEffect(() => {
+    if (!convertPanelShown || !photoBlockId) return;
+    let live = true;
+    areaPhotoCountAction({ clientId, sessionId, blockId: photoBlockId })
+      .then((r) => { if (live) setPhotoCount(r.ok ? r.count : -1); })
+      .catch(() => { if (live) setPhotoCount(-1); });
+    return () => { live = false; };
+  }, [convertPanelShown, photoBlockId, clientId, sessionId]);
+  const [convertGeneration, setConvertGeneration] = useState(0);
+  const [convertNotice, setConvertNotice] = useState<string | null>(null);
+  const [convertLanding, setConvertLanding] = useState<string | null>(null);
+  async function confirmConvert() {
+    if (!block || !multiplexConvertOffer) return;
+    setConvertPending(true);
+    setConvertError(null);
+    try {
+      const r = await convertAreaToMultiplexAction({ clientId, sessionId, blockId: block.id, multiplexDeviceId: multiplexConvertOffer.deviceId, generation: convertGeneration });
+      if (r.ok && r.notice) {
+        setConvertNotice(r.notice);
+        setConvertLanding(r.newBlockId);
+      } else if (r.ok) router.replace(fastChartUrl(clientId, sessionId, r.newBlockId), { scroll: false });
+      else {
+        if (r.nextGeneration !== undefined) setConvertGeneration(r.nextGeneration);
+        setConvertError(r.error);
+      }
+    } catch {
+      // The answer was lost: we cannot know whether the create committed, so do not claim it did.
+      setConvertError(MULTIPLEX_CONVERT_UNKNOWN);
+    } finally {
+      setConvertPending(false);
+    }
+  }
   const searchParams = useSearchParams();
   const [resumedSaveKey] = useState<string | null>(() =>
     isEdit ? null : readAreaOperationIdAtMount(searchParams),
@@ -2335,6 +2391,11 @@ export function BlockSetupForm({
               // it stays the plain label it has always been. Offer is decided by route and identity, never by the label's text.
               if (next === MULTIPLEX_MODALITY && multiplexOffered && !multiplexSelected) {
                 dispatchMultiplex({ t: "select" });
+              } else if (next === MULTIPLEX_MODALITY && convertible && !multiplexSelected) {
+                // A SAVED legacy area (the whole-session copy writes one): it cannot take a native identity while it holds legacy readings, and a label alone
+                // would show no MultiPlex fields. Ask first, by an explicit step; nothing changes until it is pressed.
+                setConvertDismissed(false);
+                setConvertOpen(true);
               } else if (multiplexSelected) {
                 // LEAVING MULTIPLEX BY CHOOSING ANOTHER MODALITY: the parked readings come back first under the mode they were typed in (Thermolysis),
                 // then the modality they picked is applied over them. Choosing MultiPlex again changes nothing.
@@ -2373,6 +2434,25 @@ export function BlockSetupForm({
             ))}
           </select>
         </label>
+      )}
+
+      {convertPanelShown && (
+        <MultiplexConvertPanel
+          carried={legacyCarriedRows(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
+          groups={legacyReadingGroups(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
+          passCount={legacyPassCount(allEntries ?? (firstEntry ? [firstEntry] : []))}
+          notice={convertNotice}
+          onContinue={() => { if (convertLanding) router.replace(fastChartUrl(clientId, sessionId, convertLanding), { scroll: false }); }}
+          photoCount={photoCount}
+          pending={convertPending}
+          error={convertError}
+          onConfirm={confirmConvert}
+          onCancel={() => {
+            setConvertOpen(false);
+            setConvertDismissed(true);
+            setConvertError(null);
+          }}
+        />
       )}
 
       <div className="flex flex-col gap-2">
