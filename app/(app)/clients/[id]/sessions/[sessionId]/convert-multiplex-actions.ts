@@ -32,6 +32,7 @@ import {
   MULTIPLEX_FINISH_REFUSED,
   MULTIPLEX_CONVERT_PARTIAL,
   MULTIPLEX_CONVERT_RETIRE_REASON,
+  MULTIPLEX_CONVERT_SHAPE_EDITED,
   multiplexConvertKey,
 } from "@/lib/machines/multiplex-convert";
 import { areaSignature, buildLegacyCarry, carriedProbeKey } from "@/lib/machines/legacy-area-shape";
@@ -48,6 +49,7 @@ export type ConvertToMultiplexResult =
   | { ok: false; error: string; /** The create may have committed: press again to finish. */ partial?: boolean; /** Press Switch again with this key generation: a fresh attempt. */ nextGeneration?: number };
 
 type OldBlock = {
+  updated_at: string | null;
   id: string;
   session_id: string;
   deleted_at: string | null;
@@ -86,6 +88,8 @@ export async function convertAreaToMultiplexAction(input: {
   generation?: number;
   /** The form's CURRENT shared fields, laid over what the old area holds. Every field is optional; each is validated by the create command like any create. */
   shared?: ConvertSharedFields;
+  /** The block version the form loaded. A switch of an area that was saved again since is refused like any stale edit (it would overwrite the newer values with this form's copy). */
+  expectedUpdatedAt?: string | null;
   /** The MultiPlex readings the practitioner entered in the form (null/absent: identity only). Its retry key is REPLACED here by the conversion key. */
   initialSetup?: InitialSetupInput | null;
 }): Promise<ConvertToMultiplexResult> {
@@ -105,7 +109,7 @@ export async function convertAreaToMultiplexAction(input: {
   const { data: oldRow, error: oldErr } = await supabase
     .from("session_blocks")
     .select(
-      "id, session_id, deleted_at, delete_reason, machine_profile_id, studio_machine_id, minutes_performed, probe_key, probe_label, probe_type, probe_size, primary_area, side, custom_area_detail, block_name, block_notes, probe_lot_number, probe_inventory_item_id, probe_lot_confirmed, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, numbing_status, numbing_notes",
+      "id, session_id, updated_at, deleted_at, delete_reason, machine_profile_id, studio_machine_id, minutes_performed, probe_key, probe_label, probe_type, probe_size, primary_area, side, custom_area_detail, block_name, block_notes, probe_lot_number, probe_inventory_item_id, probe_lot_confirmed, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, numbing_status, numbing_notes",
     )
     .eq("studio_id", studio.id)
     .eq("id", input.blockId)
@@ -132,6 +136,11 @@ export async function convertAreaToMultiplexAction(input: {
       .limit(1),
   ]);
   if (areaErr || entryErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
+  // A STALE FORM (another tab saved this area since it opened) is refused like a stale edit. Only while the area is still LIVE: a retry after this switch retired it has
+  // a newer version by construction and must still finish.
+  if (old.deleted_at === null && input.expectedUpdatedAt && old.updated_at !== input.expectedUpdatedAt) {
+    return { ok: false, error: "This settings block was changed elsewhere. Reload the session and re-apply your edit." };
+  }
   // ONE reader of the legacy area, shared with the preview: body areas (rows, else primary_area + side), the probe, and the first pass's carried content.
   const { payload: base } = buildLegacyCarry(
     { ...old, structured_areas: (areaRows ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as never })) },
@@ -140,6 +149,13 @@ export async function convertAreaToMultiplexAction(input: {
   // THE FORM'S CURRENT SHARED FIELDS WIN over what was last saved (the practitioner's unsaved edits, notes included). Only keys the form sent are laid over; a key the
   // form left out keeps the saved value. `readings` merges field by field so the first pass's hair count, note and observations each stay independent.
   const sharedIn = input.shared ?? {};
+  // BODY AREAS, PROBE AND LOT ARE WHAT RECOVERY MATCHES ON. An interrupted switch is offered "Finish switching" only when the MultiPlex area carries the same areas, probe
+  // and lot as the earlier one (the create key cannot be read back), so an edit of those three in the same Save would strand it. They are refused here, before anything is
+  // made: save that edit first, then switch. Everything else (minutes, notes, observations, response, the lot's confirmation) is laid over as before.
+  const sameAreas = !sharedIn.areas || sharedIn.areas.length === 0 || areaSignature({ structured_areas: sharedIn.areas as never }) === areaSignature({ structured_areas: base.areas as never });
+  const sameProbe = sharedIn.probeOptionKey === undefined || (sharedIn.probeOptionKey || null) === (base.probeOptionKey || null);
+  const sameLot = sharedIn.probeLotNumber === undefined || (sharedIn.probeLotNumber?.trim() || null) === (base.probeLotNumber?.trim() || null);
+  if (!(sameAreas && sameProbe && sameLot)) return { ok: false, error: MULTIPLEX_CONVERT_SHAPE_EDITED };
   const payload = {
     ...base,
     ...Object.fromEntries(Object.entries(sharedIn).filter(([k, v]) => v !== undefined && k !== "readings" && !(k === "areas" && Array.isArray(v) && v.length === 0))),

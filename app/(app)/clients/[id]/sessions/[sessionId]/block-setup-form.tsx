@@ -498,11 +498,6 @@ export function BlockSetupForm({
     retainKey ? `${retainKey}:machineKind` : null,
     block?.studio_machine_id ? "native" : block?.machine_profile_id ? "legacy" : "none",
   );
-  // HON-8: A SAVED AREA THAT HAS NO MACHINE IDENTITY (the whole-session copy writes one) MAY BE SWITCHED TO MULTIPLEX IN PLACE when the MultiPlex route is offered.
-  // Narrow on purpose: a saved NATIVE area (any machine) is never eligible, and an area whose route is not offered keeps today's behaviour.
-  const convertEligible = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && multiplexConvertOffer !== null;
-  // The form behaves as a NEW area for the MultiPlex choice (nothing is written on a pick; the one Save carries identity and readings).
-  const createLike = !block || convertEligible;
   // A NEW area carries the chosen machine into its Save (one transaction).
   const identityDraftRef = useRef<{
     deviceId: string | null;
@@ -529,6 +524,13 @@ export function BlockSetupForm({
         firstEntry?.galvanic_duration_seconds != null ||
         firstEntry?.units_of_lye != null),
   );
+  // HON-8: A SAVED AREA THAT HAS NO MACHINE IDENTITY (the whole-session copy writes one) AND HOLDS LEGACY READINGS MAY BE SWITCHED TO MULTIPLEX IN PLACE when the MultiPlex
+  // route is offered. Those readings are why a native identity cannot be written to the saved area (0310), so the switch must create the MultiPlex area. Narrow on purpose:
+  // a saved NATIVE area is never eligible, an area WITHOUT legacy readings keeps today's saved-area path for EVERY machine choice (the panel records identity and readings on
+  // it), and an area whose route is not offered keeps today's behaviour. Other native machines stay disabled on an eligible area, so MultiPlex is the only native choice here.
+  const convertEligible = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && multiplexConvertOffer !== null && legacyDataLocked;
+  // The form behaves as a NEW area for the MultiPlex choice (nothing is written on a pick; the one Save carries identity and readings).
+  const createLike = !block || convertEligible;
   // The dirty baseline (set on first render, below). Declared here so the native switch can rebase it.
   // RETAINED WITH THE DRAFT: the baseline the draft is compared against. Rebuilding it from a restored draft
   // would make an edited draft look saved (no "Unsaved", no leave guard), so with a retainKey the ORIGINAL baseline
@@ -1720,12 +1722,15 @@ export function BlockSetupForm({
     // COMPUTED ONCE PER ATTEMPT. Calling `machineSetupForSave()` again in
     // the catch would mint a SECOND retry key for the same save, which is the
     // defect the key exists to prevent.
-    const attachedSetup = machineSetupForSave();
+    // A CONVERSION mints NO key here: machineSetupForSave() stores one and writes it to the URL (area_op), which a conversion never uses (the server derives its own), and
+    // closeForm leaves it in an edit form, so the next Add area would offer recovery for a save that never existed.
+    const convertSave = Boolean(block && convertEligible && multiplexSelected && multiplexRoute);
+    const attachedSetup = convertSave ? null : machineSetupForSave();
     return (async (): Promise<SaveOutcome> => {
       // HON-8: SAVE IS THE SWITCH. A saved legacy area with MultiPlex chosen is converted by the one convert action: it creates the MultiPlex area (readings, shared
       // fields from THIS form), then retires the earlier area. The create key is derived server-side from the earlier area, so a double or retried Save is answered
       // with the area already made and only finishes the retire.
-      if (block && convertEligible && multiplexSelected && multiplexRoute) {
+      if (convertSave && block && multiplexRoute) {
         // The readings are COPIED (a keystroke after the press cannot change what the retry sends). NO key is minted here: the server derives the one key from the
         // earlier area and replaces this placeholder, so every attempt at this switch presents the same key by construction.
         const chosen = machineDraft;
@@ -1736,6 +1741,8 @@ export function BlockSetupForm({
           blockId: block.id,
           multiplexDeviceId: multiplexRoute.deviceId,
           generation: convertGeneration,
+          // The version this form loaded: a stale switch is refused like a stale edit (another tab saved the area since).
+          expectedUpdatedAt: blockVersion,
           shared: {
             minutesPerformed: minutesNum,
             probeOptionKey: draft.probeKey || null,

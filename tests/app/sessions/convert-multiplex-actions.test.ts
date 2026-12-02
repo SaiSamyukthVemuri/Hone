@@ -49,7 +49,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const { convertAreaToMultiplexAction, areaPhotoCountAction, finishMultiplexSwitchAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
-const { MULTIPLEX_CONVERT_RETIRE_REASON, multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_LATE_PASS, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
+const { MULTIPLEX_CONVERT_RETIRE_REASON, multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_LATE_PASS, MULTIPLEX_CONVERT_SHAPE_EDITED, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
 
 const OLD: Record<string, unknown> & { id: string } = {
   id: "old-1111-aaaa", session_id: "s1", sort_order: 1, primary_area: "Chin", side: "left", deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, minutes_performed: 15,
@@ -132,12 +132,35 @@ describe("convertAreaToMultiplexAction", () => {
     await convertAreaToMultiplexAction(INPUT);
     expect("initialSetup" in h.create.mock.calls[0]![0]).toBe(false);
   });
-  it("HON-8 in place: an edited lot is what the link guard judges (an inventory item whose lot differs from the EDITED lot drops the link)", async () => {
+  it("HON-8 in place: the link guard still judges the final lot (an inventory item whose lot differs from the recorded lot drops the link)", async () => {
     h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1" };
-    await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-TYPED-NOW", probeInventoryItemId: "inv-1" } });
+    h.itemLot = "LOT-CHANGED-IN-RECORDS";
+    await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-SYN-77", probeInventoryItemId: "inv-1" } });
     const c = h.create.mock.calls[0]![0];
     expect(c.probeInventoryItemId).toBeNull();
-    expect(c.probeLotNumber).toBe("LOT-TYPED-NOW");
+    expect(c.probeLotNumber).toBe("LOT-SYN-77");
+  });
+  it("body areas, probe and lot edited in the same Save are refused BEFORE anything is made (recovery matches on them), with the plain reason", async () => {
+    for (const shared of [{ probeLotNumber: "LOT-TYPED-NOW" }, { probeOptionKey: "some-other-probe" }, { areas: [{ area: "Lip", laterality: "left" }] }]) {
+      h.create.mockClear(); h.retireBlock.mockClear();
+      await expect(convertAreaToMultiplexAction({ ...INPUT, shared: shared as never })).resolves.toEqual({ ok: false, error: MULTIPLEX_CONVERT_SHAPE_EDITED });
+      expect(h.create).not.toHaveBeenCalled();
+      expect(h.retireBlock).not.toHaveBeenCalled();
+    }
+  });
+  it("the same areas, probe and lot as saved (untouched form values) pass, with the other shared fields laid over", async () => {
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { areas: [{ area: "Chin", laterality: "left" }], probeOptionKey: "sterex-gold-two-piece-f3-short", probeLotNumber: " LOT-SYN-77 ", minutesPerformed: 9 } })).resolves.toMatchObject({ ok: true });
+    expect(h.create.mock.calls[0]![0].minutesPerformed).toBe(9);
+  });
+  it("a stale form is refused like a stale edit, before anything is made; the matching version proceeds; a retry after the switch retired the area is not 'stale'", async () => {
+    world({ updated_at: "2026-06-01T10:00:00.000Z" });
+    const stale = await convertAreaToMultiplexAction({ ...INPUT, expectedUpdatedAt: "2026-05-31T09:00:00.000Z" });
+    expect(stale).toEqual({ ok: false, error: "This settings block was changed elsewhere. Reload the session and re-apply your edit." });
+    expect(h.create).not.toHaveBeenCalled();
+    await expect(convertAreaToMultiplexAction({ ...INPUT, expectedUpdatedAt: "2026-06-01T10:00:00.000Z" })).resolves.toMatchObject({ ok: true });
+    h.create.mockClear();
+    world({ updated_at: "2026-06-01T10:05:00.000Z", deleted_at: "2026-06-01T10:05:00.000Z", delete_reason: MULTIPLEX_CONVERT_RETIRE_REASON });
+    await expect(convertAreaToMultiplexAction({ ...INPUT, expectedUpdatedAt: "2026-06-01T10:00:00.000Z" })).resolves.toMatchObject({ ok: true });
   });
   it("HON-8 in place: an empty body-area set from the form never wipes the saved areas", async () => {
     await convertAreaToMultiplexAction({ ...INPUT, shared: { areas: [] } });

@@ -235,13 +235,30 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
     await press(host!.querySelector<HTMLButtonElement>('[data-testid="multiplex-convert-continue"]')!);
     expect(nav.refresh).toHaveBeenCalled();
   });
-  it("a saved area with NO readings yet is converted the same way (identity only)", async () => {
-    await mount({ ...BASE, mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);
-    await press(Array.from(host!.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")).find((b) => b.textContent === "Thermolysis")!);
+  it("an area with readings but nothing typed in the MultiPlex fields is converted with identity only (initialSetup null)", async () => {
+    await mount(BASE, READINGS);
     await choose("Multiplex");
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
     expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].initialSetup).toBeNull();
+  });
+  it("sends the version the form loaded, so a stale switch is refused like a stale edit", async () => {
+    await mount({ ...BASE, updated_at: "2026-06-01T10:00:00.000Z" } as never, READINGS);
+    await choose("Multiplex");
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].expectedUpdatedAt).toBe("2026-06-01T10:00:00.000Z");
+  });
+  it("a conversion mints NO create key and writes nothing to the URL (the next Add area shows no false recovery prompt)", async () => {
+    const sync = vi.spyOn(window.history, "replaceState");
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await enterReadings();
+    sync.mockClear();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    expect(sync.mock.calls.filter((c) => String(c[2] ?? "").includes("area_op"))).toHaveLength(0);
+    expect(window.location.search).not.toContain("area_op");
+    sync.mockRestore();
   });
 });
 
@@ -256,6 +273,13 @@ describe("where nothing converts", () => {
     await choose("Multiplex");
     expect(summary()).toBeNull();
     expect(panel.props!.convertFromLegacy).toBe(false);
+    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+  });
+  it("a saved area with NO legacy readings is never converted: every machine choice stays on the saved-area recording path (the panel keeps the block)", async () => {
+    await mount({ ...BASE, mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);
+    expect(panel.props!.convertFromLegacy).toBe(false);
+    expect(summary()).toBeNull();
+    await press(save());
     expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
   });
   it("a saved NATIVE area (any machine identity) is never offered the switch", async () => {

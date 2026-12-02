@@ -47,6 +47,8 @@ export const MULTIPLEX_CONVERT_UNKNOWN =
   "The answer was lost, so we cannot tell whether the switch finished. Reload the chart. If a MultiPlex area is there, use Finish switching on the earlier area. If not, press Save again.";
 export const MULTIPLEX_CONVERT_CHANGED =
   "This area was changed after you pressed Save, so that attempt cannot be repeated. Press Save again to start a fresh switch. If a MultiPlex area from the earlier attempt is already in this visit, remove the extra one afterwards.";
+export const MULTIPLEX_CONVERT_SHAPE_EDITED =
+  "Body areas, probe and lot cannot be changed in the same Save that switches this area to MultiPlex. Nothing was changed. Switch back, save that change first, then switch to MultiPlex.";
 export const MULTIPLEX_CONVERT_LATE_PASS = "A pass added while switching was set aside with the earlier area; re-enter it in the MultiPlex area if you need it.";
 
 // The offer on a legacy area that has a MultiPlex look-alike in the same visit. It RETIRES ONLY: it never makes an area.

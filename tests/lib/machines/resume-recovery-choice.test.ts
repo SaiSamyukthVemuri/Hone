@@ -356,6 +356,7 @@ describe("submit() enforces the recovery gates for every caller", () => {
   });
 
   it("the keyed create path is unchanged: the attached setup is still computed once per attempt", () => {
-    expect(FORM).toContain("const attachedSetup = machineSetupForSave();");
+    // HON-8: computed once per attempt, and NOT at all for an in-place conversion (which uses the server-derived key and must leave no area_op behind).
+    expect(FORM).toContain("const attachedSetup = convertSave ? null : machineSetupForSave();");
   });
 });

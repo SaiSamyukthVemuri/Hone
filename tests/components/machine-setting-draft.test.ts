@@ -205,7 +205,7 @@ describe("the handoff's shape, pinned on source", () => {
     );
     // HON-8: the ONE exception is a saved legacy area being switched to MultiPlex in place (it has no identity, and the panel is then in new-area mode too). A saved
     // area with ANY machine identity is never eligible, so the saved-native path is unchanged.
-    expect(read(FORM)).toMatch(/const convertEligible = Boolean\(block\) && !block\?\.machine_profile_id && !block\?\.studio_machine_id && multiplexConvertOffer !== null;/);
+    expect(read(FORM)).toMatch(/const convertEligible = Boolean\(block\) && !block\?\.machine_profile_id && !block\?\.studio_machine_id && multiplexConvertOffer !== null && legacyDataLocked;/);
     expect(read(FORM)).toMatch(/setMachineDraft\(next\)/);
   });
 
@@ -269,7 +269,7 @@ describe("the handoff's shape, pinned on source", () => {
     // retry key for the same save - the defect the key exists to prevent.
     const src = read(FORM);
     expect((src.match(/machineSetupForSave\(\)/g) ?? []).length).toBe(1);
-    expect(src).toMatch(/const attachedSetup = machineSetupForSave\(\)/);
+    expect(src).toMatch(/const attachedSetup = convertSave \? null : machineSetupForSave\(\)/);
     expect(src).toMatch(/initialSetup: attachedSetup/);
   });
 
