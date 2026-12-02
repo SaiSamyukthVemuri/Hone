@@ -6,7 +6,7 @@ import { orderByRecency } from "@/lib/sessions/charted-session";
 // bare <Link>s here — the /clients back link and the two Edit links — were NOT
 // in the measured slice and are deliberately left alone.
 import { PendingLink } from "@/components/pending-link";
-import { publishableKeyOk } from "@/lib/payments/payment-status-presenter";
+import { studioPublishableKeyOk } from "@/lib/stripe/studio-publishable-key";
 import { notFound, redirect } from "next/navigation";
 import {
   buildLastSessionSummary,
@@ -141,6 +141,10 @@ import {
 import { buildClinicalNoteSections } from "@/lib/clinical-notes/section-data";
 import { getClinicalNotesSummary } from "@/lib/clinical-notes/queries";
 import { ClinicalNotesSection } from "@/components/clinical-notes-section";
+import { noteDraftsEnabledFor } from "@/lib/note-drafts/enabled";
+import { draftScope } from "@/lib/note-drafts/scope";
+import { discardNoteDraftAction, saveNoteDraftAction } from "./note-draft-actions";
+import { loadNoteDrafts } from "@/lib/note-drafts/load-drafts";
 import { ClinicalNotesSummary } from "@/components/clinical-notes-summary";
 import { updateClientBudgetContextAction } from "./budget-context-actions";
 import { getClientBudgetContext } from "@/lib/budget/queries";
@@ -159,6 +163,8 @@ import { pickLastVisit, pickNextAppointment } from "@/lib/clients/profile-visits
 import { VisitSummary } from "./_profile/VisitSummary";
 import { ContactSidebar } from "./_profile/ContactSidebar";
 import { PendingButton } from "@/components/pending-button";
+import { buttonClasses } from "@/components/ui/button";
+import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 
 // Parse the studio-local "YYYY-MM-DD" returned by todayInTz() into
 // month/day numbers for the Birthday card's "today" / "this month"
@@ -377,6 +383,8 @@ export default async function ClientCheatSheetPage({
     importedMemory,
     portalAccessEvents,
     overviewVisitAppointments,
+    cardSetupKeyOk,
+    noteDraftLoad,
   ] = await Promise.all([
     // PR #157: full appointment history joined to the linked session via the
     // PR #156 appointment_id FK. Rendered only by <ClientAppointmentTimeline>
@@ -464,7 +472,19 @@ export default async function ClientCheatSheetPage({
     isOverview
       ? getOverviewVisitAppointments(studio.id, client.id, new Date(visitNowMs).toISOString())
       : Promise.resolve([] as Awaited<ReturnType<typeof getOverviewVisitAppointments>>),
+    // HON-90: the card form uses the publishable key of the platform that owns this studio's connected account. Resolving it reads the studio's
+    // payment jurisdiction, so it runs ONLY where the card block renders (the owner's Billing tab, the same gate as the card read), never on the
+    // Overview, Sessions or Treatment tabs.
+    needsCard ? studioPublishableKeyOk(studio.id) : Promise.resolve(true),
+    // HON-130: this practitioner's own autosaved note drafts (author-only RLS; empty while the server-side switch is off). Treatment tab only.
+    needsConsultationNotes
+      ? loadNoteDrafts(client.id, studio.id)
+      : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
   ]);
+
+  // A failed draft read is NOT "no drafts": the editors then show a notice and start no autosave on keys they cannot read (the final Save still works).
+  const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
+  const draftsUnavailable = noteDraftLoad.status === "unavailable";
 
   // Pre-0246 SELECT * rows genuinely lack this field. Only that absent-field
   // shape uses legacy decoding; a present undefined/malformed snapshot refuses
@@ -955,7 +975,7 @@ export default async function ClientCheatSheetPage({
       <section data-testid="client-profile-header">
         <Link
           href={directoryReturnTo ?? "/clients"}
-          className="inline-flex items-center min-h-[44px] min-w-[44px] text-sm text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
+          className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-sm text-neutral-500", TEXT_LINK_FEEDBACK)}
         >
           ← Clients
         </Link>
@@ -1018,12 +1038,13 @@ export default async function ClientCheatSheetPage({
                 View statement
               </Link>
             )}
-            <Link
+            <PendingLink
               href={`/clients/${client.id}/edit`}
-              className="shrink-0 rounded-md border border-neutral-300 px-3 py-1.5 text-sm text-neutral-600 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
+              pendingLabel="Opening the client editor…"
+              className={buttonClasses({ variant: "secondary", className: "shrink-0" })}
             >
               Edit
-            </Link>
+            </PendingLink>
           </div>
         </div>
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -1035,7 +1056,7 @@ export default async function ClientCheatSheetPage({
           <PendingLink
             href={`/clients/${client.id}/sessions/new`}
             pendingLabel="Opening new session…"
-            className="rounded-md bg-neutral-900 px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+            className={buttonClasses({ variant: "primary" })}
           >
             + Log session
           </PendingLink>
@@ -1154,7 +1175,7 @@ export default async function ClientCheatSheetPage({
             <PendingLink
               href={`/clients/${client.id}?tab=treatment`}
               pendingLabel="Opening consultation…"
-              className="mt-4 inline-flex items-center rounded-md border border-neutral-900 px-3 py-2 text-xs font-medium uppercase tracking-wider text-neutral-900 hover:bg-neutral-50 dark:border-neutral-100 dark:text-neutral-100 dark:hover:bg-neutral-900"
+              className={buttonClasses({ variant: "secondary", size: "sm", className: "mt-4 uppercase tracking-wider" })}
             >
               Add skin &amp; hair analysis
             </PendingLink>
@@ -1262,12 +1283,13 @@ export default async function ClientCheatSheetPage({
               <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
                 Client info
               </h2>
-              <Link
+              <PendingLink
                 href={`/clients/${client.id}/edit`}
-                className="inline-flex items-center min-h-[44px] min-w-[44px] text-xs text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
+              pendingLabel="Opening the client editor…"
+                className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-xs text-neutral-500 underline", TEXT_LINK_FEEDBACK)}
               >
                 Edit
-              </Link>
+              </PendingLink>
             </div>
           {/* Birthday row (PR #199: plain row, no nested box, no
               helper text; edited via the card's single Edit link).
@@ -1476,7 +1498,7 @@ export default async function ClientCheatSheetPage({
                 }
                 cardAuthorizationSigned={cardAuthorizationSigned}
                 cardAuthorizationOutOfDate={cardAuthorizationOutOfDate}
-                cardSetupBlockedByEnvironment={!publishableKeyOk()}
+                cardSetupBlockedByEnvironment={!cardSetupKeyOk}
               />
             );
           })()}
@@ -1555,7 +1577,7 @@ export default async function ClientCheatSheetPage({
           <PendingLink
             href={`/clients/${client.id}/images`}
             pendingLabel="Opening treatment photos…"
-            className="inline-flex min-h-[44px] w-fit items-center rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+            className={buttonClasses({ variant: "secondary", className: "w-fit" })}
           >
             Open treatment photos
           </PendingLink>
@@ -1609,7 +1631,7 @@ export default async function ClientCheatSheetPage({
                 <PendingLink
                   href={`/clients/${client.id}/intake`}
                   pendingLabel="Opening intake…"
-                  className="inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-neutral-700 hover:underline dark:text-neutral-300"
+                  className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-neutral-700", TEXT_LINK_FEEDBACK)}
                 >
                   View intake
                 </PendingLink>
@@ -1639,7 +1661,7 @@ export default async function ClientCheatSheetPage({
               <PendingLink
                 href={`/clients/${client.id}/intake`}
                 pendingLabel="Opening intake…"
-                className="inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-neutral-700 hover:underline dark:text-neutral-300"
+                className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-neutral-700", TEXT_LINK_FEEDBACK)}
               >
                 View intake
               </PendingLink>
@@ -1654,7 +1676,7 @@ export default async function ClientCheatSheetPage({
               <PendingLink
                 href={`/clients/${client.id}/intake`}
                 pendingLabel="Opening intake…"
-                className="inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-neutral-700 hover:underline dark:text-neutral-300"
+                className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-neutral-700", TEXT_LINK_FEEDBACK)}
               >
                 View intake
               </PendingLink>
@@ -1731,7 +1753,7 @@ export default async function ClientCheatSheetPage({
                       <PendingLink
                         href={`/clients/${client.id}/sessions/${lastTreatment.id}`}
                         pendingLabel="Opening session…"
-                        className="inline-flex items-center min-h-[44px] min-w-[44px] text-xs font-medium text-neutral-700 hover:underline dark:text-neutral-300"
+                        className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-xs font-medium text-neutral-700", TEXT_LINK_FEEDBACK)}
                       >
                         Open session
                       </PendingLink>
@@ -1835,6 +1857,9 @@ export default async function ClientCheatSheetPage({
           sections={clinicalNoteSections}
           addAction={addClinicalNoteAction}
           reviseAction={reviseClinicalNoteAction}
+          drafts={noteDrafts}
+          draftsUnavailable={draftsUnavailable}
+          draftActions={noteDraftsEnabledFor(studio.id) && !draftsUnavailable ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction } : undefined}
           printHref={`/clients/${client.id}/clinical-notes/print`}
         />
       )}
@@ -1869,12 +1894,15 @@ export default async function ClientCheatSheetPage({
                   : "",
             }}
             action={updateClientBudgetContextAction}
+            draft={noteDrafts.find((d) => d.key.kind === "budget") ?? null}
+            draftsUnavailable={draftsUnavailable}
+            draftActions={noteDraftsEnabledFor(studio.id) && !draftsUnavailable ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction } : undefined}
           />
         )}
 
       {activeTab === "treatment" &&
         budgetContext?.status === "unavailable" && (
-          <ClientBudgetCardUnavailable />
+          <ClientBudgetCardUnavailable draft={noteDrafts.find((d) => d.key.kind === "budget") ?? null} />
         )}
 
       {activeTab === "treatment" && (

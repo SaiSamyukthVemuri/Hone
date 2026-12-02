@@ -2,6 +2,9 @@
 
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
+import { getAppointmentPaymentStates, type AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
+import { loadCardOnFileForStudio, resolveCardOnFileStatus, type CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
+import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import {
   resolveQuickCheckoutContext,
@@ -59,5 +62,37 @@ export async function getDashboardCheckoutQuoteAction(appointmentId: string) {
   return referenceCents === null ? null : {
     referenceCents,
     currency: jurisdiction.ok ? jurisdiction.jurisdiction.currency : null,
+  };
+}
+
+export type DashboardCheckoutState = {
+  paymentState: AppointmentPaymentState;
+  cardOnFile: CardOnFileStatus | null;
+};
+
+/** HON-11: the roster's payment state and card status are a snapshot from page load. A chart started or a card added
+ * afterwards leaves a valid card greyed out, so the dialog re-reads both facts when it opens. READ ONLY and owner-only,
+ * through the same two loaders the Dashboard uses; the charge gates are untouched and still re-check on the server. */
+export async function getDashboardCheckoutStateAction(appointmentId: string): Promise<DashboardCheckoutState | null> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return null;
+  const viewerIsOwner = practitioner.role === "owner";
+  if (typeof appointmentId !== "string" || !appointmentId) return null;
+  const supabase = await createClient();
+  const { data: appt, error } = await supabase
+    .from("appointments")
+    .select("id, client_id")
+    .eq("studio_id", studio.id)
+    .eq("id", appointmentId)
+    .maybeSingle();
+  if (error || !appt) return null;
+  const clientId = (appt as { client_id: string | null }).client_id;
+  const [states, cardLoad] = await Promise.all([
+    getAppointmentPaymentStates(studio.id, [appointmentId], studio.timezone, viewerIsOwner),
+    clientId ? loadCardOnFileForStudio(studio.id, [clientId]) : Promise.resolve(null),
+  ]);
+  return {
+    paymentState: states.get(appointmentId) ?? "unavailable",
+    cardOnFile: clientId ? resolveCardOnFileStatus(cardLoad, clientId) : null,
   };
 }

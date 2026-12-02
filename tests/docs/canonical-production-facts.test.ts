@@ -1928,9 +1928,9 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
   });
 });
 
-const APPLY_HISTORY_ENTRIES = 46;
+const APPLY_HISTORY_ENTRIES = 55;
 const APPLY_HISTORY_DIGEST =
-  "1dcbcf66d728d6645de4ca393da58461ab024d427fa04d6276995e992dc3247e";
+  "b4274b52db62af698990071e17cd6810d89f6601c8c7349c05cafdafe4530840";
 
 describe("canonical production docs: the apply history is append-only", () => {
   /**
@@ -2376,7 +2376,10 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
         JSON.stringify(deployed.slice(0, 12)) +
         (covered && !covered.ok ? `. Receipt coverage: ${covered.reason}` : ""),
     );
-  });
+  // Explicit timeout (CLAUDE.md §4: a hard timeout must EXCEED its target). Measured alone, three runs on hone-dev-01 at load ~12:
+  // 3955, 4040 and 4141 ms against vitest's 5000 ms default. About 2.7 s is runtimeChangedSince (one git diff plus one classify() per
+  // changed path), 1.0 s a3Decision (git calls over the first-parent range) and 0.15 s loadLateReceipts. The assertion is unchanged.
+  }, 30_000);
 
   it("A3's deployed decision: runtime paths ship, CI/test/tooling paths do not", async () => {
     const classify = await loadClassifier();

@@ -76,9 +76,11 @@ describe("updateStudioAction (studio details)", () => {
 
   it("still refuses a practitioner", async () => {
     scenario.role = "practitioner";
-    await expect(updateStudioAction(form({ name: "Studio" }))).rejects.toThrow(
-      "Only studio owners can change studio settings.",
-    );
+    // HON-124 item 19: a returned refusal (a thrown message is redacted in production).
+    expect(await updateStudioAction(form({ name: "Studio" }))).toEqual({
+      ok: false,
+      error: "Only the studio owner can change studio settings.",
+    });
     expect(updates).toHaveLength(0);
   });
 });
@@ -132,6 +134,10 @@ describe("updateStudioDisplayPreferencesAction", () => {
       form({ birthday_reminder_color: "green", time_format: "12h" }),
     );
     expect(result.ok).toBe(false);
+    // HON-124 item 19: a sentence with the next step, never the code or the raw message.
+    const err = (result as { error: string }).error;
+    expect(err).toMatch(/permission to save the display preferences/);
+    expect(err).not.toMatch(/42501|permission denied|Failed to update/);
     // Only the single combined attempt ran; there is no second, colour-only write.
     expect(updates).toHaveLength(1);
   });

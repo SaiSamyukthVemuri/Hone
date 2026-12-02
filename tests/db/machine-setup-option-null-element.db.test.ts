@@ -14,6 +14,7 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+import { uniqueMachineName } from "./helpers/machine-names";
 
 // ===========================================================================
 // 0350 — an option-gated mode is recorded only when its option is fitted.
@@ -70,7 +71,7 @@ async function machineWith(studio: SeededStudio, options: Array<string | null>):
   await publishContract();
   return asUser(studio.userId, async (q) => {
     const r = await q(`select public.register_studio_machine($1,$2,$3,$4,$5::text[]) as id`, [
-      studio.studioId, PROFILE, VERSION, `Room ${randomUUID().slice(0, 6)}`, options,
+      studio.studioId, PROFILE, VERSION, uniqueMachineName(), options,
     ]);
     return r.rows[0].id as string;
   });

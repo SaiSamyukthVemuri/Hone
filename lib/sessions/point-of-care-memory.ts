@@ -126,6 +126,8 @@ export type PointOfCareBlock = {
   energy_level?: number | string | null;
   minutes_performed?: number | string | null;
   machine_frequency?: string | null;
+  probe_key?: string | null;
+  probe_inventory_item_id?: string | null;
   probe_label?: string | null;
   probe_type?: string | null;
   probe_size?: string | null;

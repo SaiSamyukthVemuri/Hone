@@ -23,6 +23,8 @@ import {
   type PossibleDuplicate,
 } from "@/lib/clients/possible-duplicate";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
+import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 
 async function assertClientVisible(
   studioId: string,
@@ -47,6 +49,14 @@ async function isClientVisible(
   studioId: string,
   clientId: string,
 ): Promise<boolean> {
+  return (await visibleClientId(studioId, clientId)) !== null;
+}
+
+/** The stored id of the client row this staff member can see in this studio, or null. It is the DATABASE's value, not the one the form sent. */
+async function visibleClientId(
+  studioId: string,
+  clientId: string,
+): Promise<string | null> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("clients")
@@ -61,9 +71,9 @@ async function isClientVisible(
         timestamp: new Date().toISOString(),
       }),
     );
-    return false;
+    return null;
   }
-  return !!data;
+  return data ? String((data as { id: unknown }).id) : null;
 }
 
 function nullableString(value: FormDataEntryValue | null): string | null {
@@ -97,6 +107,13 @@ function dollarsToCents(value: FormDataEntryValue | null): number | null {
 // date of birth makes this client match others (same phone, or same name and
 // date of birth). Nothing was saved; ClientForm lists them and "Save as a new
 // client anyway" resubmits with one confirm_possible_duplicate per client.
+// HON-109: a form that navigates itself (the edit page) sends `saved_inline=1`. A SAVED edit then RETURNS this and the form shows "Saved" at
+// once and soft-navigates to the profile, instead of waiting for the redirected profile render inside the same response. The address is built
+// HERE from the id the database reported (the visible row's stored id, or the id the update changed), not from a value the form echoed. A call without the flag (any other caller) still ends in redirect() AFTER revalidating.
+// The inline path revalidates only the directory (/clients), never the page being left: revalidating the edit/profile page made the response wait for a
+// re-render of it. The directory must be invalidated because Back restores a previously visited list from the router cache.
+export type ClientSavedResult = { ok: true; redirectTo: string };
+
 export type ClientSaveResult = {
   ok: false;
   error: string;
@@ -212,9 +229,10 @@ function isClientDuplicateEmailDbError(
 
 export async function updateClientAction(
   formData: FormData,
-): Promise<ClientSaveResult | void> {
+): Promise<ClientSaveResult | ClientSavedResult | void> {
   // Who is asking comes first: nothing about the submission (validation messages, baseline checks) is
   // answered to a caller who is not an active owner or practitioner of a studio.
+  const savedInline = formData.get("saved_inline") === "1";
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   // Staff only, stated here and not left to the membership-wide policies: a refused save echoes the CURRENT stored
   // values, so a member who is neither owner nor practitioner is refused before anything is read (Privacy EO-1).
@@ -235,11 +253,12 @@ export async function updateClientAction(
   const plan = planProfileUpdate(formData, baseline);
   if (!plan.ok) return { ok: false, error: plan.error };
 
-  const visible = await isClientVisible(studio.id, clientId);
-  if (!visible) return { ok: false, error: "Client not found." };
+  const storedClientId = await visibleClientId(studio.id, clientId);
+  if (!storedClientId) return { ok: false, error: "Client not found." };
 
   // Nothing changed: nothing to write, and nothing to claim was saved beyond what is already stored.
   if (Object.keys(plan.patch).length === 0) {
+    if (savedInline) return { ok: true, redirectTo: `/clients/${storedClientId}` };
     revalidatePath(`/clients/${clientId}`);
     redirect(`/clients/${clientId}`);
   }
@@ -366,6 +385,10 @@ export async function updateClientAction(
     return { ok: false, error: CHANGED_BY_SOMEONE_ELSE_ERROR, conflicts };
   }
 
+  // The id the UPDATE reported it changed, not the form's echo of it.
+  // The directory (not the page being left) is invalidated so Back to a previously visited list never restores the old name.
+  if (savedInline) revalidatePath("/clients");
+  if (savedInline) return { ok: true, redirectTo: `/clients/${typeof changedId === "string" ? changedId : storedClientId}` };
   revalidatePath(`/clients/${clientId}`);
   revalidatePath("/clients");
   redirect(`/clients/${clientId}`);
@@ -434,14 +457,19 @@ export async function archiveClientAction(formData: FormData): Promise<void> {
 // the client returns to the active list. Safe to call any number of
 // times; the conditional WHERE in archiveClientAction prevents a
 // no-op archive from advancing the timestamp once it is already set.
-export async function unarchiveClientAction(formData: FormData): Promise<void> {
+// HON-124 item 20: a refusal is RETURNED (a thrown message is redacted in production); success still redirects to the client, which is the confirmation.
+export async function unarchiveClientAction(formData: FormData): Promise<ActionResult> {
   const clientId = formData.get("client_id");
   if (typeof clientId !== "string" || !clientId) {
-    throw new Error("Missing client id.");
+    return actionFailed("That client could not be found. Reload the page and try again.");
   }
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  await assertClientVisible(studio.id, clientId);
+  try {
+    await assertClientVisible(studio.id, clientId);
+  } catch {
+    return actionFailed("That client could not be found. Reload the page and try again.");
+  }
 
   const supabase = await createClient();
   const { error } = await supabase
@@ -454,7 +482,7 @@ export async function unarchiveClientAction(formData: FormData): Promise<void> {
     .eq("studio_id", studio.id)
     .not("archived_at", "is", null);
   if (error) {
-    throw new Error(`Failed to unarchive client: ${dbErrorCode(error)}`);
+    return actionFailed(userFacingDbFailure("unarchive the client", error, "unarchive_client_failed"));
   }
 
   const { error: auditErr } = await recordClientArchiveAudit({
@@ -476,22 +504,22 @@ export async function unarchiveClientAction(formData: FormData): Promise<void> {
   redirect(`/clients/${clientId}`);
 }
 
-export async function addClientPricingAction(formData: FormData): Promise<void> {
+export async function addClientPricingAction(formData: FormData): Promise<ActionResult> {
   const clientId = formData.get("client_id");
   if (typeof clientId !== "string" || !clientId)
-    throw new Error("Missing client id.");
+    return actionFailed("That client could not be found. Reload the page and try again.");
 
   const serviceName = nullableString(formData.get("service_name"));
-  if (!serviceName) throw new Error("Service is required.");
+  if (!serviceName) return actionFailed("Enter the service name, then add the price again.");
 
   const priceCents = dollarsToCents(formData.get("price"));
-  if (priceCents == null) throw new Error("Price must be a non-negative number.");
+  if (priceCents == null) return actionFailed("Enter the price as a number that is zero or more, for example 85 or 85.50.");
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   // HON-44 (Sam decision 12): client prices are owner-only. The role comes from
   // the authenticated practitioner. APP half; client_pricing RLS admits any
   // member until 0254.
-  if (practitioner.role !== "owner") throw new Error("Only the studio owner can change prices.");
+  if (practitioner.role !== "owner") return actionFailed("Only the studio owner can change prices.");
   await assertClientVisible(studio.id, clientId);
 
   const supabase = await createClient();
@@ -503,8 +531,9 @@ export async function addClientPricingAction(formData: FormData): Promise<void> 
     notes: nullableString(formData.get("notes")),
   });
 
-  if (error) throw new Error(`Failed to add pricing: ${dbErrorCode(error)}`);
+  if (error) return actionFailed(userFacingDbFailure("add the price", error, "add_client_pricing_failed"));
   revalidatePath(`/clients/${clientId}`);
+  return ACTION_OK;
 }
 
 export async function deleteClientPricingAction(formData: FormData): Promise<void> {
@@ -532,14 +561,14 @@ export async function deleteClientPricingAction(formData: FormData): Promise<voi
   revalidatePath(`/clients/${clientId}`);
 }
 
-export async function addClientTagAction(formData: FormData): Promise<void> {
+export async function addClientTagAction(formData: FormData): Promise<ActionResult> {
   const clientId = formData.get("client_id");
   const label = nullableString(formData.get("label"));
   if (typeof clientId !== "string" || !clientId) {
-    throw new Error("Missing client id.");
+    return actionFailed("That client could not be found. Reload the page and try again.");
   }
-  if (!label) throw new Error("Tag label is required.");
-  if (label.length > 60) throw new Error("Tag label must be 60 characters or fewer.");
+  if (!label) return actionFailed("Enter a tag, then add it again.");
+  if (label.length > 60) return actionFailed("Shorten the tag to 60 characters or fewer, then add it again.");
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   await assertClientVisible(studio.id, clientId);
@@ -551,16 +580,17 @@ export async function addClientTagAction(formData: FormData): Promise<void> {
     label,
     created_by: practitioner.id,
   });
-  if (error) throw new Error(`Failed to add tag: ${dbErrorCode(error)}`);
+  if (error) return actionFailed(userFacingDbFailure("add the tag", error, "add_client_tag_failed"));
   revalidatePath(`/clients/${clientId}`);
+  return ACTION_OK;
 }
 
-export async function removeClientTagAction(formData: FormData): Promise<void> {
+export async function removeClientTagAction(formData: FormData): Promise<ActionResult> {
   const tagId = formData.get("tag_id");
   const clientId = formData.get("client_id");
-  if (typeof tagId !== "string" || !tagId) throw new Error("Missing tag id.");
+  if (typeof tagId !== "string" || !tagId) return actionFailed("That tag could not be found. Reload the page and try again.");
   if (typeof clientId !== "string" || !clientId) {
-    throw new Error("Missing client id.");
+    return actionFailed("That client could not be found. Reload the page and try again.");
   }
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
@@ -577,6 +607,7 @@ export async function removeClientTagAction(formData: FormData): Promise<void> {
     .eq("studio_id", studio.id)
     .eq("client_id", clientId)
     .is("deleted_at", null);
-  if (error) throw new Error(`Failed to remove tag: ${dbErrorCode(error)}`);
+  if (error) return actionFailed(userFacingDbFailure("remove the tag", error, "remove_client_tag_failed"));
   revalidatePath(`/clients/${clientId}`);
+  return ACTION_OK;
 }

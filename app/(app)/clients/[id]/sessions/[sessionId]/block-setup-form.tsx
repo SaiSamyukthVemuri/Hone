@@ -20,6 +20,7 @@
 // actions already accept every field used here, no action behavior
 // change.
 
+import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -201,6 +202,7 @@ function parseOptionalNumber(
 const SIDE_OPTIONS = SESSION_BLOCK_SIDE_OPTIONS;
 
 type Props = {
+  priorProbe?: PreviousVisitProbe | null;
   sessionId: string;
   clientId: string;
   // For "Copy settings from another area in this session" (create mode only).
@@ -471,6 +473,7 @@ export function BlockSetupForm({
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
+  priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
   initialAreas,
@@ -2239,8 +2242,7 @@ export function BlockSetupForm({
         : [machineSection, areasSection]}
 
       {/* Machine settings come after the area, in Chloe's charting
-          order (PR #204): frequency (a property of the machine),
-          then probe, then mode and the mode-specific modality.
+          order: frequency, mode, modality, then probe and lot.
           Minutes performed moved to the end, after the readings. */}
       {showLegacyFields && (
       <div className="flex flex-col gap-2">
@@ -2252,6 +2254,7 @@ export function BlockSetupForm({
               <button
                 key={f}
                 type="button"
+                aria-pressed={selected}
                 onClick={() =>
                   update("machineFrequency", selected ? "" : (f as string))
                 }
@@ -2269,12 +2272,140 @@ export function BlockSetupForm({
       </div>
       )}
 
+      {showModeControl && (
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium">Mode</span>
+        <div className="flex flex-wrap gap-2">
+          {ELECTROLYSIS_MODES.map((m) => {
+            // Pressing Blend or Galvanic while MultiPlex is chosen SELECTS it (the parked Thermolysis readings go back first), never toggles it off.
+            // MULTIPLEX LIVES UNDER THERMOLYSIS (practitioner feedback): while it is chosen the Thermolysis pill stays pressed, and the Modality choice below
+            // names MultiPlex. Blend and Galvanic never show as pressed under it.
+            const selected = multiplexSelected ? m.value === "thermo" : draft.mode === m.value;
+            return (
+              <button
+                key={m.value}
+                type="button"
+                aria-pressed={selected}
+                disabled={multiplexSaved || draftFrozen || identityWritePending}
+                onClick={() => {
+                  // Thermolysis is already the mode while MultiPlex is chosen: pressing it again changes nothing. The way out is another modality
+                  // (below) or Blend/Galvanic.
+                  if (!(multiplexSelected && m.value === "thermo")) {
+                    // LEAVING MULTIPLEX BY CHOOSING A LEGACY MODE: the readings parked when they picked MultiPlex go back FIRST, under the mode they were typed
+                    // in; then the mode they clicked is selected. Restoring them AFTER the click (the leave-MultiPlex request does) would put the parked mode
+                    // back over their choice and save the wrong mode.
+                    let base: Draft = draft;
+                    if (multiplexSelected && parkedLegacyRef.current) {
+                      base = { ...draft, ...parkedLegacyRef.current };
+                      parkedLegacyRef.current = null;
+                    }
+                    if (base !== draft) setDraft({ ...base, mode: selected ? "" : m.value });
+                    else update("mode", selected ? "" : m.value);
+                    // Leaving MultiPlex returns the area to the existing xCell workflow.
+                    // ALWAYS a new token, even before MultiPlex is selected: a MultiPlex click whose load is pending is replaced here, so its late answer
+                    // matches nothing and can neither select MultiPlex over this mode nor refuse the Save.
+                    dispatchMultiplex({ t: "legacy" });
+                  }
+                }}
+                className={`rounded-full border px-4 py-2 text-sm transition ${
+                  selected
+                    ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
+                    : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300"
+                }`}
+              >
+                {m.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      )}
+
+      {((showLegacyFields && showModality) || multiplexSelected) && (
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium">Modality</span>
+          <select
+            data-testid="modality-select"
+            value={multiplexSelected ? MULTIPLEX_MODALITY : draft.apilusModality}
+            disabled={multiplexSaved || draftFrozen || identityWritePending}
+            onChange={(e) => {
+              const next = e.target.value;
+              // MULTIPLEX UNDER THERMOLYSIS: where the route is offered (a NEW area), choosing MultiPlex starts the native xCell Pur load. The stored
+              // modality label is NOT set; the native area carries no legacy modality. Where it is not offered (an existing legacy entry, no route)
+              // it stays the plain label it has always been. Offer is decided by route and identity, never by the label's text.
+              if (next === MULTIPLEX_MODALITY && multiplexOffered && !multiplexSelected) {
+                dispatchMultiplex({ t: "select" });
+              } else if (multiplexSelected) {
+                // LEAVING MULTIPLEX BY CHOOSING ANOTHER MODALITY: the parked readings come back first under the mode they were typed in (Thermolysis),
+                // then the modality they picked is applied over them. Choosing MultiPlex again changes nothing.
+                if (next !== MULTIPLEX_MODALITY) {
+                  const back = parkedLegacyRef.current;
+                  parkedLegacyRef.current = null;
+                  setDraft({ ...draft, ...(back ?? {}), mode: "thermo", apilusModality: next });
+                  dispatchMultiplex({ t: "legacy" });
+                }
+              } else {
+                // ANY OTHER MODALITY while MultiPlex is not selected or saved REPLACES the request, as a mode pill does: a new token, so a pending
+                // load's late answer matches nothing and a failed load's refusal is cleared.
+                dispatchMultiplex({ t: "legacy" });
+                setDraft((d) => ({
+                  ...d,
+                  apilusModality: next,
+                  // PR #279: OmniBlend has no thermolysis duration. Clear any value
+                  // typed under a different modality so a NEW OmniBlend record can't
+                  // persist a now-hidden reading. (Editing an existing OmniBlend
+                  // record seeds from the saved entry and fires no onChange, so its
+                  // history is preserved.) Galvanic intensity is retired everywhere,
+                  // so there is nothing to clear for it here.
+                  ...(next === "Omniblend"
+                    ? { thermolysisDurationSeconds: "" }
+                    : {}),
+                }));
+              }
+            }}
+            className="max-w-sm rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
+          >
+            <option value="">Select…</option>
+            {(multiplexSelected ? APILUS_MODALITIES_BY_MODE.thermo : modalityOptions).map((opt) => (
+              <option key={opt} value={opt}>
+                {apilusModalityLabel(opt)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">Probe</span>
         <span className="text-xs text-neutral-500">
           Optional. Used for accurate electrolysis charting.
         </span>
+        {!isEdit && priorProbe && !draft.probeKey && !draft.probeLotNumber && (
+          <button
+            type="button"
+            disabled={pending || draftFrozen}
+            data-testid="confirm-last-visit-probe"
+            onClick={() => {
+              setDraft(d => ({
+                ...d,
+                probeKey: priorProbe.key,
+                probeLotNumber: priorProbe.lot,
+                probeInventoryItemId: priorProbe.inventoryId,
+                probeLotConfirmed: true,
+              }));
+              setLotOwnerProbeKey(priorProbe.key);
+              setLotStatus(priorProbe.inventoryId ? null : "manual");
+            }}
+            className="min-h-11 self-start rounded-md border border-neutral-300 px-3 py-2 text-left text-sm dark:border-neutral-700"
+          >
+            Confirm last visit’s probe for today · {priorProbe.label} · Lot {priorProbe.lot}
+            <span className="block text-xs text-neutral-500">
+              {priorProbe.inventoryId ? "Inventory linked" : "Manual entry"}
+            </span>
+          </button>
+        )}
         <ProbePicker
+          key={draft.probeKey}
           value={draft.probeKey}
           onChange={(key) => update("probeKey", key)}
         />
@@ -2375,108 +2506,6 @@ export function BlockSetupForm({
           </div>
         )}
       </div>
-
-      {showModeControl && (
-      <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium">Mode</span>
-        <div className="flex flex-wrap gap-2">
-          {ELECTROLYSIS_MODES.map((m) => {
-            // Pressing Blend or Galvanic while MultiPlex is chosen SELECTS it (the parked Thermolysis readings go back first), never toggles it off.
-            // MULTIPLEX LIVES UNDER THERMOLYSIS (practitioner feedback): while it is chosen the Thermolysis pill stays pressed, and the Modality choice below
-            // names MultiPlex. Blend and Galvanic never show as pressed under it.
-            const selected = multiplexSelected ? m.value === "thermo" : draft.mode === m.value;
-            return (
-              <button
-                key={m.value}
-                type="button"
-                disabled={multiplexSaved || draftFrozen || identityWritePending}
-                onClick={() => {
-                  // Thermolysis is already the mode while MultiPlex is chosen: pressing it again changes nothing. The way out is another modality
-                  // (below) or Blend/Galvanic.
-                  if (!(multiplexSelected && m.value === "thermo")) {
-                    // LEAVING MULTIPLEX BY CHOOSING A LEGACY MODE: the readings parked when they picked MultiPlex go back FIRST, under the mode they were typed
-                    // in; then the mode they clicked is selected. Restoring them AFTER the click (the leave-MultiPlex request does) would put the parked mode
-                    // back over their choice and save the wrong mode.
-                    let base: Draft = draft;
-                    if (multiplexSelected && parkedLegacyRef.current) {
-                      base = { ...draft, ...parkedLegacyRef.current };
-                      parkedLegacyRef.current = null;
-                    }
-                    if (base !== draft) setDraft({ ...base, mode: selected ? "" : m.value });
-                    else update("mode", selected ? "" : m.value);
-                    // Leaving MultiPlex returns the area to the existing xCell workflow.
-                    // ALWAYS a new token, even before MultiPlex is selected: a MultiPlex click whose load is pending is replaced here, so its late answer
-                    // matches nothing and can neither select MultiPlex over this mode nor refuse the Save.
-                    dispatchMultiplex({ t: "legacy" });
-                  }
-                }}
-                className={`rounded-full border px-4 py-2 text-sm transition ${
-                  selected
-                    ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
-                    : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300"
-                }`}
-              >
-                {m.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      )}
-
-      {((showLegacyFields && showModality) || multiplexSelected) && (
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">Modality</span>
-          <select
-            data-testid="modality-select"
-            value={multiplexSelected ? MULTIPLEX_MODALITY : draft.apilusModality}
-            disabled={multiplexSaved || draftFrozen || identityWritePending}
-            onChange={(e) => {
-              const next = e.target.value;
-              // MULTIPLEX UNDER THERMOLYSIS: where the route is offered (a NEW area), choosing MultiPlex starts the native xCell Pur load. The stored
-              // modality label is NOT set; the native area carries no legacy modality. Where it is not offered (an existing legacy entry, no route)
-              // it stays the plain label it has always been. Offer is decided by route and identity, never by the label's text.
-              if (next === MULTIPLEX_MODALITY && multiplexOffered && !multiplexSelected) {
-                dispatchMultiplex({ t: "select" });
-              } else if (multiplexSelected) {
-                // LEAVING MULTIPLEX BY CHOOSING ANOTHER MODALITY: the parked readings come back first under the mode they were typed in (Thermolysis),
-                // then the modality they picked is applied over them. Choosing MultiPlex again changes nothing.
-                if (next !== MULTIPLEX_MODALITY) {
-                  const back = parkedLegacyRef.current;
-                  parkedLegacyRef.current = null;
-                  setDraft({ ...draft, ...(back ?? {}), mode: "thermo", apilusModality: next });
-                  dispatchMultiplex({ t: "legacy" });
-                }
-              } else {
-                // ANY OTHER MODALITY while MultiPlex is not selected or saved REPLACES the request, as a mode pill does: a new token, so a pending
-                // load's late answer matches nothing and a failed load's refusal is cleared.
-                dispatchMultiplex({ t: "legacy" });
-                setDraft((d) => ({
-                  ...d,
-                  apilusModality: next,
-                  // PR #279: OmniBlend has no thermolysis duration. Clear any value
-                  // typed under a different modality so a NEW OmniBlend record can't
-                  // persist a now-hidden reading. (Editing an existing OmniBlend
-                  // record seeds from the saved entry and fires no onChange, so its
-                  // history is preserved.) Galvanic intensity is retired everywhere,
-                  // so there is nothing to clear for it here.
-                  ...(next === "Omniblend"
-                    ? { thermolysisDurationSeconds: "" }
-                    : {}),
-                }));
-              }
-            }}
-            className="max-w-sm rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
-          >
-            <option value="">Select…</option>
-            {(multiplexSelected ? APILUS_MODALITIES_BY_MODE.thermo : modalityOptions).map((opt) => (
-              <option key={opt} value={opt}>
-                {apilusModalityLabel(opt)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
 
       {/* Treatment readings: the first pass, captured on this same page so
           there is no second form after saving. Mode-aware: thermolysis

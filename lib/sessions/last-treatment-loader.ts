@@ -47,6 +47,7 @@ export const BLOCK_COLUMNS =
   "id, session_id, sort_order, block_name, primary_area, side, custom_area_detail, " +
   "mode, apilus_modality, energy_level, minutes_performed, machine_frequency, " +
   "probe_label, probe_type, probe_size, probe_lot_number, probe_lot_confirmed, " +
+  "probe_key, probe_inventory_item_id, " +
   "numbing_status, numbing_notes, tolerance_rating, reaction_type, reaction_notes, " +
   "caution_for_next_session, caution_note, " +
   "structured_areas:session_block_areas(id, area, laterality, display_order, created_at)";

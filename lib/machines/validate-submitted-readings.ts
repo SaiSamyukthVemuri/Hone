@@ -1,3 +1,4 @@
+import { isRetiredFromNewEntry } from "@/lib/machines/entry-policy";
 import { validateReading } from "@/lib/machines/validate-reading";
 import { catalogueForRuntime } from "@/lib/machines/synthetic-profile";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
@@ -89,6 +90,11 @@ export function validateSubmittedReadings(
 ): { rows: ReadingInputRow[] } | { error: string } {
   const rows: ReadingInputRow[] = [];
   for (const r of readings) {
+    // New entry no longer records this field (HON-8). History keeps what was recorded; a new write is refused rather than dropped, so a
+    // stale client is told instead of silently losing a value it showed.
+    if (isRetiredFromNewEntry(profile.profileId, modeKey, r.fieldKey)) {
+      return { error: "That reading is no longer recorded on new charts." };
+    }
     if (!OBSERVATION_SOURCES.includes(r.observationSource)) {
       return { error: "That is not a recognised way of observing a reading." };
     }
