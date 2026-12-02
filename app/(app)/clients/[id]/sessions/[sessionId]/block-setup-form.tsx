@@ -1328,6 +1328,13 @@ export function BlockSetupForm({
   const resumedUnconfirmed =
     resumeUnsettled && resumeChoice === "resume" && !resumedReconstructed;
 
+  // THE DRAFT REPORT OF A CONVERSION EDITOR (an existing area switched to MultiPlex in place). It only records the draft. An edit form never owns a create operation: an
+  // `area_op` in the URL belongs to an unresolved Add-area save, and dropping it here would lose that save's recovery identity (a committed-but-unanswered create could then
+  // be saved twice). The create-mode report below also drops the key, so a conversion must not use it.
+  const onConversionDraftChanged = (next: Parameters<typeof setMachineDraft>[0]) => {
+    setMachineDraft(next);
+  };
+
   const onSettingDraftChanged = (
     next: {
       groups: GroupSubmission[];
@@ -2203,7 +2210,7 @@ export function BlockSetupForm({
         // `create_block_with_initial_setup` writes the area and the settings
         // in one transaction. On an EXISTING block the panel records directly
         // and this is not supplied, so the two paths never both run.
-        onSettingDraft={block && !convertEligible ? undefined : onSettingDraftChanged}
+        onSettingDraft={block ? (convertEligible ? onConversionDraftChanged : undefined) : onSettingDraftChanged}
         // THE MACHINE SETTINGS ARE PART OF THE SAME PAYLOAD. In create mode
         // the panel's draft is carried into THIS form's save, so the digest
         // covers it too and it has to freeze with everything else - the same

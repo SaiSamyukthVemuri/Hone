@@ -276,6 +276,29 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
   });
 });
 
+describe("an unrelated Add-area save's recovery key (area_op) survives a conversion editor", () => {
+  afterEach(() => { window.history.replaceState(null, "", "/"); });
+  it("open -> MultiPlex -> readings reported -> empty report -> back -> conversion Save: the URL keeps the other save's area_op", async () => {
+    const opId = crypto.randomUUID();
+    window.history.replaceState(null, "", `/?area_op=${opId}`);
+    await mount(BASE, READINGS);
+    expect(window.location.search).toContain(opId);
+    await choose("Multiplex");
+    expect(window.location.search, "the create-mode panel's mount report must not drop it").toContain(opId);
+    await enterReadings();
+    expect(window.location.search).toContain(opId);
+    await act(async () => { (panel.props!.onSettingDraft as (d: unknown) => void)(null); });
+    expect(window.location.search, "an empty draft report is not a create-operation drop").toContain(opId);
+    await choose("Picoflash");
+    expect(window.location.search).toContain(opId);
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    expect(window.location.search, "a conversion Save leaves another save's key alone").toContain(opId);
+  });
+});
+
 describe("a BLANK saved area (no legacy readings): convert mode follows the choice of MultiPlex, never the area", () => {
   const BLANK = { ...BASE, mode: null, apilus_modality: null, energy_level: null, machine_frequency: null };
   const thermolysis = () => Array.from(host!.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")).find((b) => b.textContent === "Thermolysis")!;

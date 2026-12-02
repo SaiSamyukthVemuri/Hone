@@ -200,8 +200,9 @@ describe("the handoff's shape, pinned on source", () => {
     // THE HANDLER, not the setter. It wraps `setMachineDraft` to drop the open
     // retry key - a changed draft is a different save - which is a rule the
     // bare setter cannot carry.
+    // A conversion editor reports through its own handler that never touches the create-operation key (an unrelated area_op must survive).
     expect(read(FORM)).toMatch(
-      /onSettingDraft=\{block && !convertEligible \? undefined : onSettingDraftChanged\}/,
+      /onSettingDraft=\{block \? \(convertEligible \? onConversionDraftChanged : undefined\) : onSettingDraftChanged\}/,
     );
     // HON-8: the ONE exception is a saved legacy area being switched to MultiPlex in place (it has no identity, and the panel is then in new-area mode too). A saved
     // area with ANY machine identity is never eligible, so the saved-native path is unchanged.
