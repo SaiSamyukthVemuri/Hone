@@ -51,3 +51,17 @@ it("streams the studio list and the rest of the admin page before the last sign-
   expect(tail).toContain(at);
   expect(vi.mocked(loadStudioListSignIns)).toHaveBeenCalledTimes(1);
 });
+
+it("shows Unknown, and still renders the page, when the sign-in loader throws", async () => {
+  vi.mocked(loadStudioListSignIns).mockImplementationOnce(() => Promise.reject(new Error("boom")));
+  const stream = await renderToReadableStream(await AdminIndexPage());
+  let html = "";
+  for (const reader = stream.pipeThrough(new TextDecoderStream()).getReader(); ;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    html += chunk.value;
+  }
+  expect(html).toContain("Example studio");
+  expect(html).toContain("Unknown");
+  expect(html).not.toContain("boom");
+});
