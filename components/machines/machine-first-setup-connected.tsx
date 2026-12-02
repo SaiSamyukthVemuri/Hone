@@ -756,7 +756,7 @@ export function MachineFirstSetupConnected({
       applyRequestOnMount={multiplexLoadToken !== null && multiplexLoadToken === multiplexRequest?.seq}
       onMultiplexOutcome={onMultiplexOutcome}
       multiplexReadingsHost={multiplexReadingsHost}
-      nativeLocked={(Boolean(blockId) || convertFromLegacy) && legacyReadingsLocked}
+      nativeLocked={convertFromLegacy || (Boolean(blockId) && legacyReadingsLocked)}
       hideNativeLockedNote={convertFromLegacy}
       // THE SAVED UNIT, from the area's own record: not from the panel's current pick, which can be a remembered
       // preference on an area that never saved an identity.

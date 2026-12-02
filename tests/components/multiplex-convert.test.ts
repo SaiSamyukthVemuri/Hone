@@ -262,6 +262,73 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
   });
 });
 
+describe("a BLANK saved area (no legacy readings): convert mode follows the choice of MultiPlex, never the area", () => {
+  const BLANK = { ...BASE, mode: null, apilus_modality: null, energy_level: null, machine_frequency: null };
+  const thermolysis = () => Array.from(host!.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")).find((b) => b.textContent === "Thermolysis")!;
+  it("before any choice the panel is the SAVED-AREA panel (the block id, no create-mode draft), so another native machine records on the same area", async () => {
+    await mount(BLANK, null);
+    expect(panel.props!.blockId).toBe("b1");
+    expect(panel.props!.convertFromLegacy).toBe(false);
+    expect(panel.props!.onSettingDraft, "the saved-area panel records its own readings").toBeUndefined();
+    expect(panel.props!.onIdentityDraft).toBeUndefined();
+    // Save with no MultiPlex choice is the ordinary edit: nothing is converted and no create key is written to the URL.
+    blockActions.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { id: "b1" } });
+    await press(save());
+    expect(blockActions.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
+    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+    expect(window.location.search).not.toContain("area_op");
+  });
+  it("Modality -> MultiPlex shows the fields in place and Save converts it once, with the readings", async () => {
+    await mount(BLANK, null);
+    await press(thermolysis());
+    await choose("Multiplex");
+    expect(summary()).not.toBeNull();
+    expect(panel.props!.convertFromLegacy, "chosen: the panel is in create mode now").toBe(true);
+    expect(panel.props!.blockId).toBe("b1");
+    expect(typeof panel.props!.onSettingDraft).toBe("function");
+    expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+    await enterReadings();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].initialSetup.groups).toHaveLength(1);
+    expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+  });
+  it("MultiPlex -> back -> the saved-area panel again: nothing typed is lost and Save is the ordinary edit", async () => {
+    blockActions.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { id: "b1" } });
+    await mount(BLANK, null);
+    await press(thermolysis());
+    await typeNotes("kept across the choice");
+    await choose("Multiplex");
+    await enterReadings();
+    expect(panel.props!.convertFromLegacy).toBe(true);
+    await choose("Picoflash");
+    expect(panel.props!.convertFromLegacy, "back to the saved-area panel").toBe(false);
+    expect(panel.props!.onSettingDraft).toBeUndefined();
+    expect(summary()).toBeNull();
+    expect(notes().value).toBe("kept across the choice");
+    expect(select().value).toBe("Picoflash");
+    await press(save());
+    expect(blockActions.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
+    expect(blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0]![0].apilusModality).toBe("Picoflash");
+    expect(convert.convertAreaToMultiplexAction, "the parked MultiPlex draft is never sent").not.toHaveBeenCalled();
+    expect(window.location.search).not.toContain("area_op");
+    // ... and choosing MultiPlex AGAIN afterwards converts (the swap is repeatable).
+  });
+  it("MultiPlex -> back -> MultiPlex again, then Save: converts once, notes carried", async () => {
+    await mount(BLANK, null);
+    await press(thermolysis());
+    await typeNotes("n1");
+    await choose("Multiplex");
+    await choose("Picoflash");
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].shared.readings.comments).toBe("n1");
+  });
+});
+
 describe("where nothing converts", () => {
   it("a NEW area still starts the native MultiPlex load, never the convert action", async () => {
     await mount(null, null);

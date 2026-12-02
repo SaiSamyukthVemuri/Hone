@@ -524,11 +524,18 @@ export function BlockSetupForm({
         firstEntry?.galvanic_duration_seconds != null ||
         firstEntry?.units_of_lye != null),
   );
-  // HON-8: A SAVED AREA THAT HAS NO MACHINE IDENTITY (the whole-session copy writes one) AND HOLDS LEGACY READINGS MAY BE SWITCHED TO MULTIPLEX IN PLACE when the MultiPlex
-  // route is offered. Those readings are why a native identity cannot be written to the saved area (0310), so the switch must create the MultiPlex area. Narrow on purpose:
-  // a saved NATIVE area is never eligible, an area WITHOUT legacy readings keeps today's saved-area path for EVERY machine choice (the panel records identity and readings on
-  // it), and an area whose route is not offered keeps today's behaviour. Other native machines stay disabled on an eligible area, so MultiPlex is the only native choice here.
-  const convertEligible = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && multiplexConvertOffer !== null && legacyDataLocked;
+  // THE ONE OWNER of the MultiPlex load/apply state (lib/machines/multiplex-load.ts), declared here because convert mode follows the practitioner's CHOICE.
+  const [multiplexState, dispatchMultiplex] = useReducer(multiplexLoadStep, MULTIPLEX_LOAD_INITIAL);
+  const multiplexStateRef = useRef(multiplexState);
+  multiplexStateRef.current = multiplexState;
+  // HON-8: A SAVED AREA THAT HAS NO MACHINE IDENTITY (the whole-session copy writes one) IS SWITCHED TO MULTIPLEX IN PLACE when the MultiPlex route is offered. Narrow on purpose:
+  // a saved NATIVE area is never eligible, and an area whose route is not offered keeps today's behaviour.
+  //  - An area that HOLDS LEGACY READINGS is always in convert mode: those readings are why a native identity cannot be written to it (0310), so the switch must create the
+  //    MultiPlex area, and the other native machines stay disabled.
+  //  - An area WITHOUT legacy readings follows the CHOICE: only while MultiPlex is chosen (Modality -> MultiPlex) is it in convert mode. Any other native machine keeps the
+  //    saved-area recording path with the block id (identity and readings are recorded on the same area), and switching back leaves it exactly there.
+  const identityless = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && multiplexConvertOffer !== null;
+  const convertEligible = identityless && (legacyDataLocked || multiplexState.phase !== "off");
   // The form behaves as a NEW area for the MultiPlex choice (nothing is written on a pick; the one Save carries identity and readings).
   const createLike = !block || convertEligible;
   // The dirty baseline (set on first render, below). Declared here so the native switch can rebase it.
@@ -619,12 +626,9 @@ export function BlockSetupForm({
   // Picking MultiPlex under the existing xCell choice binds a NEW area to that unit when it is saved; the mode is then frozen with the
   // area. A saved area is recognised by its stored unit, never by a control.
   const [multiplexReadingsHost, setMultiplexReadingsHost] = useState<HTMLDivElement | null>(null);
-  const [multiplexRoute, setMultiplexRoute] = useState<{ deviceId: string } | null>(multiplexOffer ?? (convertEligible ? multiplexConvertOffer : null));
+  const [multiplexRoute, setMultiplexRoute] = useState<{ deviceId: string } | null>(multiplexOffer ?? (identityless ? multiplexConvertOffer : null));
   // THE ONE OWNER of the MultiPlex load/apply state (lib/machines/multiplex-load.ts). The panel executes and reports back under a token; nothing
   // else keeps a copy. Save and Save visit read the same derived `multiplexLoad`.
-  const [multiplexState, dispatchMultiplex] = useReducer(multiplexLoadStep, MULTIPLEX_LOAD_INITIAL);
-  const multiplexStateRef = useRef(multiplexState);
-  multiplexStateRef.current = multiplexState;
   const multiplexRequest = useMemo(
     () => (multiplexState.seq > 0 ? { seq: multiplexState.seq, want: multiplexState.want } : null),
     [multiplexState.seq, multiplexState.want],
@@ -1177,6 +1181,14 @@ export function BlockSetupForm({
     blocking: string | null;
     identity: PendingSetupIdentity;
   } | null>(null);
+  // A native draft belongs to convert mode. When the area goes back to the saved-area path (the choice changed, the panel remounted) nothing of it may linger: Save would
+  // otherwise mint a create key for a draft the saved-area path never uses.
+  useEffect(() => {
+    if (block && !convertEligible && machineDraft !== null) {
+      setMachineDraft(null);
+      identityDraftRef.current = null;
+    }
+  }, [block, convertEligible, machineDraft]);
 
   // THE SAVE STATE, derived from what the form already knows rather than kept
   // as a second account of it: Saving while the save runs, Couldn't save after
@@ -2175,6 +2187,9 @@ export function BlockSetupForm({
           it would have to discard. */}
       <DraftRegistryProvider api={draftRegistry.api} view={draftRegistry.view}>
       <MachineFirstSetupConnected
+        // The panel's mode (saved area with the block id, or create mode) follows the choice, so a change of mode is a fresh mount: it loads in the right mode and takes the pending
+        // MultiPlex request on mount. Values typed in the form itself (legacy readings, notes) live here and survive it.
+        key={convertEligible ? "convert" : "saved"}
         blockId={block?.id ?? null}
         clientId={clientId}
         sessionId={sessionId}
@@ -2412,7 +2427,7 @@ export function BlockSetupForm({
               // MULTIPLEX UNDER THERMOLYSIS: where the route is offered (a NEW area), choosing MultiPlex starts the native xCell Pur load. The stored
               // modality label is NOT set; the native area carries no legacy modality. Where it is not offered (an existing legacy entry, no route)
               // it stays the plain label it has always been. Offer is decided by route and identity, never by the label's text.
-              if (next === MULTIPLEX_MODALITY && multiplexOffered && !multiplexSelected) {
+              if (next === MULTIPLEX_MODALITY && (multiplexOffered || (identityless && !legacyDataLocked && multiplexRoute !== null)) && !multiplexSelected) {
                 dispatchMultiplex({ t: "select" });
               } else if (multiplexSelected) {
                 // LEAVING MULTIPLEX BY CHOOSING ANOTHER MODALITY: the parked readings come back first under the mode they were typed in (Thermolysis),

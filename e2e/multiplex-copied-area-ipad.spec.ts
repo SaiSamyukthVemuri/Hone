@@ -533,3 +533,33 @@ for (const [label, side, laterality] of [["side null", null, "not_applicable"], 
     expect(await unrelated(), "the unrelated plain-deleted area, its orphan pass and its voided pass keep their original labels").toEqual(before);
   });
 }
+
+test("a BLANK saved area (nothing recorded yet): Thermolysis -> Modality -> MultiPlex shows the fields in place, nothing is written until Save, and Save makes ONE MultiPlex area with the readings", async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await seedCopy();
+  await page.setViewportSize({ width: 810, height: 1080 });
+  await loginByMagicLink(page, f.member.email);
+  const blankId = randomUUID();
+  await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side) values ($1,$2,$3,1,'Chin','left')`, [blankId, f.s.studioId, f.todaySessionId], f.actor);
+  await sql(`insert into public.session_block_areas (id, studio_id, session_block_id, area, laterality, display_order) values ($1,$2,$3,'Chin','left',0)`, [randomUUID(), f.s.studioId, blankId], f.actor);
+  await page.goto(`/clients/${f.clientId}/sessions/${f.todaySessionId}`);
+  await page.getByTestId(`edit-area-${blankId}`).click({ timeout: T });
+  await page.getByRole("button", { name: "Thermolysis", exact: true }).first().click({ timeout: T });
+  const before = await sourceDigest(f.todaySessionId);
+  await chooseMultiplex(page);
+  await shot(page, "07-blank-area-multiplex-in-place");
+  expect(await sourceDigest(f.todaySessionId), "choosing MultiPlex on a blank area writes nothing").toBe(before);
+  // Back and again: the choice is repeatable and still writes nothing.
+  await modality(page).selectOption("Picoflash");
+  await expect(inputs(page)).toHaveCount(0);
+  expect(await sourceDigest(f.todaySessionId)).toBe(before);
+  await chooseMultiplex(page);
+  await fillMultiplex(page);
+  await page.getByTestId(SAVE).click({ timeout: T });
+  await expect.poll(async () => (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at && b.machine_profile_id === XCELL).length, { timeout: T }).toBe(1);
+  await expect.poll(async () => (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at).length, { timeout: T, message: "exactly one area" }).toBe(1);
+  const live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
+  expect(live[0]).toMatchObject({ machine_profile_id: XCELL, machine_mode_key: "multiplex", primary_area: "Chin", side: "left" });
+  expect((await blocksOf(f.todaySessionId)).find((b) => b.id === blankId)!.deleted_at, "the blank area is retired").not.toBeNull();
+  await expectReadingsOnCard(page, live[0]!.id);
+});
