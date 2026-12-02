@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   hook: null as null | (() => void),
   madeError: false,
   itemLot: "LOT-SYN-77" as string | null,
+  item: {} as Record<string, unknown>,
   areas: {} as Record<string, Array<{ area: string; laterality: string }>>,
 }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { active: true }, studio: { id: "st1" } }) }));
@@ -33,7 +34,7 @@ vi.mock("@/lib/supabase/server", () => ({
       q.eq = (c: string, v: string) => { if (c === "id") st.id = v; if (c === "session_id") st.sess = v; if (c === "session_block_id") st.ids = [v]; return q; };
       q.in = (_c: string, v: string[]) => { st.ids = v; return q; };
       q.is = () => { st.live = true; return q; };
-      q.maybeSingle = async () => (t === "record_keeping_sterile_items" ? { data: h.itemLot === null ? null : { lot_number: h.itemLot }, error: null } : h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
+      q.maybeSingle = async () => (t === "record_keeping_sterile_items" ? { data: h.itemLot === null ? null : { lot_number: h.itemLot, probe_key: "sterex-gold-two-piece-f3-short", expiry_date: null, date_discarded: null, ...h.item }, error: null } : h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
       q.then = (res: (v: unknown) => unknown) => {
         if (t === "session_blocks") return res({ data: (st.ids ?? []).map((i) => h.blocks[i]).filter((b) => b && (st.sess === undefined || b.session_id === st.sess)), error: null });
         if (t === "treatment_images") return res({ data: [], count: h.images, error: null });
@@ -68,6 +69,7 @@ beforeEach(() => {
   h.hook = null;
   h.madeError = false;
   h.itemLot = "LOT-SYN-77";
+  h.item = {};
   h.areas = {};
   h.create.mockImplementation(async () => ({ ok: true, block: { id: "new-1" } }));
   h.voidEntry.mockImplementation(async (f: FormData) => {
@@ -207,6 +209,20 @@ describe("convertAreaToMultiplexAction", () => {
     h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1" };
     await convertAreaToMultiplexAction(INPUT);
     expect(h.create.mock.calls[0]![0].probeInventoryItemId).toBe("inv-1");
+  });
+  it.each([
+    ["the item is recorded for a different probe", { probe_key: "other-probe" }, true, null],
+    ["the item is discarded and the block is not confirmed", { date_discarded: "2026-01-01" }, false, null],
+    ["the item is expired and the block is not confirmed", { expiry_date: "2020-01-01" }, false, null],
+    ["the item is discarded but the block IS confirmed (retrospective charting)", { date_discarded: "2026-01-01" }, true, "inv-1"],
+    ["the item is expired but the block IS confirmed", { expiry_date: "2020-01-01" }, true, "inv-1"],
+  ])("link guard: %s", async (_n, item, confirmed, link) => {
+    h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1", probe_lot_confirmed: confirmed };
+    h.item = item;
+    await convertAreaToMultiplexAction(INPUT);
+    const c = h.create.mock.calls[0]![0];
+    expect(c.probeInventoryItemId).toBe(link);
+    expect(c.probeLotNumber, "the recorded lot is carried either way").toBe("LOT-SYN-77");
   });
   it("an inventory item that cannot be read drops the link and keeps the recorded lot", async () => {
     h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1" };

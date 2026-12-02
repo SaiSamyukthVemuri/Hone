@@ -130,9 +130,19 @@ export async function convertAreaToMultiplexAction(input: {
   // THE RECORDED LOT IS WHAT IS STORED. A linked create re-derives the lot from the inventory item's CURRENT row, which differs when the lot was edited in Records after
   // charting. So the link rides along only while the item's lot still equals the recorded one; otherwise the recorded lot is carried as the typed snapshot (no link).
   if (payload.probeInventoryItemId) {
-    const { data: item, error: itemErr } = await supabase.from("record_keeping_sterile_items").select("lot_number").eq("studio_id", studio.id).eq("id", payload.probeInventoryItemId).maybeSingle();
-    const same = !itemErr && item && String(item.lot_number ?? "").trim() === String(old.probe_lot_number ?? "").trim();
-    if (!same) payload.probeInventoryItemId = null;
+    const { data: item, error: itemErr } = await supabase
+      .from("record_keeping_sterile_items")
+      .select("lot_number, probe_key, expiry_date, date_discarded")
+      .eq("studio_id", studio.id)
+      .eq("id", payload.probeInventoryItemId)
+      .maybeSingle();
+    // The link survives only where the create's own current validation would ACCEPT it and store the recorded lot: the same lot, the same probe, and (an item that is
+    // discarded or expired is linkable only on an explicit package confirmation) a confirmed block. Anything else carries the typed lot and no link.
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const lotSame = !itemErr && !!item && String(item.lot_number ?? "").trim() === String(old.probe_lot_number ?? "").trim() && String(item.lot_number ?? "").trim() !== "";
+    const probeSame = !!item && String(item.probe_key ?? "").trim() === String(payload.probeOptionKey ?? "").trim() && String(payload.probeOptionKey ?? "").trim() !== "";
+    const notCurrent = !!item && (item.date_discarded != null || (item.expiry_date != null && String(item.expiry_date) < todayIso));
+    if (!(lotSame && probeSame && (!notCurrent || payload.probeLotConfirmed))) payload.probeInventoryItemId = null;
   }
   // A stale panel: the area was retired elsewhere by something other than this switch. Refuse BEFORE any create (it would make a MultiPlex area and retire nothing).
   if (old.deleted_at !== null && old.delete_reason !== MULTIPLEX_CONVERT_RETIRE_REASON) {
