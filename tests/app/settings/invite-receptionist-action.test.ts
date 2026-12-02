@@ -58,6 +58,7 @@ const form = (fields: Record<string, string>) => {
 };
 
 beforeEach(() => {
+  vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "true");
   ctx.role = "owner";
   ctx.rows = {};
   ctx.inserted = [];

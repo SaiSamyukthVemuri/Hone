@@ -102,13 +102,16 @@ describe("paid team invitations", () => {
       ),
     ).toMatch(/<option[^>]+value="receptionist"[^>]*disabled/);
   });
-  it("keeps the existing invitation flow for studios outside subscription billing", async () => {
+  it("a studio outside subscription billing gets no receptionist invitation while the desk flag is off (two switches must agree)", async () => {
     deps.seats.mockResolvedValue(null);
     vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
-    const html = renderToStaticMarkup(
-      createElement(InviteForm, { seats: null, deskEnabled: false }),
-    );
-    expect(html).toContain('value="receptionist"');
+    expect(renderToStaticMarkup(createElement(InviteForm, { seats: null, deskEnabled: false }))).not.toContain('value="receptionist"');
+    expect(await submit("receptionist")).toMatchObject({ ok: false });
+    expect(deps.insert).not.toHaveBeenCalled();
+  });
+  it("keeps the existing invitation flow for studios outside subscription billing when the desk flag is on", async () => {
+    deps.seats.mockResolvedValue(null);
+    expect(renderToStaticMarkup(createElement(InviteForm, { seats: null, deskEnabled: true }))).toContain('value="receptionist"');
     expect(await submit("receptionist")).toMatchObject({ ok: true });
     expect(deps.insert).toHaveBeenCalledWith(expect.objectContaining({ role: "receptionist" }));
   });

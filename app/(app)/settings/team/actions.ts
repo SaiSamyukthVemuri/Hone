@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
 import { isDeskEnabled } from "@/lib/desk/flag";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { seatLimitMessage } from "@/lib/subscriptions/team-seats";
 import type { InvitationRole } from "@/lib/types/database";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
@@ -66,6 +67,13 @@ async function sendInvitationEmail(params: {
   studioName: string;
   inviterName: string;
 }): Promise<void> {
+  let origin: string;
+  try {
+    origin = getRequiredAppOrigin();
+  } catch {
+    console.warn("Skipping invitation email: the app origin is not configured.");
+    return;
+  }
   const transport = getResendTransport();
   if (!transport) {
     console.warn(
@@ -74,7 +82,7 @@ async function sendInvitationEmail(params: {
     return;
   }
 
-  const { subject, html, text } = buildInvitationEmail(params);
+  const { subject, html, text } = buildInvitationEmail({ ...params, origin });
   try {
     const { error } = await transport.emails.send({
       from: FROM_ADDRESS,
@@ -165,13 +173,18 @@ export async function invitePractitionerAction(
   }
 
   if (role === "receptionist") {
+    // The env flag is the second "on" switch: with it off a receptionist could be invited and accepted but could not enter the desk. Refused for every
+    // studio, with or without a plan row.
+    if (!isDeskEnabled()) {
+      return { ok: false, error: "Receptionist invitations are unavailable for this studio." };
+    }
     let seats;
     try {
       seats = await getOwnerTeamSeats(studioId);
     } catch {
       return { ok: false, error: "Could not check the studio’s team seats. Try again." };
     }
-    if (seats && (seats.receptionist_limit === 0 || !isDeskEnabled())) {
+    if (seats && (seats.receptionist_limit === 0)) {
       return { ok: false, error: "Receptionist invitations are unavailable for this studio." };
     }
     const { data: existingDesk, error: deskErr } = await supabase.from("studio_receptionists")

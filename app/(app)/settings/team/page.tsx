@@ -11,6 +11,7 @@ import type {
 import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
 import { PLANS } from "@/lib/subscriptions/plans";
 import { isDeskEnabled } from "@/lib/desk/flag";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { InviteForm } from "./InviteForm";
 import {
   removePractitionerAction,
@@ -123,6 +124,7 @@ export default async function TeamSettingsPage({ searchParams }: { searchParams:
         <InviteForm
           seats={planSeats}
           deskEnabled={isDeskEnabled()}
+          origin={getRequiredAppOrigin()}
           receptionistInvites={!seats ? "unknown" : !seats.switchOn ? "off" : seats.seatsAvailable < 1 ? "full" : "available"}
         />
       </section>

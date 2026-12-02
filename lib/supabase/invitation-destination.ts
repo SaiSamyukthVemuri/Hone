@@ -1,4 +1,4 @@
-import { isDeskEnabled } from "@/lib/desk/flag";
+import { DESK_NOT_ENABLED_REASON, isDeskEnabled } from "@/lib/desk/flag";
 import type { createClient } from "./server";
 
 export async function invitationDestination(
@@ -29,6 +29,12 @@ export async function invitationDestination(
     ) {
       clearSelection = status.choose_studio === true;
       dest = clearSelection ? "/desk/choose" : "/desk";
+    } else if (
+      (status?.status === "linked" || status?.status === "already_linked") &&
+      status.role === "receptionist"
+    ) {
+      // Desk flag off: say so plainly. /dashboard would fall through to the paid-signup page for a receptionist-only user.
+      dest = `/no-access?reason=${DESK_NOT_ENABLED_REASON}`;
     } else if (
       (status?.status === "linked" || status?.status === "already_linked") &&
       status?.choose_studio === true

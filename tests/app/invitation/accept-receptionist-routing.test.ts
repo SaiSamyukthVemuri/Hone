@@ -21,7 +21,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ rpc: async () => ({ data: ctx.result, error: null }) }),
 }));
-vi.mock("@/lib/desk/flag", () => ({ isDeskEnabled: () => ctx.flag }));
+vi.mock("@/lib/desk/flag", () => ({ isDeskEnabled: () => ctx.flag, DESK_NOT_ENABLED_REASON: "front-desk-not-enabled" }));
 vi.mock("@/lib/supabase/selected-studio", () => ({
   clearSelectedStudioId: async () => {
     ctx.cleared += 1;
@@ -78,9 +78,9 @@ describe("acceptInvitationAction routes by the accepted role", () => {
     expect(await destination({ status: "already_linked", role: "receptionist", choose_studio: false })).toBe("/desk");
   });
 
-  it("with the desk flag OFF a receptionist acceptance takes the ordinary path (the desk does not exist)", async () => {
+  it("with the desk flag OFF a receptionist acceptance says the Front Desk is not available, never the ordinary dashboard path", async () => {
     ctx.flag = false;
-    expect(await destination({ status: "linked", role: "receptionist", choose_studio: false })).toBe("/dashboard");
+    expect(await destination({ status: "linked", role: "receptionist", choose_studio: false })).toBe("/no-access?reason=front-desk-not-enabled");
   });
 
   it("a conflict still goes to the conflict page", async () => {

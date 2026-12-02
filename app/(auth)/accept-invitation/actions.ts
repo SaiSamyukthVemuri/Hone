@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
-import { isDeskEnabled } from "@/lib/desk/flag";
+import { DESK_NOT_ENABLED_REASON, isDeskEnabled } from "@/lib/desk/flag";
 
 export type AcceptState = { error: string } | null;
 
@@ -73,6 +73,8 @@ export async function acceptInvitationAction(
     }
     redirect("/desk");
   }
+  // Flag off: the membership is real but the desk is not available on this deployment. Say so; /dashboard would show the paid-signup page.
+  if (res.role === "receptionist") redirect(`/no-access?reason=${DESK_NOT_ENABLED_REASON}`);
 
   // linked / already_linked. Force the chooser for a newly multi-studio user.
   if (res.choose_studio === true) {

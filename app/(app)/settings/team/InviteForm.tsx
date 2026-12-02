@@ -14,8 +14,10 @@ type Status =
   | { kind: "error"; message: string }
   | { kind: "success"; email: string };
 
-function buildShareMessage(email: string): string {
-  return `Tell ${email}: visit hone.care, click Sign in, use ${email}. They will be added to your team automatically.`;
+// Built from the app's own origin (never a hard-coded host), and says the invitee accepts: acceptance is explicit.
+export function buildShareMessage(email: string, origin: string): string {
+  const base = origin.replace(/\/+$/, "");
+  return `Tell ${email}: go to ${base}, click Sign in, and use ${email}. You will then be asked to accept the invitation to join the team.`;
 }
 
 // "unknown" (could not be read) and "available" leave the choice open: the database refuses a receptionist invitation when the Front Desk is off
@@ -26,13 +28,15 @@ export function InviteForm({
   seats = null,
   deskEnabled = false,
   receptionistInvites = "unknown",
+  origin = "",
 }: {
   seats?: TeamSeats | null;
   deskEnabled?: boolean;
   receptionistInvites?: ReceptionistInvites;
+  origin?: string;
 }) {
   const canInvitePractitioner = !seats || hasTeamSeat(seats, "practitioner");
-  const showReceptionist = !seats || (seats.receptionist_limit > 0 && deskEnabled);
+  const showReceptionist = deskEnabled && (!seats || seats.receptionist_limit > 0);
   const deskRefuses = receptionistInvites === "off" || receptionistInvites === "full";
   const canInviteReceptionist = showReceptionist && !deskRefuses && (!seats || hasTeamSeat(seats, "receptionist"));
   const [email, setEmail] = useState("");
@@ -72,7 +76,7 @@ export function InviteForm({
   }
 
   if (status.kind === "success") {
-    const message = buildShareMessage(status.email);
+    const message = buildShareMessage(status.email, origin);
     return (
       <div className="flex flex-col gap-3 rounded-md border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900">
         <p className="text-sm font-medium">Invite created for {status.email}.</p>
