@@ -15,15 +15,11 @@ export function multiplexConvertKey(oldBlockId: string, generation = 0): string 
   return generation > 0 ? `${MULTIPLEX_CONVERT_KEY_PREFIX}${oldBlockId}-g${generation}` : `${MULTIPLEX_CONVERT_KEY_PREFIX}${oldBlockId}`;
 }
 
-export const MULTIPLEX_CONVERT_TITLE = "Switch this area to MultiPlex?";
-export const MULTIPLEX_CONVERT_BODY =
-  "MultiPlex has its own readings (EL, slow and flash thermolysis, pulse count). This area holds readings from the earlier setup, so it cannot hold both. " +
-  "Switching makes a MultiPlex area with the same body areas, probe, lot, notes and observations, and removes this area's earlier readings from this visit. " +
-  "Other visits are not changed. Anything you have typed here and not saved is not carried over.";
+/** The quiet line shown in the form (no gate) while MultiPlex is chosen on a saved area: what Save will do. Nothing is written until Save. */
+export const MULTIPLEX_INPLACE_SUMMARY_TITLE = "Saving switches this area to MultiPlex";
+export const MULTIPLEX_INPLACE_SUMMARY_BODY =
+  "Until you save, nothing changes: you can switch back and your entries are kept. On Save, this area's body areas, probe, lot and the notes and observations shown here move to a MultiPlex area, and the earlier readings stay in this visit's history with the earlier area. Photos stay attached to the earlier area and remain in this visit's photos. Other visits are not changed.";
 export const MULTIPLEX_CONVERT_NO_READINGS = "No readings have been entered in this area yet.";
-export const MULTIPLEX_CONVERT_CONFIRM = "Switch this area to MultiPlex";
-export const MULTIPLEX_CONVERT_CANCEL = "Keep this area as it is";
-export const MULTIPLEX_CONVERT_PENDING = "Switching…";
 export const MULTIPLEX_CONVERT_PHOTOS_CHECKING = "Checking for photos on this area…";
 export const MULTIPLEX_CONVERT_PHOTOS_UNKNOWN = "Any photos on this area are not removed or changed.";
 /** The panel's line about photos. A photo is never removed: it stays in this visit's photos, named for this area (its link stays on the retired area). */
@@ -37,7 +33,7 @@ export function multiplexConvertPhotosLine(count: number): string | null {
   return `${n} attached to this area. ${them} not removed or changed. ${stay} in this visit's photos, still named for this area, and ${itWill} appear inside the new MultiPlex area.`;
 }
 export const MULTIPLEX_CONVERT_PARTIAL =
-  "The MultiPlex area was made, but the earlier area could not be removed yet. Press Switch again to finish; it will not make a second area.";
+  "The MultiPlex area was made, but the earlier area could not be removed yet. Press Save again to finish; it will not make a second area.";
 export const MULTIPLEX_CONVERT_FAILED = "Could not switch this area to MultiPlex. Nothing was changed. Try again.";
 export const MULTIPLEX_CONVERT_RETIRE_REASON = "Replaced by a MultiPlex area (explicit switch from this chart).";
 
@@ -46,11 +42,11 @@ export { legacyReadingRows, legacyReadingGroups, legacyPassCount, legacyCarriedR
 export type { LegacyReadingGroup } from "./legacy-area-shape";
 
 export const MULTIPLEX_CONVERT_NEW_AREA_REMOVED =
-  "The MultiPlex area made earlier for this switch was removed, so nothing was retired and this area is unchanged. Press Switch again to make a fresh MultiPlex area.";
+  "The MultiPlex area made earlier for this switch was removed, so nothing was retired and this area is unchanged. Press Save again to make a fresh MultiPlex area.";
 export const MULTIPLEX_CONVERT_UNKNOWN =
-  "The answer was lost, so we cannot tell whether the switch finished. Reload the chart. If a MultiPlex area is there, use Finish switching on the earlier area. If not, press Switch again.";
+  "The answer was lost, so we cannot tell whether the switch finished. Reload the chart. If a MultiPlex area is there, use Finish switching on the earlier area. If not, press Save again.";
 export const MULTIPLEX_CONVERT_CHANGED =
-  "This area was changed after you pressed Switch, so that attempt cannot be repeated. Press Switch again to start a fresh switch. If a MultiPlex area from the earlier attempt is already in this visit, remove the extra one afterwards.";
+  "This area was changed after you pressed Save, so that attempt cannot be repeated. Press Save again to start a fresh switch. If a MultiPlex area from the earlier attempt is already in this visit, remove the extra one afterwards.";
 export const MULTIPLEX_CONVERT_LATE_PASS = "A pass added while switching was set aside with the earlier area; re-enter it in the MultiPlex area if you need it.";
 
 // The offer on a legacy area that has a MultiPlex look-alike in the same visit. It RETIRES ONLY: it never makes an area.

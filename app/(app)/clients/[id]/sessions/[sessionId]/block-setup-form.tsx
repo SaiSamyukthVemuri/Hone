@@ -20,10 +20,8 @@
 // actions already accept every field used here, no action behavior
 // change.
 
-import { MULTIPLEX_CONVERT_UNKNOWN, legacyCarriedRows, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
-import { fastChartUrl } from "@/lib/sessions/fast-chart-start";
-import { MultiplexConvertPanel } from "./MultiplexConvertPanel";
-import { areaPhotoCountAction, convertAreaToMultiplexAction } from "./convert-multiplex-actions";
+import { MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_INPLACE_SUMMARY_BODY, MULTIPLEX_INPLACE_SUMMARY_TITLE } from "@/lib/machines/multiplex-convert";
+import { convertAreaToMultiplexAction } from "./convert-multiplex-actions";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -221,8 +219,6 @@ type Props = {
   // The block's first/primary entry, if any. In edit mode its readings seed
   // the form and are updated on save; entries 2..N are never touched here.
   firstEntry?: ElectrolysisEntry | null;
-  /** HON-8: every LIVE pass of this area, so the switch lists all the readings it retires (the retire voids every pass, not only the first). */
-  allEntries?: ReadonlyArray<ElectrolysisEntry> | null;
   // Create-mode only: initial value for the treatment area, seeded from the
   // attached treatment plan's primary_area. UI defaulting only: fully
   // editable; never overrides the practitioner's choice on save.
@@ -233,7 +229,7 @@ type Props = {
   defaultMachineFrequency?: string | null;
   /** MultiPlex is offered to this studio, read with the page. Null = not offered. */
   multiplexOffer?: { deviceId: string } | null;
-  /** HON-8: the MultiPlex route for an EXISTING area, used only by the explicit switch of a saved legacy area (see multiplexConvertOffer in session-blocks-view). */
+  /** HON-8: the MultiPlex route for an EXISTING area, used only by the in-place switch of a saved legacy area (see multiplexConvertOffer in session-blocks-view). */
   multiplexConvertOffer?: { deviceId: string } | null;
   // Feature A (reliability): most recent lot/batch per probe in this studio,
   // keyed by probe_key AND by normalized probe_label (free-text fallback), each
@@ -478,7 +474,6 @@ export function BlockSetupForm({
   savedBlocks,
   block,
   firstEntry,
-  allEntries = null,
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
@@ -503,6 +498,11 @@ export function BlockSetupForm({
     retainKey ? `${retainKey}:machineKind` : null,
     block?.studio_machine_id ? "native" : block?.machine_profile_id ? "legacy" : "none",
   );
+  // HON-8: A SAVED AREA THAT HAS NO MACHINE IDENTITY (the whole-session copy writes one) MAY BE SWITCHED TO MULTIPLEX IN PLACE when the MultiPlex route is offered.
+  // Narrow on purpose: a saved NATIVE area (any machine) is never eligible, and an area whose route is not offered keeps today's behaviour.
+  const convertEligible = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && multiplexConvertOffer !== null;
+  // The form behaves as a NEW area for the MultiPlex choice (nothing is written on a pick; the one Save carries identity and readings).
+  const createLike = !block || convertEligible;
   // A NEW area carries the chosen machine into its Save (one transaction).
   const identityDraftRef = useRef<{
     deviceId: string | null;
@@ -544,7 +544,7 @@ export function BlockSetupForm({
   const parkedLegacyRef = useRef<Pick<Draft, "mode" | "apilusModality" | "energyLevel" | "machineFrequency" | "thermolysisIntensityPercent" | "thermolysisDurationSeconds" | "galvanicMa" | "galvanicDurationSeconds" | "unitsOfLye" | "pulseCount" | "pulseDelay"> | null>(null);
   const onKindChange = useCallback(
     (kind: "none" | "legacy" | "native") => {
-      if (kind === "native" && legacyDataLocked) return;
+      if (kind === "native" && legacyDataLocked && !convertEligible) return;
       setMachineKind(kind);
       // WHENEVER THE LEGACY FIELDS BECOME EDITABLE AGAIN, by ANY route (the existing xCell, or no machine chosen), the parked snapshot is CONSUMED into
       // the draft and dropped. Left parked it would be restored later OVER whatever she typed in between (Codex, #1790).
@@ -592,7 +592,7 @@ export function BlockSetupForm({
         }
       }
     },
-    [legacyDataLocked, setRetainedBaseline, setMachineKind],
+    [legacyDataLocked, convertEligible, setRetainedBaseline, setMachineKind],
   );
   const onIdentityDraft = useCallback(
     (
@@ -617,7 +617,7 @@ export function BlockSetupForm({
   // Picking MultiPlex under the existing xCell choice binds a NEW area to that unit when it is saved; the mode is then frozen with the
   // area. A saved area is recognised by its stored unit, never by a control.
   const [multiplexReadingsHost, setMultiplexReadingsHost] = useState<HTMLDivElement | null>(null);
-  const [multiplexRoute, setMultiplexRoute] = useState<{ deviceId: string } | null>(multiplexOffer);
+  const [multiplexRoute, setMultiplexRoute] = useState<{ deviceId: string } | null>(multiplexOffer ?? (convertEligible ? multiplexConvertOffer : null));
   // THE ONE OWNER of the MultiPlex load/apply state (lib/machines/multiplex-load.ts). The panel executes and reports back under a token; nothing
   // else keeps a copy. Save and Save visit read the same derived `multiplexLoad`.
   const [multiplexState, dispatchMultiplex] = useReducer(multiplexLoadStep, MULTIPLEX_LOAD_INITIAL);
@@ -658,11 +658,20 @@ export function BlockSetupForm({
   const savedDeviceId = writtenDeviceId !== undefined ? writtenDeviceId : (block?.studio_machine_id ?? null);
   const multiplexSaved = Boolean(savedDeviceId && multiplexRoute && savedDeviceId === multiplexRoute.deviceId);
   const multiplexSelected =
-    multiplexSaved || (!block && machineKind === "native" && multiplexRoute !== null && draftDeviceId === multiplexRoute.deviceId);
+    multiplexSaved || (createLike && machineKind === "native" && multiplexRoute !== null && draftDeviceId === multiplexRoute.deviceId);
   // Offered on a NEW area under the existing xCell choice. An area holding legacy values never switches (today's refusal stays).
   const multiplexOffered =
-    multiplexSaved || (multiplexRoute !== null && !legacyDataLocked && !block && (machineKind === "legacy" || machineKind === "none" || multiplexSelected));
+    multiplexSaved || (multiplexRoute !== null && (!legacyDataLocked || convertEligible) && createLike && (machineKind === "legacy" || machineKind === "none" || multiplexSelected));
   const showModeControl = machineKind !== "native" || multiplexSelected;
+  // An area an older version saved with the plain MultiPlex LABEL already says MultiPlex in its Modality, so there is no change event to wait for: open it on the
+  // MultiPlex fields (still nothing written; Save performs the switch, switching back restores the label).
+  const labelOnlyAutoSelected = useRef(false);
+  useEffect(() => {
+    if (labelOnlyAutoSelected.current || !convertEligible || multiplexRoute === null || multiplexSelected) return;
+    if (block?.apilus_modality !== MULTIPLEX_MODALITY) return;
+    labelOnlyAutoSelected.current = true;
+    dispatchMultiplex({ t: "select" });
+  }, [convertEligible, multiplexRoute, multiplexSelected, block?.apilus_modality]);
   // The Mode controls are held with every other identity control (Codex P1): while this form's save or the panel's identity write is
   // pending or unresolved, no click may start or undo a MultiPlex choice. `draftFrozen` and `identityWritePending` are declared below.
   const showLegacyFields = machineKind !== "native";
@@ -734,52 +743,10 @@ export function BlockSetupForm({
    * key has to survive her editing something else.
    */
   const router = useRouter();
-  // HON-8: SAVED legacy area -> MultiPlex by an explicit conversion (lib/machines/multiplex-convert.ts). Only an area with no machine identity converts;
-  // a saved native area (any machine) never does, and an area whose MultiPlex route is not offered keeps today's label-only behaviour.
-  const convertible = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && !multiplexSaved && multiplexConvertOffer !== null;
-  const [convertOpen, setConvertOpen] = useState(false);
-  const [convertDismissed, setConvertDismissed] = useState(false);
-  const [convertPending, setConvertPending] = useState(false);
-  const [convertError, setConvertError] = useState<string | null>(null);
-  // An area already saved with the plain MultiPlex LABEL (what the old label-only choice left behind) gets the panel without choosing it again: the
-  // select already says MultiPlex, so there is no change event to wait for.
-  const convertPanelShown =
-    convertible && !convertDismissed && (convertOpen || (block?.apilus_modality === MULTIPLEX_MODALITY && draft.apilusModality === MULTIPLEX_MODALITY));
-  // The panel says how many photos are on the area. null = counting; -1 = could not be read (the panel then says photos are not removed).
-  const [photoCount, setPhotoCount] = useState<number | null>(null);
-  const photoBlockId = block?.id ?? null;
-  useEffect(() => {
-    if (!convertPanelShown || !photoBlockId) return;
-    let live = true;
-    areaPhotoCountAction({ clientId, sessionId, blockId: photoBlockId })
-      .then((r) => { if (live) setPhotoCount(r.ok ? r.count : -1); })
-      .catch(() => { if (live) setPhotoCount(-1); });
-    return () => { live = false; };
-  }, [convertPanelShown, photoBlockId, clientId, sessionId]);
+  // HON-8: a SAVED legacy area switches to MultiPlex IN PLACE (see `convertEligible`). Nothing is written on selection; Save performs the switch. `convertGeneration` is
+  // the key generation the server named after an area it made was deleted (a fresh attempt); `convertNotice` is a line the practitioner must read before moving on.
   const [convertGeneration, setConvertGeneration] = useState(0);
   const [convertNotice, setConvertNotice] = useState<string | null>(null);
-  const [convertLanding, setConvertLanding] = useState<string | null>(null);
-  async function confirmConvert() {
-    if (!block || !multiplexConvertOffer) return;
-    setConvertPending(true);
-    setConvertError(null);
-    try {
-      const r = await convertAreaToMultiplexAction({ clientId, sessionId, blockId: block.id, multiplexDeviceId: multiplexConvertOffer.deviceId, generation: convertGeneration });
-      if (r.ok && r.notice) {
-        setConvertNotice(r.notice);
-        setConvertLanding(r.newBlockId);
-      } else if (r.ok) router.replace(fastChartUrl(clientId, sessionId, r.newBlockId), { scroll: false });
-      else {
-        if (r.nextGeneration !== undefined) setConvertGeneration(r.nextGeneration);
-        setConvertError(r.error);
-      }
-    } catch {
-      // The answer was lost: we cannot know whether the create committed, so do not claim it did.
-      setConvertError(MULTIPLEX_CONVERT_UNKNOWN);
-    } finally {
-      setConvertPending(false);
-    }
-  }
   const searchParams = useSearchParams();
   const [resumedSaveKey] = useState<string | null>(() =>
     isEdit ? null : readAreaOperationIdAtMount(searchParams),
@@ -1233,7 +1200,7 @@ export function BlockSetupForm({
   // `unresolved` IS DELIBERATELY FALSE: `anyUnresolved` is `revisionUnresolved`, which disables Save and Cancel, and in
   // CREATE mode pressing Save again unchanged IS the recovery (INITIAL_SAVE_UNRESOLVED; the retry key makes it safe). `saveUnresolved`
   // already freezes the draft. The guard needs only the draft flag.
-  const createAttemptOpen = !block && (pending || saveUnresolved);
+  const createAttemptOpen = createLike && (pending || saveUnresolved);
   useReportDraft({ draft: createAttemptOpen, unresolved: false }, draftRegistry.api);
   const dirty =
     JSON.stringify(draft) !== initialDraftJson.current ||
@@ -1755,6 +1722,54 @@ export function BlockSetupForm({
     // defect the key exists to prevent.
     const attachedSetup = machineSetupForSave();
     return (async (): Promise<SaveOutcome> => {
+      // HON-8: SAVE IS THE SWITCH. A saved legacy area with MultiPlex chosen is converted by the one convert action: it creates the MultiPlex area (readings, shared
+      // fields from THIS form), then retires the earlier area. The create key is derived server-side from the earlier area, so a double or retried Save is answered
+      // with the area already made and only finishes the retire.
+      if (block && convertEligible && multiplexSelected && multiplexRoute) {
+        // The readings are COPIED (a keystroke after the press cannot change what the retry sends). NO key is minted here: the server derives the one key from the
+        // earlier area and replaces this placeholder, so every attempt at this switch presents the same key by construction.
+        const chosen = machineDraft;
+        const handoffGroups = chosen ? chosen.groups.filter((g) => g.readings.length > 0).map((g) => ({ ...g })) : [];
+        const res = await convertAreaToMultiplexAction({
+          clientId,
+          sessionId,
+          blockId: block.id,
+          multiplexDeviceId: multiplexRoute.deviceId,
+          generation: convertGeneration,
+          shared: {
+            minutesPerformed: minutesNum,
+            probeOptionKey: draft.probeKey || null,
+            probeLotNumber: draft.probeLotNumber.trim() || null,
+            probeLotConfirmed: draft.probeLotConfirmed,
+            probeInventoryItemId: draft.probeInventoryItemId,
+            areas: draft.areas,
+            readings: { hairsTreated: hairs.value, comments: draft.comments, observationChips: draft.observationChips },
+            ...clinicalResponse,
+          },
+          initialSetup: chosen && handoffGroups.length > 0 ? { machineId: chosen.identity.deviceId as string, modeKey: chosen.identity.modeKey as string, idempotencyKey: CONVERT_KEY_PLACEHOLDER, groups: handoffGroups } : null,
+        }).catch(() => ({ ok: false as const, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true as const, nextGeneration: undefined }));
+        if (!res.ok) {
+          setError(res.error);
+          if (res.nextGeneration !== undefined) setConvertGeneration(res.nextGeneration);
+          // A create that may have committed (or whose retire is unfinished) holds the draft: pressing Save again, unchanged, is the recovery.
+          if (res.partial) {
+            setSaveUnresolved(true);
+            return { status: "unknown" };
+          }
+          return { status: "failed", message: res.error };
+        }
+        parkedLegacyRef.current = null;
+        setSaveConfirmed(true);
+        if (res.notice) {
+          // A line to read before moving on: keep the form (frozen) until OK.
+          setConvertNotice(res.notice);
+          setSaveUnresolved(true);
+          return { status: "saved" };
+        }
+        closeForm();
+        router.refresh();
+        return { status: "saved" };
+      }
       if (block) {
         // Edit: update the treatment area + its first entry's readings.
         // block_name/block_notes are preserved (the combined action never
@@ -1928,7 +1943,7 @@ export function BlockSetupForm({
     }
     // AN EXISTING AREA WITH UNSAVED MACHINE SETTINGS IS HELD: saving the area closes its form, which would unmount the readings entry and
     // lose what was typed there, and Save visit never drives that entry's own save. The practitioner saves or discards it with its own button first.
-    if (block && draftRegistry.view.anyDraft) {
+    if (block && !convertEligible && draftRegistry.view.anyDraft) {
       const message = "This area has unsaved machine settings. Save or discard them first, then Save visit.";
       setError(message); // shown on this section, where the result line sends the practitioner
       return Promise.resolve<SaveOutcome>({ status: "held", message });
@@ -2161,7 +2176,7 @@ export function BlockSetupForm({
         // `create_block_with_initial_setup` writes the area and the settings
         // in one transaction. On an EXISTING block the panel records directly
         // and this is not supplied, so the two paths never both run.
-        onSettingDraft={block ? undefined : onSettingDraftChanged}
+        onSettingDraft={block && !convertEligible ? undefined : onSettingDraftChanged}
         // THE MACHINE SETTINGS ARE PART OF THE SAME PAYLOAD. In create mode
         // the panel's draft is carried into THIS form's save, so the digest
         // covers it too and it has to freeze with everything else - the same
@@ -2172,7 +2187,8 @@ export function BlockSetupForm({
         onIdentityWritePending={setIdentityWritePending}
         // A studio-default frequency is prefilled, not typed: it does not count as entered work.
         // A persisted frequency counts even when it equals the default (autoSelectHeld).
-        holdAutoSelect={autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
+        holdAutoSelect={convertEligible || autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
+        convertFromLegacy={convertEligible}
         // THE SAVED CHOICE of this area (the record), not a preference.
         savedIdentity={
           block
@@ -2195,7 +2211,7 @@ export function BlockSetupForm({
           setWrittenDeviceId(id);
           dispatchMultiplex({ t: "identityWritten" });
         }}
-        onIdentityDraft={block ? undefined : onIdentityDraft}
+        onIdentityDraft={block && !convertEligible ? undefined : onIdentityDraft}
         onChosenModel={setChosenModel}
         blockVersion={blockVersion}
         legacyReadingsLocked={legacyDataLocked}
@@ -2391,11 +2407,6 @@ export function BlockSetupForm({
               // it stays the plain label it has always been. Offer is decided by route and identity, never by the label's text.
               if (next === MULTIPLEX_MODALITY && multiplexOffered && !multiplexSelected) {
                 dispatchMultiplex({ t: "select" });
-              } else if (next === MULTIPLEX_MODALITY && convertible && !multiplexSelected) {
-                // A SAVED legacy area (the whole-session copy writes one): it cannot take a native identity while it holds legacy readings, and a label alone
-                // would show no MultiPlex fields. Ask first, by an explicit step; nothing changes until it is pressed.
-                setConvertDismissed(false);
-                setConvertOpen(true);
               } else if (multiplexSelected) {
                 // LEAVING MULTIPLEX BY CHOOSING ANOTHER MODALITY: the parked readings come back first under the mode they were typed in (Thermolysis),
                 // then the modality they picked is applied over them. Choosing MultiPlex again changes nothing.
@@ -2436,23 +2447,8 @@ export function BlockSetupForm({
         </label>
       )}
 
-      {convertPanelShown && (
-        <MultiplexConvertPanel
-          carried={legacyCarriedRows(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
-          groups={legacyReadingGroups(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
-          passCount={legacyPassCount(allEntries ?? (firstEntry ? [firstEntry] : []))}
-          notice={convertNotice}
-          onContinue={() => { if (convertLanding) router.replace(fastChartUrl(clientId, sessionId, convertLanding), { scroll: false }); }}
-          photoCount={photoCount}
-          pending={convertPending}
-          error={convertError}
-          onConfirm={confirmConvert}
-          onCancel={() => {
-            setConvertOpen(false);
-            setConvertDismissed(true);
-            setConvertError(null);
-          }}
-        />
+      {convertEligible && multiplexSelected && (
+        <InPlaceSummary notice={convertNotice} onContinue={() => { setConvertNotice(null); closeForm(); router.refresh(); }} />
       )}
 
       <div className="flex flex-col gap-2">
@@ -3012,6 +3008,25 @@ export function BlockSetupForm({
           Cancel
         </button>
       </div>
+    </div>
+  );
+}
+
+/** The server replaces this with the conversion key; it is never a real key. */
+const CONVERT_KEY_PLACEHOLDER = "replaced-by-the-server";
+
+/** HON-8: the quiet inline line while MultiPlex is chosen on a saved area. It is not a gate: nothing waits on it, and nothing is written until Save. */
+function InPlaceSummary({ notice, onContinue }: { notice: string | null; onContinue: () => void }) {
+  return (
+    <div data-testid="multiplex-inplace-summary" className="flex flex-col gap-1 text-xs text-neutral-600 dark:text-neutral-400">
+      <p className="font-medium">{MULTIPLEX_INPLACE_SUMMARY_TITLE}</p>
+      <p>{MULTIPLEX_INPLACE_SUMMARY_BODY}</p>
+      {notice && (
+        <div className="flex flex-col gap-2 text-sm text-neutral-900 dark:text-neutral-100">
+          <p role="status" data-testid="multiplex-convert-notice" className="font-medium">{notice}</p>
+          <button type="button" data-testid="multiplex-convert-continue" onClick={onContinue} className="min-h-11 self-start rounded-md border border-neutral-400 px-4 text-sm font-medium">OK</button>
+        </div>
+      )}
     </div>
   );
 }

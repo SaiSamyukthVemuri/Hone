@@ -259,6 +259,8 @@ export type MachineFirstSetupPanelProps = {
   initialLegacyChosen?: boolean;
   /** A saved area that already holds xCell Pur readings: native machines are listed but cannot be chosen. */
   nativeLocked?: boolean;
+  /** HON-8: a legacy area being switched to MultiPlex in place: the other native machines stay disabled, but the 'add a new area' note is not shown. */
+  hideNativeLockedNote?: boolean;
   /**
    * The unit stored on the area's own record (its studio_machine_id), or null. This, not the panel's current pick, decides that a saved
    * area is native when its unit is no longer selectable.
@@ -382,6 +384,7 @@ function MachineFirstSetupPanelImpl({
   onMultiplexOutcome,
   initialLegacyChosen = false,
   nativeLocked = false,
+  hideNativeLockedNote = false,
   savedDeviceId = null,
   savedModeKey = null,
   onKindChange,
@@ -905,7 +908,7 @@ function MachineFirstSetupPanelImpl({
           {unitNames[savedDeviceId as string] ?? "This area's machine"} is saved on this area but is no longer available. Its settings stay as recorded.
         </p>
       )}
-      {scope && nativeLocked && (
+      {scope && nativeLocked && !hideNativeLockedNote && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="machine-native-locked">
           {xcellRouted ? "This area already has readings saved in the other xCell modes. Add a new area to chart MultiPlex." : "This area already has xCell Pur readings. Add a new area to chart another machine."}
         </p>

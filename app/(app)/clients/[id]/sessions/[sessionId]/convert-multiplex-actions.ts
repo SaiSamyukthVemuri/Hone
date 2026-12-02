@@ -1,12 +1,13 @@
 "use server";
 
-// HON-8: switch a SAVED legacy treatment area to MultiPlex, by an explicit step. See lib/machines/multiplex-convert.ts for why (0310 refuses a native identity on
+// HON-8: switch a SAVED legacy treatment area to MultiPlex IN PLACE: the form swaps to the MultiPlex fields client-side (nothing is written on selection) and the normal Save calls this action. See lib/machines/multiplex-convert.ts for why (0310 refuses a native identity on
 // an area that holds legacy readings). It uses only commands that already exist: the area create command with its identity (0301) and a retry key, then the
 // photo-safe retire (the existing pass-void and the block-only soft-delete; never the 0123 area-remove, which voids photos). No new write path, no migration.
 //
-//   1. The OLD area is read from the database (never from the browser): its body areas, probe, lot and confirmation, response, minutes and its first entry's
-//      hair count, note and chips. The legacy readings are the one thing NOT carried.
-//   2. The NEW native area is created through createTreatmentAreaWithEntryAction, identity only (no readings), keyed by the old area's id. A retry of a press
+//   1. The OLD area is read from the database: its body areas, probe, lot and confirmation, response, minutes and its first entry's hair count, note and chips are
+//      the BASE of what is carried. The form's current shared fields (`shared`, the practitioner's unsaved edits to areas, probe, lot, minutes, notes, observations
+//      and response) are laid over it, and the lot/inventory-link guard below runs on the RESULT. The legacy readings are the one thing NOT carried.
+//   2. The NEW native area is created through createTreatmentAreaWithEntryAction with its MultiPlex readings (`initialSetup`, from the form), keyed by the old area's id. A retry of a press
 //      whose answer was lost presents the same key and is answered with the area already made.
 //   3. Only then is the OLD area retired, ALWAYS by the photo-safe route (never the 0123 area-remove, which voids block-scoped photos, and a photo added in another
 //      tab after a count of 0 would be lost): its passes are voided one by one with the existing pass-void, then the block alone is retired, then the area
@@ -35,7 +36,12 @@ import {
 } from "@/lib/machines/multiplex-convert";
 import { areaSignature, buildLegacyCarry, carriedProbeKey } from "@/lib/machines/legacy-area-shape";
 import { createTreatmentAreaWithEntryAction, softDeleteSessionBlockAction } from "./block-actions";
+import type { InitialSetupInput } from "./block-actions";
 import { deleteElectrolysisEntryAction } from "./actions";
+
+export type ConvertSharedFields = Partial<Pick<Parameters<typeof createTreatmentAreaWithEntryAction>[0],
+  "minutesPerformed" | "probeOptionKey" | "probeLotNumber" | "probeLotConfirmed" | "probeInventoryItemId" | "areas" | "readings" |
+  "toleranceRating" | "reactionType" | "reactionNotes" | "cautionForNextSession" | "cautionNote" | "numbingStatus" | "numbingNotes">>;
 
 export type ConvertToMultiplexResult =
   | { ok: true; newBlockId: string; /** A line the practitioner must read before moving on (a pass added while switching was set aside). */ notice?: string }
@@ -78,6 +84,10 @@ export async function convertAreaToMultiplexAction(input: {
   multiplexDeviceId: string;
   /** 0 for the first attempt; a fresh attempt after the area it made was deleted uses the generation the answer named. */
   generation?: number;
+  /** The form's CURRENT shared fields, laid over what the old area holds. Every field is optional; each is validated by the create command like any create. */
+  shared?: ConvertSharedFields;
+  /** The MultiPlex readings the practitioner entered in the form (null/absent: identity only). Its retry key is REPLACED here by the conversion key. */
+  initialSetup?: InitialSetupInput | null;
 }): Promise<ConvertToMultiplexResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) return { ok: false, error: "Inactive practitioners cannot log sessions." };
@@ -123,10 +133,18 @@ export async function convertAreaToMultiplexAction(input: {
   ]);
   if (areaErr || entryErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
   // ONE reader of the legacy area, shared with the preview: body areas (rows, else primary_area + side), the probe, and the first pass's carried content.
-  const { payload } = buildLegacyCarry(
+  const { payload: base } = buildLegacyCarry(
     { ...old, structured_areas: (areaRows ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as never })) },
     (entryRows ?? []) as never,
   );
+  // THE FORM'S CURRENT SHARED FIELDS WIN over what was last saved (the practitioner's unsaved edits, notes included). Only keys the form sent are laid over; a key the
+  // form left out keeps the saved value. `readings` merges field by field so the first pass's hair count, note and observations each stay independent.
+  const sharedIn = input.shared ?? {};
+  const payload = {
+    ...base,
+    ...Object.fromEntries(Object.entries(sharedIn).filter(([k, v]) => v !== undefined && k !== "readings" && !(k === "areas" && Array.isArray(v) && v.length === 0))),
+    readings: { ...base.readings, ...(sharedIn.readings ?? {}) },
+  } as typeof base;
   // THE RECORDED LOT IS WHAT IS STORED. A linked create re-derives the lot from the inventory item's CURRENT row, which differs when the lot was edited in Records after
   // charting. So the link rides along only while the item's lot still equals the recorded one; otherwise the recorded lot is carried as the typed snapshot (no link).
   if (payload.probeInventoryItemId) {
@@ -139,7 +157,7 @@ export async function convertAreaToMultiplexAction(input: {
     // The link survives only where the create's own current validation would ACCEPT it and store the recorded lot: the same lot, the same probe, and (an item that is
     // discarded or expired is linkable only on an explicit package confirmation) a confirmed block. Anything else carries the typed lot and no link.
     const todayIso = new Date().toISOString().slice(0, 10);
-    const lotSame = !itemErr && !!item && String(item.lot_number ?? "").trim() === String(old.probe_lot_number ?? "").trim() && String(item.lot_number ?? "").trim() !== "";
+    const lotSame = !itemErr && !!item && String(item.lot_number ?? "").trim() === String(payload.probeLotNumber ?? "").trim() && String(item.lot_number ?? "").trim() !== "";
     const probeSame = !!item && String(item.probe_key ?? "").trim() === String(payload.probeOptionKey ?? "").trim() && String(payload.probeOptionKey ?? "").trim() !== "";
     const notCurrent = !!item && (item.date_discarded != null || (item.expiry_date != null && String(item.expiry_date) < todayIso));
     if (!(lotSame && probeSame && (!notCurrent || payload.probeLotConfirmed))) payload.probeInventoryItemId = null;
@@ -149,6 +167,9 @@ export async function convertAreaToMultiplexAction(input: {
     return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
   }
 
+  const generation = Math.max(0, Math.trunc(input.generation ?? 0));
+  const key = multiplexConvertKey(old.id, generation);
+  const withSetup = input.initialSetup != null && input.initialSetup.groups.length > 0;
   const created = await createTreatmentAreaWithEntryAction({
     clientId: input.clientId,
     sessionId: input.sessionId,
@@ -158,7 +179,10 @@ export async function convertAreaToMultiplexAction(input: {
     energyLevel: null,
     machineFrequency: null,
     ...payload,
-    createKey: multiplexConvertKey(old.id, Math.max(0, Math.trunc(input.generation ?? 0))),
+    createKey: key,
+    // With readings, the create's own retry key is the one the SETUP carries: the conversion key (and the MultiPlex unit and mode) replace whatever the browser sent, so a double or retried Save
+    // presents the same key every time and is answered with the area already made (never a second one).
+    ...(withSetup ? { initialSetup: { ...input.initialSetup!, machineId: input.multiplexDeviceId, modeKey: XCELL_MULTIPLEX_MODE_KEY, idempotencyKey: key } } : {}),
     machineIdentity: { machineId: input.multiplexDeviceId, modeKey: XCELL_MULTIPLEX_MODE_KEY, profileId: XCELL_PUR_PROFILE_ID },
   });
   if (!created.ok) {

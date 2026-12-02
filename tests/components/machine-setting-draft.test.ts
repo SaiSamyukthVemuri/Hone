@@ -201,8 +201,11 @@ describe("the handoff's shape, pinned on source", () => {
     // retry key - a changed draft is a different save - which is a rule the
     // bare setter cannot carry.
     expect(read(FORM)).toMatch(
-      /onSettingDraft=\{block \? undefined : onSettingDraftChanged\}/,
+      /onSettingDraft=\{block && !convertEligible \? undefined : onSettingDraftChanged\}/,
     );
+    // HON-8: the ONE exception is a saved legacy area being switched to MultiPlex in place (it has no identity, and the panel is then in new-area mode too). A saved
+    // area with ANY machine identity is never eligible, so the saved-native path is unchanged.
+    expect(read(FORM)).toMatch(/const convertEligible = Boolean\(block\) && !block\?\.machine_profile_id && !block\?\.studio_machine_id && multiplexConvertOffer !== null;/);
     expect(read(FORM)).toMatch(/setMachineDraft\(next\)/);
   });
 

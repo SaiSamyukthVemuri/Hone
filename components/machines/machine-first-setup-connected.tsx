@@ -89,6 +89,12 @@ export type MachineFirstSetupConnectedProps = {
    * moves or anything is written; the database refuses it too (0301). The legacy machine itself stays choosable.
    */
   legacyReadingsLocked?: boolean;
+  /**
+   * HON-8: a SAVED legacy area being switched to MultiPlex IN PLACE. The panel then behaves as it does for a NEW area (nothing is written on a pick; the
+   * host's one Save carries the identity and readings), while the area's other native machines stay refused (`legacyReadingsLocked`). Never set for a
+   * saved native area.
+   */
+  convertFromLegacy?: boolean;
   /** Injected by tests; production uses the server action. */
   load?: () => Promise<MachineSetupContext>;
   /** Injected by tests; production uses the server action. */
@@ -221,7 +227,8 @@ export function relayRecordResult(out: {
 }
 
 export function MachineFirstSetupConnected({
-  blockId = null,
+  blockId: blockIdProp = null,
+  convertFromLegacy = false,
   clientId,
   sessionId,
   load,
@@ -247,6 +254,8 @@ export function MachineFirstSetupConnected({
   onMultiplexOutcome,
   onPanelPresence,
 }: MachineFirstSetupConnectedProps) {
+  // In convert mode the panel is in CREATE mode: no block to record against; the host's Save writes the new area.
+  const blockId = convertFromLegacy ? null : blockIdProp;
   // WHAT THIS AREA HAS PERSISTED, tracked from this panel's own successful
   // identity writes. The prop is the identity the page
   // loaded; an area that started with none and then recorded one here kept
@@ -747,7 +756,8 @@ export function MachineFirstSetupConnected({
       applyRequestOnMount={multiplexLoadToken !== null && multiplexLoadToken === multiplexRequest?.seq}
       onMultiplexOutcome={onMultiplexOutcome}
       multiplexReadingsHost={multiplexReadingsHost}
-      nativeLocked={Boolean(blockId) && legacyReadingsLocked}
+      nativeLocked={(Boolean(blockId) || convertFromLegacy) && legacyReadingsLocked}
+      hideNativeLockedNote={convertFromLegacy}
       // THE SAVED UNIT, from the area's own record: not from the panel's current pick, which can be a remembered
       // preference on an area that never saved an identity.
       savedDeviceId={blockId ? (savedIdentity?.deviceId ?? null) : null}

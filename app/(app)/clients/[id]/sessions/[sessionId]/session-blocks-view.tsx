@@ -388,7 +388,6 @@ function BlockSection({
           previousBlock={null}
           block={block}
           firstEntry={entriesSorted[0] ?? null}
-          allEntries={entriesSorted}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
           // Multi-area (0128): seed the editor from the block's structured

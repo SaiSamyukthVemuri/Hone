@@ -106,6 +106,43 @@ describe("convertAreaToMultiplexAction", () => {
     expect(Math.max(...h.voidEntry.mock.invocationCallOrder)).toBeLessThan(h.retireBlock.mock.invocationCallOrder[0]!);
   });
 
+  it("HON-8 in place: the form's current shared fields win over what was saved, notes included, and the readings ride in the SAME create under the conversion key", async () => {
+    const setup = { machineId: "someone-elses-unit", modeKey: "other-mode", idempotencyKey: "browser-minted-key-1", groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: [{ stageKey: "snap", fieldKey: "snap_count", value: { kind: "value", value: 2 }, observationSource: "practitioner-entered" }] }] };
+    await expect(
+      convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 20, readings: { hairsTreated: 30, comments: "edited note", observationChips: [] }, toleranceRating: 4 }, initialSetup: setup as never }),
+    ).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.create).toHaveBeenCalledTimes(1);
+    const arg = h.create.mock.calls[0]![0];
+    expect(arg).toMatchObject({ minutesPerformed: 20, toleranceRating: 4, readings: { hairsTreated: 30, comments: "edited note", observationChips: [] } });
+    expect(arg.probeLotNumber, "a field the form did not send keeps the saved value").toBe("LOT-SYN-77");
+    expect(arg.initialSetup.idempotencyKey, "the browser's key is replaced by the conversion key").toBe(multiplexConvertKey(OLD.id));
+    expect(arg.initialSetup.machineId, "the unit is the MultiPlex route's, never what the browser says").toBe("unit-pur");
+    expect(arg.initialSetup.modeKey).toBe("multiplex");
+    expect(arg.initialSetup.groups).toEqual(setup.groups);
+  });
+  it("HON-8 in place: a double Save presents the SAME key twice and never a second area; the second press still runs the idempotent retire", async () => {
+    const setup = { machineId: "unit-pur", modeKey: "multiplex", idempotencyKey: "k-1-aaaaaaaa", groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: [{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 717 }, observationSource: "machine-displayed" }] }] };
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: setup as never });
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: { ...setup, idempotencyKey: "a-different-browser-key" } as never });
+    const keys = h.create.mock.calls.map((c) => c[0].initialSetup.idempotencyKey);
+    expect(keys).toEqual([multiplexConvertKey(OLD.id), multiplexConvertKey(OLD.id)]);
+    expect(h.retireBlock).toHaveBeenCalledTimes(1);
+  });
+  it("HON-8 in place: no readings entered is an identity-only create (no initialSetup is sent)", async () => {
+    await convertAreaToMultiplexAction(INPUT);
+    expect("initialSetup" in h.create.mock.calls[0]![0]).toBe(false);
+  });
+  it("HON-8 in place: an edited lot is what the link guard judges (an inventory item whose lot differs from the EDITED lot drops the link)", async () => {
+    h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1" };
+    await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-TYPED-NOW", probeInventoryItemId: "inv-1" } });
+    const c = h.create.mock.calls[0]![0];
+    expect(c.probeInventoryItemId).toBeNull();
+    expect(c.probeLotNumber).toBe("LOT-TYPED-NOW");
+  });
+  it("HON-8 in place: an empty body-area set from the form never wipes the saved areas", async () => {
+    await convertAreaToMultiplexAction({ ...INPUT, shared: { areas: [] } });
+    expect(h.create.mock.calls[0]![0].areas).toEqual([{ area: "Chin", laterality: "left" }]);
+  });
   it("the retire is the same photo-safe route with or without photos (a photo added after a count of 0 is never voided): passes first, then the block alone", async () => {
     for (const images of [0, 3]) {
       world({}, images);
@@ -165,7 +202,7 @@ describe("convertAreaToMultiplexAction", () => {
   it("a key reused after the area was edited gets a clear sentence and a fresh-attempt path that works whether or not any banner shows", async () => {
     h.create.mockResolvedValueOnce({ ok: false, error: "That save key was already used for a different machine choice." });
     expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_CHANGED, nextGeneration: 1 });
-    expect(MULTIPLEX_CONVERT_CHANGED).toMatch(/Press Switch again/);
+    expect(MULTIPLEX_CONVERT_CHANGED).toMatch(/Press Save again/);
   });
 
   it("Willow #1: a FAILED re-read of the new area is not 'deleted': partial, no fresh key, nothing retired", async () => {

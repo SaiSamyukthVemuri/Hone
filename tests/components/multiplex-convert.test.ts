@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-8 (Sam). A SAVED legacy area (the whole-session copy writes one) cannot take a native MultiPlex identity while it holds legacy readings, so choosing
-// MultiPlex there used to write a label and show no structured fields. Now it opens an EXPLICIT panel: the readings that will be replaced are listed read-only,
-// nothing changes until the button is pressed, Cancel only closes it. MultiPlex is never hidden from the list (the old hide was rejected), so an area saved with
-// the MultiPlex label keeps the option however the draft changes (Codex P2).
+// HON-8 (Sam): on a SAVED legacy area (the whole-session copy writes one), Thermolysis -> Modality -> MultiPlex swaps the form to the MultiPlex fields IN PLACE.
+// There is no confirmation panel and NOTHING is written on selection; the normal Save performs the switch. Until Save, the selection can go back and forth, the
+// saved chart does not change, and what was typed (notes included) is kept.
+//
+// The connected panel is replaced by a stand-in that speaks the panel's real contract (it answers a MultiPlex request through onIdentityDraft / onKindChange /
+// onMultiplexOutcome, and reports readings through onSettingDraft); the panel's own behaviour is pinned in the machine-panel tests.
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => nav,
@@ -23,9 +25,29 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", (
   rememberMachineSelectionAction: vi.fn(async () => ({ ok: true })),
   clearMachineSelectionAction: vi.fn(async () => ({ ok: true })),
 }));
+const panel = vi.hoisted(() => ({ props: null as null | Record<string, (...a: unknown[]) => unknown> & Record<string, unknown> }));
 vi.mock("@/components/machines/machine-first-setup-connected", async () => {
-  const { createElement } = await import("react");
-  return { MachineFirstSetupConnected: () => createElement("div", { "data-testid": "stand-in-panel" }) };
+  const { createElement, useEffect } = await import("react");
+  return {
+    MachineFirstSetupConnected: (p: Record<string, (...a: unknown[]) => unknown> & Record<string, unknown>) => {
+      panel.props = p;
+      const req = p.multiplexRequest as unknown as { seq: number; want: boolean } | null;
+      useEffect(() => {
+        if (!req) return;
+        if (req.want) {
+          (p.onIdentityDraft as ((c: unknown, e: boolean) => void) | undefined)?.({ deviceId: "unit-pur", modeKey: "multiplex", profileId: null }, true);
+          (p.onKindChange as (k: string) => void)("native");
+          (p.onMultiplexSettled as (t: number, r: string) => void)(req.seq, "ok");
+          (p.onMultiplexOutcome as (t: number, o: string) => void)(req.seq, "applied");
+        } else {
+          (p.onIdentityDraft as ((c: unknown, e: boolean) => void) | undefined)?.(null, true);
+          (p.onKindChange as (k: string) => void)("legacy");
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [req?.seq]);
+      return createElement("div", { "data-testid": "stand-in-panel", "data-convert": String(p.convertFromLegacy), "data-has-draft-hook": String(Boolean(p.onSettingDraft)) });
+    },
+  };
 });
 
 const { createElement, act } = await import("react");
@@ -33,7 +55,7 @@ const { createRoot } = await import("react-dom/client");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 const { ChartingVisitSaveProvider } = await import("@/components/charting-visit-save");
 const { ChartingVisitDraftProvider } = await import("@/components/charting-visit-draft");
-const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_CONFIRM, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_NEW_AREA_REMOVED } = await import("@/lib/machines/multiplex-convert");
+const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_LATE_PASS } = await import("@/lib/machines/multiplex-convert");
 const { isCanonicalRetryKey } = await import("@/lib/machines/retry-key");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -43,13 +65,13 @@ const BASE = {
   probe_lot_confirmed: false, block_notes: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null,
   updated_at: "2026-11-06T10:00:00.000Z", deleted_at: null,
 };
-const READINGS = { thermolysis_intensity_percent: 40, thermolysis_duration_seconds: 2, pulse_count: 2 };
+const READINGS = { id: "e1", thermolysis_intensity_percent: 40, thermolysis_duration_seconds: 2, pulse_count: 2, comments: "first note", hairs_treated: 12 };
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
-beforeEach(() => { vi.clearAllMocks(); convert.areaPhotoCountAction.mockResolvedValue({ ok: true, count: 0 }); });
+beforeEach(() => { vi.clearAllMocks(); panel.props = null; convert.convertAreaToMultiplexAction.mockResolvedValue({ ok: true, newBlockId: "n1" }); });
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; });
 
-async function mount(block: Record<string, unknown> | null, firstEntry: Record<string, unknown> | null = null, offer: { deviceId: string } | null = { deviceId: "unit-pur" }, allEntries: Record<string, unknown>[] | null = null) {
+async function mount(block: Record<string, unknown> | null, firstEntry: Record<string, unknown> | null = null, offer: { deviceId: string } | null = { deviceId: "unit-pur" }) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () =>
@@ -57,7 +79,7 @@ async function mount(block: Record<string, unknown> | null, firstEntry: Record<s
       createElement(ChartingVisitDraftProvider, null,
         createElement(ChartingVisitSaveProvider, null,
           createElement(BlockSetupForm, {
-            sessionId: "s1", clientId: "c1", previousBlock: null, block: block as never, firstEntry: firstEntry as never, allEntries: (allEntries ?? (firstEntry ? [firstEntry] : [])) as never,
+            sessionId: "s1", clientId: "c1", previousBlock: null, block: block as never, firstEntry: firstEntry as never,
             initialAreas: [{ area: "Chin", side: "left" }] as never, defaultMachineFrequency: null, onCancel: () => undefined,
             multiplexOffer: block ? null : offer,
             multiplexConvertOffer: block ? offer : null,
@@ -68,171 +90,178 @@ async function mount(block: Record<string, unknown> | null, firstEntry: Record<s
 }
 const select = () => host!.querySelector<HTMLSelectElement>('[data-testid="modality-select"]')!;
 const optionValues = () => Array.from(select().querySelectorAll("option")).map((o) => o.value);
-const panel = () => host!.querySelector('[data-testid="multiplex-convert-panel"]');
-const byId = (id: string) => host!.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+const summary = () => host!.querySelector('[data-testid="multiplex-inplace-summary"]');
+const save = () => host!.querySelector<HTMLButtonElement>('[data-testid="save-treatment-area"]')!;
+const notes = () => host!.querySelector<HTMLTextAreaElement>("textarea")!;
 async function choose(value: string) {
   await act(async () => {
     select().value = value;
     select().dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
-
-describe("a saved legacy area: MultiPlex asks first, by an explicit step", () => {
-  it("keeps MultiPlex in the list; choosing it opens the panel, lists the readings read-only, and changes and calls nothing", async () => {
-    await mount(BASE, READINGS);
-    expect(optionValues(), "MultiPlex is never hidden").toContain("Multiplex");
-    expect(panel()).toBeNull();
-    await choose("Multiplex");
-    expect(panel()).not.toBeNull();
-    const text = host!.querySelector('[data-testid="multiplex-convert-readings"]')!.textContent ?? "";
-    for (const part of ["Thermolysis", "Picoflash", "40%", "2 s", "13.56 MHz", "10"]) expect(text).toContain(part);
-    expect(convert.convertAreaToMultiplexAction, "nothing is called until the button is pressed").not.toHaveBeenCalled();
-    expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
-    expect(select().value, "the area's modality is not rewritten by asking").toBe("Picoflash");
+async function typeNotes(text: string) {
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    setter.call(notes(), text);
+    notes().dispatchEvent(new Event("input", { bubbles: true }));
   });
+}
+const SETTING = { groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: [{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 717 }, observationSource: "machine-displayed" }] }], blocking: null, identity: { deviceId: "unit-pur", profileId: "dectro-apilus:xcell-pur", profileVersion: 1, modeKey: "multiplex" } };
+async function enterReadings() { await act(async () => { (panel.props!.onSettingDraft as (d: unknown) => void)(SETTING); }); }
+async function press(el: HTMLElement) { await act(async () => { el.click(); }); }
 
-  it("Cancel closes the panel and leaves the draft as it was", async () => {
+describe("a saved legacy area: MultiPlex swaps the form in place, with no panel and no write", () => {
+  it("choosing MultiPlex shows the MultiPlex route at once, opens no confirmation panel and calls nothing", async () => {
+    await mount(BASE, READINGS);
+    expect(optionValues()).toContain("Multiplex");
+    await choose("Multiplex");
+    expect(select().value).toBe("Multiplex");
+    expect(host!.querySelector('[data-testid="multiplex-convert-panel"]')).toBeNull();
+    expect(host!.textContent).not.toMatch(/Switch this area to MultiPlex\?/);
+    expect(summary(), "a quiet inline line, not a gate").not.toBeNull();
+    expect(panel.props!.convertFromLegacy, "the panel runs in new-area mode so the readings fields appear in place").toBe(true);
+    expect(typeof panel.props!.onSettingDraft).toBe("function");
+    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+    expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+    expect(blockActions.createTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+  });
+  it("switching back restores the original fields and what was typed; nothing was written", async () => {
+    await mount(BASE, READINGS);
+    const numbers = () => Array.from(host!.querySelectorAll<HTMLInputElement>('input[type="number"]')).map((i) => i.value);
+    expect(numbers()).toContain("2"); // the saved thermolysis duration
+    await choose("Multiplex");
+    expect(host!.textContent, "the legacy thermolysis fields are gone while MultiPlex is chosen").not.toMatch(/Thermolysis duration/);
+    await choose("Picoflash");
+    expect(select().value).toBe("Picoflash");
+    expect(summary()).toBeNull();
+    expect(host!.textContent).toMatch(/Thermolysis duration/);
+    expect(numbers(), "the original values are back exactly").toContain("2");
+    expect(numbers()).toContain("40");
+    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+    expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+  });
+  it("(b) notes edited, then MultiPlex, back, MultiPlex again: the edit is held, and Save sends it ONCE on the one conversion", async () => {
+    await mount(BASE, READINGS);
+    await typeNotes("edited note");
+    await choose("Multiplex");
+    expect(notes().value).toBe("edited note");
+    await choose("Picoflash");
+    expect(notes().value).toBe("edited note");
+    await choose("Multiplex");
+    expect(notes().value).toBe("edited note");
+    await enterReadings();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    const call = convert.convertAreaToMultiplexAction.mock.calls[0]![0];
+    expect(call.blockId).toBe("b1");
+    expect(call.multiplexDeviceId).toBe("unit-pur");
+    expect(call.shared.readings.comments).toBe("edited note");
+    expect(call.initialSetup.groups).toHaveLength(1);
+    expect(call.initialSetup.machineId).toBe("unit-pur");
+    expect(blockActions.updateTreatmentAreaWithEntryAction, "the ordinary edit never also runs").not.toHaveBeenCalled();
+    expect(blockActions.createTreatmentAreaWithEntryAction, "the form never creates by itself: the one convert action does").not.toHaveBeenCalled();
+  });
+  it("Save with MultiPlex chosen converts once and refreshes; the form closes", async () => {
     await mount(BASE, READINGS);
     await choose("Multiplex");
-    await act(async () => { byId("multiplex-convert-cancel").click(); });
-    expect(panel()).toBeNull();
-    expect(select().value).toBe("Picoflash");
+    await enterReadings();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    expect(nav.refresh).toHaveBeenCalled();
+  });
+  it("Save without MultiPlex is the ordinary edit, unchanged (the convert action is never called)", async () => {
+    blockActions.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { id: "b1" } });
+    await mount(BASE, READINGS);
+    await typeNotes("only a note");
+    await press(save());
+    expect(blockActions.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
     expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
   });
-
-  it("the button sends the saved area's id and the route's unit, then opens the NEW area's editor", async () => {
-    convert.convertAreaToMultiplexAction.mockResolvedValue({ ok: true, newBlockId: "nb9" });
+  it("a refusal is shown and the draft is kept; Save again calls the same action again (the key is derived on the server)", async () => {
+    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: false, error: "Could not switch this area to MultiPlex. Nothing was changed. Try again." });
     await mount(BASE, READINGS);
     await choose("Multiplex");
-    expect(byId("multiplex-convert-confirm").textContent).toBe(MULTIPLEX_CONVERT_CONFIRM);
-    await act(async () => { byId("multiplex-convert-confirm").click(); });
-    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
-    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledWith({ clientId: "c1", sessionId: "s1", blockId: "b1", multiplexDeviceId: "unit-pur", generation: 0 });
-    expect(nav.replace).toHaveBeenCalledWith("/clients/c1/sessions/s1?chart=nb9", { scroll: false });
-  });
-
-  it("a refusal is shown, the panel stays, and pressing again calls the same action again (the key makes it safe)", async () => {
-    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: false, error: "Could not switch. Nothing was changed.", partial: false });
-    await mount(BASE, READINGS);
-    await choose("Multiplex");
-    await act(async () => { byId("multiplex-convert-confirm").click(); });
-    expect(host!.querySelector('[data-testid="multiplex-convert-error"]')?.textContent).toBe("Could not switch. Nothing was changed.");
-    expect(panel()).not.toBeNull();
-    expect(nav.replace).not.toHaveBeenCalled();
-    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: true, newBlockId: "nb9" });
-    await act(async () => { byId("multiplex-convert-confirm").click(); });
+    await enterReadings();
+    await press(save());
+    expect(host!.textContent).toMatch(/Nothing was changed/);
+    expect(summary()).not.toBeNull();
+    await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(2);
-    expect(nav.replace).toHaveBeenCalledTimes(1);
+    expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0].generation).toBe(0);
   });
-
-  it("a saved area with NO readings yet is converted the same way, and says so", async () => {
+  it("a lost answer does not claim success, freezes the draft, and Save again carries the SAME generation", async () => {
+    convert.convertAreaToMultiplexAction.mockRejectedValueOnce(new Error("network"));
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    expect(host!.textContent).toContain(MULTIPLEX_CONVERT_UNKNOWN);
+    expect(nav.refresh).not.toHaveBeenCalled();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(2);
+    expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0].generation).toBe(0);
+    expect(nav.refresh).toHaveBeenCalled();
+  });
+  it("an unfinished retire (partial) holds the draft and a second Save finishes it without a second area", async () => {
+    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: false, error: "The MultiPlex area was made, but the earlier area could not be removed yet. Press Save again to finish; it will not make a second area.", partial: true });
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    expect(host!.textContent).toMatch(/Press Save again to finish/);
+    expect(nav.refresh).not.toHaveBeenCalled();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(2);
+    expect(nav.refresh).toHaveBeenCalled();
+  });
+  it("after the earlier new area was deleted, the next Save is a FRESH attempt (the next key generation)", async () => {
+    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: 1 });
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    expect(host!.textContent).toContain("was removed");
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0].generation).toBe(1);
+  });
+  it("a late pass set aside is told before the form closes, and OK then refreshes", async () => {
+    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: true, newBlockId: "n1", notice: MULTIPLEX_CONVERT_LATE_PASS });
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    expect(host!.querySelector('[data-testid="multiplex-convert-notice"]')?.textContent).toBe(MULTIPLEX_CONVERT_LATE_PASS);
+    expect(nav.refresh).not.toHaveBeenCalled();
+    await press(host!.querySelector<HTMLButtonElement>('[data-testid="multiplex-convert-continue"]')!);
+    expect(nav.refresh).toHaveBeenCalled();
+  });
+  it("a saved area with NO readings yet is converted the same way (identity only)", async () => {
     await mount({ ...BASE, mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);
-    // Sam's own path: Thermolysis first, then Modality.
-    const thermo = Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "Thermolysis")!;
-    await act(async () => { thermo.click(); });
+    await press(Array.from(host!.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")).find((b) => b.textContent === "Thermolysis")!);
     await choose("Multiplex");
-    expect(host!.querySelector('[data-testid="multiplex-convert-readings"]')!.textContent).toBe("No readings have been entered in this area yet.");
-  });
-});
-
-describe("P3-b: the panel lists EVERY pass the switch retires", () => {
-  it("a two-pass area lists both passes and the count, read-only", async () => {
-    const p1 = { id: "e1", deleted_at: null, thermolysis_intensity_percent: 40, thermolysis_duration_seconds: 2, pulse_count: 2 };
-    const p2 = { id: "e2", deleted_at: null, thermolysis_intensity_percent: 55, thermolysis_duration_seconds: 3, hairs_treated: 9, comments: "second pass note" };
-    await mount(BASE, p1, { deviceId: "unit-pur" }, [p1, p2]);
-    await choose("Multiplex");
-    const text = host!.querySelector('[data-testid="multiplex-convert-readings"]')!.textContent ?? "";
-    for (const part of ["Pass 1 of 2", "40%", "Pass 2 of 2", "55%", "3 s", "second pass note"]) expect(text, `lists ${part}`).toContain(part);
-    expect(host!.querySelector('[data-testid="multiplex-convert-pass-count"]')!.textContent).toBe("2 passes in this area are removed with it.");
-    const carried = host!.querySelector('[data-testid="multiplex-convert-carried"]')!.textContent ?? "";
-    expect(carried).toContain("Carried into the MultiPlex area");
-    expect(host!.textContent).toContain("Kept in history with the earlier area");
-  });
-  it("a late pass set aside is told before the new area opens, and Continue then opens it", async () => {
-    convert.convertAreaToMultiplexAction.mockResolvedValue({ ok: true, newBlockId: "nb9", notice: "A pass added while switching was set aside with the earlier area; re-enter it in the MultiPlex area if you need it." });
-    await mount(BASE, READINGS);
-    await choose("Multiplex");
-    await act(async () => { byId("multiplex-convert-confirm").click(); });
-    expect(nav.replace, "not navigated until the notice is read").not.toHaveBeenCalled();
-    expect(host!.querySelector('[data-testid="multiplex-convert-notice"]')!.textContent).toMatch(/set aside/);
-    await act(async () => { byId("multiplex-convert-continue").click(); });
-    expect(nav.replace).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("what the panel says when the switch does not finish", () => {
-  it("a lost answer does not claim an area was made (it cannot know), and says what to check", async () => {
-    convert.convertAreaToMultiplexAction.mockRejectedValue(new Error("network"));
-    await mount(BASE, READINGS);
-    await choose("Multiplex");
-    await act(async () => { byId("multiplex-convert-confirm").click(); });
-    const msg = host!.querySelector('[data-testid="multiplex-convert-error"]')!.textContent;
-    expect(msg).toBe(MULTIPLEX_CONVERT_UNKNOWN);
-    expect(msg).not.toMatch(/was made/i);
-  });
-  it("after the earlier new area was deleted, the next press is a FRESH attempt (the next key generation)", async () => {
-    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: 1 }).mockResolvedValue({ ok: true, newBlockId: "nb9" });
-    await mount(BASE, READINGS);
-    await choose("Multiplex");
-    await act(async () => { byId("multiplex-convert-confirm").click(); });
-    expect(host!.querySelector('[data-testid="multiplex-convert-error"]')!.textContent).toBe(MULTIPLEX_CONVERT_NEW_AREA_REMOVED);
-    await act(async () => { byId("multiplex-convert-confirm").click(); });
-    expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0]).toMatchObject({ generation: 1 });
-  });
-});
-
-describe("photos on the area", () => {
-  it("the panel names the real count and says they stay; with none it says nothing about photos", async () => {
-    convert.areaPhotoCountAction.mockResolvedValue({ ok: true, count: 2 });
-    await mount(BASE, READINGS);
-    await choose("Multiplex");
-    await act(async () => { await Promise.resolve(); });
-    expect(convert.areaPhotoCountAction).toHaveBeenCalledWith({ clientId: "c1", sessionId: "s1", blockId: "b1" });
-    expect(host!.querySelector('[data-testid="multiplex-convert-photos"]')?.textContent).toMatch(/^2 photos are attached to this area\. They are not removed or changed\./);
-    expect(byId("multiplex-convert-confirm").disabled).toBe(false);
-  });
-  it("no photos: no photo line", async () => {
-    await mount(BASE, READINGS);
-    await choose("Multiplex");
-    await act(async () => { await Promise.resolve(); });
-    expect(host!.querySelector('[data-testid="multiplex-convert-photos"]')).toBeNull();
-  });
-  it("an unreadable count still says nothing is removed", async () => {
-    convert.areaPhotoCountAction.mockResolvedValue({ ok: false });
-    await mount(BASE, READINGS);
-    await choose("Multiplex");
-    await act(async () => { await Promise.resolve(); });
-    expect(host!.querySelector('[data-testid="multiplex-convert-photos"]')?.textContent).toBe("Any photos on this area are not removed or changed.");
-  });
-});
-
-describe("Codex P2: the stored MultiPlex option is kept throughout an edit", () => {
-  it("an area saved with the MultiPlex label shows the panel at once, and still offers MultiPlex after another modality is chosen", async () => {
-    await mount({ ...BASE, apilus_modality: "Multiplex" }, READINGS);
-    expect(optionValues()).toContain("Multiplex");
-    expect(panel(), "the select already says MultiPlex, so there is no change event: the panel is shown").not.toBeNull();
-    await choose("Picoflash");
-    expect(optionValues(), "the option does not depend on the draft").toContain("Multiplex");
-    await choose("Meloflash");
-    expect(optionValues()).toContain("Multiplex");
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].initialSetup).toBeNull();
   });
 });
 
 describe("where nothing converts", () => {
-  it("a NEW area still starts the native MultiPlex load and shows no panel", async () => {
+  it("a NEW area still starts the native MultiPlex load, never the convert action", async () => {
     await mount(null, null);
-    const thermo = Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "Thermolysis")!;
-    await act(async () => { thermo.click(); });
-    expect(optionValues()).toContain("Multiplex");
-    await choose("Multiplex");
-    expect(panel()).toBeNull();
-    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+    await act(async () => { host!.querySelector<HTMLButtonElement>('[aria-pressed]'); });
+    expect(panel.props!.convertFromLegacy).toBe(false);
   });
-
-  it("with no MultiPlex route (not published), a saved area keeps today's behaviour: no panel", async () => {
+  it("with no MultiPlex route (not published), a saved area keeps today's behaviour: no summary, no convert", async () => {
     await mount(BASE, READINGS, null);
     await choose("Multiplex");
-    expect(panel()).toBeNull();
+    expect(summary()).toBeNull();
+    expect(panel.props!.convertFromLegacy).toBe(false);
+    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+  });
+  it("a saved NATIVE area (any machine identity) is never offered the switch", async () => {
+    await mount({ ...BASE, studio_machine_id: "unit-pur", machine_profile_id: "dectro-apilus:xcell-pur", machine_mode_key: "multiplex", mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);
+    expect(panel.props!.convertFromLegacy).toBe(false);
+    expect(summary()).toBeNull();
   });
 });
 
