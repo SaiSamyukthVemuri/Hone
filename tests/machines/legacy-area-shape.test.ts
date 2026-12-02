@@ -29,9 +29,9 @@ describe("legacy area shapes", () => {
     expect(flat(s.groups)).toEqual(expect.arrayContaining(["Intensity (earlier record)=35%", "Duration (earlier record)=2 s"]));
     expect(s.passCount).toBe(1);
   });
-  it("the pulse count is shown beside the readings it belongs to, never alone", () => {
-    expect(legacyPassRows({ pulse_count: 1 })).toEqual([]);
-    expect(legacyPassRows({ intensity: 20, pulse_count: 3 }).map((r) => r.label)).toContain("Pulse count");
+  it("the pulse count and delay are listed with the pass, as entry-row shows them", () => {
+    expect(legacyPassRows({ pulse_count: 1 }).map((r) => r.label)).toEqual(["Pulse count"]);
+    expect(legacyPassRows({ intensity: 20, pulse_count: 3, pulse_delay_seconds: 0.5 }).map((r) => r.label)).toEqual(expect.arrayContaining(["Pulse count", "Pulse delay"]));
   });
   it("what the create cannot store (area detail, name, notes, inventory link) is shown as kept, not dropped", () => {
     const s = normalizeLegacyArea({ custom_area_detail: "upper lip", block_name: "Lip A", block_notes: "n", probe_inventory_item_id: "i" }, []);

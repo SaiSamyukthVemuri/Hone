@@ -8,6 +8,15 @@ describe("HON-8: an interrupted switch is found again when the visit is reopened
   it("a live legacy area with a later MultiPlex twin is pending", () => {
     expect([...pendingMultiplexConversions([legacy, twin])]).toEqual([["L", "N"]]);
   });
+  it("Willow #2: a legacy area with only primary_area and side null matches the new area's Chin|not_applicable, and center matches midline", () => {
+    const bare = { ...legacy, side: null, structured_areas: [] };
+    expect([...pendingMultiplexConversions([bare, { ...twin, structured_areas: [{ area: "Chin", laterality: "not_applicable" }] }])]).toEqual([["L", "N"]]);
+    const centre = { ...legacy, side: "center", structured_areas: [] };
+    expect([...pendingMultiplexConversions([centre, { ...twin, structured_areas: [{ area: "Chin", laterality: "midline" }] }])]).toEqual([["L", "N"]]);
+  });
+  it("the probe is compared as CARRIED: a legacy key that is not in the catalogue matches a twin with no probe", () => {
+    expect([...pendingMultiplexConversions([{ ...legacy, probe_key: "typed-by-hand" }, { ...twin, probe_key: null }])]).toEqual([["L", "N"]]);
+  });
   it("it never offers on a finished switch (the old area is retired and no longer in the list)", () => {
     expect(pendingMultiplexConversions([twin]).size).toBe(0);
   });

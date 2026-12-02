@@ -44,6 +44,14 @@ export type LegacyPass = {
   duration_seconds?: Num;
   area?: string | null;
   areas?: ReadonlyArray<string> | null;
+  /** entry-row shows these PER ENTRY (beside the block's own): a pass can carry a different mode, modality, energy, frequency, minutes or probe text. */
+  mode?: string | null;
+  apilus_modality?: string | null;
+  energy_level?: Num;
+  machine_frequency?: string | null;
+  minutes_performed?: Num;
+  probe_type?: string | null;
+  probe_size?: string | null;
 };
 export type LegacyReadingRow = { label: string; value: string };
 export type LegacyReadingGroup = { title: string; rows: LegacyReadingRow[] };
@@ -64,8 +72,19 @@ export function legacyAreaSetupRows(block: LegacyBlock | null | undefined): Lega
   return rows;
 }
 /** The readings of ONE pass, with the older intensity and duration fields included (entry-row shows them when the structured ones are empty). */
-export function legacyPassRows(entry: LegacyPass | null | undefined): LegacyReadingRow[] {
+export function legacyPassRows(entry: LegacyPass | null | undefined, block?: LegacyBlock | null): LegacyReadingRow[] {
   const rows: LegacyReadingRow[] = [];
+  // The pass's OWN setup fields (entry-row shows them per entry); one equal to the area's own is already listed under the area, so only a differing or area-less one is added.
+  const own = (label: string, v: unknown, blockV: unknown, map?: (x: string) => string) => {
+    if (present(v) && (!present(blockV) || text(v) !== text(blockV))) rows.push({ label: `${label} (this pass)`, value: map ? map(text(v)) : text(v) });
+  };
+  own("Mode", entry?.mode, block?.mode, (x) => MODE_LABEL[x] ?? x);
+  own("Modality", entry?.apilus_modality, block?.apilus_modality);
+  own("Energy level", entry?.energy_level, block?.energy_level);
+  own("Frequency", entry?.machine_frequency, block?.machine_frequency);
+  own("Minutes", entry?.minutes_performed, undefined);
+  own("Probe type", entry?.probe_type, block?.probe_type);
+  own("Probe size", entry?.probe_size, block?.probe_size);
   const add = (label: string, v: unknown, unit = "") => { if (present(v)) rows.push({ label, value: `${text(v)}${unit}` }); };
   add("Thermolysis intensity", entry?.thermolysis_intensity_percent, "%");
   add("Thermolysis duration", entry?.thermolysis_duration_seconds, " s");
@@ -74,10 +93,9 @@ export function legacyPassRows(entry: LegacyPass | null | undefined): LegacyRead
   add("Units of lye", entry?.units_of_lye);
   add("Intensity (earlier record)", entry?.intensity, "%");
   add("Duration (earlier record)", entry?.duration_seconds, " s");
-  if (rows.length > 0) {
-    add("Pulse count", entry?.pulse_count);
-    add("Pulse delay", entry?.pulse_delay_seconds, " s");
-  }
+  // entry-row shows a legacy pass's pulse count and delay, so they are listed with the pass (never hidden behind another reading).
+  add("Pulse count", entry?.pulse_count);
+  add("Pulse delay", entry?.pulse_delay_seconds, " s");
   return rows;
 }
 /** The area setup and one pass together: what the older single-list preview showed. */
@@ -118,16 +136,22 @@ export function normalizeLegacyArea(block: LegacyBlock | null | undefined, entri
   const setup = legacyAreaSetupRows(block);
   if (setup.length > 0) groups.push({ title: "This area", rows: setup });
   live.forEach((e, i) => {
-    const rows = legacyPassRows(e);
+    const rows = legacyPassRows(e, block);
+    // Areas treated in THIS pass, when they differ from the area's own (entry-row shows the pass's areas).
     if (i > 0) {
       if (present(e.hairs_treated)) rows.push({ label: "Hairs treated", value: text(e.hairs_treated) });
       if (present(e.comments)) rows.push({ label: "Notes", value: text(e.comments) });
-      if (e.areas && e.areas.length > 0 && [...e.areas].sort().join(";") !== areas.map((a) => a.area).sort().join(";")) rows.push({ label: "Areas treated", value: e.areas.join(" · ") });
+      if (e.observation_chips && e.observation_chips.length > 0) rows.push({ label: "Observations", value: e.observation_chips.join(", ") });
     }
+    const own = e.areas && e.areas.length > 0 ? [...e.areas] : e.area ? [e.area] : [];
+    if (own.length > 0 && [...own].sort().join(";") !== areas.map((a) => a.area).sort().join(";")) rows.push({ label: "Areas treated", value: own.join(" · ") });
     if (rows.length > 0) groups.push({ title: live.length > 1 ? `Pass ${i + 1} of ${live.length}` : "Pass", rows });
   });
 
   const kept: LegacyReadingRow[] = [];
+  if (probeKey && (present(block?.probe_type) || present(block?.probe_size))) {
+    kept.push({ label: "Probe type / size (typed in the earlier record)", value: [block?.probe_type, block?.probe_size].filter(present).map(text).join(" · ") });
+  }
   if (!probeKey) {
     const legacyProbe = present(block?.probe_label) ? text(block?.probe_label) : [block?.probe_type, block?.probe_size].filter(present).map(text).join(" · ");
     if (legacyProbe) kept.push({ label: "Probe (typed in the earlier record)", value: legacyProbe });
@@ -166,4 +190,13 @@ export function legacyCarriedRows(block: LegacyBlock | null | undefined, entries
   if (present(shape.carried.comments)) rows.push({ label: "Notes (first pass)", value: text(shape.carried.comments) });
   if (shape.carried.observationChips && shape.carried.observationChips.length > 0) rows.push({ label: "Observations (first pass)", value: shape.carried.observationChips.join(", ") });
   return rows;
+}
+
+/** The body-area signature of a block as the chart shows it AND as the new area stores it: `${area}|${laterality}` through resolveBlockAreas (so side null -> not_applicable, center -> midline). */
+export function areaSignature(block: { primary_area?: string | null; side?: string | null; structured_areas?: ReadonlyArray<{ area: string; laterality: string }> | null }): string {
+  return resolveBlockAreas((block.structured_areas ?? []) as never, { primary_area: block.primary_area, side: block.side }).map((a) => `${a.area}|${a.laterality}`).sort().join(";");
+}
+/** The probe the switch would CARRY: a catalogue key, else nothing. Both sides of a comparison use this, never the raw legacy value. */
+export function carriedProbeKey(block: { probe_key?: string | null }): string | null {
+  return block.probe_key && findProbeOptionByKey(block.probe_key) ? block.probe_key : null;
 }

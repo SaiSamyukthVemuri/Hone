@@ -33,7 +33,7 @@ import {
   MULTIPLEX_CONVERT_RETIRE_REASON,
   multiplexConvertKey,
 } from "@/lib/machines/multiplex-convert";
-import { normalizeLegacyArea } from "@/lib/machines/legacy-area-shape";
+import { areaSignature, carriedProbeKey, normalizeLegacyArea } from "@/lib/machines/legacy-area-shape";
 import { createTreatmentAreaWithEntryAction, softDeleteSessionBlockAction } from "./block-actions";
 import { deleteElectrolysisEntryAction } from "./actions";
 
@@ -48,6 +48,7 @@ type OldBlock = {
   machine_profile_id: string | null;
   studio_machine_id: string | null;
   minutes_performed: number | null;
+  delete_reason: string | null;
   probe_key: string | null;
   probe_label: string | null;
   probe_type: string | null;
@@ -94,7 +95,7 @@ export async function convertAreaToMultiplexAction(input: {
   const { data: oldRow, error: oldErr } = await supabase
     .from("session_blocks")
     .select(
-      "id, session_id, deleted_at, machine_profile_id, studio_machine_id, minutes_performed, probe_key, probe_label, probe_type, probe_size, primary_area, side, custom_area_detail, block_name, block_notes, probe_lot_number, probe_inventory_item_id, probe_lot_confirmed, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, numbing_status, numbing_notes",
+      "id, session_id, deleted_at, delete_reason, machine_profile_id, studio_machine_id, minutes_performed, probe_key, probe_label, probe_type, probe_size, primary_area, side, custom_area_detail, block_name, block_notes, probe_lot_number, probe_inventory_item_id, probe_lot_confirmed, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, numbing_status, numbing_notes",
     )
     .eq("studio_id", studio.id)
     .eq("id", input.blockId)
@@ -174,6 +175,8 @@ export async function convertAreaToMultiplexAction(input: {
 
   {
     // EVERY press runs the idempotent retire, even when the block is already retired: a pass added late whose cleanup failed after the block was retired is finished by the retry.
+    // A block retired by anything OTHER than this switch (a plain delete) may hold orphan passes that are not ours to re-stamp: skip the cleanup, answer from the key.
+    if (old.deleted_at !== null && old.delete_reason !== MULTIPLEX_CONVERT_RETIRE_REASON) return { ok: true, newBlockId };
     const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: old.id });
     if (!retired.ok) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
     if (retired.latePass) return { ok: true, newBlockId, notice: MULTIPLEX_CONVERT_LATE_PASS };
@@ -235,7 +238,7 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   const supabase = await createClient();
   const { data: rows, error } = await supabase
     .from("session_blocks")
-    .select("id, session_id, studio_id, sort_order, deleted_at, machine_profile_id, studio_machine_id, machine_mode_key, probe_key, probe_lot_number, primary_area, side")
+    .select("id, session_id, studio_id, sort_order, deleted_at, delete_reason, machine_profile_id, studio_machine_id, machine_mode_key, probe_key, probe_lot_number, primary_area, side")
     .eq("studio_id", studio.id)
     .eq("session_id", input.sessionId)
     .in("id", [input.legacyBlockId, input.twinBlockId]);
@@ -245,20 +248,18 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   if (
     !legacy || !twin || legacy.id === twin.id ||
     legacy.machine_profile_id !== null || legacy.studio_machine_id !== null ||
+    (legacy.deleted_at !== null && legacy.delete_reason !== MULTIPLEX_CONVERT_RETIRE_REASON) ||
     twin.deleted_at !== null || twin.machine_profile_id !== XCELL_PUR_PROFILE_ID || twin.machine_mode_key !== XCELL_MULTIPLEX_MODE_KEY ||
     !(Number(twin.sort_order) > Number(legacy.sort_order))
   ) {
     return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   }
   // The twin must be a look-alike in substance too: the same probe and lot, and the same body areas (read here, not trusted from the browser).
-  if (legacy.probe_key !== twin.probe_key || legacy.probe_lot_number !== twin.probe_lot_number) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
+  if (carriedProbeKey(legacy) !== carriedProbeKey(twin) || legacy.probe_lot_number !== twin.probe_lot_number) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   const { data: areaRows, error: areaErr } = await supabase.from("session_block_areas").select("session_block_id, area, laterality").in("session_block_id", [legacy.id, twin.id]);
   if (areaErr) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
-  const sigOf = (b: { id: string; primary_area: string | null; side: string | null }) => {
-    const own = (areaRows ?? []).filter((r) => r.session_block_id === b.id).map((r) => `${r.area}|${r.laterality}`);
-    return (own.length > 0 ? own : b.primary_area ? [`${b.primary_area}|${b.side ?? ""}`] : []).sort().join(";");
-  };
-  if (sigOf(legacy) === "" || sigOf(legacy) !== sigOf(twin)) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
+  const withRows = (b: { id: string; primary_area: string | null; side: string | null }) => ({ ...b, structured_areas: (areaRows ?? []).filter((r) => r.session_block_id === b.id).map((r) => ({ area: r.area as string, laterality: r.laterality as string })) });
+  if (areaSignature(withRows(legacy)) === "" || areaSignature(withRows(legacy)) !== areaSignature(withRows(twin))) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: legacy.id });
   if (retired.ok && retired.latePass) return { ok: true, notice: MULTIPLEX_CONVERT_LATE_PASS };
   return retired.ok ? { ok: true } : { ok: false, error: "The earlier area could not be fully removed yet. Nothing new was made. Press Remove this earlier area again to finish." };

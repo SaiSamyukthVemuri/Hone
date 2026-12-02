@@ -79,10 +79,7 @@ type PendingBlock = {
   side: string | null;
   structured_areas?: ReadonlyArray<{ area: string; laterality: string }> | null;
 };
-const areaSignature = (b: PendingBlock): string => {
-  const rows = b.structured_areas && b.structured_areas.length > 0 ? b.structured_areas.map((a) => `${a.area}|${a.laterality}`) : b.primary_area ? [`${b.primary_area}|${b.side ?? ""}`] : [];
-  return rows.sort().join(";");
-};
+import { areaSignature, carriedProbeKey } from "./legacy-area-shape";
 /**
  * A switch whose create committed but whose retire did not (the practitioner closed the tab): a LIVE legacy area (no machine identity) with a LATER live native
  * MultiPlex area carrying the same body areas, probe and lot. The create key is not readable (block_write_receipts grants nothing to any role), so this is read
@@ -96,7 +93,7 @@ export function pendingMultiplexConversions(blocks: ReadonlyArray<PendingBlock>)
     const sig = areaSignature(l);
     if (!sig) continue;
     const twin = live.find(
-      (n) => n.id !== l.id && n.machine_mode_key === "multiplex" && n.sort_order > l.sort_order && n.probe_key === l.probe_key && n.probe_lot_number === l.probe_lot_number && areaSignature(n) === sig,
+      (n) => n.id !== l.id && n.machine_mode_key === "multiplex" && n.sort_order > l.sort_order && carriedProbeKey(n) === carriedProbeKey(l) && n.probe_lot_number === l.probe_lot_number && areaSignature(n) === sig,
     );
     if (twin) out.set(l.id, twin.id);
   }

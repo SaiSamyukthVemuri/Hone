@@ -45,7 +45,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const { convertAreaToMultiplexAction, areaPhotoCountAction, finishMultiplexSwitchAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
-const { multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_LATE_PASS, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
+const { MULTIPLEX_CONVERT_RETIRE_REASON, multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_LATE_PASS, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
 
 const OLD: Record<string, unknown> & { id: string } = {
   id: "old-1111-aaaa", session_id: "s1", sort_order: 1, primary_area: "Chin", side: "left", deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, minutes_performed: 15,
@@ -73,9 +73,10 @@ beforeEach(() => {
     if (!e || e.deleted_at) throw new Error("This pass has already been removed.");
     e.deleted_at = "now";
   });
-  h.retireBlock.mockImplementation(async (a: { blockId: string }) => {
+  h.retireBlock.mockImplementation(async (a: { blockId: string; reason?: string }) => {
     h.hook?.();
     h.blocks[a.blockId]!.deleted_at = "now";
+    h.blocks[a.blockId]!.delete_reason = a.reason ?? null;
     return { ok: true };
   });
   world();
@@ -284,8 +285,26 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     expect(h.retireBlock).not.toHaveBeenCalled();
     expect(h.create).not.toHaveBeenCalled();
   });
+  it("Willow #1: a legacy area retired by a PLAIN delete keeps its orphan pass untouched: finish refuses, convert skips the cleanup", async () => {
+    h.blocks[OLD.id]!.deleted_at = "x";
+    h.blocks[OLD.id]!.delete_reason = "Removed by the practitioner";
+    h.entries = [{ id: "orphan", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }];
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });
+    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: true, newBlockId: "new-1" });
+    expect(h.voidEntry, "the orphan is not re-stamped with the switch's reason").not.toHaveBeenCalled();
+    expect(h.entries[0]!.deleted_at).toBeNull();
+  });
+  it("Willow #2 (finish): a primary_area-only legacy area with side null finishes against the new area's Chin|not_applicable; a probe typed by hand matches a twin with none", async () => {
+    h.blocks[OLD.id]!.side = null;
+    h.blocks[OLD.id]!.probe_key = "typed-by-hand";
+    h.blocks["new-1"]!.probe_key = null;
+    h.areas[OLD.id] = [];
+    h.areas["new-1"] = [{ area: "Chin", laterality: "not_applicable" }];
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: true });
+  });
   it("P3-c: a legacy area ALREADY retired still gets its cleanup: a live late pass is voided, the block is not retired again", async () => {
     h.blocks[OLD.id]!.deleted_at = "x";
+    h.blocks[OLD.id]!.delete_reason = MULTIPLEX_CONVERT_RETIRE_REASON;
     h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null });
     h.entries.forEach((e) => { if (e.id !== "late") e.deleted_at = "x"; });
     expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: true });
@@ -295,6 +314,7 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
   });
   it("a legacy area already retired with nothing left to clean is a harmless no-op", async () => {
     h.blocks[OLD.id]!.deleted_at = "x";
+    h.blocks[OLD.id]!.delete_reason = MULTIPLEX_CONVERT_RETIRE_REASON;
     h.entries.forEach((e) => { e.deleted_at = "x"; });
     expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: true });
     expect(h.voidEntry).not.toHaveBeenCalled();
