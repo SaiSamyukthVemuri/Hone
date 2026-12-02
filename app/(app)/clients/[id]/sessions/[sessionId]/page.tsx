@@ -66,6 +66,7 @@ import {
   updateSessionPerformerAction,
 } from "./actions";
 import { createClient } from "@/lib/supabase/server";
+import { readConvertClaims } from "@/lib/machines/multiplex-convert-claims";
 import { chartingRolloutFor } from "@/lib/rollouts/charting-rollout";
 import { chartingViewForPage } from "@/lib/charting/page-view";
 import { NewViewHint, NewViewOnlyStep } from "@/components/charting-view-context";
@@ -234,12 +235,13 @@ export default async function SessionDetailPage({
     Promise.all([
       readBlockChain(),
       createClient().then((db) => loadMultiplexOffer(db as unknown as MachineDb, studio.id)),
+      createClient().then((db) => readConvertClaims(db, session.id)),
       getProbeLotSuggestions(studio.id),
       getProbeLotInventory(studio.id),
       getSessionNumberForClient(studio.id, id, session.id),
       getPriorLaserSessionCount(studio.id, id, session.started_at),
-    ]).then(([blockChain, multiplexOffer, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
-      blockChain, multiplexOffer, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
+    ]).then(([blockChain, multiplexOffer, convertClaims, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
+      blockChain, multiplexOffer, convertClaims, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
     }));
 
   const [
@@ -448,6 +450,7 @@ export default async function SessionDetailPage({
   const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = electrolysisContext?.blockChain.nativeReadings ?? {};
   const nativeUnitNames: Record<string, string> = electrolysisContext?.blockChain.nativeUnitNames ?? {};
   const multiplexOffer = electrolysisContext?.multiplexOffer ?? null;
+  const convertClaims = electrolysisContext?.convertClaims ?? [];
   const probeLotSuggestions = electrolysisContext?.probeLotSuggestions ?? { byKey: {}, byLabel: {} };
   const probeLotInventory = electrolysisContext?.probeLotInventory ?? [];
   const runningTotal = electrolysisContext?.runningTotal ?? null;
@@ -891,6 +894,7 @@ export default async function SessionDetailPage({
           // needs no scroll-back-and-reopen.
           autoEditBlockId={autoEditBlockId}
           multiplexOffer={multiplexOffer}
+          convertClaims={convertClaims}
         />
       ) : (
         <>

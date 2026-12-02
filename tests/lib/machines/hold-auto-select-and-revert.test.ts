@@ -25,7 +25,7 @@ const form = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-set
 describe("auto-resolution is held while legacy values are entered", () => {
   it("the host passes the flag through autoSelectHeld, which counts a PERSISTED frequency but not a prefilled default", () => {
     // HON-8: a saved legacy area being switched to MultiPlex in place always holds auto-selection (it has legacy values by definition); every other area still goes through autoSelectHeld.
-    expect(form).toContain("holdAutoSelect={convertEligible || autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}");
+    expect(form).toContain("holdAutoSelect={convertEligible || convertEntered || autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}");
     expect(form).not.toContain("holdAutoSelect={legacySettingsEntered(");
   });
   it("the connected panel drops client-last, remembered and restored selections and the retired note while held, on EVERY area", () => {

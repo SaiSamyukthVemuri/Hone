@@ -563,3 +563,105 @@ test("a BLANK saved area (nothing recorded yet): Thermolysis -> Modality -> Mult
   expect((await blocksOf(f.todaySessionId)).find((b) => b.id === blankId)!.deleted_at, "the blank area is retired").not.toBeNull();
   await expectReadingsOnCard(page, live[0]!.id);
 });
+
+// ---- SAM: edits to the body area, probe and lot in the same Save are committed WITH the switch (no "save those first") -----------------------------
+// Recovery must not depend on the two areas still looking alike: the pair is identified by the conversion's own record (the keyed create's claim), so an interrupted Save
+// with edited shape fields is retried in the same form (same key, no second area) or finished after a reload (the Finish offer).
+const EDITED_PROBE = "sterex-gold-two-piece-f2-short";
+const EDITED_LOT = "LOT-EDITED-99";
+async function editShape(page: Page) {
+  await page.getByRole("button", { name: "Cheeks", exact: true }).click({ timeout: T }); // a second body area
+  await expect(page.getByTestId("area-row-Cheeks")).toBeVisible();
+  await page.getByTestId("probe-change").click({ timeout: T }); // another probe
+  await page.getByRole("button", { name: "F2 Short", exact: true }).click({ timeout: T });
+  await page.getByTestId("probe-lot-input").fill(EDITED_LOT); // another lot
+}
+async function expectEditedArea(f: Awaited<ReturnType<typeof seedCopy>>, copiedId: string) {
+  await expect.poll(async () => (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at).length, { timeout: T, message: "exactly one live area" }).toBe(1);
+  const all = await blocksOf(f.todaySessionId);
+  const fresh = all.find((b) => !b.deleted_at)!;
+  expect(fresh.id).not.toBe(copiedId);
+  expect(fresh, "the MultiPlex area carries the edits made in the same Save").toMatchObject({ machine_profile_id: XCELL, machine_mode_key: "multiplex", probe_key: EDITED_PROBE, probe_lot_number: EDITED_LOT });
+  const areas = await sql<{ area: string }>(`select area from public.session_block_areas where session_block_id=$1 order by area`, [fresh.id]);
+  expect(areas.map((a) => a.area), "both body areas, the edit included").toEqual(["Cheeks", "Chin"]);
+  expect(all.find((b) => b.id === copiedId)!.deleted_at, "the earlier area is retired").not.toBeNull();
+  expect(await sql(`select 1 from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [copiedId]), "no live pass hangs off the retired area").toHaveLength(0);
+  return fresh;
+}
+const holdRetire = async (copiedId: string) => {
+  const fn = `e2e_hold_${randomUUID().slice(0, 8)}`;
+  await sql(`create function public.${fn}() returns trigger language plpgsql as $$ begin if new.id = '${copiedId}' and new.deleted_at is not null and old.deleted_at is null then raise exception 'e2e: retire refused'; end if; return new; end $$`);
+  await sql(`create trigger ${fn} before update on public.session_blocks for each row execute function public.${fn}()`);
+  return async () => {
+    await sql(`drop trigger if exists ${fn} on public.session_blocks`);
+    await sql(`drop function if exists public.${fn}()`);
+  };
+};
+
+test("EDITED body area, probe and lot with MultiPlex readings: ONE Save commits them all together; reopen shows everything", async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await seedCopy();
+  const copied = await copyIntoToday(page, f);
+  await chooseMultiplex(page);
+  await editShape(page);
+  await fillMultiplex(page);
+  await shot(page, "08-edited-shape-and-readings");
+  await page.getByTestId(SAVE).click({ timeout: T });
+  const fresh = await expectEditedArea(f, copied.id);
+  await expectReadingsOnCard(page, fresh.id);
+  await expect(page.getByTestId(`area-section-${fresh.id}`)).toContainText("Cheeks");
+  await expect(page.getByTestId(`area-section-${fresh.id}`)).toContainText(EDITED_LOT);
+});
+
+test("EDITED shape + an interrupted Save, RETRIED IN THE SAME FORM: the edits are kept, exactly one new area, the earlier one retired, the photo still on the earlier area", async ({ page }) => {
+  test.setTimeout(300_000);
+  const p = await photoFixture(page);
+  const release = await holdRetire(p.copied.id);
+  try {
+    await chooseMultiplex(page);
+    await editShape(page);
+    await fillMultiplex(page);
+    await page.getByTestId(SAVE).click({ timeout: T });
+    await expect(formError(page)).toContainText(/Press Save again to finish/, { timeout: T });
+    const mid = (await blocksOf(p.f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL);
+    expect(mid, "the create committed once, with the edits").toHaveLength(1);
+    expect(mid[0]).toMatchObject({ probe_key: EDITED_PROBE, probe_lot_number: EDITED_LOT });
+  } finally {
+    await release();
+  }
+  await page.getByTestId(SAVE).click({ timeout: T }); // the same key: no second area
+  const fresh = await expectEditedArea(p.f, p.copied.id);
+  expect((await blocksOf(p.f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "still one native area").toHaveLength(1);
+  await expectReadingsOnCard(page, fresh.id);
+  expect(await photoBytes(p.photoId), "the photo row is byte-unchanged, still on the earlier area").toBe(p.before.photo);
+  expect((await sql<{ session_block_id: string }>(`select session_block_id from public.treatment_images where id=$1`, [p.photoId]))[0]!.session_block_id).toBe(p.copied.id);
+  await expectPhotosKept(page, p);
+});
+
+test("EDITED shape + an interrupted Save, then a RELOAD: the Finish offer is found by the conversion's own record (the areas, probe and lot no longer match), and Finish keeps the edits", async ({ page }) => {
+  test.setTimeout(300_000);
+  const p = await photoFixture(page);
+  const release = await holdRetire(p.copied.id);
+  try {
+    await chooseMultiplex(page);
+    await editShape(page);
+    await fillMultiplex(page);
+    await page.getByTestId(SAVE).click({ timeout: T });
+    await expect(formError(page)).toContainText(/Press Save again to finish/, { timeout: T });
+    const reopened = await page.context().newPage(); // the tab is "closed": a fresh load of the visit
+    await reopened.setViewportSize({ width: 810, height: 1080 });
+    await reopened.goto(`/clients/${p.f.clientId}/sessions/${p.f.todaySessionId}`);
+    await expect(reopened.getByTestId(`area-section-${p.copied.id}`).getByTestId("multiplex-convert-pending"), "found although area, probe and lot differ").toBeVisible({ timeout: T });
+    await reopened.close();
+  } finally {
+    await release();
+  }
+  await page.goto(`/clients/${p.f.clientId}/sessions/${p.f.todaySessionId}`);
+  await page.getByTestId("multiplex-convert-pending-finish").click({ timeout: T });
+  await page.getByTestId("multiplex-finish-confirm").click({ timeout: T });
+  await expect(page.getByTestId("multiplex-convert-pending")).toHaveCount(0, { timeout: T });
+  const fresh = await expectEditedArea(p.f, p.copied.id);
+  expect((await blocksOf(p.f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "Finish made no second area").toHaveLength(1);
+  await expectReadingsOnCard(page, fresh.id);
+  await expectPhotosKept(page, p);
+});

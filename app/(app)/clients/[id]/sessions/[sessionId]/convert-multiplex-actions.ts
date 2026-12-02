@@ -32,7 +32,7 @@ import {
   MULTIPLEX_FINISH_REFUSED,
   MULTIPLEX_CONVERT_PARTIAL,
   MULTIPLEX_CONVERT_RETIRE_REASON,
-  MULTIPLEX_CONVERT_SHAPE_EDITED,
+  convertClaimOldId,
   multiplexConvertKey,
 } from "@/lib/machines/multiplex-convert";
 import { areaSignature, buildLegacyCarry, carriedProbeKey } from "@/lib/machines/legacy-area-shape";
@@ -149,13 +149,6 @@ export async function convertAreaToMultiplexAction(input: {
   // THE FORM'S CURRENT SHARED FIELDS WIN over what was last saved (the practitioner's unsaved edits, notes included). Only keys the form sent are laid over; a key the
   // form left out keeps the saved value. `readings` merges field by field so the first pass's hair count, note and observations each stay independent.
   const sharedIn = input.shared ?? {};
-  // BODY AREAS, PROBE AND LOT ARE WHAT RECOVERY MATCHES ON. An interrupted switch is offered "Finish switching" only when the MultiPlex area carries the same areas, probe
-  // and lot as the earlier one (the create key cannot be read back), so an edit of those three in the same Save would strand it. They are refused here, before anything is
-  // made: save that edit first, then switch. Everything else (minutes, notes, observations, response, the lot's confirmation) is laid over as before.
-  const sameAreas = !sharedIn.areas || sharedIn.areas.length === 0 || areaSignature({ structured_areas: sharedIn.areas as never }) === areaSignature({ structured_areas: base.areas as never });
-  const sameProbe = sharedIn.probeOptionKey === undefined || (sharedIn.probeOptionKey || null) === (base.probeOptionKey || null);
-  const sameLot = sharedIn.probeLotNumber === undefined || (sharedIn.probeLotNumber?.trim() || null) === (base.probeLotNumber?.trim() || null);
-  if (!(sameAreas && sameProbe && sameLot)) return { ok: false, error: MULTIPLEX_CONVERT_SHAPE_EDITED };
   const payload = {
     ...base,
     ...Object.fromEntries(Object.entries(sharedIn).filter(([k, v]) => v !== undefined && k !== "readings" && !(k === "areas" && Array.isArray(v) && v.length === 0))),
@@ -298,12 +291,23 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   ) {
     return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   }
-  // The twin must be a look-alike in substance too: the same probe and lot, and the same body areas (read here, not trusted from the browser).
+  // THE PAIR IS PROVEN BY THE CONVERSION'S OWN RECORD where there is one: the keyed create's claim maps `mpx-convert-<legacy id>[-gN]` to the area it made (read here with the
+  // practitioner's own session, never trusted from the browser). That holds however the shared fields were edited in the same Save. Only a pair with no record (made by
+  // #1926's panel) falls back to the look-alike match below: the same probe and lot, and the same body areas.
+  const { data: claimRows, error: claimErr } = await supabase
+    .from("treatment_area_create_claims")
+    .select("idempotency_key, block_id")
+    .eq("session_id", input.sessionId)
+    .like("idempotency_key", `mpx-convert-${legacy.id}%`);
+  if (claimErr) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
+  const recorded = (claimRows ?? []).some((r) => convertClaimOldId(String(r.idempotency_key)) === legacy.id.toLowerCase() && r.block_id === twin.id);
+  if (!recorded) {
   if (carriedProbeKey(legacy) !== carriedProbeKey(twin) || legacy.probe_lot_number !== twin.probe_lot_number) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   const { data: areaRows, error: areaErr } = await supabase.from("session_block_areas").select("session_block_id, area, laterality").in("session_block_id", [legacy.id, twin.id]);
   if (areaErr) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   const withRows = (b: { id: string; primary_area: string | null; side: string | null }) => ({ ...b, structured_areas: (areaRows ?? []).filter((r) => r.session_block_id === b.id).map((r) => ({ area: r.area as string, laterality: r.laterality as string })) });
   if (areaSignature(withRows(legacy)) === "" || areaSignature(withRows(legacy)) !== areaSignature(withRows(twin))) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
+  }
   const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: legacy.id });
   if (retired.ok && retired.latePass) return { ok: true, notice: MULTIPLEX_CONVERT_LATE_PASS };
   return retired.ok ? { ok: true } : { ok: false, error: "The earlier area could not be fully removed yet. Nothing new was made. Press Remove this earlier area again to finish." };

@@ -530,14 +530,19 @@ export function BlockSetupForm({
   multiplexStateRef.current = multiplexState;
   // HON-8: A SAVED AREA THAT HAS NO MACHINE IDENTITY (the whole-session copy writes one) IS SWITCHED TO MULTIPLEX IN PLACE when the MultiPlex route is offered. Narrow on purpose:
   // a saved NATIVE area is never eligible, and an area whose route is not offered keeps today's behaviour.
-  //  - An area that HOLDS LEGACY READINGS is always in convert mode: those readings are why a native identity cannot be written to it (0310), so the switch must create the
-  //    MultiPlex area, and the other native machines stay disabled.
-  //  - An area WITHOUT legacy readings follows the CHOICE: only while MultiPlex is chosen (Modality -> MultiPlex) is it in convert mode. Any other native machine keeps the
-  //    saved-area recording path with the block id (identity and readings are recorded on the same area), and switching back leaves it exactly there.
+  // CONVERT MODE FOLLOWS THE CHOICE, NEVER THE AREA. Until MultiPlex is chosen (Modality -> MultiPlex) the panel is the ordinary saved-area panel with the block id: it
+  // records a legacy machine model on the saved area at once, refuses a native pick on an area holding legacy readings (0310), and shows why. Only while MultiPlex is chosen
+  // is the panel in create mode (nothing written on a pick; Save converts), with every other native machine disabled. Switching back returns to the saved-area panel.
   const identityless = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && multiplexConvertOffer !== null;
-  const convertEligible = identityless && (legacyDataLocked || multiplexState.phase !== "off");
+  const convertEligible = identityless && multiplexState.phase !== "off";
   // The form behaves as a NEW area for the MultiPlex choice (nothing is written on a pick; the one Save carries identity and readings).
   const createLike = !block || convertEligible;
+  // Once MultiPlex has been chosen on this saved area, leaving it must NOT let the remounted saved-area panel auto-select the machine the choice just remembered (that would
+  // hide the legacy fields and the Modality control the practitioner is going back to). Auto-selection stays held for the rest of this edit.
+  const [convertEntered, setConvertEntered] = useState(false);
+  useEffect(() => {
+    if (convertEligible) setConvertEntered(true);
+  }, [convertEligible]);
   // The dirty baseline (set on first render, below). Declared here so the native switch can rebase it.
   // RETAINED WITH THE DRAFT: the baseline the draft is compared against. Rebuilding it from a restored draft
   // would make an edited draft look saved (no "Unsaved", no leave guard), so with a retainKey the ORIGINAL baseline
@@ -2209,7 +2214,7 @@ export function BlockSetupForm({
         onIdentityWritePending={setIdentityWritePending}
         // A studio-default frequency is prefilled, not typed: it does not count as entered work.
         // A persisted frequency counts even when it equals the default (autoSelectHeld).
-        holdAutoSelect={convertEligible || autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
+        holdAutoSelect={convertEligible || convertEntered || autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
         convertFromLegacy={convertEligible}
         // THE SAVED CHOICE of this area (the record), not a preference.
         savedIdentity={
@@ -2427,7 +2432,7 @@ export function BlockSetupForm({
               // MULTIPLEX UNDER THERMOLYSIS: where the route is offered (a NEW area), choosing MultiPlex starts the native xCell Pur load. The stored
               // modality label is NOT set; the native area carries no legacy modality. Where it is not offered (an existing legacy entry, no route)
               // it stays the plain label it has always been. Offer is decided by route and identity, never by the label's text.
-              if (next === MULTIPLEX_MODALITY && (multiplexOffered || (identityless && !legacyDataLocked && multiplexRoute !== null)) && !multiplexSelected) {
+              if (next === MULTIPLEX_MODALITY && (multiplexOffered || (identityless && multiplexRoute !== null)) && !multiplexSelected) {
                 dispatchMultiplex({ t: "select" });
               } else if (multiplexSelected) {
                 // LEAVING MULTIPLEX BY CHOOSING ANOTHER MODALITY: the parked readings come back first under the mode they were typed in (Thermolysis),

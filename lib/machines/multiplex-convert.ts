@@ -47,8 +47,6 @@ export const MULTIPLEX_CONVERT_UNKNOWN =
   "The answer was lost, so we cannot tell whether the switch finished. Reload the chart. If a MultiPlex area is there, use Finish switching on the earlier area. If not, press Save again.";
 export const MULTIPLEX_CONVERT_CHANGED =
   "This area was changed after you pressed Save, so that attempt cannot be repeated. Press Save again to start a fresh switch. If a MultiPlex area from the earlier attempt is already in this visit, remove the extra one afterwards.";
-export const MULTIPLEX_CONVERT_SHAPE_EDITED =
-  "Body areas, probe and lot cannot be changed in the same Save that switches this area to MultiPlex. Nothing was changed. Switch back, save that change first, then switch to MultiPlex.";
 export const MULTIPLEX_CONVERT_LATE_PASS = "A pass added while switching was set aside with the earlier area; re-enter it in the MultiPlex area if you need it.";
 
 // The offer on a legacy area that has a MultiPlex look-alike in the same visit. It RETIRES ONLY: it never makes an area.
@@ -78,16 +76,35 @@ type PendingBlock = {
   structured_areas?: ReadonlyArray<{ area: string; laterality: string }> | null;
 };
 import { areaSignature, carriedProbeKey } from "./legacy-area-shape";
+/** The old area a conversion key names, or null for any other key. `mpx-convert-<old id>` or `mpx-convert-<old id>-g<N>`. */
+export function convertClaimOldId(key: string): string | null {
+  const m = /^mpx-convert-(.+?)(?:-g\d+)?$/.exec(key);
+  return m ? m[1]!.toLowerCase() : null;
+}
+/** One recorded conversion: the create claim the keyed create wrote (read-only to members) maps the conversion key to the area it made. */
+export type ConvertClaim = { oldId: string; newId: string };
+
 /**
- * A switch whose create committed but whose retire did not (the practitioner closed the tab): a LIVE legacy area (no machine identity) with a LATER live native
- * MultiPlex area carrying the same body areas, probe and lot. The create key is not readable (block_write_receipts grants nothing to any role), so this is read
- * from the visit's own areas, so a look-alike may be a genuine second area: it only ever OFFERS (with Keep both) "Finish switching this area"; it never retires anything by itself, so a look-alike cannot lose an area.
+ * A switch whose create committed but whose retire did not (the practitioner closed the tab): a LIVE legacy area (no machine identity) paired with the live native
+ * MultiPlex area it was converted into.
+ *  - THE PAIR IS IDENTIFIED BY THE CONVERSION'S OWN RECORD. The keyed create wrote a claim (treatment_area_create_claims, readable by studio members) mapping the key
+ *    `mpx-convert-<old id>[-gN]` to the area it made, so the pair never depends on the two areas still looking alike: body areas, probe and lot edited in the same
+ *    Save are carried over and recovery still finds it.
+ *  - FALLBACK, for a pair made before this record was read (#1926's panel, whose twin has the same body areas, probe and lot): the look-alike match as before.
+ * It only ever OFFERS (with Keep both) "Finish switching this area"; it never retires anything by itself, and an unrelated look-alike with no record is only
+ * offered through the fallback, so it still cannot lose an area without the practitioner's confirmation.
  */
-export function pendingMultiplexConversions(blocks: ReadonlyArray<PendingBlock>): Map<string, string> {
+export function pendingMultiplexConversions(blocks: ReadonlyArray<PendingBlock>, claims: ReadonlyArray<ConvertClaim> = []): Map<string, string> {
   const live = blocks.filter((b) => !b.deleted_at);
   const out = new Map<string, string>();
   for (const l of live) {
     if (l.machine_profile_id !== null || l.studio_machine_id !== null) continue;
+    const claimed = claims.find((c) => c.oldId === l.id.toLowerCase());
+    const byClaim = claimed ? live.find((n) => n.id === claimed.newId && n.id !== l.id && n.machine_mode_key === "multiplex" && n.sort_order > l.sort_order) : undefined;
+    if (byClaim) {
+      out.set(l.id, byClaim.id);
+      continue;
+    }
     const sig = areaSignature(l);
     if (!sig) continue;
     const twin = live.find(

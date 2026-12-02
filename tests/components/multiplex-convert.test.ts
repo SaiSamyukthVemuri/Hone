@@ -55,7 +55,7 @@ const { createRoot } = await import("react-dom/client");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 const { ChartingVisitSaveProvider } = await import("@/components/charting-visit-save");
 const { ChartingVisitDraftProvider } = await import("@/components/charting-visit-draft");
-const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_LATE_PASS } = await import("@/lib/machines/multiplex-convert");
+const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_LATE_PASS, pendingMultiplexConversions, convertClaimOldId } = await import("@/lib/machines/multiplex-convert");
 const { isCanonicalRetryKey } = await import("@/lib/machines/retry-key");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -111,6 +111,20 @@ async function enterReadings() { await act(async () => { (panel.props!.onSetting
 async function press(el: HTMLElement) { await act(async () => { el.click(); }); }
 
 describe("a saved legacy area: MultiPlex swaps the form in place, with no panel and no write", () => {
+  it("BEFORE MultiPlex is chosen a legacy area has the ordinary SAVED-AREA panel (block id, no create-mode draft, no convert flag); choosing flips it; switching back restores it", async () => {
+    await mount(BASE, READINGS);
+    expect(panel.props!.blockId).toBe("b1");
+    expect(panel.props!.convertFromLegacy, "the saved-area panel records a legacy model at once and refuses a native pick, as before HON-8").toBe(false);
+    expect(panel.props!.onSettingDraft).toBeUndefined();
+    expect(summary()).toBeNull();
+    await choose("Multiplex");
+    expect(panel.props!.convertFromLegacy).toBe(true);
+    expect(typeof panel.props!.onSettingDraft).toBe("function");
+    await choose("Picoflash");
+    expect(panel.props!.convertFromLegacy).toBe(false);
+    expect(panel.props!.onSettingDraft).toBeUndefined();
+    expect(panel.props!.holdAutoSelect, "the remounted saved-area panel must not auto-select the machine the choice just remembered").toBe(true);
+  });
   it("choosing MultiPlex shows the MultiPlex route at once, opens no confirmation panel and calls nothing", async () => {
     await mount(BASE, READINGS);
     expect(optionValues()).toContain("Multiplex");
@@ -353,6 +367,28 @@ describe("where nothing converts", () => {
     await mount({ ...BASE, studio_machine_id: "unit-pur", machine_profile_id: "dectro-apilus:xcell-pur", machine_mode_key: "multiplex", mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);
     expect(panel.props!.convertFromLegacy).toBe(false);
     expect(summary()).toBeNull();
+  });
+});
+
+describe("recovery finds an interrupted switch by the conversion's own record", () => {
+  const L = { id: "11111111-1111-4111-8111-111111111111", sort_order: 1, deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-A", primary_area: "Chin", side: "left" };
+  const N = { id: "22222222-2222-4222-8222-222222222222", sort_order: 2, deleted_at: null, machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "u", machine_mode_key: "multiplex", probe_key: "sterex-gold-two-piece-f3-long", probe_lot_number: "LOT-B", primary_area: "Lip", side: "left" };
+  it("parses the key, with or without a generation, and nothing else", () => {
+    expect(convertClaimOldId(multiplexConvertKey(L.id))).toBe(L.id);
+    expect(convertClaimOldId(multiplexConvertKey(L.id, 3))).toBe(L.id);
+    expect(convertClaimOldId("not-a-convert-key")).toBeNull();
+  });
+  it("a pair whose areas, probe and lot DIFFER (edited in the same Save) is found by its record", () => {
+    expect(pendingMultiplexConversions([L, N], [{ oldId: L.id, newId: N.id }]).get(L.id)).toBe(N.id);
+  });
+  it("an unrelated look-alike with no record and a different shape is never offered; a record for another area or a deleted twin pairs nothing", () => {
+    expect(pendingMultiplexConversions([L, N]).size).toBe(0);
+    expect(pendingMultiplexConversions([L, N], [{ oldId: "33333333-3333-4333-8333-333333333333", newId: N.id }]).size).toBe(0);
+    expect(pendingMultiplexConversions([L, N], [{ oldId: L.id, newId: "44444444-4444-4444-8444-444444444444" }]).size).toBe(0);
+    expect(pendingMultiplexConversions([L, { ...N, deleted_at: "x" }], [{ oldId: L.id, newId: N.id }]).size).toBe(0);
+  });
+  it("a pair made before the record was read (same areas, probe and lot) is still found by the look-alike fallback", () => {
+    expect(pendingMultiplexConversions([L, { ...N, probe_key: L.probe_key, probe_lot_number: L.probe_lot_number, primary_area: "Chin" }]).get(L.id)).toBe(N.id);
   });
 });
 
