@@ -41,68 +41,9 @@ export const MULTIPLEX_CONVERT_PARTIAL =
 export const MULTIPLEX_CONVERT_FAILED = "Could not switch this area to MultiPlex. Nothing was changed. Try again.";
 export const MULTIPLEX_CONVERT_RETIRE_REASON = "Replaced by a MultiPlex area (explicit switch from this chart).";
 
-type LegacyBlockReadings = {
-  mode?: string | null;
-  apilus_modality?: string | null;
-  energy_level?: number | string | null;
-  machine_frequency?: string | null;
-};
-type LegacyEntryReadings = {
-  thermolysis_intensity_percent?: number | string | null;
-  thermolysis_duration_seconds?: number | string | null;
-  galvanic_ma?: number | string | null;
-  galvanic_duration_seconds?: number | string | null;
-  units_of_lye?: number | string | null;
-  pulse_count?: number | string | null;
-};
-
-const MODE_LABEL: Record<string, string> = { thermo: "Thermolysis", blend: "Blend", galvanic: "Galvanic" };
-
-const present = (v: unknown): boolean => v !== null && v !== undefined && String(v).trim() !== "";
-
-/** The legacy readings this area holds, as label/value rows for the read-only list. The same fields the database guard counts as a reading. */
-export function legacyReadingRows(block: LegacyBlockReadings | null | undefined, entry: LegacyEntryReadings | null | undefined): { label: string; value: string }[] {
-  const rows: { label: string; value: string }[] = [];
-  const add = (label: string, v: unknown, unit = "") => {
-    if (present(v)) rows.push({ label, value: `${String(v).trim()}${unit}` });
-  };
-  if (present(block?.mode)) rows.push({ label: "Mode", value: MODE_LABEL[String(block?.mode)] ?? String(block?.mode) });
-  add("Modality", block?.apilus_modality);
-  add("Energy level", block?.energy_level);
-  add("Frequency", block?.machine_frequency);
-  add("Thermolysis intensity", entry?.thermolysis_intensity_percent, "%");
-  add("Thermolysis duration", entry?.thermolysis_duration_seconds, " s");
-  add("Galvanic current", entry?.galvanic_ma, " mA");
-  add("Galvanic duration", entry?.galvanic_duration_seconds, " s");
-  add("Units of lye", entry?.units_of_lye);
-  if (rows.length > 0) add("Pulse count", entry?.pulse_count);
-  return rows;
-}
-
-export type LegacyReadingGroup = { title: string; rows: { label: string; value: string }[] };
-type LegacyPassFields = LegacyEntryReadings & { id?: string; deleted_at?: string | null; hairs_treated?: number | string | null; comments?: string | null };
-
-/**
- * EVERY reading the switch retires, so nothing is lost without being shown: the area's own setup rows once, then one group per LIVE pass (the retire voids all of
- * them). Only the FIRST pass's hair count, note and observations are carried to the new area, so the later passes also list those.
- */
-export function legacyReadingGroups(block: LegacyBlockReadings | null | undefined, entries: ReadonlyArray<LegacyPassFields> | null | undefined): LegacyReadingGroup[] {
-  const live = (entries ?? []).filter((e) => !e.deleted_at);
-  const groups: LegacyReadingGroup[] = [];
-  const area = legacyReadingRows(block, null).filter((r) => r.label !== "Pulse count");
-  if (area.length > 0) groups.push({ title: "This area", rows: area });
-  live.forEach((e, i) => {
-    const rows = legacyReadingRows(null, e);
-    if (i > 0) {
-      if (present(e.hairs_treated)) rows.push({ label: "Hairs treated", value: String(e.hairs_treated).trim() });
-      if (present(e.comments)) rows.push({ label: "Notes", value: String(e.comments).trim() });
-    }
-    if (rows.length > 0) groups.push({ title: live.length > 1 ? `Pass ${i + 1} of ${live.length}` : "Pass", rows });
-  });
-  return groups;
-}
-/** How many passes the retire will void (each is listed above when it holds anything). */
-export const legacyPassCount = (entries: ReadonlyArray<{ deleted_at?: string | null }> | null | undefined): number => (entries ?? []).filter((e) => !e.deleted_at).length;
+// The reader of a legacy area (preview and carry-forward) lives in legacy-area-shape.ts so both come from ONE function.
+export { legacyReadingRows, legacyReadingGroups, legacyPassCount, normalizeLegacyArea, LEGACY_KEPT_TITLE } from "./legacy-area-shape";
+export type { LegacyReadingGroup } from "./legacy-area-shape";
 
 export const MULTIPLEX_CONVERT_NEW_AREA_REMOVED =
   "The MultiPlex area made earlier for this switch was removed, so nothing was retired and this area is unchanged. Press Switch again to make a fresh MultiPlex area.";

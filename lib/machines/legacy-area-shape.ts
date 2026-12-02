@@ -1,0 +1,152 @@
+// HON-8: ONE reader of a LEGACY treatment area, exactly as the chart still displays it, feeding BOTH the preview of what a switch to MultiPlex retires AND the values
+// the switch carries to the new area. They cannot drift because they are the same call. It mirrors the display's own fallbacks (session-blocks-view and entry-row):
+//   * AREAS      structured area rows, else primary_area + side (resolveBlockAreas). custom_area_detail and block_name are shown, not carried (the create stores neither).
+//   * PROBE      probe_key (a catalogue option), else the free text probe_label / probe_type + probe_size. Only a catalogue key can be carried to a structured area.
+//   * PASSES     the structured thermolysis / galvanic fields, else the old intensity and duration_seconds the pass row still shows, plus pulse count and delay.
+// Anything that cannot be carried is SHOWN as "kept with the earlier area" (the retired area stays in the record); nothing is dropped silently.
+import { resolveBlockAreas, type BlockArea } from "@/lib/sessions/block-areas";
+import { findProbeOptionByKey } from "@/lib/probes";
+
+type Num = number | string | null | undefined;
+export type LegacyBlock = {
+  mode?: string | null;
+  apilus_modality?: string | null;
+  energy_level?: Num;
+  machine_frequency?: string | null;
+  primary_area?: string | null;
+  side?: string | null;
+  custom_area_detail?: string | null;
+  block_name?: string | null;
+  block_notes?: string | null;
+  probe_key?: string | null;
+  probe_label?: string | null;
+  probe_type?: string | null;
+  probe_size?: string | null;
+  probe_inventory_item_id?: string | null;
+  structured_areas?: ReadonlyArray<BlockArea> | null;
+};
+export type LegacyPass = {
+  id?: string;
+  deleted_at?: string | null;
+  hairs_treated?: Num;
+  comments?: string | null;
+  observation_chips?: string[] | null;
+  thermolysis_intensity_percent?: Num;
+  thermolysis_duration_seconds?: Num;
+  galvanic_ma?: Num;
+  galvanic_duration_seconds?: Num;
+  units_of_lye?: Num;
+  pulse_count?: Num;
+  pulse_delay_seconds?: Num;
+  /** The pre-structured intensity (%) and duration (s) that entry-row still displays when a pass has no structured reading. */
+  intensity?: Num;
+  duration_seconds?: Num;
+  area?: string | null;
+  areas?: ReadonlyArray<string> | null;
+};
+export type LegacyReadingRow = { label: string; value: string };
+export type LegacyReadingGroup = { title: string; rows: LegacyReadingRow[] };
+
+export const LEGACY_KEPT_TITLE = "Kept with the earlier area (not carried to the MultiPlex area)";
+const MODE_LABEL: Record<string, string> = { thermo: "Thermolysis", blend: "Blend", galvanic: "Galvanic" };
+const present = (v: unknown): boolean => v !== null && v !== undefined && String(v).trim() !== "";
+const text = (v: unknown): string => String(v).trim();
+
+/** The setup rows of the area itself (mode, modality, energy level, frequency). */
+export function legacyAreaSetupRows(block: LegacyBlock | null | undefined): LegacyReadingRow[] {
+  const rows: LegacyReadingRow[] = [];
+  if (present(block?.mode)) rows.push({ label: "Mode", value: MODE_LABEL[text(block?.mode)] ?? text(block?.mode) });
+  const add = (label: string, v: unknown) => { if (present(v)) rows.push({ label, value: text(v) }); };
+  add("Modality", block?.apilus_modality);
+  add("Energy level", block?.energy_level);
+  add("Frequency", block?.machine_frequency);
+  return rows;
+}
+/** The readings of ONE pass, with the older intensity and duration fields included (entry-row shows them when the structured ones are empty). */
+export function legacyPassRows(entry: LegacyPass | null | undefined): LegacyReadingRow[] {
+  const rows: LegacyReadingRow[] = [];
+  const add = (label: string, v: unknown, unit = "") => { if (present(v)) rows.push({ label, value: `${text(v)}${unit}` }); };
+  add("Thermolysis intensity", entry?.thermolysis_intensity_percent, "%");
+  add("Thermolysis duration", entry?.thermolysis_duration_seconds, " s");
+  add("Galvanic current", entry?.galvanic_ma, " mA");
+  add("Galvanic duration", entry?.galvanic_duration_seconds, " s");
+  add("Units of lye", entry?.units_of_lye);
+  add("Intensity (earlier record)", entry?.intensity, "%");
+  add("Duration (earlier record)", entry?.duration_seconds, " s");
+  if (rows.length > 0) {
+    add("Pulse count", entry?.pulse_count);
+    add("Pulse delay", entry?.pulse_delay_seconds, " s");
+  }
+  return rows;
+}
+/** The area setup and one pass together: what the older single-list preview showed. */
+export function legacyReadingRows(block: LegacyBlock | null | undefined, entry: LegacyPass | null | undefined): LegacyReadingRow[] {
+  const rows = [...legacyAreaSetupRows(block), ...legacyPassRows(entry)];
+  return rows.length > 0 && !rows.some((r) => r.label === "Pulse count") && present(entry?.pulse_count) ? [...rows, { label: "Pulse count", value: text(entry?.pulse_count) }] : rows;
+}
+
+export type LegacyAreaShape = {
+  /** The body areas as the chart shows them (rows, else primary_area + side). */
+  areas: { area: string; laterality: string }[];
+  /** A probe the structured area can hold: a valid catalogue key. Null when the probe is free text only (shown under "kept"). */
+  probeKey: string | null;
+  /** The inventory link can only ride with a catalogue probe; without one the typed lot number is carried and the link is shown as kept. */
+  carryInventoryItemId: string | null;
+  /** The first pass's hair count, note and observations: the only pass content that is carried. */
+  carried: { hairsTreated: number | null; comments: string | null; observationChips: string[] | null };
+  /** Every live pass, in the order the chart shows them. */
+  livePasses: LegacyPass[];
+  /** What the switch retires, for the read-only preview: the area's setup, each live pass, then what is kept with the earlier area. */
+  groups: LegacyReadingGroup[];
+  passCount: number;
+};
+
+/**
+ * `entries` are the passes the caller read: for the PREVIEW the live ones; for the CARRY the live ones plus those this switch already voided (so a retry carries
+ * what the first press did). The preview and the carry both come from here.
+ */
+export function normalizeLegacyArea(block: LegacyBlock | null | undefined, entries: ReadonlyArray<LegacyPass> | null | undefined): LegacyAreaShape {
+  const all = [...(entries ?? [])];
+  const live = all.filter((e) => !e.deleted_at);
+  const areas = resolveBlockAreas(block?.structured_areas ?? [], { primary_area: block?.primary_area, side: block?.side }).map((a) => ({ area: a.area, laterality: String(a.laterality) }));
+  const probeKey = block?.probe_key && findProbeOptionByKey(block.probe_key) ? block.probe_key : null;
+  const first = all[0];
+  const hairs = first && present(first.hairs_treated) && Number.isFinite(Number(first.hairs_treated)) ? Number(first.hairs_treated) : null;
+
+  const groups: LegacyReadingGroup[] = [];
+  const setup = legacyAreaSetupRows(block);
+  if (setup.length > 0) groups.push({ title: "This area", rows: setup });
+  live.forEach((e, i) => {
+    const rows = legacyPassRows(e);
+    if (i > 0) {
+      if (present(e.hairs_treated)) rows.push({ label: "Hairs treated", value: text(e.hairs_treated) });
+      if (present(e.comments)) rows.push({ label: "Notes", value: text(e.comments) });
+      if (e.areas && e.areas.length > 0 && [...e.areas].sort().join(";") !== areas.map((a) => a.area).sort().join(";")) rows.push({ label: "Areas treated", value: e.areas.join(" · ") });
+    }
+    if (rows.length > 0) groups.push({ title: live.length > 1 ? `Pass ${i + 1} of ${live.length}` : "Pass", rows });
+  });
+
+  const kept: LegacyReadingRow[] = [];
+  if (!probeKey) {
+    const legacyProbe = present(block?.probe_label) ? text(block?.probe_label) : [block?.probe_type, block?.probe_size].filter(present).map(text).join(" · ");
+    if (legacyProbe) kept.push({ label: "Probe (typed in the earlier record)", value: legacyProbe });
+  }
+  // The create command stores no free-text area detail beside a structured area set, so it is shown, not carried.
+  if (present(block?.custom_area_detail)) kept.push({ label: "Area detail", value: text(block?.custom_area_detail) });
+  if (present(block?.block_name)) kept.push({ label: "Area name", value: text(block?.block_name) });
+  if (!probeKey && present(block?.probe_inventory_item_id)) kept.push({ label: "Inventory link", value: "The lot number is carried; the link to the inventory item stays with the earlier area." });
+  if (present(block?.block_notes)) kept.push({ label: "Area notes", value: text(block?.block_notes) });
+  if (kept.length > 0) groups.push({ title: LEGACY_KEPT_TITLE, rows: kept });
+
+  return {
+    areas,
+    probeKey,
+    carryInventoryItemId: probeKey && present(block?.probe_inventory_item_id) ? text(block?.probe_inventory_item_id) : null,
+    carried: { hairsTreated: hairs, comments: first?.comments ?? null, observationChips: first?.observation_chips ?? null },
+    livePasses: live,
+    groups,
+    passCount: live.length,
+  };
+}
+export const legacyReadingGroups = (block: LegacyBlock | null | undefined, entries: ReadonlyArray<LegacyPass> | null | undefined): LegacyReadingGroup[] => normalizeLegacyArea(block, entries).groups;
+export const legacyPassCount = (entries: ReadonlyArray<{ deleted_at?: string | null }> | null | undefined): number => (entries ?? []).filter((e) => !e.deleted_at).length;

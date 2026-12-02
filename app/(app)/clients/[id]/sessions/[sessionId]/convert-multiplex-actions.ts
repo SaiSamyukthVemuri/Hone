@@ -33,6 +33,7 @@ import {
   MULTIPLEX_CONVERT_RETIRE_REASON,
   multiplexConvertKey,
 } from "@/lib/machines/multiplex-convert";
+import { normalizeLegacyArea } from "@/lib/machines/legacy-area-shape";
 import { createTreatmentAreaWithEntryAction, softDeleteSessionBlockAction } from "./block-actions";
 import { deleteElectrolysisEntryAction } from "./actions";
 
@@ -48,6 +49,14 @@ type OldBlock = {
   studio_machine_id: string | null;
   minutes_performed: number | null;
   probe_key: string | null;
+  probe_label: string | null;
+  probe_type: string | null;
+  probe_size: string | null;
+  primary_area: string | null;
+  side: string | null;
+  custom_area_detail: string | null;
+  block_name: string | null;
+  block_notes: string | null;
   probe_lot_number: string | null;
   probe_inventory_item_id: string | null;
   probe_lot_confirmed: boolean | null;
@@ -85,7 +94,7 @@ export async function convertAreaToMultiplexAction(input: {
   const { data: oldRow, error: oldErr } = await supabase
     .from("session_blocks")
     .select(
-      "id, session_id, deleted_at, machine_profile_id, studio_machine_id, minutes_performed, probe_key, probe_lot_number, probe_inventory_item_id, probe_lot_confirmed, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, numbing_status, numbing_notes",
+      "id, session_id, deleted_at, machine_profile_id, studio_machine_id, minutes_performed, probe_key, probe_label, probe_type, probe_size, primary_area, side, custom_area_detail, block_name, block_notes, probe_lot_number, probe_inventory_item_id, probe_lot_confirmed, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, numbing_status, numbing_notes",
     )
     .eq("studio_id", studio.id)
     .eq("id", input.blockId)
@@ -97,13 +106,12 @@ export async function convertAreaToMultiplexAction(input: {
   if (old.machine_profile_id !== null || old.studio_machine_id !== null) {
     return { ok: false, error: "This area already has a machine recorded, so it cannot be switched." };
   }
-  const oldLive = old.deleted_at === null;
 
   const [{ data: areaRows, error: areaErr }, { data: entryRows, error: entryErr }] = await Promise.all([
     supabase.from("session_block_areas").select("area, laterality, display_order").eq("session_block_id", old.id).order("display_order", { ascending: true }),
     supabase
       .from("electrolysis_entries")
-      .select("hairs_treated, comments, observation_chips")
+      .select("id, deleted_at, hairs_treated, comments, observation_chips")
       .eq("block_id", old.id)
       // (The reason is QUOTED: it holds parentheses, which an unquoted filter value would misread.)
       // The area's LIVE passes, plus the passes THIS switch already voided (so a retry reads what the first press read). A pass the practitioner voided is never carried over.
@@ -113,7 +121,11 @@ export async function convertAreaToMultiplexAction(input: {
       .limit(1),
   ]);
   if (areaErr || entryErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
-  const entry = (entryRows ?? [])[0] as { hairs_treated: number | null; comments: string | null; observation_chips: string[] | null } | undefined;
+  // ONE reader of the legacy area, shared with the preview: body areas (rows, else primary_area + side), the probe, and the first pass's carried content.
+  const shape = normalizeLegacyArea(
+    { ...old, structured_areas: (areaRows ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as never })) },
+    (entryRows ?? []) as never,
+  );
 
   const created = await createTreatmentAreaWithEntryAction({
     clientId: input.clientId,
@@ -124,15 +136,15 @@ export async function convertAreaToMultiplexAction(input: {
     energyLevel: null,
     machineFrequency: null,
     minutesPerformed: old.minutes_performed,
-    probeOptionKey: old.probe_key,
+    probeOptionKey: shape.probeKey,
     probeLotNumber: old.probe_lot_number,
-    probeInventoryItemId: old.probe_inventory_item_id,
+    probeInventoryItemId: shape.carryInventoryItemId,
     probeLotConfirmed: Boolean(old.probe_lot_confirmed),
-    areas: (areaRows ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as string })),
+    areas: shape.areas,
     readings: {
-      hairsTreated: entry?.hairs_treated ?? null,
-      comments: entry?.comments ?? null,
-      observationChips: entry?.observation_chips ?? null,
+      hairsTreated: shape.carried.hairsTreated,
+      comments: shape.carried.comments,
+      observationChips: shape.carried.observationChips,
     },
     toleranceRating: old.tolerance_rating,
     reactionType: old.reaction_type,
@@ -160,7 +172,8 @@ export async function convertAreaToMultiplexAction(input: {
     return { ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: Math.max(0, Math.trunc(input.generation ?? 0)) + 1 };
   }
 
-  if (oldLive) {
+  {
+    // EVERY press runs the idempotent retire, even when the block is already retired: a pass added late whose cleanup failed after the block was retired is finished by the retry.
     const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: old.id });
     if (!retired.ok) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
     if (retired.latePass) return { ok: true, newBlockId, notice: MULTIPLEX_CONVERT_LATE_PASS };
@@ -231,7 +244,7 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   const twin = (rows ?? []).find((r) => r.id === input.twinBlockId);
   if (
     !legacy || !twin || legacy.id === twin.id ||
-    legacy.deleted_at !== null || legacy.machine_profile_id !== null || legacy.studio_machine_id !== null ||
+    legacy.machine_profile_id !== null || legacy.studio_machine_id !== null ||
     twin.deleted_at !== null || twin.machine_profile_id !== XCELL_PUR_PROFILE_ID || twin.machine_mode_key !== XCELL_MULTIPLEX_MODE_KEY ||
     !(Number(twin.sort_order) > Number(legacy.sort_order))
   ) {
