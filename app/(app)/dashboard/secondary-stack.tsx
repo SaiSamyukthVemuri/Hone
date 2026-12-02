@@ -18,7 +18,6 @@ import {
   PROCEDURE_RECORD_WINDOW,
   type ProcedureActionMetrics,
 } from "@/lib/dashboard/practice-metrics";
-import { getClientsNeedingAttention } from "@/lib/dashboard/clients-needing-attention";
 import { getMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
 import { EXPIRING_SUPPLIES_LIMIT, getExpiringSterileItems } from "@/lib/record-keeping/queries";
 import { NeedsAttentionPanel } from "./needs-attention-panel";
@@ -530,9 +529,6 @@ type NeedsAttentionInputs = {
   staffManaged: Promise<boolean>;
   procedureActions: Promise<ProcedureActionMetrics>;
   upcomingVisitClients: Promise<ReadonlySet<string> | typeof CHECK_UNAVAILABLE>;
-  clientsNeedingAttention: Promise<
-    Awaited<ReturnType<typeof getClientsNeedingAttention>>
-  >;
   followUpAssistant: Promise<
     Awaited<ReturnType<typeof getMissingRecordsAssistant>>
   >;
@@ -547,7 +543,6 @@ type NeedsAttentionInputs = {
 // studio items; every other check contributes client cards, so a count taken without one is not a count.
 const UNAVAILABLE_INTAKE_REVIEW = "intake review";
 const UNAVAILABLE_PAYMENT_SETUP = "payment setup";
-const UNAVAILABLE_RECENT_SESSIONS = "recent sessions";
 const UNAVAILABLE_MISSING_RECORDS = "missing records";
 const UNAVAILABLE_RECORD_DETAILS = "record details";
 const UNAVAILABLE_EXPIRING_SUPPLIES = "expiring supplies";
@@ -561,11 +556,6 @@ const EMPTY_PROCEDURE_ACTIONS: ProcedureActionMetrics = {
   aftercareNotMarked: 0,
   recordsMissingDetails: 0,
   detailGaps: [],
-};
-const EMPTY_CLIENTS_NEEDING_ATTENTION: Awaited<ReturnType<typeof getClientsNeedingAttention>> = {
-  totalClients: 0,
-  clients: [],
-  scanCapped: false,
 };
 const EMPTY_FOLLOW_UP_ASSISTANT: Awaited<ReturnType<typeof getMissingRecordsAssistant>> = {
   items: [],
@@ -592,7 +582,6 @@ async function resolveNeedsAttentionInput({
   staffManaged: staffManagedPromise,
   procedureActions: procedureActionsPromise,
   upcomingVisitClients: upcomingVisitClientsPromise,
-  clientsNeedingAttention: clientsNeedingAttentionPromise,
   followUpAssistant: followUpAssistantPromise,
   expiringSupplies: expiringSuppliesPromise,
   isOwner,
@@ -613,11 +602,6 @@ async function resolveNeedsAttentionInput({
   const procedureActionsRead = await settleOrUnavailable(procedureActionsPromise, EMPTY_PROCEDURE_ACTIONS);
   const procedureActions = procedureActionsRead.value;
   const upcomingVisitClients = await upcomingVisitClientsPromise;
-  const clientsNeedingAttentionRead = await settleOrUnavailable(
-    clientsNeedingAttentionPromise,
-    EMPTY_CLIENTS_NEEDING_ATTENTION,
-  );
-  const clientsNeedingAttention = clientsNeedingAttentionRead.value;
   const followUpAssistantRead = await settleOrUnavailable(followUpAssistantPromise, EMPTY_FOLLOW_UP_ASSISTANT);
   const followUpAssistant = followUpAssistantRead.value;
   const expiringSuppliesRead = await settleOrUnavailable(expiringSuppliesPromise, []);
@@ -625,7 +609,6 @@ async function resolveNeedsAttentionInput({
 
   const dashboardTodo = buildDashboardTodo({
     assistant: followUpAssistant,
-    attention: clientsNeedingAttention,
     supplies: expiringSupplies,
     metrics: procedureActions,
     studio: {
@@ -645,15 +628,11 @@ async function resolveNeedsAttentionInput({
     unavailableChecks: [
       ...(intakesUnavailable ? [UNAVAILABLE_INTAKE_REVIEW] : []),
       ...(paymentUnavailable ? [UNAVAILABLE_PAYMENT_SETUP] : []),
-      ...(clientsNeedingAttentionRead.unavailable ? [UNAVAILABLE_RECENT_SESSIONS] : []),
       ...(followUpAssistantRead.unavailable ? [UNAVAILABLE_MISSING_RECORDS] : []),
       ...(procedureActionsRead.unavailable ? [UNAVAILABLE_RECORD_DETAILS] : []),
       ...(expiringSuppliesRead.unavailable ? [UNAVAILABLE_EXPIRING_SUPPLIES] : []),
     ],
-    // The supplies read is capped and its cut is not in treatmentMemoryNotReturned: a list this long may be missing supplies (AP2 must not read that as resolved).
     suppliesMayBeCapped: expiringSupplies.length >= EXPIRING_SUPPLIES_LIMIT,
-    treatmentMemoryNotReturned:
-      clientsNeedingAttention.totalClients - clientsNeedingAttention.clients.length,
     recordDetailGaps: procedureActions.detailGaps,
     detailsWindow: procedureActions.detailGaps ? PROCEDURE_RECORD_WINDOW : null,
     upcomingVisitClientIds:

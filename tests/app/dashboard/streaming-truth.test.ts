@@ -68,7 +68,6 @@ describe("1 — the roster does not wait for the secondary stack", () => {
     for (const promise of [
       "attentionSourcesPromise",
       "practiceMetricsPromise",
-      "clientsNeedingAttentionPromise",
       "followUpAssistantPromise",
       "expiringSuppliesPromise",
       "gettingStartedSignalsPromise",
@@ -236,11 +235,10 @@ describe("4 — nothing about what renders changed", () => {
     expect(STACK_CODE).toContain('href="/getting-started"');
   });
 
-  it("the To-do model is built from the same four domains, unchanged", () => {
+  it("the To-do model is built from the operational sources", () => {
     expect(STACK_CODE).toContain("buildDashboardTodo({");
     for (const field of [
       "assistant: followUpAssistant",
-      "attention: clientsNeedingAttention",
       "supplies: expiringSupplies",
       "metrics: procedureActions",
       "intakesAwaitingReviewCount",
@@ -340,7 +338,6 @@ describe("negative controls — this suite is not vacuous", () => {
     for (const starter of [
       "getIntakesAwaitingReview(",
       "getPracticeDashboardMetrics(",
-      "getClientsNeedingAttention(",
       "getMissingRecordsAssistant(",
       "getExpiringSterileItems(",
       "getGettingStartedSignals(",
