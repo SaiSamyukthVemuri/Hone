@@ -239,6 +239,42 @@ describe("#828 G-24: the alert email carries no record identifiers", () => {
     expect(mail.text).toContain("😀[id]%20[stripe-id]%20foo%40example.test%0A%zz%C3%A9 [Redacted]");
   });
 
+  describe("staging and test-mode deployments are labelled in the subject and first line", () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+    it("a non-production app origin with Stripe test keys: STAGING TEST subject, test-mode banner, that deployment's admin link", async () => {
+      vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example.test");
+      vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_synthetic");
+      const mail = await send("Benign message");
+      expect(mail.subject).toBe("[Hone STAGING TEST] CRITICAL session_payment_succeeded_write_zero_rows");
+      expect(mail.text.split("\n")[0]).toBe("STAGING / TEST ALERT: this came from a non-production Hone deployment using Stripe test mode. No real client or money is involved.");
+      expect(mail.text).toContain("Review and resolve: https://staging.example.test/admin/ops-alerts");
+      expect(mail.text).not.toContain("https://hone.care/admin/ops-alerts");
+    });
+    it("a Stripe test key alone (origin hone.care) is still labelled, and never claims a host it does not have", async () => {
+      vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://hone.care");
+      vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_synthetic");
+      const mail = await send("Benign message");
+      expect(mail.subject.startsWith("[Hone STAGING TEST] CRITICAL ")).toBe(true);
+      expect(mail.text).toContain("Review and resolve: https://hone.care/admin/ops-alerts");
+    });
+    it("another host with a LIVE key is labelled non-production but does not claim test mode", async () => {
+      vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example.test");
+      vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_synthetic");
+      const mail = await send("Benign message");
+      expect(mail.subject.startsWith("[Hone STAGING TEST]")).toBe(true);
+      expect(mail.text.split("\n")[0]).toBe("STAGING / TEST ALERT: this came from a non-production Hone deployment.");
+      expect(mail.text).not.toContain("No real client or money");
+    });
+    it("production (hone.care, live key) keeps the production subject and no banner", async () => {
+      vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://hone.care");
+      vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_synthetic");
+      const mail = await send("Benign message");
+      expect(mail.subject).toBe("[Hone CRITICAL] session_payment_succeeded_write_zero_rows");
+      expect(mail.text).not.toContain("STAGING");
+      expect(mail.text.split("\n")[0]).toBe("CRITICAL ops alert: session_payment_succeeded_write_zero_rows");
+    });
+  });
+
   it("keeps what the operator needs to triage: event slug, time, environment and the admin link", async () => {
     const mail = await send("Benign message");
     expect(mail.subject).toBe("[Hone CRITICAL] session_payment_succeeded_write_zero_rows");

@@ -156,6 +156,24 @@ function environmentLabel(): string {
   return process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? "unknown";
 }
 
+// A staging deployment runs as Vercel "production" with Stripe TEST keys, so VERCEL_ENV alone made its alerts read exactly like
+// real ones (the 2 Dec staging refund alert). A deployment is labelled NOT production when either positive signal says so: its
+// app origin is a host other than hone.care, or its Stripe secret key is a test key. With neither signal (no origin configured,
+// no key) the email keeps the production wording, so a misconfigured production deployment is never under-labelled.
+const PRODUCTION_HOSTS = new Set(["hone.care", "www.hone.care"]);
+function configuredOrigin(): URL | null {
+  const raw = process.env.NEXT_PUBLIC_APP_ORIGIN?.trim();
+  if (!raw) return null;
+  try { return new URL(raw); } catch { return null; }
+}
+export function alertDeployment(): { nonProduction: boolean; stripeTestMode: boolean; adminUrl: string } {
+  const origin = configuredOrigin();
+  const stripeTestMode = (process.env.STRIPE_SECRET_KEY ?? "").startsWith("sk_test_");
+  const otherHost = origin !== null && !PRODUCTION_HOSTS.has(origin.hostname);
+  const nonProduction = otherHost || stripeTestMode;
+  return { nonProduction, stripeTestMode, adminUrl: otherHost ? `${origin.origin}/admin/ops-alerts` : ADMIN_ALERTS_URL };
+}
+
 export async function notifyCriticalOpsAlert(
   input: CriticalAlertEmailInput,
 ): Promise<void> {
@@ -192,7 +210,12 @@ export async function notifyCriticalOpsAlert(
     // No id lines (#828 G-24): studioId, appointmentId, clientId, the Stripe
     // ids and the route are deliberately NOT rendered. They remain on the
     // ops_alerts row, which the link below opens.
+    const deployment = alertDeployment();
     const text = [
+      ...(deployment.nonProduction ? [
+        "STAGING / TEST ALERT: this came from a non-production Hone deployment" + (deployment.stripeTestMode ? " using Stripe test mode. No real client or money is involved." : "."),
+        "",
+      ] : []),
       `CRITICAL ops alert: ${input.event}`,
       "",
       withoutRecordIds(input.message),
@@ -201,13 +224,13 @@ export async function notifyCriticalOpsAlert(
       `Environment: ${environmentLabel()}`,
       "",
       "Record and payment details are on the alert itself, not in this email.",
-      `Review and resolve: ${ADMIN_ALERTS_URL}`,
+      `Review and resolve: ${deployment.adminUrl}`,
     ].join("\n");
 
     const { error } = await transport.emails.send({
       from: FROM_ADDRESS,
       to: recipients,
-      subject: `[Hone CRITICAL] ${input.event}`,
+      subject: deployment.nonProduction ? `[Hone STAGING TEST] CRITICAL ${input.event}` : `[Hone CRITICAL] ${input.event}`,
       text,
     });
     if (error) {

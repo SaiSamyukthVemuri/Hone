@@ -1489,13 +1489,13 @@ describe("P1-B: the account arm records the Account's country", () => {
 // recordOpsAlert never throws and a mocked throw would prove nothing.
 // ===========================================================================
 describe("W-O1 governed refund refusal through the route, real alert writer", () => {
-  function prepareCharge(refunds: unknown, refundStatus: string | null = "pending_stripe") {
+  function prepareCharge(refunds: unknown, refundStatus: string | null = "pending_stripe", rowOverride: Record<string, unknown> = {}) {
     const row = {
       id: "attempt-1", studio_id: "studio-1", client_id: "client-1", charge_reason: "session_payment",
       status: "succeeded", stripe_livemode: false, stripe_account_id: "acct_test_1",
       stripe_customer_id: "cus_1", stripe_payment_intent_id: "pi_1", stripe_charge_id: "ch_1",
       amount_cents: 5000, currency: "cad", charged_at: null, refund_status: refundStatus,
-      refund_amount_cents: refundStatus ? 5000 : null, refunded_at: null, stripe_refund_id: null,
+      refund_amount_cents: refundStatus ? 5000 : null, refunded_at: null, stripe_refund_id: null, ...rowOverride,
     };
     const object = {
       object: "charge", id: "ch_1", status: "succeeded", paid: true, captured: true, livemode: false,
@@ -1538,6 +1538,32 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(ADMIN.current!.opsRows).toEqual([]);
     expect(names(ADMIN.current!.rpcCalls)).toContain("release_stripe_event_claim_with_error");
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
+  });
+
+  // A current Stripe API version omits the charge's refund list. When the row has ALREADY recorded the full refund (succeeded, the
+  // whole amount, a refund id) and Stripe's charge totals agree, the event is a no-op: no alert, no write, processed. Every other
+  // shape below still takes the fail-closed refusal and its critical alert.
+  const recorded = { refunded_at: "2026-12-02T21:38:11Z", stripe_refund_id: "re_1" };
+  it("omitted refund list + row already records the full refund: no alert, nothing written, processed", async () => {
+    prepareCharge(undefined, "succeeded", recorded);
+    expect((await callRoute()).status).toBe(200);
+    expect(completionWrites()).toEqual([]);
+    expect(ADMIN.current!.updateCalls).toEqual([]);
+    expect(ADMIN.current!.opsRows).toEqual([]);
+    expect(names(ADMIN.current!.rpcCalls)).toContain("mark_stripe_event_processed");
+  });
+  it.each([
+    ["the row has no Stripe refund id", undefined, { stripe_refund_id: null }],
+    ["the row recorded only part of the payment", undefined, { stripe_refund_id: "re_1", refund_amount_cents: 2000 }],
+    ["the row recorded a different currency", undefined, { stripe_refund_id: "re_1", currency: "usd" }],
+    ["the event carries an INCOMPLETE list (has_more)", { object: "list", has_more: true, data: [] }, recorded],
+  ] as const)("still refused with the critical alert when %s", async (_l, refunds, override) => {
+    prepareCharge(refunds, "succeeded", override);
+    expect((await callRoute()).status).toBe(200);
+    expect(completionWrites()).toEqual([]);
+    expect(ADMIN.current!.opsRows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ severity: "critical" }),
+    ]));
   });
 
   // Insurance F1: only refund_evidence_refused goes to the flag call as the evidence reason. The other three refusals keep their durable alert (legacy: studio alert as before;

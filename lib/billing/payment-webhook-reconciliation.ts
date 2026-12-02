@@ -504,6 +504,19 @@ function isCumulativeChargeRefund(charge: Stripe.Charge): boolean {
     || charge.refunds?.data?.[0]?.amount !== charge.amount;
 }
 
+// The charge omits its refund list (field absent, not an empty or partial list) and the row has already recorded a successful refund
+// of the whole payment that Stripe's own totals on this charge confirm.
+export function chargeRefundAlreadyRecorded(charge: Stripe.Charge, attempt: Pick<AttemptRow, "amount_cents" | "currency" | "refund_status" | "refund_amount_cents" | "stripe_refund_id">): boolean {
+  return !("refunds" in charge && charge.refunds != null)
+    && attempt.refund_status === "succeeded"
+    && attempt.refund_amount_cents === attempt.amount_cents
+    && typeof attempt.stripe_refund_id === "string" && attempt.stripe_refund_id.trim() !== ""
+    && charge.refunded === true
+    && charge.amount === attempt.amount_cents
+    && charge.amount_refunded === attempt.amount_cents
+    && charge.currency === attempt.currency;
+}
+
 function cumulativeChargeRefundEvidence(event: Stripe.Event, ctx: WebhookCtx, attempt: AttemptRow) {
   const charge = event.data.object as Stripe.Charge;
   const id = (v: string | { id: string } | null | undefined) => typeof v === "string" ? v : v?.id ?? null;
@@ -1365,6 +1378,14 @@ export async function handleChargeRefunded(
   }
 
   const cumulative = isCumulativeChargeRefund(charge);
+  // Stripe API versions from 2022-11-15 no longer embed `refunds` in a charge, so a charge.refunded for an ordinary single full
+  // refund arrives with no list and reads as "cumulative" above. When the row ALREADY records this full refund (refund.* events or
+  // the refund action wrote it: succeeded, the whole amount, a Stripe refund id) and Stripe's charge totals agree, there is nothing
+  // to reconcile and nothing to alert. An event that does carry a list, a row that has not recorded the refund, or any other
+  // shape still takes the fail-closed evidence check below.
+  if (cumulative && chargeRefundAlreadyRecorded(charge, attempt)) {
+    return { eventType: event.type, attemptId: attempt.id, alreadyRefunded: true, refundListOmitted: true };
+  }
   if (cumulative && !cumulativeChargeRefundEvidence(event, ctx, attempt)) {
     // A full-amount charge.refunded whose list is incomplete (has_more) or conflicting, on a BILLED payment: fail closed with ONE durable operator alert
     // and no studio, client or visit on it. No review is opened and nothing is frozen (accepted residual: the books stay un-refunded until an operator acts).
