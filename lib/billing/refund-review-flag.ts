@@ -57,8 +57,11 @@ const refundArgs = (attemptId: string, event: Stripe.Event, r: Stripe.Refund): F
 // complete, is too long, or names another charge. A failed read is retryable: the route releases the claim and Stripe redelivers.
 export const FETCHED_REFUNDS_CAP = 100;
 export type ChargeRefundsFetcher = (chargeId: string, accountId: string) => Promise<Stripe.ApiList<Stripe.Refund>>;
-const fetchChargeRefunds: ChargeRefundsFetcher = (chargeId, accountId) =>
-  webhookStripe().refunds.list({ charge: chargeId, limit: FETCHED_REFUNDS_CAP }, { stripeAccount: accountId });
+// A READ (refunds.list), never a write; bound as `const stripe` so the Stripe gate's inventory sees it.
+async function fetchChargeRefunds(chargeId: string, accountId: string): Promise<Stripe.ApiList<Stripe.Refund>> {
+  const stripe = webhookStripe();
+  return stripe.refunds.list({ charge: chargeId, limit: FETCHED_REFUNDS_CAP }, { stripeAccount: accountId });
+}
 
 export function refundListOmitted(charge: Stripe.Charge): boolean {
   return charge.refunds === undefined || charge.refunds === null;
