@@ -156,22 +156,17 @@ function environmentLabel(): string {
   return process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? "unknown";
 }
 
-// A staging deployment runs as Vercel "production" with Stripe TEST keys, so VERCEL_ENV alone made its alerts read exactly like
-// real ones (the 2 Dec staging refund alert). A deployment is labelled NOT production when either positive signal says so: its
-// app origin is a host other than hone.care, or its Stripe secret key is a test key. With neither signal (no origin configured,
-// no key) the email keeps the production wording, so a misconfigured production deployment is never under-labelled.
+// A staging deployment runs as Vercel "production", so VERCEL_ENV alone made its alerts read exactly like real ones (the 2 Dec
+// staging refund alert). The deployment's configured app origin decides: a host other than hone.care is labelled non-production
+// and links to its own admin page. With no origin configured the email keeps the production wording, so a misconfigured
+// production deployment is never under-labelled. (The Stripe key is deliberately not read here: only the platform resolver may.)
 const PRODUCTION_HOSTS = new Set(["hone.care", "www.hone.care"]);
-function configuredOrigin(): URL | null {
+export function alertDeployment(): { nonProduction: boolean; host: string | null; adminUrl: string } {
   const raw = process.env.NEXT_PUBLIC_APP_ORIGIN?.trim();
-  if (!raw) return null;
-  try { return new URL(raw); } catch { return null; }
-}
-export function alertDeployment(): { nonProduction: boolean; stripeTestMode: boolean; adminUrl: string } {
-  const origin = configuredOrigin();
-  const stripeTestMode = (process.env.STRIPE_SECRET_KEY ?? "").startsWith("sk_test_");
-  const otherHost = origin !== null && !PRODUCTION_HOSTS.has(origin.hostname);
-  const nonProduction = otherHost || stripeTestMode;
-  return { nonProduction, stripeTestMode, adminUrl: otherHost ? `${origin.origin}/admin/ops-alerts` : ADMIN_ALERTS_URL };
+  let origin: URL | null = null;
+  if (raw) { try { origin = new URL(raw); } catch { origin = null; } }
+  const nonProduction = origin !== null && !PRODUCTION_HOSTS.has(origin.hostname);
+  return { nonProduction, host: origin?.hostname ?? null, adminUrl: nonProduction && origin ? `${origin.origin}/admin/ops-alerts` : ADMIN_ALERTS_URL };
 }
 
 export async function notifyCriticalOpsAlert(
@@ -213,7 +208,7 @@ export async function notifyCriticalOpsAlert(
     const deployment = alertDeployment();
     const text = [
       ...(deployment.nonProduction ? [
-        "STAGING / TEST ALERT: this came from a non-production Hone deployment" + (deployment.stripeTestMode ? " using Stripe test mode. No real client or money is involved." : "."),
+        `STAGING / TEST ALERT: this came from a non-production Hone deployment (${deployment.host}), not from hone.care.`,
         "",
       ] : []),
       `CRITICAL ops alert: ${input.event}`,
