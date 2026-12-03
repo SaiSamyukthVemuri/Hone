@@ -13,7 +13,7 @@ const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
 const docVersion = () => read("docs/engineering/pstack.md").match(/pstack \*\*(\d+\.\d+\.\d+)\*\*/)?.[1];
 type HookOut = { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
 function run(event: string, home: string): HookOut {
-  const env = { PATH: process.env.PATH ?? "", HOME: home };
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: undefined };
   return JSON.parse(execFileSync("bash", [HOOK, event], { env, encoding: "utf8" })) as HookOut;
 }
 function fakeInstall(version: string): string {
