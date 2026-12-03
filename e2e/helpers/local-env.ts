@@ -57,6 +57,7 @@ const BANNED_URL_PATTERNS =
 // with "Cannot find module" and takes the whole DB suite down at startup.
 export { isLoopbackUrl } from "../../lib/net/loopback";
 import { isLoopbackUrl } from "../../lib/net/loopback";
+import { parseStripeSecretKey } from "../../lib/stripe/key-shape";
 
 /** Refuse a half-moved stack: the API and the database must leave the default together or not at all. */
 export function assertSameStackPair(supabaseUrl: string, dbUrl: string): void {
@@ -108,7 +109,8 @@ function refuseHostedOverrides() {
       );
     }
   }
-  if (process.env.STRIPE_SECRET_KEY?.startsWith("sk_live_")) {
+  // Any live secret key, standard (sk_live_) or restricted (rk_live_), is refused.
+  if (parseStripeSecretKey(process.env.STRIPE_SECRET_KEY ?? "")?.mode === "live") {
     throw new Error("e2e refuses to run: live Stripe key in environment.");
   }
   if (process.env.STRIPE_ALLOW_LIVE_MODE === "true") {

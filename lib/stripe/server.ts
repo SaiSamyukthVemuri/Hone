@@ -1,22 +1,25 @@
 // Server-only Stripe client + key-mode enforcement.
 //
 // Mode rule: Stripe LIVE mode requires an explicit opt-in
-// (`STRIPE_ALLOW_LIVE_MODE === "true"`) alongside the sk_live_ key.
+// (`STRIPE_ALLOW_LIVE_MODE === "true"`) alongside a live key.
 // Production has been flipped live via the supervised operator process
 // (docs/16 §17.15); environments without the opt-in stay test-mode.
 //
-// Key acceptance matrix:
+// Key acceptance matrix. "test key" is sk_test_ or rk_test_ (standard or
+// restricted); "live key" is sk_live_ or rk_live_. A restricted key gets
+// exactly the gates of the standard key of the same mode; the shape is
+// read only by parseStripeSecretKey() in lib/stripe/key-shape.ts.
 //
-//   VERCEL_ENV         | key prefix | STRIPE_ALLOW_LIVE_MODE | accepted
+//   VERCEL_ENV         | key        | STRIPE_ALLOW_LIVE_MODE | accepted
 //   -----------------  | --------   | --------------------- | --------
-//   production         | sk_test_   | (any)                 |  yes
-//   production         | sk_live_   | "true"                |  yes
-//   production         | sk_live_   | (anything else)       |  NO
-//   preview/development| sk_test_   | (any)                 |  yes
-//   preview/development| sk_live_   | (any)                 |  NO  (Preview/Dev cannot use live)
-//   (no vercel env)    | sk_test_   | (any)                 |  yes
-//   (no vercel env)    | sk_live_   | "true"                |  yes  (e.g. live-staging server)
-//   (no vercel env)    | sk_live_   | (anything else)       |  NO
+//   production         | test key   | (any)                 |  yes
+//   production         | live key   | "true"                |  yes
+//   production         | live key   | (anything else)       |  NO
+//   preview/development| test key   | (any)                 |  yes
+//   preview/development| live key   | (any)                 |  NO  (Preview/Dev cannot use live)
+//   (no vercel env)    | test key   | (any)                 |  yes
+//   (no vercel env)    | live key   | "true"                |  yes  (e.g. live-staging server)
+//   (no vercel env)    | live key   | (anything else)       |  NO
 //
 // Other rules:
 //   * STRIPE_SECRET_KEY is read at first use and never logged.
@@ -31,6 +34,7 @@ import Stripe from "stripe";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { isDeployedRuntime, isE2eFakeStripeEnabled } from "@/lib/stripe/e2e-fake-guard";
 import { PLATFORM_ENV, secretKeyFor, type StripePlatform } from "@/lib/stripe/platform-routing";
+import { parseStripeSecretKey, stripeSecretKeyBody } from "@/lib/stripe/key-shape";
 
 const STRIPE_API_VERSION = "2026-04-22.dahlia" as const;
 
@@ -45,8 +49,9 @@ const cached: Partial<Record<StripePlatform, Stripe>> = {};
  * @internal Exported for unit-test usage only.
  */
 export function assertStripeKeyAllowed(raw: string): void {
-  const isTestKey = raw.startsWith("sk_test_");
-  const isLiveKey = raw.startsWith("sk_live_");
+  const shape = parseStripeSecretKey(raw);
+  const isTestKey = shape?.mode === "test";
+  const isLiveKey = shape?.mode === "live";
 
   if (!isTestKey && !isLiveKey) {
     throw new Error("Invalid Stripe secret key format.");
@@ -69,14 +74,14 @@ export function assertStripeKeyAllowed(raw: string): void {
 }
 
 /**
- * A key that is a harness placeholder, not a Stripe key: the e2e harness and CI use `sk_test_dummy`. Real Stripe secret keys
+ * A key that is a harness placeholder, not a Stripe key: the e2e harness and CI use `sk_test_dummy`. Real Stripe secret keys (sk_ or rk_)
  * are long (about 100 characters after the prefix); a short body, or one that reads as a placeholder word, is not one.
  * Used ONLY to stop a local or test run that forgot to switch the fake processor on from sending real requests to Stripe.
  *
  * @internal Exported for unit-test usage only.
  */
 export function isPlaceholderStripeKey(raw: string): boolean {
-  const body = raw.replace(/^sk_(test|live)_/, "");
+  const body = stripeSecretKeyBody(raw);
   if (body.length < 24) return true;
   return /^(dummy|fake|placeholder|anything|your[_-]|example|changeme|test)/i.test(body);
 }
@@ -155,7 +160,7 @@ export { STRIPE_API_VERSION };
  */
 export function inferStripeLivemode(): boolean {
   const key = process.env.STRIPE_SECRET_KEY ?? "";
-  return key.startsWith("sk_live_");
+  return parseStripeSecretKey(key)?.mode === "live";
 }
 
 // ---------------------------------------------------------------------------

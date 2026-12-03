@@ -1,4 +1,5 @@
 import { parseJurisdiction, type PaymentCountry } from "@/lib/billing/payment-jurisdiction";
+import { parseStripeSecretKey } from "@/lib/stripe/key-shape";
 
 // HON-90. WHICH STRIPE PLATFORM ACCOUNT A STUDIO'S MONEY GOES THROUGH.
 //
@@ -39,7 +40,7 @@ export const PLATFORM_ENV = {
 export type PlatformRefusal =
   | "jurisdiction_unverified" // country/currency is not one of the two supported pairs
   | "platform_not_configured" // the US key is absent
-  | "invalid_key" // not an sk_test_ / sk_live_ key
+  | "invalid_key" // not a secret key: sk_test_ / sk_live_ / rk_test_ / rk_live_ (lib/stripe/key-shape.ts)
   | "platform_keys_identical" // the US key equals the CA key: one account cannot serve both
   | "mode_mismatch"; // the US key's mode differs from the deployment's
 
@@ -48,14 +49,12 @@ export type PlatformRoute = { ok: true; platform: StripePlatform } | { ok: false
 type Env = Readonly<Record<string, string | undefined>>;
 
 function modeOf(key: string): "test" | "live" | null {
-  if (key.startsWith("sk_test_")) return "test";
-  if (key.startsWith("sk_live_")) return "live";
-  return null;
+  return parseStripeSecretKey(key)?.mode ?? null;
 }
 
-/** The deployment's mode is the CA key's today (see inferStripeLivemode): live only on an sk_live_ CA key. */
+/** The deployment's mode is the CA key's today (see inferStripeLivemode): live only on a live (sk_live_ or rk_live_) CA key. */
 export function deploymentMode(env: Env): "test" | "live" {
-  return (env[PLATFORM_ENV.CA.secretKey] ?? "").startsWith("sk_live_") ? "live" : "test";
+  return modeOf(env[PLATFORM_ENV.CA.secretKey] ?? "") === "live" ? "live" : "test";
 }
 
 /** The studio's stored pair to the platform that owns its money, or the reason it has none. */
