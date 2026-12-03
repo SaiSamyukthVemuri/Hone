@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { getStripe, getStripeFor } from "@/lib/stripe/server";
 import { routeStripePlatform, type PlatformRefusal, type StripePlatform } from "@/lib/stripe/platform-routing";
+import { parseStripeSecretKey } from "@/lib/stripe/key-shape";
 
 // HON-90. The ONE way server code gets a Stripe client for a STUDIO. The platform is resolved from the studio's own verified payment
 // jurisdiction row (0214), read on the server by studio id -- never from the request, a form field, a header, or a connected-account id.
@@ -26,7 +27,8 @@ export type StudioPlatformRefusal = PlatformRefusal | "read_failed" | "missing" 
 export type StudioPlatform = { ok: true; platform: StripePlatform } | { ok: false; reason: StudioPlatformRefusal };
 
 /** The deployment's Stripe mode, from the same key `inferStripeLivemode()` reads (a pure function of `env` so a caller can pass one). */
-const deploymentLivemode = (env: Readonly<Record<string, string | undefined>>): boolean => (env.STRIPE_SECRET_KEY ?? "").startsWith("sk_live_");
+const deploymentLivemode = (env: Readonly<Record<string, string | undefined>>): boolean =>
+  parseStripeSecretKey(env.STRIPE_SECRET_KEY ?? "")?.mode === "live";
 
 /**
  * The studio's connected-account binding IN ONE MODE: the studio_payment_settings row for (studio, mode), which 0103 makes unique, so it

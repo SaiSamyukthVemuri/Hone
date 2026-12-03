@@ -20,6 +20,11 @@ const CA_TEST = `sk_test_${body("ca")}`;
 const US_TEST = `sk_test_${body("us")}`;
 const CA_LIVE = `sk_live_${body("ca")}`;
 const US_LIVE = `sk_live_${body("us")}`;
+// Restricted keys (rk_): built the same way, never as one literal.
+const CA_RK_TEST = `rk_test_${body("ca")}`;
+const US_RK_TEST = `rk_test_${body("us")}`;
+const CA_RK_LIVE = `rk_live_${body("ca")}`;
+const US_RK_LIVE = `rk_live_${body("us")}`;
 const CA = { country: "CA", currency: "cad" } as const;
 const US = { country: "US", currency: "usd" } as const;
 
@@ -63,7 +68,7 @@ describe("routing a studio's verified pair to its platform", () => {
   });
 
   it("a US key that is not a Stripe secret key is refused", () => {
-    for (const k of ["pk_test_abc", "rk_test_abc", "whsec_abc", "garbage"]) {
+    for (const k of ["pk_test_abc", "rk_abc", "whsec_abc", "garbage"]) {
       expect(routeStripePlatform(US, { STRIPE_SECRET_KEY_US: k })).toEqual({ ok: false, reason: "invalid_key" });
     }
   });
@@ -91,6 +96,34 @@ describe("the platform's own variables", () => {
     expect(secretKeyFor("US", env)).toBe(US_TEST);
     expect(secretKeyFor("US", { STRIPE_SECRET_KEY: CA_TEST })).toBeUndefined();
     expect(secretKeyFor("CA", { STRIPE_SECRET_KEY_US: US_TEST })).toBeUndefined();
+  });
+
+  it("restricted keys route exactly like standard keys of the same mode, in any mix of kinds", () => {
+    for (const [ca, us] of [[CA_TEST, US_RK_TEST], [CA_RK_TEST, US_TEST], [CA_RK_TEST, US_RK_TEST]]) {
+      expect(routeStripePlatform(US, { STRIPE_SECRET_KEY: ca, STRIPE_SECRET_KEY_US: us }), `${ca.slice(0, 8)} / ${us.slice(0, 8)}`).toEqual({ ok: true, platform: "US" });
+    }
+    for (const [ca, us] of [[CA_LIVE, US_RK_LIVE], [CA_RK_LIVE, US_LIVE], [CA_RK_LIVE, US_RK_LIVE]]) {
+      expect(routeStripePlatform(US, { STRIPE_SECRET_KEY: ca, STRIPE_SECRET_KEY_US: us }), `${ca.slice(0, 8)} / ${us.slice(0, 8)}`).toEqual({ ok: true, platform: "US" });
+    }
+    expect(routeStripePlatform(US, { STRIPE_SECRET_KEY_US: US_RK_TEST })).toEqual({ ok: true, platform: "US" });
+  });
+
+  it("a restricted key never crosses modes: live against test is mode_mismatch whichever side is restricted", () => {
+    for (const [ca, us] of [[CA_TEST, US_RK_LIVE], [CA_RK_TEST, US_LIVE], [CA_RK_TEST, US_RK_LIVE], [CA_LIVE, US_RK_TEST], [CA_RK_LIVE, US_TEST], [CA_RK_LIVE, US_RK_TEST]]) {
+      expect(routeStripePlatform(US, { STRIPE_SECRET_KEY: ca, STRIPE_SECRET_KEY_US: us }), `${ca.slice(0, 8)} / ${us.slice(0, 8)}`).toEqual({ ok: false, reason: "mode_mismatch" });
+    }
+    expect(routeStripePlatform(US, { STRIPE_SECRET_KEY_US: US_RK_LIVE })).toEqual({ ok: false, reason: "mode_mismatch" });
+  });
+
+  it("a US value that is not a secret key is still invalid_key (a publishable key, a webhook secret, an rk_ key without a mode)", () => {
+    for (const us of ["pk_test_" + body("us"), "whsec_" + body("us"), "rk_" + body("us")]) {
+      expect(routeStripePlatform(US, { STRIPE_SECRET_KEY: CA_TEST, STRIPE_SECRET_KEY_US: us })).toEqual({ ok: false, reason: "invalid_key" });
+    }
+  });
+
+  it("the deployment's mode is live on a restricted live CA key too", () => {
+    expect(deploymentMode({ STRIPE_SECRET_KEY: CA_RK_LIVE })).toBe("live");
+    expect(deploymentMode({ STRIPE_SECRET_KEY: CA_RK_TEST })).toBe("test");
   });
 
   it("the deployment's mode is the CA key's: live only on an sk_live_ CA key", () => {
@@ -144,6 +177,19 @@ describe("getStripe / getStripeFor", () => {
     process.env.STRIPE_SECRET_KEY_US = US_LIVE;
     const m = await import("@/lib/stripe/server");
     expect(() => m.getStripeFor("US")).toThrow(/live mode is disabled/i);
+  });
+  it("a restricted live US key is held to the same live-mode gate", async () => {
+    process.env.STRIPE_SECRET_KEY_US = US_RK_LIVE;
+    const m = await import("@/lib/stripe/server");
+    expect(() => m.getStripeFor("US")).toThrow(/live mode is disabled/i);
+    expect(built.calls).toEqual([]);
+  });
+
+  it("a restricted test US key builds its client under that key", async () => {
+    process.env.STRIPE_SECRET_KEY_US = US_RK_TEST;
+    const m = await import("@/lib/stripe/server");
+    m.getStripeFor("US");
+    expect(built.calls.map((c) => c.key)).toEqual([US_RK_TEST]);
   });
 });
 

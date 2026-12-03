@@ -105,6 +105,13 @@ describe("a studio whose connected account PREDATES jurisdiction rows (no row, a
     });
   }
 
+  it("a restricted live CA key (rk_live_) reads the LIVE row exactly like sk_live_; a restricted test key reads the test row", async () => {
+    read.value = NO_ROW;
+    fake.s.rows = [acct("acct_live_rk", true)];
+    expect(await resolveStudioPlatform("legacy", "existing_account", { STRIPE_SECRET_KEY: `rk_live_${body("ca")}` })).toEqual({ ok: true, platform: "CA" });
+    expect(await resolveStudioPlatform("legacy", "existing_account", { STRIPE_SECRET_KEY: `rk_test_${body("ca")}` })).toEqual({ ok: false, reason: "missing" });
+  });
+
   it("no row AND no connected account: refused under both purposes (nothing to service, nothing verified)", async () => {
     read.value = NO_ROW;
     fake.s.rows = [];
