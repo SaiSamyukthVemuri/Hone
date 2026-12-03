@@ -126,9 +126,12 @@ describe("#828 G-24: the alert email carries no record identifiers", () => {
   beforeEach(() => {
     sent.length = 0;
     process.env.OPS_ALERT_EMAILS = "ops@example.test";
+    // CI sets a localhost app origin (labelled non-production); these tests pin the production wording unless a test stubs its own origin.
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "");
   });
   afterEach(() => {
     delete process.env.OPS_ALERT_EMAILS;
+    vi.unstubAllEnvs();
   });
 
   async function send(message: string) {
@@ -323,9 +326,12 @@ describe("THE GUARANTEE for encodings (ASCII percent-decoding to a fixed point)"
   beforeEach(() => {
     sent.length = 0;
     process.env.OPS_ALERT_EMAILS = "ops@example.test";
+    // CI sets a localhost app origin (labelled non-production); these tests pin the production wording unless a test stubs its own origin.
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "");
   });
   afterEach(() => {
     delete process.env.OPS_ALERT_EMAILS;
+    vi.unstubAllEnvs();
   });
 
   it("400 fuzzed encodings: no UUID survives in the fully decoded email", async () => {
