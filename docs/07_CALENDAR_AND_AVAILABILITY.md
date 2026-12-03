@@ -15,7 +15,7 @@ The composite "is this slot available?" answer is computed by `lib/booking/queri
 
 ## Practitioner calendar (`/calendar`, `/calendar/[id]`)
 
-Studios with an active practitioner can switch between Day, Week and Month. Day shows each working practitioner in a separate column with their configured color and hours. Studios with practitioner capacity off show shared studio hours in each column. To book from Day in a shared-hours studio, use your own column or the appointment button.
+Studios with an active practitioner can switch between Day, Week and Month. Day shows each working practitioner in a separate column with their configured color and hours. Studios with practitioner capacity off show shared studio hours in each column. An owner can book from any active practitioner's column. A practitioner can book from their own column.
 
 Click + drag opens the new chooser (PR #139) "Book appointment" or "Block time". Bare click opens Quick-Book (PR #128).
 

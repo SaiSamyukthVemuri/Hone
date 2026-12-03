@@ -1088,10 +1088,7 @@ async function renderTeamDayView(opts: {
                   teamColumn={{
                     practitionerId: c.practitionerId,
                     name: c.name,
-                    // Capacity on: owners book anyone active, a member only
-                    // themselves. Capacity off: as the week grid, any active column.
                     allowCreate: teamColumnAllowsCreate({
-                      capacityEnabled,
                       active: c.active,
                       isOwner,
                       columnPractitionerId: c.practitionerId,

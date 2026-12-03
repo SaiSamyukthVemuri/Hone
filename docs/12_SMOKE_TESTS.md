@@ -540,7 +540,7 @@ Expected end state:
 
 ## Day view for a team with shared studio hours
 
-In a test studio with practitioner capacity off and two active practitioners with different calendar colors, open Day from Week and from Month. Confirm the selected date stays the same, the two column headers use their configured colors, and both display shared studio hours. Check that in-column booking is offered in the signed-in practitioner's column and the appointment button still opens the booking drawer.
+In a test studio with practitioner capacity off and two active practitioners with different calendar colors, open Day from Week and from Month. Confirm the selected date stays the same, the two column headers use their configured colors, and both display shared studio hours. As the owner, open a booking from another practitioner's column and confirm the drawer selects that practitioner.
 
 ## Find time in a team calendar
 

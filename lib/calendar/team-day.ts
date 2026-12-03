@@ -135,15 +135,12 @@ export function buildTeamDay(args: {
   return { columns, notWorking };
 }
 
-// Day column actions must match the drawer's booking target. Only an owner
-// with practitioner capacity can target a colleague.
+// Owners can select any active practitioner. Members book in their own column.
 export function teamColumnAllowsCreate(args: {
-  capacityEnabled: boolean;
   active: boolean;
   isOwner: boolean;
   columnPractitionerId: string | null;
   viewerPractitionerId: string;
 }): boolean {
-  if (!args.active) return false;
-  return args.columnPractitionerId === args.viewerPractitionerId || (args.capacityEnabled && args.isOwner);
+  return args.active && (args.isOwner || args.columnPractitionerId === args.viewerPractitionerId);
 }

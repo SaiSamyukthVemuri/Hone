@@ -374,8 +374,14 @@ test.describe("initial view", () => {
       await expect(headers.filter({ hasText: "Shared Member" })).toHaveAttribute("data-color", "Amber");
       await expect(headers.filter({ hasText: /9:00.*5:00|09:00.*17:00/ })).toHaveCount(2);
       await expect(page.getByRole("button", { name: `Open quick-book draft for Shared Owner on ${day}`, exact: true })).toHaveCount(1);
-      await expect(page.getByRole("button", { name: `Open quick-book draft for Shared Member on ${day}`, exact: true })).toHaveCount(0);
     }
+
+    const memberColumn = column(page, member.practitionerId);
+    await memberColumn.scrollIntoViewIfNeeded();
+    const bookMember = memberColumn.getByRole("button", { name: `Open quick-book draft for Shared Member on ${day}`, exact: true });
+    await bookMember.click({ position: { x: 20, y: offset("10:00") + 5 } });
+    const drawer = page.getByRole("dialog", { name: "New appointment", exact: true });
+    await expect(drawer.getByRole("combobox", { name: "Practitioner", exact: true })).toHaveValue(member.practitionerId);
   });
 
   test("a studio that is not a team calendar still OPENS on the week, and a lone practitioner has a one-column Day view", async ({ page }) => {
