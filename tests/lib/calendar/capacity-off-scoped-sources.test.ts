@@ -50,8 +50,11 @@ describe("S1: liveScopedRows (one rule for day, week and month)", () => {
 describe("S2: who may create from a Day column", () => {
   const base = { active: true, isOwner: false, columnPractitionerId: "p-ana", viewerPractitionerId: "p-bo" };
 
-  it("capacity OFF: a member who is not the column's practitioner may create, as the week grid allows", () => {
-    expect(teamColumnAllowsCreate({ ...base, capacityEnabled: false })).toBe(true);
+  it("capacity OFF: members and owners may create only in their own column", () => {
+    for (const isOwner of [false, true]) {
+      expect(teamColumnAllowsCreate({ ...base, capacityEnabled: false, isOwner })).toBe(false);
+      expect(teamColumnAllowsCreate({ ...base, capacityEnabled: false, isOwner, viewerPractitionerId: "p-ana" })).toBe(true);
+    }
   });
 
   it("capacity ON: unchanged. A member books only their own column; an owner any active one", () => {

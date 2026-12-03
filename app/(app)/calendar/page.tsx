@@ -371,7 +371,7 @@ export default async function CalendarPage({
   }));
 
   const rebookSource = await getCalendarRebookSource(studio.id, params.rebook);
-  const hasDayViewForStudio = hasDayView(studio.practitioner_capacity_enabled === true, activePractitioners);
+  const hasDayViewForStudio = hasDayView(activePractitioners);
   const shownPeople = selectedPractitioners(sidebar.practitioners, sidebar.selection);
   const multiPersonWeek = isTeamCalendar(studio.practitioner_capacity_enabled === true, activePractitioners) && shownPeople.length > 1;
   const explicitTimeGrid = params.layout === "grid";
@@ -767,7 +767,7 @@ async function renderMonthView(opts: {
     lastWeekParam ? `&week=${lastWeekParam}` : ""
   }`;
 
-  const hasDayViewForStudio = hasDayView(studio.practitioner_capacity_enabled === true, activePractitioners);
+  const hasDayViewForStudio = hasDayView(activePractitioners);
   return (
     <CalendarSidebar
       rebook={rebook}
@@ -851,8 +851,8 @@ async function renderMonthView(opts: {
 // the week grid's own DayColumn fed that practitioner's appointments, their
 // own and studio-wide blocks and breaks, and their own hours, so off-hours,
 // breaks and blocks grey in their own column and no-shows keep the styling
-// #1082/#1088 shipped. A studio that is not a team calendar is sent to the
-// week view for the same date.
+// #1082/#1088 shipped. If there are no active practitioners, Week opens for
+// the same date.
 
 async function renderTeamDayView(opts: {
   rebook: DashboardRebook | null;
@@ -918,7 +918,7 @@ async function renderTeamDayView(opts: {
     }),
   };
 
-  if (!hasDayView(capacityEnabled, activePractitioners)) {
+  if (!hasDayView(activePractitioners)) {
     redirect(withDashboardRebook(`/calendar?day=${date}`, rebook));
   }
 

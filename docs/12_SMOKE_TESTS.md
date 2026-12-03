@@ -538,6 +538,10 @@ Expected end state:
    - "Follow-up okay" badge.
    - "Cancelled N minutes after booking" if `cancelled_at - created_at <= 15 minutes`.
 
+## Day view for a team with shared studio hours
+
+In a test studio with practitioner capacity off and two active practitioners with different calendar colors, open Day from Week and from Month. Confirm the selected date stays the same, the two column headers use their configured colors, and both display shared studio hours. Check that in-column booking is offered in the signed-in practitioner's column and the appointment button still opens the booking drawer.
+
 ## Find time in a team calendar
 
 In a test studio with practitioner capacity enabled, open Calendar as the owner. Search Find time for a service that two practitioners offer. Select an opening on another day and confirm that the calendar shows its practitioner and local start time. Open the booking drawer and compare its service, practitioner and time with the result. Close the drawer and confirm no appointment was created. From an existing appointment, choose Rebook this client and repeat, checking the client prefill. Repeat as a practitioner member and verify the available times belong to that member.

@@ -6,6 +6,7 @@ import {
   setStudioCapacityEnabled,
   setStudioCapacityBookingEnabled,
   seedPractitionerDefault,
+  seedStudioWideDefault,
   seedServiceEligibility,
   getE2eServiceId,
   getOwnerPractitionerId,
@@ -344,6 +345,37 @@ test.describe("initial view", () => {
     await page.getByTestId("calendar-today").click();
     await expect(page.getByTestId("calendar-view-week")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("team-day-view")).toHaveCount(0);
+  });
+
+  test("Week and Month offer Day for a team with shared studio hours", async ({ page }) => {
+    const shared = await seedE2eStudio();
+    await setStudioCapacityEnabled(shared.studioId, false);
+    const ownerId = await getOwnerPractitionerId(shared.studioId);
+    const member = await seedE2eMember(shared);
+    const weekday = new Date(day + "T12:00:00Z").getUTCDay();
+    await seedStudioWideDefault(shared.studioId, weekday, true, "09:00", "17:00");
+    await sql(
+      "update public.practitioners set display_name = 'Shared Owner', color = 'teal' where studio_id = $1 and id = $2",
+      [shared.studioId, ownerId],
+    );
+    await sql(
+      "update public.practitioners set display_name = 'Shared Member', color = 'amber' where studio_id = $1 and id = $2",
+      [shared.studioId, member.practitionerId],
+    );
+
+    await loginAsOwner(page, shared);
+    for (const view of ["week", "month"]) {
+      await page.goto(`/calendar?view=${view}&day=${day}&month=${day.slice(0, 7)}-01`);
+      await page.getByTestId("calendar-view-day").click();
+      await expect(page.getByTestId("team-day-view")).toHaveAttribute("data-date", day);
+      const headers = page.getByTestId("team-day-column-header");
+      await expect(headers).toHaveCount(2);
+      await expect(headers.filter({ hasText: "Shared Owner" })).toHaveAttribute("data-color", "Teal");
+      await expect(headers.filter({ hasText: "Shared Member" })).toHaveAttribute("data-color", "Amber");
+      await expect(headers.filter({ hasText: /9:00.*5:00|09:00.*17:00/ })).toHaveCount(2);
+      await expect(page.getByRole("button", { name: `Open quick-book draft for Shared Owner on ${day}`, exact: true })).toHaveCount(1);
+      await expect(page.getByRole("button", { name: `Open quick-book draft for Shared Member on ${day}`, exact: true })).toHaveCount(0);
+    }
   });
 
   test("a studio that is not a team calendar still OPENS on the week, and a lone practitioner has a one-column Day view", async ({ page }) => {

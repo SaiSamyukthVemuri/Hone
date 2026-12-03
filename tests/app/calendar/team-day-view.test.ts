@@ -94,7 +94,7 @@ describe("Day tab", () => {
       currentView, weekHref: "/calendar?view=week", monthHref: "/calendar?view=month", dayHref,
     }));
 
-  it("is absent for a studio that is not a team calendar", () => {
+  it("is absent when no Day link is available", () => {
     const html = toggle(undefined);
     expect(html).not.toContain('data-testid="calendar-view-day"');
     expect(html).toContain('data-testid="calendar-view-week"');
@@ -118,11 +118,10 @@ describe("team day page path", () => {
     );
     expect(PAGE).toContain("isTeamCalendar");
     expect(PAGE).not.toMatch(/studio\.id\s*===/);
-    expect(day).toContain("if (!hasDayView(capacityEnabled, activePractitioners))");
-    // The week and month renderers load the active list for EVERY studio, so a solo capacity-off
-    // studio is offered the Day tab; the availability input stays capacity-gated as before.
+    expect(day).toContain("if (!hasDayView(activePractitioners))");
+    // Both Week and Month offer Day using the active roster.
     expect(PAGE).not.toMatch(/practitioner_capacity_enabled === true \? getPractitionersForStudio/);
-    expect((PAGE.match(/hasDayView\(studio\.practitioner_capacity_enabled === true, activePractitioners\)/g) ?? []).length).toBe(2);
+    expect((PAGE.match(/dayHref=\{\s*hasDayViewForStudio/g) ?? []).length).toBe(2);
     expect(day).not.toContain("if (!capacityEnabled) redirect");
     // The real capacity flag reaches the column and the block scope names, never a hard-coded true.
     expect(day).toContain("practitionerCapacityEnabled={capacityEnabled}");
@@ -144,9 +143,7 @@ describe("team day page path", () => {
     expect(day).not.toContain("createAdminClient");
   });
 
-  it("a member may book only their own column; owners any active one", () => {
-    // The rule lives in teamColumnAllowsCreate (capacity on: own column or owner; capacity off: any
-    // active column, as the week grid allows); its cases are in capacity-off-scoped-sources.test.ts.
+  it("checks who the booking drawer can target from each column", () => {
     expect(day).toContain("allowCreate: teamColumnAllowsCreate({");
     expect(day).toContain("viewerPractitionerId: practitioner.id");
   });

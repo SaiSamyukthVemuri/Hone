@@ -135,10 +135,8 @@ export function buildTeamDay(args: {
   return { columns, notWorking };
 }
 
-// Who may create from a team-day column. Capacity ON: an owner books any active
-// practitioner; a member books only themselves, so only their own column offers it.
-// Capacity OFF: one studio timeline and the week grid lets every member book (the
-// booking is always the acting practitioner's), so every ACTIVE column offers it.
+// Day column actions must match the drawer's booking target. Only an owner
+// with practitioner capacity can target a colleague.
 export function teamColumnAllowsCreate(args: {
   capacityEnabled: boolean;
   active: boolean;
@@ -147,5 +145,5 @@ export function teamColumnAllowsCreate(args: {
   viewerPractitionerId: string;
 }): boolean {
   if (!args.active) return false;
-  return !args.capacityEnabled || args.isOwner || args.columnPractitionerId === args.viewerPractitionerId;
+  return args.columnPractitionerId === args.viewerPractitionerId || (args.capacityEnabled && args.isOwner);
 }
