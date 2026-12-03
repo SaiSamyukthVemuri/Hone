@@ -1,6 +1,6 @@
 import "server-only";
 import type Stripe from "stripe";
-import { billedForRefusal, flagChargeRefunds, flagStandaloneRefund, noRow, recordBilledRefundOperatorAlert } from "@/lib/billing/refund-review-flag";
+import { billedForRefusal, flagChargeRefunds, flagStandaloneRefund, noRow, recordBilledRefundOperatorAlert, refundListOmitted } from "@/lib/billing/refund-review-flag";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { recordOpsAlert, recordOpsAlertDurably } from "@/lib/ops/alerts";
@@ -1389,8 +1389,17 @@ export async function handleChargeRefunded(
   if (cumulative && !cumulativeChargeRefundEvidence(event, ctx, attempt)) {
     // A full-amount charge.refunded whose list is incomplete (has_more) or conflicting, on a BILLED payment: fail closed with ONE durable operator alert
     // and no studio, client or visit on it. No review is opened and nothing is frozen (accepted residual: the books stay un-refunded until an operator acts).
+    // The probe writes nothing; it only learns whether the payment is billed.
     const billedFull = await noRow(attempt.id, event, "list_incomplete");
-    if (billedFull.kind === "billed") {
+    if (billedFull.kind === "billed" && refundListOmitted(charge)) {
+      // The event OMITTED the list (current API versions do): read the complete list from Stripe and place each refund under the visit lock,
+      // exactly as a partial refund is. Only a fetched list that is itself incomplete, or a refund the database cannot place, still alerts.
+      const placed = await flagChargeRefunds(attempt.id, event, charge);
+      if (placed.kind === "billed") {
+        if (placed.failClosed) await recordBilledRefundOperatorAlert(attempt.id, event, placed.failClosed);
+        return { eventType: event.type, attemptId: attempt.id, fullRefundReviewed: true, cumulativeRefundEvidenceRefused: placed.failClosed !== null };
+      }
+    } else if (billedFull.kind === "billed") {
       await recordBilledRefundOperatorAlert(attempt.id, event, billedFull.failClosed ?? "list_incomplete");
       return { eventType: event.type, attemptId: attempt.id, cumulativeRefundEvidenceRefused: true };
     }

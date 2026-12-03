@@ -24,6 +24,7 @@ const NOTIFY_CRITICAL_OPS_ALERT = vi.fn(async () => {});
 const CAPTURE_EVENT = vi.fn();
 const ACCOUNTS_RETRIEVE = vi.fn();
 const PAYMENT_METHOD_RETRIEVE = vi.fn();
+const REFUNDS_LIST = vi.fn();
 const ENSURE_CARD_NOTIFICATION = vi.fn(async () => ({ eventType: "card_added", deduped: false }));
 
 vi.mock("@/lib/stripe/server", async (importActual) => {
@@ -34,6 +35,7 @@ vi.mock("@/lib/stripe/server", async (importActual) => {
       webhooks: { constructEvent: CONSTRUCT_EVENT },
       accounts: { retrieve: ACCOUNTS_RETRIEVE },
       paymentMethods: { retrieve: PAYMENT_METHOD_RETRIEVE },
+      refunds: { list: REFUNDS_LIST },
     }),
   };
 });
@@ -67,7 +69,7 @@ type ReadResult = { data: unknown; error: unknown };
  * studio binding, then preserve-first-completion) and the two must be able to
  * fail independently.
  */
-function makeAdmin(reads: Record<string, ReadResult[]>, rpcs: Record<string, ReadResult | Error> = {}) {
+function makeAdmin(reads: Record<string, ReadResult[]>, rpcs: Record<string, ReadResult | Error | ((args: Record<string, unknown>) => ReadResult)> = {}) {
   const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const eqCalls: Array<{ table: string; column: string; value: unknown }> = [];
   const updateCalls: Array<{ table: string; payload: Record<string, unknown> }> = [];
@@ -103,7 +105,8 @@ function makeAdmin(reads: Record<string, ReadResult[]>, rpcs: Record<string, Rea
     },
     async rpc(name: string, args: Record<string, unknown>): Promise<ReadResult> {
       rpcCalls.push({ name, args });
-      const result = rpcs[name];
+      const configured = rpcs[name];
+      const result = typeof configured === "function" ? configured(args) : configured;
       if (result instanceof Error) throw result;
       if (result) return result;
       // A legacy visit: the billed-payment review flag answers not_billed and the older path runs unchanged.
@@ -1489,7 +1492,7 @@ describe("P1-B: the account arm records the Account's country", () => {
 // recordOpsAlert never throws and a mocked throw would prove nothing.
 // ===========================================================================
 describe("W-O1 governed refund refusal through the route, real alert writer", () => {
-  function prepareCharge(refunds: unknown, refundStatus: string | null = "pending_stripe", rowOverride: Record<string, unknown> = {}) {
+  function prepareCharge(refunds: unknown, refundStatus: string | null = "pending_stripe", rowOverride: Record<string, unknown> = {}, rpcExtra: Record<string, ReadResult | ((args: Record<string, unknown>) => ReadResult)> = {}) {
     const row = {
       id: "attempt-1", studio_id: "studio-1", client_id: "client-1", charge_reason: "session_payment",
       status: "succeeded", stripe_livemode: false, stripe_account_id: "acct_test_1",
@@ -1508,7 +1511,7 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     ADMIN.current = makeAdmin({
       studio_payment_settings: [{ data: { studio_id: "studio-1" }, error: null }],
       payment_charge_attempts: [{ data: row, error: null }],
-    }, { claim_stripe_event: CLAIM_OK });
+    }, { claim_stripe_event: CLAIM_OK, ...rpcExtra });
   }
   const oneRefund = (status: string) => ({ object: "list", has_more: false, data: [{ object: "refund", id: "re_1",
     amount: 5000, currency: "cad", charge: "ch_1", payment_intent: "pi_1", status }] });
@@ -1564,6 +1567,64 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(ADMIN.current!.opsRows).toEqual(expect.arrayContaining([
       expect.objectContaining({ severity: "critical" }),
     ]));
+  });
+
+  // A SPLIT-PAYMENT (billed) visit's full refund whose event OMITS the refund list (current Stripe API versions): Hone reads the complete list from
+  // Stripe on the event's account and places each refund under the visit lock, so no false billed_refund_list_incomplete alert is raised.
+  describe("billed full refund with the refund list omitted by Stripe", () => {
+    // Like the real command on a billed payment: the write-free probe (no refund) answers "billed"; a refund is placed ("flagged").
+    const billed = { flag_payment_refund_review: (a: Record<string, unknown>) => ({ data: [{ result: a.p_stripe_refund_id == null ? "billed" : "flagged" }], error: null }) };
+    const fetched = (has_more = false) => ({ object: "list", has_more, data: [{ object: "refund", id: "re_dash", amount: 5000, currency: "cad",
+      charge: "ch_1", payment_intent: "pi_1", status: "succeeded", metadata: {} }] });
+    const flagCalls = () => ADMIN.current!.rpcCalls.filter((c) => c.name === "flag_payment_refund_review").map((c) => c.args.p_reason_code);
+    beforeEach(() => { REFUNDS_LIST.mockReset(); });
+
+    it("charge-level event FIRST: the list is read from Stripe, the refund placed, no alert, processed", async () => {
+      REFUNDS_LIST.mockResolvedValue(fetched());
+      prepareCharge(undefined, null, {}, billed);
+      expect((await callRoute()).status).toBe(200);
+      expect(REFUNDS_LIST).toHaveBeenCalledWith(expect.objectContaining({ charge: "ch_1" }), { stripeAccount: "acct_test_1" });
+      expect(flagCalls()).toEqual(["list_incomplete", "partial_dashboard_refund"]); // the write-free billed probe, then the one refund
+      expect(ADMIN.current!.opsRows).toEqual([]);
+      expect(completionWrites()).toEqual([]);
+      expect(names(ADMIN.current!.rpcCalls)).toContain("mark_stripe_event_processed");
+    });
+
+    it("DUPLICATE delivery of the same event: placed again (the database answers it idempotently), still no alert", async () => {
+      REFUNDS_LIST.mockResolvedValue(fetched());
+      const placed: unknown[] = [];
+      for (let delivery = 0; delivery < 2; delivery += 1) { // Stripe redelivers the same event; each delivery reads the payment row afresh
+        prepareCharge(undefined, null, {}, billed);
+        expect((await callRoute()).status).toBe(200);
+        placed.push(...ADMIN.current!.rpcCalls.filter((c) => c.name === "flag_payment_refund_review" && c.args.p_stripe_refund_id === "re_dash").map((c) => c.args.p_event_id));
+        expect(ADMIN.current!.opsRows).toEqual([]);
+      }
+      expect(placed).toEqual(["evt_refund_refused", "evt_refund_refused"]); // the same refund, under the same event id: the database's idempotent decision
+    });
+
+    it("GENUINELY incomplete evidence (Stripe's own list has more): the operator-only billed alert, nothing placed", async () => {
+      REFUNDS_LIST.mockResolvedValue(fetched(true));
+      prepareCharge(undefined, null, {}, billed);
+      expect((await callRoute()).status).toBe(200);
+      expect(flagCalls()).toEqual(["list_incomplete", "list_incomplete"]);
+      expect(ADMIN.current!.opsRows).toEqual([expect.objectContaining({ event: "billed_refund_list_incomplete", severity: "critical", studio_id: null, client_id: null })]);
+    });
+
+    it("an event that CARRIES an incomplete list never fetches and still alerts", async () => {
+      prepareCharge({ object: "list", has_more: true, data: [] }, null, {}, billed);
+      expect((await callRoute()).status).toBe(200);
+      expect(REFUNDS_LIST).not.toHaveBeenCalled();
+      expect(ADMIN.current!.opsRows).toEqual([expect.objectContaining({ event: "billed_refund_list_incomplete" })]);
+    });
+
+    it("a failed Stripe read answers 500 and releases the claim, so Stripe redelivers; no alert, nothing placed", async () => {
+      REFUNDS_LIST.mockRejectedValue(new Error("network"));
+      prepareCharge(undefined, null, {}, billed);
+      expect((await callRoute()).status).toBe(500);
+      expect(flagCalls()).toEqual(["list_incomplete"]);
+      expect(ADMIN.current!.opsRows.filter((r) => String(r.event).startsWith("billed_refund_"))).toEqual([]);
+      expect(names(ADMIN.current!.rpcCalls)).toContain("release_stripe_event_claim_with_error");
+    });
   });
 
   // Insurance F1: only refund_evidence_refused goes to the flag call as the evidence reason. The other three refusals keep their durable alert (legacy: studio alert as before;

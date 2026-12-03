@@ -313,6 +313,13 @@ describe("a BILLED visit keeps a payment-management entry point whatever its bad
     expect(html).toContain("Manage payments");
     expect(html).toContain(`data-appointment="${APPT}"`);
   });
+  it("a billed visit with a Stripe refund awaiting the owner says exactly that, never 'Payment status unavailable', and keeps Manage payments", () => {
+    const html = renderBilled("refund_review", true);
+    expect(html).toContain("appointment-payment-refund-review");
+    expect(html).toContain("Stripe refund awaiting owner confirmation");
+    expect(html).not.toContain("Payment status unavailable");
+    expect(html).toContain("Manage payments");
+  });
   it.each(["paid", "unavailable"])("a NON-billed %s visit is unchanged: no Manage payments", (state) => {
     const html = renderBilled(state, false);
     expect(hasCheckout(html)).toBe(false);
