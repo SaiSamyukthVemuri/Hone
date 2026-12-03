@@ -126,9 +126,12 @@ describe("#828 G-24: the alert email carries no record identifiers", () => {
   beforeEach(() => {
     sent.length = 0;
     process.env.OPS_ALERT_EMAILS = "ops@example.test";
+    // CI sets a localhost app origin (labelled non-production); these tests pin the production wording unless a test stubs its own origin.
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "");
   });
   afterEach(() => {
     delete process.env.OPS_ALERT_EMAILS;
+    vi.unstubAllEnvs();
   });
 
   async function send(message: string) {
@@ -239,6 +242,26 @@ describe("#828 G-24: the alert email carries no record identifiers", () => {
     expect(mail.text).toContain("😀[id]%20[stripe-id]%20foo%40example.test%0A%zz%C3%A9 [Redacted]");
   });
 
+  describe("a non-production deployment is labelled in the subject and first line", () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+    it("a non-production app origin: STAGING TEST subject, a banner naming the host, that deployment's admin link", async () => {
+      vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example.test");
+      const mail = await send("Benign message");
+      expect(mail.subject).toBe("[Hone STAGING TEST] CRITICAL session_payment_succeeded_write_zero_rows");
+      expect(mail.text.split("\n")[0]).toBe("STAGING / TEST ALERT: this came from a non-production Hone deployment (staging.example.test), not from hone.care.");
+      expect(mail.text).toContain("Review and resolve: https://staging.example.test/admin/ops-alerts");
+      expect(mail.text).not.toContain("https://hone.care/admin/ops-alerts");
+    });
+    it.each(["https://hone.care", "https://www.hone.care", ""])("origin %j keeps the production subject, no banner, the hone.care link", async (origin) => {
+      vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", origin);
+      const mail = await send("Benign message");
+      expect(mail.subject).toBe("[Hone CRITICAL] session_payment_succeeded_write_zero_rows");
+      expect(mail.text).not.toContain("STAGING");
+      expect(mail.text.split("\n")[0]).toBe("CRITICAL ops alert: session_payment_succeeded_write_zero_rows");
+      expect(mail.text).toContain("Review and resolve: https://hone.care/admin/ops-alerts");
+    });
+  });
+
   it("keeps what the operator needs to triage: event slug, time, environment and the admin link", async () => {
     const mail = await send("Benign message");
     expect(mail.subject).toBe("[Hone CRITICAL] session_payment_succeeded_write_zero_rows");
@@ -303,9 +326,12 @@ describe("THE GUARANTEE for encodings (ASCII percent-decoding to a fixed point)"
   beforeEach(() => {
     sent.length = 0;
     process.env.OPS_ALERT_EMAILS = "ops@example.test";
+    // CI sets a localhost app origin (labelled non-production); these tests pin the production wording unless a test stubs its own origin.
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "");
   });
   afterEach(() => {
     delete process.env.OPS_ALERT_EMAILS;
+    vi.unstubAllEnvs();
   });
 
   it("400 fuzzed encodings: no UUID survives in the fully decoded email", async () => {

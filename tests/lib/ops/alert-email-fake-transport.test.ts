@@ -27,6 +27,8 @@ beforeEach(() => {
   process.env.HONE_E2E_FAKE_RESEND_LEDGER = file;
   process.env.HONE_E2E_FAKE_RESEND_LEDGER_BODIES = "1";
   process.env.OPS_ALERT_EMAILS = "ops@harness.local";
+  // CI sets a localhost app origin, which the email now (rightly) labels non-production; this test pins the production wording.
+  delete process.env.NEXT_PUBLIC_APP_ORIGIN;
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });

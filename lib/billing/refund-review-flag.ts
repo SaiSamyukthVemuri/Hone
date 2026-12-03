@@ -2,6 +2,7 @@ import "server-only";
 import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { recordOpsAlertDurably } from "@/lib/ops/alerts";
+import { webhookStripe } from "@/lib/stripe/webhook-platform";
 
 // Refunds Stripe reports on a BILLED card payment that Hone did not make (v1 refund truth). The webhook passes RAW closed values; flag_payment_refund_review
 // (0394) decides, under the visit lock, whether each refund is known, and opens a review for an unknown one. Nothing is decided here before that lock.
@@ -49,9 +50,41 @@ const refundArgs = (attemptId: string, event: Stripe.Event, r: Stripe.Refund): F
   reason: "partial_dashboard_refund", honeRefundId: r.metadata?.hone_payment_refund_id ?? null,
 });
 
+// Stripe API versions from 2022-11-15 OMIT a charge's refund list from charge.refunded (the field is absent, not an empty or partial list), so
+// every split-visit refund used to fail closed as "list_incomplete" and raise a false critical alert. When the list is OMITTED, the complete list
+// is read from Stripe itself (the delivering platform's client, on the event's connected account, which the caller has already bound to this
+// payment). A list the EVENT carries but marks incomplete (has_more) or malformed still fails closed, and so does a fetched list that is not
+// complete, is too long, or names another charge. A failed read is retryable: the route releases the claim and Stripe redelivers.
+export const FETCHED_REFUNDS_CAP = 100;
+export type ChargeRefundsFetcher = (chargeId: string, accountId: string) => Promise<Stripe.ApiList<Stripe.Refund>>;
+// A READ (refunds.list), never a write; bound as `const stripe` so the Stripe gate's inventory sees it.
+async function fetchChargeRefunds(chargeId: string, accountId: string): Promise<Stripe.ApiList<Stripe.Refund>> {
+  const stripe = webhookStripe();
+  return stripe.refunds.list({ charge: chargeId, limit: FETCHED_REFUNDS_CAP }, { stripeAccount: accountId });
+}
+
+export function refundListOmitted(charge: Stripe.Charge): boolean {
+  return charge.refunds === undefined || charge.refunds === null;
+}
+
+async function completeRefundList(event: Stripe.Event, charge: Stripe.Charge, fetcher: ChargeRefundsFetcher): Promise<Stripe.ApiList<Stripe.Refund> | null> {
+  if (!refundListOmitted(charge)) return charge.refunds as Stripe.ApiList<Stripe.Refund>;
+  if (typeof event.account !== "string" || !event.account) return null;
+  let fetched: Stripe.ApiList<Stripe.Refund>;
+  try {
+    fetched = await fetcher(charge.id, event.account);
+  } catch {
+    throw new RefundReviewUnrecordedError();
+  }
+  const chargeOf = (r: Stripe.Refund) => typeof r.charge === "string" ? r.charge : r.charge?.id ?? null;
+  if (!fetched || fetched.object !== "list" || fetched.has_more !== false || !Array.isArray(fetched.data)
+      || fetched.data.some((r) => r?.object !== "refund" || chargeOf(r) !== charge.id)) return null;
+  return fetched;
+}
+
 /** charge.refunded: every refund in the list is passed on its own; an incomplete or unreadable list fails closed (no row, no freeze). */
-export async function flagChargeRefunds(attemptId: string, event: Stripe.Event, charge: Stripe.Charge): Promise<BilledRefundFlagOutcome> {
-  const list = charge.refunds;
+export async function flagChargeRefunds(attemptId: string, event: Stripe.Event, charge: Stripe.Charge, fetcher: ChargeRefundsFetcher = fetchChargeRefunds): Promise<BilledRefundFlagOutcome> {
+  const list = await completeRefundList(event, charge, fetcher);
   if (!list || list.object !== "list" || list.has_more !== false || !Array.isArray(list.data)) {
     return noRow(attemptId, event, "list_incomplete");
   }
