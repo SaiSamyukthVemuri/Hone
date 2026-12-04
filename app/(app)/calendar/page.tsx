@@ -371,7 +371,7 @@ export default async function CalendarPage({
   }));
 
   const rebookSource = await getCalendarRebookSource(studio.id, params.rebook);
-  const hasDayViewForStudio = hasDayView(studio.practitioner_capacity_enabled === true, activePractitioners);
+  const hasDayViewForStudio = hasDayView(activePractitioners);
   const shownPeople = selectedPractitioners(sidebar.practitioners, sidebar.selection);
   const multiPersonWeek = isTeamCalendar(studio.practitioner_capacity_enabled === true, activePractitioners) && shownPeople.length > 1;
   const explicitTimeGrid = params.layout === "grid";
@@ -767,7 +767,7 @@ async function renderMonthView(opts: {
     lastWeekParam ? `&week=${lastWeekParam}` : ""
   }`;
 
-  const hasDayViewForStudio = hasDayView(studio.practitioner_capacity_enabled === true, activePractitioners);
+  const hasDayViewForStudio = hasDayView(activePractitioners);
   return (
     <CalendarSidebar
       rebook={rebook}
@@ -918,7 +918,7 @@ async function renderTeamDayView(opts: {
     }),
   };
 
-  if (!hasDayView(capacityEnabled, activePractitioners)) {
+  if (!hasDayView(activePractitioners)) {
     redirect(withDashboardRebook(`/calendar?day=${date}`, rebook));
   }
 
@@ -1088,6 +1088,8 @@ async function renderTeamDayView(opts: {
                   teamColumn={{
                     practitionerId: c.practitionerId,
                     name: c.name,
+                    // The practitioner's own colour marks their working hours in the column body.
+                    accentClass: c.headerBgClass,
                     // Capacity on: owners book anyone active, a member only
                     // themselves. Capacity off: as the week grid, any active column.
                     allowCreate: teamColumnAllowsCreate({

@@ -196,6 +196,11 @@ type Props = {
     practitionerId: string | null;
     name: string;
     allowCreate: boolean;
+    // HON-48 (Sam, 4 Dec): the practitioner's identity colour (a palette bg
+    // class, lib/practitioner-colors.ts). Drawn as a band over this column's
+    // working hours, so working time reads apart from the neutral unavailable
+    // tint. Identity only: it never means available-to-book or a status.
+    accentClass?: string;
   };
   // BLOCK-SCOPE F3: under practitioner capacity, active practitioner names so
   // every block and break says whether it closes time for all practitioners or
@@ -309,6 +314,10 @@ export function DayColumn({
   // availability → no tint.
   const gridTopMinutes = HOUR_START * 60;
   const tintRegions: Array<{ top: number; height: number }> = [];
+  // HON-48: the working window itself, for a team column's colour band. Only
+  // configured hours draw one: null availability ("Hours not set") or a day
+  // off draws none, so the band never claims hours nobody set.
+  let workingRegion: { top: number; height: number } | null = null;
   if (availability) {
     if (!availability.isOpen) {
       tintRegions.push({ top: 0, height: GRID_HEIGHT });
@@ -323,6 +332,11 @@ export function DayColumn({
         const topPx = Math.max(0, close - gridTopMinutes);
         const h = GRID_HEIGHT - topPx;
         if (h > 0) tintRegions.push({ top: topPx, height: h });
+      }
+      if (open != null && close != null) {
+        const top = Math.max(0, open - gridTopMinutes);
+        const bottom = Math.min(GRID_HEIGHT, close - gridTopMinutes);
+        if (bottom > top) workingRegion = { top, height: bottom - top };
       }
     }
   }
@@ -604,6 +618,21 @@ export function DayColumn({
           className="pointer-events-none absolute inset-x-0 z-0 border-y border-neutral-300/60 bg-neutral-200/70 dark:border-neutral-700/50 dark:bg-neutral-800/65"
         />
       ))}
+
+      {/* HON-48 team column: the practitioner's working hours as a narrow band
+          in their own colour along the column's left edge, under the cards.
+          With several columns side by side each one reads as that person's,
+          and working time is marked in colour while unavailable time keeps the
+          neutral tint above. Decorative only (aria-hidden, no pointer events);
+          the header states the hours in text. */}
+      {teamColumn?.accentClass && workingRegion && (
+        <div
+          aria-hidden
+          data-testid="team-day-working-band"
+          style={{ top: workingRegion.top, height: workingRegion.height }}
+          className={`pointer-events-none absolute left-0 z-0 w-1.5 ${teamColumn.accentClass}`}
+        />
+      )}
 
       {/* Hour / half-hour grid lines: soft and low-contrast (Google-like).
           Hour boundaries (even rows) are faintly visible; the :30 lines are
