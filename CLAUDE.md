@@ -295,20 +295,6 @@ Confirm `has_table_privilege(...)` before trusting a failing lane.
     pstack adaptation in `docs/engineering/pstack.md`, the CI workflows,
     branch protection, permission settings or credentials.
 
-### DRAFT-DEFERRED
-
-A draft PR does not run the heavy lanes (database, browser shards, payment,
-mobile, Google, storage-photos, webkit). When the diff needs any of them, the
-stable `browser e2e (local stack)` check **fails** with
-`DRAFT-DEFERRED: draft PR: required coverage for this diff was deferred.`
-
-- It means required coverage has **not run**. It is not evidence of an
-  application defect.
-- Do not weaken tests, and do not rerun or push to the draft to make it green.
-- Mark the PR ready for review when you want full verification; the
-  `ready_for_review` run executes the required coverage on the same head.
-- The PR is **not mergeable** until all required coverage has passed.
-
 ### ENG-LOOP shepherd — advisory and read-only
 
 `npm run --silent eng -- shepherd <pr> --json` reads one PR at its exact head
