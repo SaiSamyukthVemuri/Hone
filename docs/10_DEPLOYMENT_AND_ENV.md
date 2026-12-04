@@ -22,7 +22,7 @@
 
 ## Hosts and domains
 
-`HONE_PORTAL_REDESIGN_STUDIO_IDS` is a server-only comma-separated list of studio UUIDs eligible for the redesigned client portal. An empty list serves the classic portal. Publishing a draft in one eligible studio affects that studio alone. See [pilot and rollback](./11_RUNBOOK.md#client-portal-pilot-and-rollback).
+The redesigned client portal is the default for every studio and needs no environment variable. Each studio owner can switch their own studio back to the classic portal in Settings → Client portal. See [default and rollback](./11_RUNBOOK.md#client-portal-default-and-rollback).
 
 - **Hosting:** Vercel.
 - **Production domain:** `https://hone.care` (also `https://www.hone.care`).

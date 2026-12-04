@@ -230,9 +230,9 @@ When the picked reason is `schedule_changed` or `prefer_reschedule`, the cancel 
 
 Surface: `/portal` (post-magic-link), `/portal/login`, `/portal/verify/<token>`.
 
-### Studio portal pilot
+### Studio client portal
 
-The classic and redesigned portals use the same `/portal` route, client session, appointment rows, form signatures, messages and payment method. The redesigned overview surfaces outstanding tasks and upcoming appointments. Studio owners can save and preview their own portal wording before publishing. Public contact copy uses the name the studio provides, with the studio name as the fallback. Service preparation, aftercare, versioned consent and card authorization each keep their existing editor and source of truth. See the [pilot and rollback procedure](./11_RUNBOOK.md#client-portal-pilot-and-rollback).
+The redesigned portal is the default; an owner can switch their studio to the classic portal. Both use the same `/portal` route, client session, appointment rows, form signatures, messages and payment method. The redesigned overview surfaces outstanding tasks and upcoming appointments. Studio owners can save and preview their own portal wording before publishing. Public contact copy uses the name the studio provides, with the studio name as the fallback. Service preparation, aftercare, versioned consent and card authorization each keep their existing editor and source of truth. See the [default and rollback procedure](./11_RUNBOOK.md#client-portal-default-and-rollback).
 
 A client reschedule cancels the old appointment and creates a confirmed replacement for the same studio and client. A staff move updates the existing booking. Both views select future confirmed appointments for that identity, order the results by time and appointment ID, and show the studio’s time zone. A failed appointment read gives the client a retry. Only a successful empty read produces the empty-calendar message.
 

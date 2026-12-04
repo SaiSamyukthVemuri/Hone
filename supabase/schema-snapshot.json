@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 302,
+    "count": 303,
     "last": "0411_retire_multiplex_legacy_area.sql",
-    "sha256": "23fb5609c5789f3e0d895d4db610e58d3d9e98d80f7fb994275755bd00393e81"
+    "sha256": "3cad27e2e47a7637f499e97095a7ea29e415852d9dcd220013257f7144ee3541"
   },
   "public": {
     "tables": [
