@@ -6,6 +6,7 @@ import {
   setStudioCapacityEnabled,
   setStudioCapacityBookingEnabled,
   seedPractitionerDefault,
+  seedStudioWideDefault,
   seedServiceEligibility,
   getE2eServiceId,
   getOwnerPractitionerId,
@@ -411,7 +412,7 @@ test.describe("F1: quick block scope", () => {
       [seed.studioId, day, local, TZ],
     );
   async function openBlockDrawer(page: Page) {
-    await page.goto(`/calendar?day=${day}`);
+    await page.goto(`/calendar?day=${day}&layout=grid`); // the phone's "+" belongs to the time-grid layout (#1764)
     await page.getByRole("button", { name: "Add appointment or block time" }).tap();
     await page.getByRole("dialog", { name: "Choose action for selected time" }).getByRole("button", { name: "Block time" }).tap();
     const drawer = blockDrawer(page);
@@ -419,6 +420,21 @@ test.describe("F1: quick block scope", () => {
     await expect(drawer.getByText(day, { exact: true })).toBeVisible();
     return drawer;
   }
+
+  test("By practitioner week and Month: the owner can still block time, and must choose who it blocks", async ({ page }) => {
+    await loginAsOwner(page, seed);
+    for (const url of [`/calendar?view=week&day=${day}`, `/calendar?view=month&month=${day.slice(0, 8)}01&day=${day}`]) {
+      await page.goto(url);
+      await page.getByRole("button", { name: "Block time", exact: true }).tap();
+      const drawer = blockDrawer(page);
+      await expect(drawer).toBeVisible();
+      await expect(drawer.getByText(day, { exact: true })).toBeVisible();
+      await expect(drawer.getByLabel("Applies to").locator("option")).toHaveText(["Choose who this blocks", "All practitioners", ...roster.map((p) => `Only ${p.name}`)]);
+      await drawer.getByRole("button", { name: "Save block" }).tap();
+      await expect(drawer.getByRole("alert")).toHaveText("Choose who this block applies to.");
+      await page.keyboard.press("Escape");
+    }
+  });
 
   test("the owner must choose; Only Di closes Di's time alone", async ({ page }) => {
     const di = byKey("di");
@@ -466,4 +482,467 @@ test.describe("F1: quick block scope", () => {
       await expect(column(page, p.id).getByTitle(`Unavailable · Only ${bo.name}`, { exact: true })).toHaveCount(p.key === "bo" ? 1 : 0);
     }
   });
+});
+
+// The Block time button (by-practitioner week, day, month) must hand the drawer the SAME server-resolved acting
+// practitioner and studio as the time-grid paths: a member can only block their own time, an owner must choose.
+async function blockFromButton(page: Page, url: string, local: string, tap: boolean) {
+  const press = (l: Locator) => (tap ? l.tap() : l.click());
+  await page.goto(url);
+  await press(page.getByRole("button", { name: "Block time", exact: true }));
+  const drawer = page.getByRole("dialog", { name: "Block time" });
+  await expect(drawer).toBeVisible();
+  await drawer.getByLabel("Start", { exact: true }).fill(local);
+  const [h, m] = local.split(":").map(Number);
+  const end = h * 60 + m + 30;
+  await drawer.getByLabel("End", { exact: true }).fill(`${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`);
+  return { drawer, press };
+}
+const rowsAt = (local: string) => sql<{ id: string; practitioner_id: string | null; studio_id: string }>(
+  "select id, practitioner_id, studio_id from public.studio_timed_blocks where studio_id=$1 and starts_at = ($2::date + $3::time) at time zone $4",
+  [seed.studioId, day, local, TZ],
+);
+function blockButtonTests(tap: boolean, times: { member: string; owner: string; day: string }) {
+  test("Block time button: a member's block lands on their own column in this studio, with no studio-wide choice", async ({ page }) => {
+    const cy = byKey("cy");
+    await loginByMagicLink(page, cy.email!);
+    // Let the practitioner start a block before the sidebar finishes restoring their own column.
+    // Deliver the real navigation after the edit, so both phone and desktop exercise the same transition.
+    const ownWeek = (url: URL) => url.pathname === "/calendar" && url.searchParams.get("people") === cy.id;
+    let releaseNavigation!: () => void;
+    const editing = new Promise<void>((resolve) => { releaseNavigation = resolve; });
+    await page.route(ownWeek, async (route) => {
+      await editing;
+      await route.fallback();
+    });
+    const { drawer, press } = await blockFromButton(page, `/calendar?view=week&day=${day}`, times.member, tap)
+      .finally(releaseNavigation);
+    await expect(page).toHaveURL(ownWeek);
+    await expect(page.getByRole("button", { name: "Block time", exact: true })).toHaveCount(0);
+    await expect(drawer.getByLabel("Start", { exact: true })).toHaveValue(times.member);
+    await expect(drawer.getByLabel("Applies to")).toHaveCount(0);
+    await press(drawer.getByRole("button", { name: "Save block" }));
+    await expect(drawer).toHaveCount(0);
+    await expect.poll(async () => (await rowsAt(times.member)).map((r) => [r.practitioner_id, r.studio_id])).toEqual([[cy.id, seed.studioId]]);
+  });
+  test("Block time button on the day: the owner chooses Only Ed and it lands on Ed in this studio", async ({ page }) => {
+    const ed = byKey("ed");
+    await loginAsOwner(page, seed);
+    const { drawer, press } = await blockFromButton(page, `/calendar?view=day&day=${day}`, times.owner, tap);
+    await drawer.getByLabel("Applies to").selectOption({ label: `Only ${ed.name}` });
+    await press(drawer.getByRole("button", { name: "Save block" }));
+    await expect(drawer).toHaveCount(0);
+    await expect.poll(async () => (await rowsAt(times.owner)).map((r) => [r.practitioner_id, r.studio_id])).toEqual([[ed.id, seed.studioId]]);
+  });
+}
+
+test.describe("Block time follows the phone time grid's selected day", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test("changing the weekday on the phone grid, then Block time, opens on THAT day (no stale-date button beside the grid)", async ({ page }) => {
+    await loginAsOwner(page, seed);
+    await page.goto(`/calendar?view=week&day=${day}&layout=grid`);
+    // The page-level Block time button keeps the day the page loaded on, so it must not sit beside this grid.
+    await expect(page.getByRole("button", { name: "Block time", exact: true })).toHaveCount(0);
+    const pills = page.locator("button[data-selected]");
+    const selectedIndex = await pills.evaluateAll((els) => els.findIndex((e) => e.getAttribute("data-selected") === "true"));
+    expect(selectedIndex).toBeGreaterThanOrEqual(0);
+    const delta = selectedIndex > 0 ? -1 : 1;
+    const other = new Date(Date.parse(`${day}T12:00:00Z`) + delta * 86400000).toISOString().slice(0, 10);
+    await pills.nth(selectedIndex + delta).tap();
+    await expect(pills.nth(selectedIndex + delta)).toHaveAttribute("data-selected", "true");
+    await page.getByRole("button", { name: "Add appointment or block time" }).tap();
+    await page.getByRole("dialog", { name: "Choose action for selected time" }).getByRole("button", { name: "Block time" }).tap();
+    const drawer = page.getByRole("dialog", { name: "Block time" });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByText(other, { exact: true })).toBeVisible();
+    await expect(drawer.getByText(day, { exact: true })).toHaveCount(0);
+  });
+
+  // The phone's week view loads on a MONDAY; the person switches to WEDNESDAY and saves a block. It must land on Wednesday, for the
+  // chosen practitioner, in the row and on the screen after a refresh.
+  const mondayOnOrAfter = (from: string) => {
+    const d = new Date(`${from}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7));
+    return d.toISOString().slice(0, 10);
+  };
+  const plusDays = (date: string, n: number) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+  async function mondayToWednesdayBlock(page: Page, who: { id: string; name: string }, owner: boolean, start: string) {
+    const [sh, sm] = start.split(":").map(Number);
+    const end = `${String(sh).padStart(2, "0")}:${String(sm + 30).padStart(2, "0")}`;
+    const monday = mondayOnOrAfter(day);
+    const wednesday = plusDays(monday, 2);
+    const reason = `Phone check ${who.name}`;
+    await page.goto(`/calendar?view=week&day=${monday}&layout=grid`);
+    await expect(page.getByRole("button", { name: "Block time", exact: true })).toHaveCount(0); // no stale-day button beside the grid
+    await page.locator("button[data-selected]").filter({ has: page.locator("span", { hasText: /^Wed$/i }) }).tap();
+    await expect(page.locator('button[data-selected="true"]').filter({ has: page.locator("span", { hasText: /^Wed$/i }) })).toHaveCount(1);
+    await page.getByRole("button", { name: "Add appointment or block time" }).tap();
+    await page.getByRole("dialog", { name: "Choose action for selected time" }).getByRole("button", { name: "Block time" }).tap();
+    const drawer = page.getByRole("dialog", { name: "Block time" });
+    await expect(drawer.getByText(wednesday, { exact: true })).toBeVisible();
+    await expect(drawer.getByText(monday, { exact: true })).toHaveCount(0);
+    await drawer.getByLabel("Start", { exact: true }).fill(start);
+    await drawer.getByLabel("End", { exact: true }).fill(end);
+    await drawer.locator("input").nth(2).fill(reason);
+    if (owner) await drawer.getByLabel("Applies to").selectOption({ label: `Only ${who.name}` });
+    else await expect(drawer.getByLabel("Applies to")).toHaveCount(0);
+    await drawer.getByRole("button", { name: "Save block" }).tap();
+    await expect(drawer).toHaveCount(0);
+    const rows = () => sql<{ d: string; practitioner_id: string | null; studio_id: string }>(
+      "select to_char(starts_at at time zone $2,'YYYY-MM-DD HH24:MI') as d, practitioner_id, studio_id from public.studio_timed_blocks where studio_id=$1 and private_note=$3",
+      [seed.studioId, TZ, reason],
+    );
+    await expect.poll(async () => (await rows()).map((r) => [r.d, r.practitioner_id, r.studio_id])).toEqual([[`${wednesday} ${start}`, who.id, seed.studioId]]);
+    await page.goto(`/calendar?view=week&day=${wednesday}&layout=grid`);
+    // A member's view does not carry the private note, so find the block by its time on the Wednesday timeline.
+    const saved = page.locator("button[title]").filter({ hasText: new RegExp(`${sh - 12}:00 PM|${start}`) }).first();
+    await saved.scrollIntoViewIfNeeded();
+    await expect(saved).toBeVisible();
+    await page.screenshot({ path: `${process.env.EV_DIR ?? "test-results"}/phone-monday-to-wednesday-${owner ? "owner" : "practitioner"}.png` });
+    return { monday, wednesday };
+  }
+  test("phone week: Monday to Wednesday, the owner picks one practitioner, and the block lands on Wednesday for them", async ({ page }) => {
+    const ed = byKey("ed");
+    await loginAsOwner(page, seed);
+    await mondayToWednesdayBlock(page, { id: ed.id, name: ed.name }, true, "15:00");
+  });
+  test("phone week: Monday to Wednesday, a practitioner's block lands on Wednesday on their own schedule", async ({ page }) => {
+    const cy = byKey("cy");
+    await loginByMagicLink(page, cy.email!);
+    await mondayToWednesdayBlock(page, { id: cy.id, name: cy.name }, false, "17:00"); // a different time from the owner's test, so the two blocks never overlap
+  });
+});
+
+test.describe("Block time button on desktop", () => {
+  test.use({ viewport: { width: 1280, height: 1000 } });
+  blockButtonTests(false, { member: "19:00", owner: "19:30", day });
+});
+test.describe("Block time button on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  blockButtonTests(true, { member: "20:00", owner: "20:30", day });
+});
+
+test("finds a colleague's opening on another day and books the exact previewed slot", async ({ page }) => {
+  const target = byKey("bo");
+  const { clientId } = await seedE2eClient(seed);
+  const bookingClient = await clientName(clientId);
+  const [{ id: service }] = await sql<{ id: string }>(
+    `insert into public.services (studio_id, name, modality, default_duration_minutes, price_cents, active)
+     values ($1, 'Synthetic 45-minute session', 'electrolysis', 45, 0, true) returning id`,
+    [seed.studioId],
+  );
+  await seedServiceEligibility(seed.studioId, service, target.id);
+  const weekday = new Date(nextDay + "T12:00:00Z").getUTCDay();
+  await seedPractitionerDefault(seed.studioId, target.id, weekday, true, "13:00", "13:45");
+  await loginAsOwner(page, seed);
+  async function previewOpening(page: Page) {
+    await page.goto(`/calendar?view=day&day=${day}`);
+    await expect(page.getByTestId("team-day-column-header")).toHaveCount(5);
+    await page.getByRole("button", { name: "Find time", exact: true }).click();
+    const sidebar = page.getByTestId("calendar-sidebar");
+    await sidebar.getByRole("combobox", { name: "Service", exact: true }).selectOption(service);
+    await sidebar.getByRole("combobox", { name: "Practitioner", exact: true }).selectOption(target.id);
+    await sidebar.getByLabel("From", { exact: true }).fill(nextDay);
+    await sidebar.getByLabel("Through", { exact: true }).fill(nextDay);
+    await sidebar.getByRole("button", { name: "Search availability" }).click();
+    await sidebar.getByRole("button", { name: new RegExp(target.name) }).click();
+
+    await expect(page).toHaveURL(url => url.searchParams.get("day") === nextDay);
+    const preview = column(page, target.id).getByRole("button", { name: new RegExp(`^Book .* with ${target.name}`) });
+    await expect(preview).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "New appointment" })).toHaveCount(0);
+    return preview;
+  }
+
+  const otherPage = await page.context().newPage();
+  const [preview, stalePreview] = await Promise.all([previewOpening(page), previewOpening(otherPage)]);
+  const drawer = page.getByRole("dialog", { name: "New appointment" });
+  await preview.click();
+  await expect(drawer).toBeVisible();
+  await drawer.getByPlaceholder("Find existing client").fill(bookingClient);
+  await drawer.getByRole("button", { name: bookingClient }).click();
+  await expect(drawer.getByRole("combobox").first()).toHaveValue(service);
+  await expect(drawer.getByLabel("Practitioner")).toHaveValue(target.id);
+
+  const appointments = () => sql<{ practitioner_id: string; service_id: string; local_start: string; duration_minutes: number }>(
+    "select practitioner_id, service_id, to_char(starts_at at time zone $3, 'YYYY-MM-DD HH24:MI') as local_start, duration_minutes from public.appointments where studio_id = $1 and client_id = $2",
+    [seed.studioId, clientId, TZ],
+  );
+  expect(await appointments()).toEqual([]);
+  await drawer.getByRole("button", { name: "Book appointment", exact: true }).click();
+  await expect(drawer).toBeHidden();
+  await expect.poll(appointments).toEqual([{
+    practitioner_id: target.id, service_id: service,
+    local_start: nextDay + " 13:00", duration_minutes: 45,
+  }]);
+
+  // Another staff member had previewed this same opening before confirmation.
+  // The stale tab may already have refreshed and drawn the booked visit over its marker; the marker's own handler is what is under test.
+  await stalePreview.dispatchEvent("click");
+  const staleDrawer = otherPage.getByRole("dialog", { name: "New appointment" });
+  await expect(staleDrawer.getByText(/opening is no longer available/i)).toBeVisible();
+  await staleDrawer.getByPlaceholder("Find existing client").fill(bookingClient);
+  await staleDrawer.getByRole("button", { name: bookingClient }).click();
+  await expect(staleDrawer.getByRole("button", { name: "Book appointment", exact: true })).toBeDisabled();
+  expect(await appointments()).toHaveLength(1);
+  await otherPage.close();
+});
+
+// HON-48 (Sam, 4 Dec 2026): the main studio Calendar offers Day. Staging showed
+// only Week and Month because the Day tab was withheld from a capacity-OFF
+// studio with more than one active practitioner (the pilot shape). Here, a
+// capacity-off studio with three synthetic practitioners: the tab is visible on
+// the week it still opens on, Day draws one column per SELECTED practitioner in
+// that practitioner's colour, and working hours (a colour band) read apart from
+// unavailable time (the neutral tint). With capacity off the hours are the
+// studio-wide hours, the same ones booking uses. Desktop and iPad, one and
+// several practitioners; screenshots kept for the hand-off.
+test.describe("Day option on a capacity-off studio with several practitioners", () => {
+  let off: E2eSeed;
+  let offDay: string;
+  let people: Array<{ id: string; name: string; color: string; email?: string }>;
+
+  test.beforeAll(async () => {
+    off = await seedE2eStudio();
+    await setStudioTimezone(off.studioId, TZ);
+    const [d] = await sql<{ day: string; dow: number }>(
+      "select ((now() at time zone $1)::date+7)::text as day, extract(dow from ((now() at time zone $1)::date+7))::int as dow",
+      [TZ],
+    );
+    offDay = d.day;
+    await seedStudioWideDefault(off.studioId, d.dow, true, "09:00", "17:00");
+    const ownerId = await getOwnerPractitionerId(off.studioId);
+    const a = await seedE2eMember(off);
+    const b = await seedE2eMember(off);
+    people = [
+      { id: ownerId, name: `Synthetic Owner ${off.runId}`, color: "teal" },
+      { id: a.practitionerId, email: a.email, name: `Synthetic Rae ${off.runId}`, color: "rose" },
+      { id: b.practitionerId, email: b.email, name: `Synthetic Sol ${off.runId}`, color: "indigo" },
+    ];
+    for (const p of people) {
+      await sql("update public.practitioners set display_name=$3, color=$4 where studio_id=$1 and id=$2", [off.studioId, p.id, p.name, p.color]);
+    }
+    const [flag] = await sql<{ on: boolean }>("select practitioner_capacity_enabled as on from public.studios where id=$1", [off.studioId]);
+    expect(flag.on).toBe(false);
+  });
+
+  async function expectColouredColumns(page: Page, shown: typeof people) {
+    await expect(page.getByTestId("team-day-view")).toHaveAttribute("data-column-count", String(shown.length));
+    await expect(page.getByTestId("team-day-column")).toHaveCount(shown.length);
+    const colours = new Set<string>();
+    for (const p of shown) {
+      const h = header(page, p.id);
+      await expect(h).toContainText(p.name);
+      await expect(h).toHaveAttribute("data-color", new RegExp(p.color, "i"));
+      await expect(h).toContainText("9:00 AM – 5:00 PM");
+      const headerBg = await h.evaluate((el) => getComputedStyle(el).backgroundColor);
+      colours.add(headerBg);
+      // Working hours: one band in the header's own colour, 09:00 to 17:00.
+      const workingBand = column(page, p.id).getByTestId("team-day-working-band");
+      await expect(workingBand).toHaveCount(1);
+      expect(await workingBand.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(headerBg);
+      expect(await workingBand.evaluate((el) => `${(el as HTMLElement).style.top}+${(el as HTMLElement).style.height}`))
+        .toBe(`${offset("09:00")}px+${8 * 60}px`);
+      // Unavailable time before 09:00 and after 17:00: the neutral tint.
+      expect(await tints(column(page, p.id))).toEqual([
+        `0px+${offset("09:00")}px`,
+        `${offset("17:00")}px+${(23 - GRID_START_HOUR) * 60 - offset("17:00")}px`,
+      ]);
+    }
+    expect(colours.size).toBe(shown.length);
+    // The page never scrolls sideways; any overflow stays inside the day box.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+
+  for (const vp of [
+    { label: "desktop", viewport: { width: 1280, height: 1000 }, touch: false },
+    { label: "ipad", viewport: { width: 820, height: 1180 }, touch: true },
+  ]) {
+    test.describe(vp.label, () => {
+      test.use({ viewport: vp.viewport, hasTouch: vp.touch });
+
+      test(`${vp.label}: Day is visible beside Week and Month and shows every selected practitioner in colour`, async ({ page }) => {
+        await loginAsOwner(page, off);
+        // Capacity off still OPENS on the week; the Day tab is offered there.
+        await page.goto("/calendar");
+        await expect(page.getByTestId("calendar-view-week")).toHaveAttribute("aria-current", "page");
+        await expect(page.getByTestId("calendar-view-month")).toBeVisible();
+        const dayTab = page.getByTestId("calendar-view-day");
+        await expect(dayTab).toBeVisible();
+        await dayTab.click();
+        await expect(page.getByTestId("calendar-view-day")).toHaveAttribute("aria-current", "page");
+        await expect(page.getByTestId("team-day-view")).toBeVisible();
+
+        await page.goto(`/calendar?view=day&day=${offDay}`);
+        await expectColouredColumns(page, people);
+        await page.screenshot({ path: test.info().outputPath(`hon48-day-several-${vp.label}.png`) });
+
+        // Week and Month still render from Day.
+        await page.getByTestId("calendar-view-week").click();
+        await expect(page.getByTestId("calendar-view-week")).toHaveAttribute("aria-current", "page");
+        await page.getByTestId("calendar-view-month").click();
+        await expect(page.getByTestId("calendar-view-month")).toHaveAttribute("aria-current", "page");
+      });
+
+      test(`${vp.label}: one selected practitioner is one coloured column; zero selected stays explicit`, async ({ page }) => {
+        await loginAsOwner(page, off);
+        const one = people[1];
+        await page.goto(`/calendar?view=day&day=${offDay}&people=${one.id}`);
+        await expectColouredColumns(page, [one]);
+        await page.screenshot({ path: test.info().outputPath(`hon48-day-one-${vp.label}.png`) });
+
+        await page.goto(`/calendar?view=day&day=${offDay}&people=none`);
+        await expect(page.getByTestId("calendar-empty-selection")).toBeVisible();
+        await expect(page.getByTestId("team-day-column")).toHaveCount(0);
+        await expect(page.getByTestId("calendar-view-day")).toHaveAttribute("aria-current", "page");
+      });
+    });
+  }
+
+  test.describe("member", () => {
+    test.use({ viewport: { width: 1280, height: 1000 } });
+
+    // A member's booking is always their own, so only their own column offers
+    // create; the owner's column-booking for anyone is covered above (capacity on).
+    test("a member creates only in their own column on a capacity-off Day", async ({ page }) => {
+      const rae = people[1];
+      await loginByMagicLink(page, rae.email!);
+      await page.goto(`/calendar?view=day&day=${offDay}`);
+      await expect(page.getByTestId("team-day-column")).toHaveCount(people.length);
+      for (const p of people) {
+        await expect(column(page, p.id).getByRole("button", { name: /^Open quick-book draft for / })).toHaveCount(p.id === rae.id ? 1 : 0);
+      }
+    });
+
+    // The owner books for others, so every active column offers create, and a
+    // booking from a colleague's column starts on that colleague.
+    test("the owner creates in every practitioner's column on a capacity-off Day", async ({ page }) => {
+      await loginAsOwner(page, off);
+      await page.goto(`/calendar?view=day&day=${offDay}`);
+      for (const p of people) {
+        await expect(column(page, p.id).getByRole("button", { name: `Open quick-book draft for ${p.name} on ${offDay}` })).toHaveCount(1);
+      }
+      const sol = people[2];
+      const col = column(page, sol.id);
+      await col.scrollIntoViewIfNeeded();
+      const box = (await col.boundingBox())!;
+      await col.getByRole("button", { name: `Open quick-book draft for ${sol.name} on ${offDay}` })
+        .click({ position: { x: box.width / 2, y: offset("11:00") + 5 } });
+      const drawer = page.getByRole("dialog", { name: "New appointment", exact: true });
+      await expect(drawer).toBeVisible();
+      await expect(drawer.getByRole("combobox", { name: "Practitioner", exact: true })).toHaveValue(sol.id);
+    });
+  });
+});
+
+// HON-48 (Sam, 4 Dec 2026): "Each Day column should show that practitioner's own
+// working hours and availability", capacity off too. A capacity-off studio can
+// only hold personal hours and scoped blocks retained from when capacity was on
+// (the 0135/0137 guards refuse new ones while it is off), so the fixture replays
+// that: capacity on, seed, capacity off. Booking still reads the studio-wide
+// 09:00-17:00 (slots.ts OFF branch), so the neutral tint keeps that window in
+// every column while each colour band and header shows the practitioner's own
+// hours; the scoped block is an outlined note that does not block booking.
+test.describe("capacity-off Day: each column shows that practitioner's own hours", () => {
+  let own: E2eSeed;
+  let ownDay: string;
+  let team: Array<{ id: string; name: string; color: string; open: string; close: string; source: "own" | "studio"; text: string }>;
+  let blockId: string;
+
+  test.beforeAll(async () => {
+    own = await seedE2eStudio();
+    await setStudioTimezone(own.studioId, TZ);
+    const [d] = await sql<{ day: string; dow: number }>(
+      "select ((now() at time zone $1)::date+8)::text as day, extract(dow from ((now() at time zone $1)::date+8))::int as dow",
+      [TZ],
+    );
+    ownDay = d.day;
+    const ownerId = await getOwnerPractitionerId(own.studioId);
+    const a = await seedE2eMember(own);
+    const b = await seedE2eMember(own);
+    team = [
+      { id: ownerId, name: `Synthetic Kai ${own.runId}`, color: "teal", open: "07:00", close: "13:00", source: "own", text: "7:00 AM – 1:00 PM" },
+      { id: a.practitionerId, name: `Synthetic Rae ${own.runId}`, color: "rose", open: "12:00", close: "20:00", source: "own", text: "12:00 PM – 8:00 PM" },
+      // No personal row: falls back to the studio's hours, labelled so.
+      { id: b.practitionerId, name: `Synthetic Sol ${own.runId}`, color: "indigo", open: "09:00", close: "17:00", source: "studio", text: "9:00 AM – 5:00 PM · Studio hours" },
+    ];
+    for (const p of team) {
+      await sql("update public.practitioners set display_name=$3, color=$4 where studio_id=$1 and id=$2", [own.studioId, p.id, p.name, p.color]);
+    }
+    await seedStudioWideDefault(own.studioId, d.dow, true, "09:00", "17:00");
+    // Personal rows and a scoped block can only be written while capacity is on.
+    await setStudioCapacityEnabled(own.studioId, true);
+    for (const p of team.filter((x) => x.source === "own")) {
+      await seedPractitionerDefault(own.studioId, p.id, d.dow, true, p.open, p.close);
+    }
+    const [row] = await sql<{ id: string }>(
+      "insert into public.studio_timed_blocks (studio_id,practitioner_id,created_by,starts_at,ends_at,category,private_note) " +
+      "select $1,$2,$2,s,s+interval '1 hour','lunch',null from (select ($3::date + time '14:00') at time zone $4 as s) t returning id",
+      [own.studioId, team[1].id, ownDay, TZ],
+    );
+    blockId = row.id;
+    await setStudioCapacityEnabled(own.studioId, false);
+    const [flag] = await sql<{ on: boolean }>("select practitioner_capacity_enabled as on from public.studios where id=$1", [own.studioId]);
+    expect(flag.on).toBe(false);
+    const rows = await sql<{ n: number }>(
+      "select count(*)::int as n from public.studio_availability_default where studio_id=$1 and practitioner_id is not null", [own.studioId]);
+    expect(rows[0].n).toBe(2);
+  });
+
+  for (const vp of [
+    { label: "desktop", viewport: { width: 1280, height: 1000 }, touch: false },
+    { label: "ipad", viewport: { width: 820, height: 1180 }, touch: true },
+  ]) {
+    test.describe(vp.label, () => {
+      test.use({ viewport: vp.viewport, hasTouch: vp.touch });
+
+      test(`${vp.label}: each column's band and header match that practitioner's own hours; the tint stays booking's`, async ({ page }) => {
+        await loginAsOwner(page, own);
+        await page.goto(`/calendar?view=day&day=${ownDay}`);
+        await expect(page.getByTestId("team-day-column")).toHaveCount(team.length);
+        const bands = new Set<string>();
+        for (const p of team) {
+          const h = header(page, p.id);
+          await expect(h.getByTestId("team-day-column-hours")).toHaveText(p.text);
+          await expect(h.getByTestId("team-day-column-hours")).toHaveAttribute("data-hours-source", p.source);
+          // Kai and Rae work other hours than booking's window, and the header says so.
+          await expect(h.getByTestId("team-day-booking-note")).toHaveCount(p.source === "own" ? 1 : 0);
+          if (p.source === "own") await expect(h.getByTestId("team-day-booking-note")).toHaveText("Booking follows studio hours");
+
+          const band = column(page, p.id).getByTestId("team-day-working-band");
+          await expect(band).toHaveCount(1);
+          const span = await band.evaluate((el) => `${(el as HTMLElement).style.top}+${(el as HTMLElement).style.height}`);
+          expect(span).toBe(`${offset(p.open)}px+${offset(p.close) - offset(p.open)}px`);
+          bands.add(span);
+          const headerBg = await h.evaluate((el) => getComputedStyle(el).backgroundColor);
+          expect(await band.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(headerBg);
+
+          // The neutral tint is booking's window (studio 09:00-17:00) in every column.
+          expect(await tints(column(page, p.id))).toEqual([
+            `0px+${offset("09:00")}px`,
+            `${offset("17:00")}px+${(23 - GRID_START_HOUR) * 60 - offset("17:00")}px`,
+          ]);
+        }
+        expect(bands.size).toBe(team.length);
+
+        // Rae's own block: in her column only, as a note that does not block booking.
+        const rae = team[1];
+        for (const p of team) {
+          await expect(column(page, p.id).getByTestId("team-day-unenforced-block")).toHaveCount(p.id === rae.id ? 1 : 0);
+        }
+        const note = column(page, rae.id).getByTestId("team-day-unenforced-block");
+        await expect(note).toContainText("Lunch · Does not block booking");
+        expect(await note.evaluate((el) => (el as HTMLElement).style.top)).toBe(`${offset("14:00")}px`);
+        expect(await note.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
+        // It is not drawn as a blocked card, and the create control under it still answers.
+        await expect(column(page, rae.id).locator('[role="button"][title^="Lunch"]')).toHaveCount(0);
+        await expect(column(page, rae.id).getByRole("button", { name: `Open quick-book draft for ${rae.name} on ${ownDay}` })).toHaveCount(1);
+        expect(blockId).toBeTruthy();
+
+        // The page never scrolls sideways.
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await page.screenshot({ path: test.info().outputPath(`hon48-own-hours-${vp.label}.png`) });
+      });
+    });
+  }
 });

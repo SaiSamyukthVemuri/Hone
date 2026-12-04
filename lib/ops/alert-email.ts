@@ -1,6 +1,6 @@
 import "server-only";
 import { replaceDecodedMatches, type Detector } from "@/lib/logging/encoded-match";
-import { resend, FROM_ADDRESS } from "@/lib/email/client";
+import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
 import { SAFE_STRIPE_ID_PREFIXES } from "@/lib/ops/redact";
 
 // ===========================================================================
@@ -28,6 +28,12 @@ import { SAFE_STRIPE_ID_PREFIXES } from "@/lib/ops/redact";
 //     (with any record UUID or Stripe object id replaced), the time, the
 //     environment and the admin link: no record ids (#828 G-24), no
 //     secrets, no card data, no clinical content, no raw payloads.
+
+type TextOnlyAlertTransport = {
+  emails: {
+    send: (args: { from: string; to: string[]; subject: string; text: string }) => Promise<{ error: unknown }>;
+  };
+};
 
 export type CriticalAlertEmailInput = {
   event: string;
@@ -150,6 +156,19 @@ function environmentLabel(): string {
   return process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? "unknown";
 }
 
+// A staging deployment runs as Vercel "production", so VERCEL_ENV alone made its alerts read exactly like real ones (the 2 Dec
+// staging refund alert). The deployment's configured app origin decides: a host other than hone.care is labelled non-production
+// and links to its own admin page. With no origin configured the email keeps the production wording, so a misconfigured
+// production deployment is never under-labelled. (The Stripe key is deliberately not read here: only the platform resolver may.)
+const PRODUCTION_HOSTS = new Set(["hone.care", "www.hone.care"]);
+export function alertDeployment(): { nonProduction: boolean; host: string | null; adminUrl: string } {
+  const raw = process.env.NEXT_PUBLIC_APP_ORIGIN?.trim();
+  let origin: URL | null = null;
+  if (raw) { try { origin = new URL(raw); } catch { origin = null; } }
+  const nonProduction = origin !== null && !PRODUCTION_HOSTS.has(origin.hostname);
+  return { nonProduction, host: origin?.hostname ?? null, adminUrl: nonProduction && origin ? `${origin.origin}/admin/ops-alerts` : ADMIN_ALERTS_URL };
+}
+
 export async function notifyCriticalOpsAlert(
   input: CriticalAlertEmailInput,
 ): Promise<void> {
@@ -168,7 +187,11 @@ export async function notifyCriticalOpsAlert(
       }
       return;
     }
-    if (!resend) {
+    // HON-127: the lane's fake transport (server-only, refused in a deployed runtime) when explicitly armed, else the real Resend client, so the
+    // critical-alert email is provable in CI without pointing the SDK at a stub URL.
+    // The operator email is text-only, so the transport is viewed through the narrow shape this module actually sends (no html).
+    const transport = getResendTransport() as unknown as TextOnlyAlertTransport | null;
+    if (!transport) {
       console.warn(
         JSON.stringify({
           event: "ops_alert_email_disabled_no_resend_key",
@@ -182,7 +205,12 @@ export async function notifyCriticalOpsAlert(
     // No id lines (#828 G-24): studioId, appointmentId, clientId, the Stripe
     // ids and the route are deliberately NOT rendered. They remain on the
     // ops_alerts row, which the link below opens.
+    const deployment = alertDeployment();
     const text = [
+      ...(deployment.nonProduction ? [
+        `STAGING / TEST ALERT: this came from a non-production Hone deployment (${deployment.host}), not from hone.care.`,
+        "",
+      ] : []),
       `CRITICAL ops alert: ${input.event}`,
       "",
       withoutRecordIds(input.message),
@@ -191,13 +219,13 @@ export async function notifyCriticalOpsAlert(
       `Environment: ${environmentLabel()}`,
       "",
       "Record and payment details are on the alert itself, not in this email.",
-      `Review and resolve: ${ADMIN_ALERTS_URL}`,
+      `Review and resolve: ${deployment.adminUrl}`,
     ].join("\n");
 
-    const { error } = await resend.emails.send({
+    const { error } = await transport.emails.send({
       from: FROM_ADDRESS,
       to: recipients,
-      subject: `[Hone CRITICAL] ${input.event}`,
+      subject: deployment.nonProduction ? `[Hone STAGING TEST] CRITICAL ${input.event}` : `[Hone CRITICAL] ${input.event}`,
       text,
     });
     if (error) {

@@ -61,6 +61,16 @@ const DB_ERROR = {
   message: "canceling statement due to statement timeout",
 };
 
+// HON-90: the studio's platform is resolved from its verified jurisdiction row. These tests are about a Canadian studio, whose
+// resolution is the existing CA client (mocked below), so every assertion here is the Willow behaviour, unchanged.
+vi.mock("@/lib/stripe/studio-platform", async () => {
+  // This test is about a Canadian studio: its platform resolves to the existing CA client (0402 records CA for every pre-existing account).
+  const server = await import("@/lib/stripe/server");
+  return {
+    requireStripeForStudio: async () => server.getStripe(),
+    resolveStudioPlatform: async () => ({ ok: true, platform: "CA" }),
+  };
+});
 vi.mock("@/lib/stripe/server", () => ({
   STRIPE_CONNECT_COUNTRY: "CA",
   inferStripeLivemode: () => h.livemode,

@@ -177,6 +177,9 @@ describe("verify-production: post-live report section (not gates)", () => {
   it("reports runtime Stripe mode by SHAPE only — never prints the secret value", () => {
     expect(CODE).toMatch(/function reportRuntimeMode/);
     expect(CODE).toMatch(/startsWith\("sk_live_"\)/);
+    // restricted keys are reported by their own shape, not as "unknown-prefix"
+    expect(CODE).toMatch(/startsWith\("rk_live_"\)\s*\?\s*"rk_live_"/);
+    expect(CODE).toMatch(/startsWith\("rk_test_"\)\s*\?\s*"rk_test_"/);
     expect(CODE).toMatch(/STRIPE_ALLOW_LIVE_MODE === "true"/);
     // The secret value must never be interpolated into any console/report output.
     expect(CODE).not.toMatch(/console\.[a-z]+\([^)]*STRIPE_SECRET_KEY/);

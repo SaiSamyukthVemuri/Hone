@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import {
   filterProbeLotOptions,
   isCurrentStock,
@@ -46,7 +46,9 @@ export function ProbeLotSelect({
   placeholder = "e.g. 460941",
   inputId,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const [listMode, setListMode] = useState<"closed" | "browse" | "search">("closed");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const open = listMode !== "closed";
   const listId = useId();
   // Migration 0182: the shortlist is CURRENT STOCK, which now means neither
   // expired NOR discarded. Shared predicate so this cannot drift from the
@@ -55,20 +57,34 @@ export function ProbeLotSelect({
   const hasActiveInventory = active.length > 0;
   const isManual = selectedInventoryItemId == null && value.trim() !== "";
 
-  // Empty input → the current-stock shortlist; typed input → search the full set
+  // Opening the field browses current stock without editing the lot in the chart.
+  // Typing searches the full set
   // (so an expired or since-discarded historical lot remains FINDABLE, which is
   // what keeps retrospective charting of a treatment performed before the
   // discard possible) filtered by the query.
   const results = useMemo(() => {
-    const q = value.trim();
+    const q = listMode === "search" ? value.trim() : "";
     const base = q ? options : active;
     return filterProbeLotOptions(base, q).slice(0, 50);
-  }, [value, options, active]);
+  }, [listMode, value, options, active]);
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="relative">
+      <div
+        className="relative"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setListMode("closed");
+        }}
+        onKeyDown={(event) => {
+          if (open && event.key === "Escape") {
+            event.stopPropagation();
+            inputRef.current?.focus();
+            setListMode("closed");
+          }
+        }}
+      >
         <input
+          ref={inputRef}
           id={inputId}
           type="text"
           role="combobox"
@@ -82,10 +98,10 @@ export function ProbeLotSelect({
             // Typing is ALWAYS a manual edit; never auto-replaced, and it breaks
             // any inventory link.
             onManualChange(e.target.value);
-            setOpen(true);
+            setListMode("search");
           }}
-          onFocus={() => setOpen(true)}
-          onBlur={() => window.setTimeout(() => setOpen(false), 150)}
+          onFocus={() => setListMode("browse")}
+          onClick={() => { if (!open) setListMode("browse"); }}
           placeholder={placeholder}
           maxLength={120}
           className="w-full min-h-[2.75rem] max-w-[20rem] rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
@@ -113,12 +129,11 @@ export function ProbeLotSelect({
                   <button
                     type="button"
                     data-testid={`probe-lot-option-${o.id}`}
-                    // onMouseDown (not onClick) so the selection fires before the
-                    // input's onBlur closes the list.
-                    onMouseDown={(e) => {
-                      e.preventDefault();
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
                       onSelectInventory(o);
-                      setOpen(false);
+                      inputRef.current?.focus();
+                      setListMode("closed");
                     }}
                     className="flex w-full min-h-[2.75rem] flex-col items-start gap-0.5 px-3 py-2 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800"
                   >

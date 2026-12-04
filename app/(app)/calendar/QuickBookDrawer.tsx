@@ -1,5 +1,7 @@
 "use client";
 
+import { useDashboardRebook } from "./dashboard-rebook-context";
+
 // Phase C calendar-first booking drawer.
 //
 // Drives an internal practitioner-side booking for an existing OR
@@ -37,6 +39,8 @@ import {
   createClientForCalendarBookingAction,
   fetchLastServiceForClientAction,
 } from "./actions";
+import { buttonClasses } from "@/components/ui/button";
+import { CONTROL_COMPACT_FINE_POINTER, CONTROL_MIN_TOUCH, FOCUS_RING, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS, PRESS_TRANSITION, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 
 // Rebook shortcut: a client's "last service" (lazy-fetched when an
 // existing client is selected). serviceName/durationMinutes describe the
@@ -62,6 +66,8 @@ export type QuickBookDraft = {
   // duration input. A bare click (no drag) leaves this undefined and
   // the drawer keeps the standard slot-picker flow.
   durationMinutes?: number;
+  // A verified search result seeds the standard slot picker. Its UTC instant distinguishes repeated local times.
+  opening?: { start: string; end: string; serviceId: string; clientId?: string };
 };
 
 // Trimmed shape sent from the calendar server component. Avoids
@@ -103,6 +109,7 @@ type Props = {
   // (the same preserve-if-eligible rule below); otherwise it is ignored.
   preferredPractitionerId?: string;
   onClose: () => void;
+  onBooked?: () => void;
 };
 
 const MAX_CLIENT_RESULTS = 12;
@@ -139,15 +146,27 @@ export function QuickBookDrawer({
   isOwner,
   currentPractitionerId,
   currentPractitionerName,
-  preferredPractitionerId,
+  preferredPractitionerId: columnPractitionerId,
+  onBooked,
   onClose,
 }: Props) {
   const router = useRouter();
+  const rebook = useDashboardRebook();
+  const rebookClient = useMemo(() => {
+    if (!rebook) return null;
+    const contact = clients.find(client => client.id === rebook.clientId);
+    return {
+      id: rebook.clientId, name: rebook.clientName,
+      email: contact?.email ?? null, phone: contact?.phone ?? null, pronouns: contact?.pronouns ?? null,
+    };
+  }, [clients, rebook]);
   const serviceGroups = useMemo(
     () => groupServicesByModality(services),
     [services],
   );
-  const firstServiceId = serviceGroups[0]?.services[0]?.id ?? "";
+  const firstServiceId = rebook
+    ? services.find(service => service.id === rebook.serviceId)?.id ?? ""
+    : serviceGroups[0]?.services[0]?.id ?? "";
 
   // Item 6: owner practitioner selector (same rules as the client-profile
   // surface). Shown ONLY when capacity is ON and the actor is an owner; members
@@ -155,6 +174,7 @@ export function QuickBookDrawer({
   const showSelector = isOwner;
   const [eligible, setEligible] = useState<EligiblePractitioner[]>([]);
   const [eligibleError, setEligibleError] = useState<string | null>(null);
+  const preferredPractitionerId = columnPractitionerId ?? rebook?.practitionerId;
   const initialTarget = (showSelector && preferredPractitionerId) || currentPractitionerId;
   const [target, setTarget] = useState<string>(initialTarget);
   const [loadingPractitioners, startLoadingPractitioners] = useTransition();
@@ -170,7 +190,7 @@ export function QuickBookDrawer({
   const [clientMode, setClientMode] = useState<"search" | "new">("search");
   const [clientQuery, setClientQuery] = useState("");
   const [selectedClient, setSelectedClient] =
-    useState<QuickBookClient | null>(null);
+    useState<QuickBookClient | null>(() => rebookClient ?? clients.find((c) => c.id === draft?.opening?.clientId) ?? null);
   // Clients created during this drawer session. The server-passed
   // `clients` prop only updates after a full router.refresh(), which
   // happens after booking. We merge `clients + extraClients` so a
@@ -183,7 +203,7 @@ export function QuickBookDrawer({
   const [newClientPronouns, setNewClientPronouns] = useState("");
   const [newClientError, setNewClientError] = useState<string | null>(null);
   const [creatingClient, startCreatingClient] = useTransition();
-  const [serviceId, setServiceId] = useState(firstServiceId);
+  const [serviceId, setServiceId] = useState(draft?.opening?.serviceId ?? firstServiceId);
   const [lastService, setLastService] = useState<LastService | null>(null);
   const [loadingLastService, startLoadingLastService] = useTransition();
   const [slots, setSlots] = useState<Slot[]>([]);
@@ -234,7 +254,7 @@ export function QuickBookDrawer({
     if (!open) {
       setClientMode("search");
       setClientQuery("");
-      setSelectedClient(null);
+      setSelectedClient(rebookClient);
       setExtraClients([]);
       setNewClientName("");
       setNewClientEmail("");
@@ -256,7 +276,14 @@ export function QuickBookDrawer({
       setOverrideDurationMinutes("");
       autoOverrideRef.current = false;
     }
-  }, [open, firstServiceId, initialTarget]);
+  }, [open, firstServiceId, initialTarget, rebookClient]);
+
+  const selectedService = services.find(service => service.id === serviceId);
+  const differentPreviousDuration = rebook && rebook.serviceId === selectedService?.id
+    && rebook.durationMinutes !== selectedService?.default_duration_minutes ? rebook.durationMinutes : null;
+  // The booking command accepts custom durations in 15-minute increments from 15 through 360.
+  const rebookDuration = differentPreviousDuration !== null && differentPreviousDuration >= 15
+    && differentPreviousDuration <= 360 && differentPreviousDuration % 15 === 0 ? differentPreviousDuration : null;
 
   // When the drawer opens (or the draft time changes), seed the
   // override time field with the time the practitioner clicked on
@@ -292,11 +319,10 @@ export function QuickBookDrawer({
       setOverrideConfirmed(false);
       autoOverrideRef.current = true;
     } else {
-      // Bare click on a NEW slot: the outside-availability override must start
-      // OFF for each new booking attempt. It is never sticky across slots
-      // (Chloe feedback). A drag soft-enables above; a plain click resets.
-      setOverrideDurationMinutes("");
-      setOverrideEnabled(false);
+      // A bare click starts a fresh draft. A rebook with a custom duration needs
+      // the existing override flow; it always requires fresh confirmation.
+      setOverrideDurationMinutes(rebookDuration === null ? "" : String(rebookDuration));
+      setOverrideEnabled(rebookDuration !== null);
       setOverrideConfirmed(false);
       autoOverrideRef.current = false;
     }
@@ -304,7 +330,7 @@ export function QuickBookDrawer({
     // override above. Within the SAME draft it does not re-fire, so a manual
     // override toggle sticks until the slot changes or the drawer closes: we
     // intentionally do NOT add overrideEnabled / overrideConfirmed to the deps.
-  }, [open, draft?.localDate, draft?.localTime, draft?.durationMinutes]);
+  }, [open, draft?.localDate, draft?.localTime, draft?.durationMinutes, rebookDuration]);
 
   // Service change after a drag (PR #128, Part 2). A drag of 105 min
   // followed by picking a 60-minute service should book at the
@@ -345,7 +371,10 @@ export function QuickBookDrawer({
         return;
       }
       setEligible(r.practitioners);
-      setTarget((prev) => resolveDefaultTarget(r.practitioners, prev));
+      setTarget((prev) => {
+        if (draft?.opening && prev === preferredPractitionerId && !r.practitioners.some((p) => p.id === prev)) return "";
+        return resolveDefaultTarget(r.practitioners, prev);
+      });
     });
     // resolveDefaultTarget + startLoadingPractitioners are stable; excluded to
     // avoid re-fetching the eligible list on every render.
@@ -358,7 +387,7 @@ export function QuickBookDrawer({
   // null and the rebook card stays hidden. Runs on client change only;
   // does not touch slot fetching, availability, or booking.
   useEffect(() => {
-    if (!open || !selectedClient) {
+    if (!open || !selectedClient || rebook) {
       setLastService(null);
       return;
     }
@@ -375,7 +404,7 @@ export function QuickBookDrawer({
     };
     // startLoadingLastService is a stable transition starter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, selectedClient?.id]);
+  }, [open, selectedClient?.id, rebook]);
 
   // Close on Esc.
   useEffect(() => {
@@ -430,7 +459,15 @@ export function QuickBookDrawer({
         (s) => new Date(s.start).getTime() > nowMs,
       );
       setSlots(futureSlots);
-      const exact = futureSlots.find((s) => s.startLabel === targetHint);
+      const opening = draft.opening;
+      const sameBooking = opening && serviceId === opening.serviceId && (!showSelector || target === preferredPractitionerId);
+      const exact = opening
+        ? futureSlots.find((s) => sameBooking && Date.parse(s.start) === Date.parse(opening.start)
+          && Date.parse(s.end) === Date.parse(opening.end))
+        : futureSlots.find((s) => s.startLabel === targetHint);
+      if (sameBooking && !exact) {
+        setError("That opening is no longer available. Choose another time.");
+      }
       // PR #128 Part 1. If the picked service has an exact-match
       // standard slot at the drag's start time AND the override path
       // was only soft-enabled by the drag (not explicitly chosen by
@@ -528,7 +565,7 @@ export function QuickBookDrawer({
   const canBook = !booking && !!selectedClient && !!serviceId && targetValid && (
     overrideEnabled
       ? overrideTimeValid && overrideConfirmed && overrideDurationValid
-      : !!pickedSlot
+      : !!pickedSlot && !loadingSlots && !loadingPractitioners
   );
 
   function handleCreateClient() {
@@ -634,8 +671,13 @@ export function QuickBookDrawer({
         }
         return;
       }
+      if (rebook) {
+        router.replace(rebook.dashboardHref);
+        return;
+      }
       router.refresh();
       onClose();
+      onBooked?.();
     });
   }
 
@@ -672,7 +714,7 @@ export function QuickBookDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded-md border border-neutral-300 px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-900"
+            className={buttonClasses({ variant: "secondary", size: "sm" })}
           >
             Esc
           </button>
@@ -695,16 +737,16 @@ export function QuickBookDrawer({
                   </div>
                 )}
               </div>
-              <button
+              {!rebook && <button
                 type="button"
                 onClick={() => {
                   setSelectedClient(null);
                   setClientQuery("");
                 }}
-                className="shrink-0 text-xs text-neutral-500 hover:underline"
+                className={cx(CONTROL_MIN_TOUCH, "shrink-0 text-xs text-neutral-500", TEXT_LINK_FEEDBACK)}
               >
                 Change
-              </button>
+              </button>}
             </div>
           ) : (
             <>
@@ -718,10 +760,10 @@ export function QuickBookDrawer({
                   role="tab"
                   aria-selected={clientMode === "search"}
                   onClick={() => setClientMode("search")}
-                  className={`flex-1 rounded-md px-3 py-1.5 transition ${
+                  className={`${CONTROL_MIN_TOUCH} ${CONTROL_COMPACT_FINE_POINTER} ${NAV_ROW_FOCUS} flex-1 rounded-md px-3 transition ${
                     clientMode === "search"
                       ? "bg-white font-medium text-neutral-900 shadow-sm dark:bg-neutral-950 dark:text-neutral-100"
-                      : "text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
+                      : "text-neutral-600 hover:bg-white/70 hover:text-neutral-900 active:bg-white dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100 dark:active:bg-neutral-700"
                   }`}
                 >
                   Search existing
@@ -731,10 +773,10 @@ export function QuickBookDrawer({
                   role="tab"
                   aria-selected={clientMode === "new"}
                   onClick={() => setClientMode("new")}
-                  className={`flex-1 rounded-md px-3 py-1.5 transition ${
+                  className={`${CONTROL_MIN_TOUCH} ${CONTROL_COMPACT_FINE_POINTER} ${NAV_ROW_FOCUS} flex-1 rounded-md px-3 transition ${
                     clientMode === "new"
                       ? "bg-white font-medium text-neutral-900 shadow-sm dark:bg-neutral-950 dark:text-neutral-100"
-                      : "text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
+                      : "text-neutral-600 hover:bg-white/70 hover:text-neutral-900 active:bg-white dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100 dark:active:bg-neutral-700"
                   }`}
                 >
                   Add a new client
@@ -763,7 +805,7 @@ export function QuickBookDrawer({
                           <button
                             type="button"
                             onClick={() => setSelectedClient(c)}
-                            className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-neutral-50 dark:hover:bg-neutral-900"
+                            className={cx("flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm", NAV_ROW_FEEDBACK)}
                           >
                             <div className="min-w-0 flex-1">
                               <div className="truncate font-medium">{c.name}</div>
@@ -856,7 +898,7 @@ export function QuickBookDrawer({
                     type="button"
                     onClick={handleCreateClient}
                     disabled={creatingClient || newClientName.trim().length === 0}
-                    className="self-start rounded-md border border-neutral-900 bg-white px-4 py-1.5 text-sm font-medium text-neutral-900 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white dark:bg-neutral-950 dark:text-neutral-100 dark:hover:bg-neutral-900"
+                    className={buttonClasses({ variant: "secondary", className: "self-start" })}
                   >
                     {creatingClient ? "Adding…" : "Add client"}
                   </button>
@@ -897,13 +939,19 @@ export function QuickBookDrawer({
                 <button
                   type="button"
                   onClick={() => setServiceId(lastService.serviceId)}
-                  className="self-start rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-white dark:border-neutral-700 dark:hover:bg-neutral-900"
+                  className={buttonClasses({ variant: "secondary", size: "sm", className: "self-start" })}
                 >
                   Use this service
                 </button>
               </div>
             )}
 
+          {differentPreviousDuration !== null && (
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+              Previous visit · {differentPreviousDuration} min. Standard booking · {selectedService?.default_duration_minutes} min.
+              {rebookDuration === null && " The previous duration is outside the supported custom booking range."}
+            </p>
+          )}
           {services.length === 0 ? (
             <p className="rounded-md border border-dashed border-neutral-300 px-3 py-3 text-xs text-neutral-500 dark:border-neutral-700">
               No active services. Add one in Settings → Services.
@@ -914,6 +962,7 @@ export function QuickBookDrawer({
               onChange={(e) => setServiceId(e.target.value)}
               className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
             >
+              {rebook && !firstServiceId && <option value="">Choose an active service</option>}
               {serviceGroups.map((group) =>
                 serviceGroups.length === 1 && group.modality === null ? (
                   group.services.map((s) => (
@@ -958,6 +1007,7 @@ export function QuickBookDrawer({
                 aria-label="Practitioner"
                 className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
               >
+                {!target && <option value="">Choose a practitioner</option>}
                 {eligible.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.displayName}
@@ -1108,12 +1158,13 @@ export function QuickBookDrawer({
                     key={slot.start}
                     type="button"
                     onClick={() => setPickedSlot(slot)}
-                    className={`rounded-md border px-3 py-1.5 text-sm transition ${
+                    aria-pressed={picked}
+                    className={`${CONTROL_MIN_TOUCH} ${CONTROL_COMPACT_FINE_POINTER} ${FOCUS_RING} ${PRESS_TRANSITION} cursor-pointer rounded-md border px-3 text-sm ${
                       picked
                         ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
                         : isHint
-                          ? "border-neutral-500 hover:border-neutral-900 dark:border-neutral-500 dark:hover:border-white"
-                          : "border-neutral-300 hover:border-neutral-500 dark:border-neutral-700"
+                          ? "border-neutral-500 hover:border-neutral-900 hover:bg-neutral-50 active:bg-neutral-200 dark:border-neutral-500 dark:hover:border-white dark:hover:bg-neutral-900 dark:active:bg-neutral-800"
+                          : "border-neutral-300 hover:border-neutral-500 hover:bg-neutral-50 active:bg-neutral-200 dark:border-neutral-700 dark:hover:bg-neutral-900 dark:active:bg-neutral-800"
                     }`}
                   >
                     {slot.startLabel}
@@ -1157,7 +1208,7 @@ export function QuickBookDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
+            className={buttonClasses({ variant: "secondary" })}
           >
             Cancel
           </button>
@@ -1165,7 +1216,7 @@ export function QuickBookDrawer({
             type="button"
             onClick={handleSubmit}
             disabled={!canBook}
-            className="rounded-md bg-neutral-900 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+            className={buttonClasses({ variant: "primary" })}
           >
             {booking ? "Booking…" : "Book appointment"}
           </button>

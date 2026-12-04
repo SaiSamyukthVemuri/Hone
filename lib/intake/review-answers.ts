@@ -49,7 +49,8 @@
 
 import {
   isCanonicalYesNoAnswer,
-  isConditionalSatisfied,
+  isQuestionVisible,
+  type Step,
   type Question,
 } from "@/lib/intake/questions";
 import type { IntakeLifecycleStatus } from "@/lib/intake/acknowledgements";
@@ -112,12 +113,13 @@ export function reviewAnswerState(
   q: Question,
   responses: Record<string, unknown>,
   status: IntakeLifecycleStatus,
+  steps?: ReadonlyArray<Step>,
 ): ReviewAnswerState {
   // Applicability first, and it is decided by the SAME predicate the wizard
   // uses to decide what to show the client. A question the client never saw
   // cannot have an answer worth rendering, and this is the branch that makes a
   // stale child value non-authoritative at read time.
-  if (!isConditionalSatisfied(responses, q.conditional)) return "not_applicable";
+  if (!isQuestionVisible(q, responses, steps)) return "not_applicable";
 
   if (hasStoredAnswer(q, responses[q.key])) {
     if (q.type === "yes_no" && !isCanonicalYesNoAnswer(responses[q.key])) return "unrecognized";

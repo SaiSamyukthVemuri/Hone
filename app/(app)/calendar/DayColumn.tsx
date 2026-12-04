@@ -12,6 +12,7 @@
 // so clicks land on event cards first and only fall through to
 // the overlay on truly empty space.
 
+import { CalendarOpeningMarker } from "./CalendarOpeningPreview";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { appointmentLanes, calendarCollisionGroups, timedBlockCollisionId, calendarGroupNeedsChooser } from "@/lib/calendar/appointment-lanes";
 import type { Service, StudioTimedBlock } from "@/lib/types/database";
@@ -41,7 +42,7 @@ import { blockPurpose, type BlockPurpose } from "@/lib/calendar/block-purpose";
 import { reconcileEditingBlock } from "@/lib/calendar/reconcile-editing-block";
 import { QuickBlockDrawer } from "./QuickBlockDrawer";
 import { AppointmentPreviewDrawer } from "./AppointmentPreviewDrawer";
-import { AppointmentOverlapChooser, OverlapAppointmentSummary } from "./AppointmentOverlapChooser";
+import { AppointmentOverlapChooser, OverlapAppointmentSummary, OverlapSummaryRows } from "./AppointmentOverlapChooser";
 import { PractitionerTag } from "./PractitionerTag";
 import {
   CARD_LINE_PX,
@@ -95,6 +96,10 @@ function timeToMinutes(hhmmss: string | null): number | null {
   if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
   return h * 60 + m;
 }
+
+// HON-48: the words on a practitioner's own block or break that booking does
+// not apply (capacity off). Plain language, no internal vocabulary (LAW 7).
+export const UNENFORCED_NOTE = "Does not block booking";
 
 // Read-only shared availability for this date, including date overrides.
 // `null` means absent or differing practitioner hours: render no tint rather
@@ -195,6 +200,19 @@ type Props = {
     practitionerId: string | null;
     name: string;
     allowCreate: boolean;
+    // HON-48 (Sam, 4 Dec): the practitioner's identity colour (a palette bg
+    // class, lib/practitioner-colors.ts). Drawn as a band over this column's
+    // working hours, so working time reads apart from the neutral unavailable
+    // tint. Identity only: it never means available-to-book or a status.
+    accentClass?: string;
+    // HON-48 (Sam, 4 Dec): the practitioner's OWN hours, for the band. With
+    // capacity off they can differ from `availability` (the window booking
+    // uses, which keeps the tint). Absent: the band follows `availability`.
+    workingHours?: DayAvailability | null;
+    // Capacity off: this practitioner's own blocks and breaks, which booking
+    // does not apply. Drawn as outlined, non-blocking notes, never as
+    // unavailable time, and they never cover the create control.
+    unenforced?: ReadonlyArray<{ id: string; label: string; starts_at: string; ends_at: string }>;
   };
   // BLOCK-SCOPE F3: under practitioner capacity, active practitioner names so
   // every block and break says whether it closes time for all practitioners or
@@ -308,6 +326,10 @@ export function DayColumn({
   // availability → no tint.
   const gridTopMinutes = HOUR_START * 60;
   const tintRegions: Array<{ top: number; height: number }> = [];
+  // HON-48: the working window itself, for a team column's colour band. Only
+  // configured hours draw one: null availability ("Hours not set") or a day
+  // off draws none, so the band never claims hours nobody set.
+  let workingRegion: { top: number; height: number } | null = null;
   if (availability) {
     if (!availability.isOpen) {
       tintRegions.push({ top: 0, height: GRID_HEIGHT });
@@ -323,6 +345,18 @@ export function DayColumn({
         const h = GRID_HEIGHT - topPx;
         if (h > 0) tintRegions.push({ top: topPx, height: h });
       }
+    }
+  }
+  // The band marks the practitioner's own hours (HON-48), which with capacity
+  // off can differ from the booking window the tint above follows.
+  const bandHours = teamColumn?.workingHours !== undefined ? teamColumn.workingHours : availability;
+  if (bandHours?.isOpen) {
+    const open = timeToMinutes(bandHours.openTime);
+    const close = timeToMinutes(bandHours.closeTime);
+    if (open != null && close != null) {
+      const top = Math.max(0, open - gridTopMinutes);
+      const bottom = Math.min(GRID_HEIGHT, close - gridTopMinutes);
+      if (bottom > top) workingRegion = { top, height: bottom - top };
     }
   }
 
@@ -604,6 +638,21 @@ export function DayColumn({
         />
       ))}
 
+      {/* HON-48 team column: the practitioner's working hours as a narrow band
+          in their own colour along the column's left edge, under the cards.
+          With several columns side by side each one reads as that person's,
+          and working time is marked in colour while unavailable time keeps the
+          neutral tint above. Decorative only (aria-hidden, no pointer events);
+          the header states the hours in text. */}
+      {teamColumn?.accentClass && workingRegion && (
+        <div
+          aria-hidden
+          data-testid="team-day-working-band"
+          style={{ top: workingRegion.top, height: workingRegion.height }}
+          className={`pointer-events-none absolute left-0 z-0 w-1.5 ${teamColumn.accentClass}`}
+        />
+      )}
+
       {/* Hour / half-hour grid lines: soft and low-contrast (Google-like).
           Hour boundaries (even rows) are faintly visible; the :30 lines are
           nearly invisible. */}
@@ -677,6 +726,8 @@ export function DayColumn({
         +
       </button>
       </>)}
+
+      {(!teamColumn || teamColumn.allowCreate) && <CalendarOpeningMarker date={date} practitionerId={teamColumn?.practitionerId} timeFormat={timeFormat} />}
 
       {/* Live drag-selection overlay. Translucent block + time-range
           label that tracks the snapped start/end as the practitioner
@@ -825,6 +876,36 @@ export function DayColumn({
         );
       })}
 
+      {/* HON-48 capacity off: the practitioner's own block or break, which
+          booking does not apply. An outlined note, not the striped blocked
+          card: no fill, pointer-events-none (the create control underneath
+          still takes the click) and the words say booking stays open. */}
+      {teamColumn?.unenforced?.map((n) => {
+        const start = new Date(n.starts_at);
+        const end = new Date(n.ends_at);
+        const [h, m] = localTimeString(start, tz).split(":").map(Number);
+        const fromTop = (h - HOUR_START) * 60 + m;
+        if (fromTop < 0 || fromTop >= VISIBLE_MINUTES) return null;
+        const minutes = Math.max(5, Math.round((end.getTime() - start.getTime()) / 60_000));
+        const range = `${formatTimeForStudio(start, tz, timeFormat)}–${formatTimeForStudio(end, tz, timeFormat)}`;
+        const text = `${n.label} · ${UNENFORCED_NOTE}`;
+        return (
+          <div
+            key={`unenforced-${n.id}`}
+            data-testid="team-day-unenforced-block"
+            title={`${text} · ${range}`}
+            style={{
+              top: (fromTop / ROW_MINUTES) * ROW_HEIGHT_PX,
+              height: Math.max(ROW_HEIGHT_PX - 2, (minutes / ROW_MINUTES) * ROW_HEIGHT_PX - 2),
+            }}
+            className="pointer-events-none absolute inset-x-1 z-[4] overflow-hidden rounded-lg border border-dashed border-neutral-500 px-2 py-1 text-[11px] leading-tight text-neutral-800 dark:border-neutral-400 dark:text-neutral-100"
+          >
+            <div className="truncate font-medium">{text}</div>
+            <div className="truncate text-[10px] opacity-80">{range}</div>
+          </div>
+        );
+      })}
+
       {positionedAppointments.map(({ appointment: a, start, top, height }) => {
         if (chooserIds.has(a.id)) return null;
         const localTime = localTimeString(start, tz);
@@ -888,14 +969,16 @@ export function DayColumn({
             // fallback; palette excludes rose to keep allergy/EpiPen
             // red unique. Practitioner color is a separate swatch
             // (PractitionerTag), never the card fill.
-            className={`hidden pointer-fine:block absolute left-1 right-1 pointer-fine:left-[var(--appointment-lane-left)] pointer-fine:right-[var(--appointment-lane-right)] z-10 overflow-hidden rounded-lg text-left border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[11px] leading-tight shadow-sm transition hover:brightness-[0.97] dark:hover:brightness-110 ${terminal ? "opacity-60" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}
+            className={`hidden pointer-fine:block absolute left-1 right-1 pointer-fine:left-[var(--appointment-lane-left)] pointer-fine:right-[var(--appointment-lane-right)] z-10 overflow-hidden rounded-lg text-left border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[11px] leading-tight shadow-sm transition hover:brightness-[0.97] dark:hover:brightness-110 ${terminal ? "saturate-75" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}
           >
             {twoLine ? (
-              // Hierarchy (Chloe / Fresha-readability): time range, then the
-              // bold client name, then service/modality on its own line.
+              // Client first, with the no-show cue retained even in narrow lanes.
               <>
-                <div className="flex min-w-0 items-center gap-1 text-[10px] font-semibold tabular-nums opacity-80">
+                <div className="flex min-w-0 gap-1 font-semibold">
                   {noShow && <span className="shrink-0">No-show ·</span>}
+                  <span className="truncate">{clientName}</span>
+                </div>
+                <div className="flex min-w-0 items-center gap-1 text-[10px] font-semibold tabular-nums opacity-80">
                   <span className="truncate">
                     {timeRange}
                     {trailingTag ? ` · ${trailingTag}` : ""}
@@ -908,7 +991,7 @@ export function DayColumn({
                     />
                   )}
                 </div>
-                <div className="truncate font-semibold">{clientName}</div>
+
                 {practitionerIdentity && practitionerRow && (
                   <PractitionerTag
                     identity={practitionerIdentity}
@@ -958,17 +1041,14 @@ export function DayColumn({
         const a = members[0];
         return <button key={group.ids.join(":")} type="button"
           style={{ top: group.top, height: group.height }}
-          className={`absolute inset-x-1 z-10 min-h-[44px] min-w-[44px] overflow-hidden rounded-lg border-l-4 px-2 py-1 text-left text-xs ${members.length === 1 ? appointmentCardClasses(a.service) : "border-neutral-500 bg-neutral-100 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100"} ${members.length === 1 && appointmentDisplayStatus(a.status, a.ends_at) !== "upcoming" ? "opacity-60" : ""} ${members.length === 1 && appointmentDisplayStatus(a.status, a.ends_at) === "no_show" ? NO_SHOW_CARD_CLASS : ""}`}
+          className={`@container absolute inset-x-1 z-10 min-h-[44px] min-w-[44px] overflow-hidden rounded-lg border-l-4 px-2 py-1 text-left text-xs ${members.length === 1 ? appointmentCardClasses(a.service) : "border-neutral-500 bg-neutral-100 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100"} ${members.length === 1 && appointmentDisplayStatus(a.status, a.ends_at) !== "upcoming" ? "saturate-75" : ""} ${members.length === 1 && appointmentDisplayStatus(a.status, a.ends_at) === "no_show" ? NO_SHOW_CARD_CLASS : ""}`}
           aria-label={members.length > 1 ? `Choose from ${members.length} appointments` : undefined}
           onClick={(event) => {
             event.stopPropagation();
             if (members.length === 1) setPreview(a);
             else setOverlapIds(group.ids);
           }}>
-          {members.length === 1 ? <OverlapAppointmentSummary appointment={a} tz={tz} timeFormat={timeFormat} /> : <>
-            <span className="block font-semibold">{members.length} appointments</span>
-            <span className="block tabular-nums">{formatTimeForStudio(new Date(a.starts_at), tz, timeFormat)}</span>
-          </>}
+          {members.length === 1 ? <OverlapAppointmentSummary showPractitioner={practitionerCapacityEnabled && !teamColumn} appointment={a} tz={tz} timeFormat={timeFormat} /> : <OverlapSummaryRows members={members} height={group.height} showPractitioner={practitionerCapacityEnabled && !teamColumn} tz={tz} timeFormat={timeFormat} />}
         </button>;
       })}
       <AppointmentOverlapChooser blockScopeNames={blockScopeNames} timedBlocks={selectedBlocks} onSelectBlock={(block) => setEditingBlock(block)} appointments={selectedOverlaps} tz={tz} timeFormat={timeFormat} returnTo={returnTo}
