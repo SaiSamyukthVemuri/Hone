@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   retireBlock: vi.fn(),
   blocks: {} as Record<string, Record<string, unknown>>,
   entries: [] as Array<Record<string, unknown>>,
+  /** The machine-settings captures on the earlier area (0223: immutable, never voided, so every one is live). */
+  captures: [] as string[],
   newEntries: null as null | Array<Record<string, unknown>>,
   images: 0,
   hook: null as null | (() => void),
@@ -39,7 +41,7 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ delete
 // THE ATOMIC RETIRE COMMAND (retire_multiplex_legacy_area), modelled as ONE transaction over the in-memory chart: `h.hook` is a concurrent write that committed before the command took
 // its row lock (after the press's last read). Under the lock: a moved version, a machine identity, or a live pass outside the seen set is 'changed' and writes nothing; otherwise exactly the
 // seen passes are voided (h.voidEntry) and the block is retired (h.retireBlock), and ANY failure rolls every write back. An area already retired by this switch is 'already_retired', untouched.
-async function retireCommand(a: { p_session_id: string; p_client_id: string; p_block_id: string; p_expected_updated_at: string | null; p_seen_pass_ids: string[] | null; p_reason: string }) {
+async function retireCommand(a: { p_session_id: string; p_client_id: string; p_block_id: string; p_expected_updated_at: string | null; p_seen_pass_ids: string[] | null; p_seen_capture_ids?: string[] | null; p_reason: string }) {
   const k = h.hook; h.hook = null; k?.();
   if (h.rpcError) return { data: null, error: { message: "connection reset" } };
   const b = h.blocks[a.p_block_id];
@@ -49,6 +51,9 @@ async function retireCommand(a: { p_session_id: string; p_client_id: string; p_b
   const seen = new Set(a.p_seen_pass_ids ?? []);
   const live = h.entries.filter((e) => e.deleted_at === null);
   if (live.some((e) => !seen.has(String(e.id)))) return { data: "changed", error: null };
+  // A capture the caller did NOT see (another tab's machine settings) refuses too; a capture is never voided, and the block is only retired when every one was seen.
+  const seenCaptures = new Set(a.p_seen_capture_ids ?? []);
+  if (h.captures.some((c) => !seenCaptures.has(c))) return { data: "changed", error: null };
   const before = { entries: h.entries.map((e) => ({ ...e })), block: { ...b } };
   try {
     for (const e of live) {
@@ -103,10 +108,11 @@ const OLD: Record<string, unknown> & { id: string } = {
   tolerance_rating: 3, reaction_type: null, reaction_notes: null, caution_for_next_session: false, caution_note: null, numbing_status: null, numbing_notes: null,
 };
 const NEW = { id: "new-1", session_id: "s1", updated_at: "2026-06-02T10:00:00.000Z", sort_order: 2, deleted_at: null, probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", primary_area: "Chin", side: "left", machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex" };
-const INPUT = { clientId: "c1", sessionId: "s1", blockId: OLD.id, multiplexDeviceId: "unit-pur", expectedUpdatedAt: "2026-06-01T10:00:00.000Z", legacyPassIds: ["e1", "e2"] };
+const INPUT = { clientId: "c1", sessionId: "s1", blockId: OLD.id, multiplexDeviceId: "unit-pur", expectedUpdatedAt: "2026-06-01T10:00:00.000Z", legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] as string[] };
 function world(over: Record<string, unknown> = {}, images = 0) {
   h.blocks = { [OLD.id]: { ...OLD, ...over }, "new-1": { ...NEW } };
   h.images = images;
+  h.captures = [];
   h.entries = [
     { id: "e1", deleted_at: null, hairs_treated: 12, comments: "note", observation_chips: ["Fine hair"] },
     { id: "e2", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null },
@@ -346,6 +352,29 @@ describe("convertAreaToMultiplexAction", () => {
     expect(liveIds()).toEqual(["e1", "e2", "late"]);
     expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
   });
+  it("RACE: machine settings another tab records on the earlier area after the press's last read are refused with the reload message; the area (and every capture) stays visible", async () => {
+    h.captures = ["cap-seen"];
+    h.hook = () => { h.captures.push("cap-late"); };
+    expect(await convertAreaToMultiplexAction({ ...INPUT, legacyCaptureIds: ["cap-seen"] })).toEqual({ ok: false, error: "This area changed elsewhere. Reload, then make changes in the new MultiPlex area." });
+    expect(h.hook).toBeNull();
+    expect(h.captures).toEqual(["cap-seen", "cap-late"]);
+    expect(liveIds(), "nothing was voided").toEqual(["e1", "e2"]);
+    expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is not hidden").toBeNull();
+  });
+  it("RACE: Finish with machine settings another tab records after Finish's last read is refused; everything stays visible", async () => {
+    h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];
+    h.hook = () => { h.captures.push("cap-late"); };
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] });
+    expect(r).toEqual({ ok: false, error: "This area changed elsewhere. Reload, then make changes in the new MultiPlex area." });
+    expect(h.hook).toBeNull();
+    expect(liveIds()).toEqual(["e1", "e2"]);
+    expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
+  });
+  it("the captures the form SAW are sent to the retire: an area whose every capture was seen is switched", async () => {
+    h.captures = ["cap-seen"];
+    expect(await convertAreaToMultiplexAction({ ...INPUT, legacyCaptureIds: ["cap-seen"] })).toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.blocks[OLD.id]!.deleted_at).not.toBeNull();
+  });
 
   it("W2: a keyed replay that answers with a DELETED new area retires NOTHING and offers a fresh key generation; the fresh press makes a new area", async () => {
     h.blocks["new-1"]!.deleted_at = "2026-12-01T20:00:00Z";
@@ -397,6 +426,14 @@ describe("convertAreaToMultiplexAction", () => {
   it("a bundle from before this change sends no pass ids: the reload message, and nothing is created, voided or retired", async () => {
     const r = await convertAreaToMultiplexAction({ ...INPUT, legacyPassIds: undefined } as never);
     expect(r).toEqual({ ok: false, error: "This page is out of date. Reload, then try again." });
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+  });
+  it("a bundle from before the capture check sends no capture ids: the reload message, and nothing is created, voided or retired", async () => {
+    for (const bad of [undefined, null, ["not-a-uuid", 7]]) {
+      const r = await convertAreaToMultiplexAction({ ...INPUT, legacyCaptureIds: bad } as never);
+      expect(r).toEqual({ ok: false, error: "This page is out of date. Reload, then try again." });
+    }
     expect(h.create).not.toHaveBeenCalled();
     expect(h.retireBlock).not.toHaveBeenCalled();
   });
@@ -962,7 +999,7 @@ describe("recovery after an interrupted Save: the replacement's version token", 
 });
 
 describe("finishMultiplexSwitchAction (retire-only)", () => {
-  const FIN = { clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] };
+  const FIN = { clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] as string[] };
   beforeEach(() => { h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }]; });
   it("retires ONLY the legacy area, photo-safe, and NEVER creates", async () => {
     await expect(finishMultiplexSwitchAction(FIN)).resolves.toEqual({ ok: true });
@@ -972,7 +1009,7 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(0);
   });
   it("a bundle from before this change (no pass ids or no version) gets the reload message, not 'changed elsewhere', and nothing is voided", async () => {
-    for (const old of [{ legacyPassIds: undefined }, { legacyUpdatedAt: undefined }]) {
+    for (const old of [{ legacyPassIds: undefined }, { legacyUpdatedAt: undefined }, { legacyCaptureIds: undefined }]) {
       const r = await finishMultiplexSwitchAction({ ...FIN, ...old } as never);
       expect(r).toEqual({ ok: false, error: "This page is out of date. Reload, then try again." });
     }
