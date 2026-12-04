@@ -2,9 +2,9 @@
 
 > **⚠️ Point-in-time notes below are superseded. Reconciled 2026-07-27.**
 >
-> - **Production migration max is `0157`** (hosted == repo; 157 applied, each exactly once, no
->   `0158`+). **Every** "migration 00xx NOT yet applied to production" / "pending production
->   migration" note below is **historical** — there is no pending migration.
+> - **Every** "migration 00xx NOT yet applied to production" / "pending production migration" note
+>   below is **historical**. Current migration state: `npm run migration:state` and
+>   [docs/production/migration-state.json](./production/migration-state.json).
 > - **Do not trust any hardcoded migration number in this document.** Derive it from
 >   `supabase/migrations/` and `supabase migration list --linked`.
 > - **Live owner-run session payments are ENABLED and in use** for two approved studios —
@@ -43,7 +43,7 @@
 ## [HISTORICAL] Pending production migration: 0095 (PR #279, charting numbing + probe-lot confirm)
 
 > **⚠️ COMPLETED LONG AGO — retained as an example of the migration-first ordering rationale.**
-> **0095 is applied in production** (hosted max is 0157). There is no pending migration. Read
+> **0095 is applied in production.** Read
 > this section for the *ordering reasoning*, not for its status.
 
 - Migration **0095** (`session_blocks.numbing_status` + `probe_lot_confirmed`) was in-tree and CI-verified but **not yet applied to production** *at the time this was written*.
@@ -201,4 +201,4 @@ Before enabling live payments or broadening sensitive-data use, run the **operat
 node --env-file=.env.local scripts/verify-production.mjs
 ```
 
-It proves remote production matches the repo's required state — migration max **derived from `supabase/migrations/` at run time, never hardcoded** (currently **0157**; the literal "0099" here is stale) + the 0093/0097/0098/0099 effects, private treatment-image bucket, RLS on the critical tables, zero unresolved critical payment ops alerts, Stripe gates 1/1/0/0, and a fresh reminder heartbeat — printing only PASS/FAIL/INCOMPLETE (no secrets/PII) and exiting non-zero if anything is unverified. It performs **no writes, no migration, no cron, no email, no Stripe writes**, and is **not** a CI gate or a live-payment enablement step. Full runbook + the remaining manual dashboard checks: [docs/16 §17.13](./16_LIVE_PAYMENTS_READINESS.md#1713-read-only-production-verification-pr-308).
+It proves remote production matches the repo's required state — migration max **derived from `supabase/migrations/` at run time, never hardcoded** + the 0093/0097/0098/0099 effects, private treatment-image bucket, RLS on the critical tables, zero unresolved critical payment ops alerts, the Stripe gates, and a fresh reminder heartbeat — printing only PASS/FAIL/INCOMPLETE (no secrets/PII) and exiting non-zero if anything is unverified. It performs **no writes, no migration, no cron, no email, no Stripe writes**, and is **not** a CI gate or a live-payment enablement step. Full runbook + the remaining manual dashboard checks: [docs/16 §17.13](./16_LIVE_PAYMENTS_READINESS.md#1713-read-only-production-verification-pr-308).

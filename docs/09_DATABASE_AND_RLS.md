@@ -1,12 +1,10 @@
 # 09 Database and RLS
 
-Hone uses Supabase Postgres. **As of 2026-08-02 the production migration max = 0165
-(`0165_revoke_service_role_laser_entry_execute.sql`) — 164 applied, each exactly once, `0163`
-immediately preceding `0164`. `0158` is deliberately skipped and will never be applied.
-`0163` was applied 2026-08-02, independently verified, and is now **frozen**, as is `0162`
-before it. `0164` and `0165` were both applied 2026-08-02 and are **frozen**. The repository max is also
-**0165**, so repository and hosted migration state **match**; the next migration number is
-**0166**.**
+Hone uses Supabase Postgres. Migration state is derived, never restated (CLAUDE.md §2):
+`npm run migration:state` reports the repository max and the next free number, and
+[docs/production/migration-state.json](./production/migration-state.json) records what production
+has applied. `0158` is deliberately skipped and will never be applied. Every applied migration is
+**frozen**.
 The canonical, regularly-reconciled ledger is
 [docs/production/migration-ledger.md](./production/migration-ledger.md); the current-state
 summary is [docs/production/current-state.md](./production/current-state.md). Always re-check
@@ -15,10 +13,9 @@ trusting any count or applied-status number in a doc.
 
 Most migrations are **additive** and **idempotent** (`drop … if exists` before `add …`); a few are deliberately destructive security-hardening migrations — notably **0091 (PR #264) drops the raw `appointments.cancellation_token` column** and two dead compatibility RPCs after the hash-at-rest cutover (0090/PR #260).
 
-> **Historical note.** Earlier revisions of this section stated, at various dates, "96
-> migrations, 0096 not yet applied", "production is at 0112", and "production migration max =
-> 0113", "the production max is 0157", "the production max is 0160", "the production max is 0162",
-> "the production max is 0163". All of those are **superseded** — the production max is **0164**. The per-migration
+> **Historical note.** Earlier revisions of this section stated a migration count or production
+> max at various dates. All of those are **superseded** by the derived and declared state named
+> above. The per-migration
 > prose table below remains historical through ~0092; everything from 0093 onward is
 > enumerated in the migration ledger linked above. Dated statements elsewhere in the docs are
 > point-in-time history, not current state.
@@ -31,13 +28,10 @@ Migration 0376 adds two authenticated functions for the scheduling desk. Each de
 
 ## Migration discipline
 
-- File name: `00NN_<short_underscore_name>.sql`, padded to four digits. The next migration
-  number is one above the current repo max — see the
-  [migration ledger](./production/migration-ledger.md). **Current repo max `0165`, so the next is
-  `0166`** — `0158` is permanently skipped and must never be reused. Do not hardcode this number
-  anywhere it can go stale: derive it from
-  `supabase/migrations/` (as `scripts/verify-production.mjs` does).
-  **Repo and hosted are at parity: both are `0165`.** `0165` (revoke the unintended
+- File name: `NNNN_<short_underscore_name>.sql`, four digits. Take the number from
+  `npm run migration:state` (`next free`); `0158` is permanently skipped and must never be reused.
+  Do not hardcode the max or the next number anywhere it can go stale.
+  `0165` (revoke the unintended
   `service_role` EXECUTE that `0164` left on `create_laser_entry`) was applied 2026-08-02 and is
   frozen — see [known-limitations L18](./production/known-limitations.md).
 
