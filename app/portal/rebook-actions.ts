@@ -201,6 +201,8 @@ type PortalBookingContext = {
    */
   clientSmsConsentAt: string | null;
   clientSmsOptedOutAt: string | null;
+  /** 0410: who recorded the opt-out; only a Twilio STOP is handed to the keyword ledger. */
+  clientSmsOptOutSource: string | null;
 };
 
 /**
@@ -240,7 +242,7 @@ async function resolvePortalBookingContext(): Promise<
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at`)
+      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source, archived_at`)
       .eq("id", clientId)
       .eq("studio_id", studioId)
       .maybeSingle(),
@@ -253,6 +255,7 @@ async function resolvePortalBookingContext(): Promise<
     phone: string | null;
     sms_consent_at: string | null;
     sms_opted_out_at: string | null;
+    sms_opt_out_source?: string | null;
     archived_at: string | null;
   } | null;
   if (clientErr) {
@@ -314,6 +317,7 @@ async function resolvePortalBookingContext(): Promise<
       clientPhone: (clientRow.phone as string | null) ?? null,
       clientSmsConsentAt: (clientRow.sms_consent_at as string | null) ?? null,
       clientSmsOptedOutAt: (clientRow.sms_opted_out_at as string | null) ?? null,
+      clientSmsOptOutSource: clientRow.sms_opt_out_source ?? null,
     },
   };
 }
@@ -523,6 +527,7 @@ export async function bookAnotherAppointmentAction(
     clientPhone,
     clientSmsConsentAt,
     clientSmsOptedOutAt,
+    clientSmsOptOutSource,
   } = resolved.ctx;
 
   // CHOICES ONLY. Note what is absent: no email, no name, no phone, no client
@@ -879,6 +884,7 @@ export async function bookAnotherAppointmentAction(
         phone: clientPhone,
         sms_consent_at: clientSmsConsentAt,
         sms_opted_out_at: clientSmsOptedOutAt,
+        sms_opt_out_source: clientSmsOptOutSource,
       },
       intakeUrl: intake?.url ?? null,
       manageUrl,

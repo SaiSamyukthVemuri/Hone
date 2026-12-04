@@ -228,7 +228,7 @@ export async function bookAppointmentForClientAction(
   // by a practitioner action that is out of scope for this PR.
   const { data: client, error: clientErr } = await supabase
     .from("clients")
-    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at")
+    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source")
     .eq("id", clientId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -426,6 +426,7 @@ export async function bookAppointmentForClientAction(
       clientPhone: client.phone,
       clientSmsConsentAt: client.sms_consent_at,
       clientSmsOptedOutAt: client.sms_opted_out_at,
+      clientSmsOptOutSource: client.sms_opt_out_source ?? null,
       notes,
     });
   } catch (e) {
@@ -945,6 +946,8 @@ type DispatchParams = {
   // when missing or null.
   clientSmsConsentAt?: string | null;
   clientSmsOptedOutAt?: string | null;
+  /** 0410: only a 'twilio_stop' opt-out is handed to the keyword ledger (where a START may have lifted it); absent = terminal. */
+  clientSmsOptOutSource?: string | null;
   notes: string | null;
 };
 
@@ -1054,6 +1057,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
       phone: p.clientPhone,
       sms_consent_at: p.clientSmsConsentAt ?? null,
       sms_opted_out_at: p.clientSmsOptedOutAt ?? null,
+      sms_opt_out_source: p.clientSmsOptOutSource ?? null,
     },
     intakeUrl: intake?.url ?? null,
     manageUrl,

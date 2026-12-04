@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // 0410 at the inbound route: STOP is recorded in the keyword ledger keyed (To, From) BEFORE the existing row stamps, and START is ONE
-// ledger call that touches no client or waitlist row and creates no consent. A ledger failure is a 500 so Twilio retries (the MessageSid
-// makes the retry one event, in the database). Real: keyword parsing and the route. Substituted: the signature check and the database.
+// ledger call that touches no client or waitlist row and creates no consent. A STOP ledger failure is a 500 so Twilio retries (the
+// MessageSid makes the retry one event); a START ledger failure answers 200 (a late retry must not lift a newer STOP). Real: keyword parsing and the route. Substituted: the signature check and the database.
 
 const h = vi.hoisted(() => ({
   validSignature: true,
@@ -118,9 +118,11 @@ describe("START", () => {
     expect((await say("START")).status).toBe(200);
   });
 
-  it("a ledger failure is a 500 (Twilio retries)", async () => {
+  it("a ledger failure answers 200, not 500: a Twilio retry could land after a newer STOP and lift it (fails closed)", async () => {
     h.keywordError = true;
-    expect((await say("START")).status).toBe(500);
+    const res = await say("START");
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain("<Message>");
   });
 
   it("YES is not a START (open ruling): nothing is read or written", async () => {

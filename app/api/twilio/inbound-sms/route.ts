@@ -48,8 +48,9 @@ import { recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
 //   7. START / UNSTOP (0410): lift a standing STOP for (To, From) in the
 //      keyword ledger and nothing else. It touches no client or waitlist
 //      row and creates no consent; the send-time verdict decides what it
-//      restores (lib/sms/consent-ledger.ts). A ledger failure is a 500 so
-//      Twilio retries; the MessageSid makes the retry one event.
+//      restores (lib/sms/consent-ledger.ts). A ledger failure answers 200
+//      and is logged: a retried START could land after a newer STOP and
+//      lift it, so a lost START fails closed (the person re-sends it).
 //   8. Any other body: empty <Response/>. We do NOT store the body or
 //      try to interpret it.
 //
@@ -197,8 +198,10 @@ export async function POST(req: Request): Promise<Response> {
     // START lifts only a STOP standing on (To, From); it writes nothing otherwise. No row is touched and no consent is created.
     const recorded = await recordSmsKeyword(createAdminClient(), { sender: to, phone: from, kind: "start", messageSid });
     if (recorded === "error") {
+      // 200, NOT 500, on purpose: a Twilio retry could arrive after a newer STOP and lift it (events are ordered by receipt; Twilio sends
+      // no message time). A START that is not recorded fails closed: the person stays stopped and can send START again.
       logError("twilio_inbound_start_record_failed", { messageSid });
-      return NextResponse.json({ ok: false }, { status: 500 });
+      return twimlResponse(EMPTY_TWIML);
     }
     logEvent("twilio_inbound_start", { messageSid, outcome: recorded });
     return twimlResponse(EMPTY_TWIML);

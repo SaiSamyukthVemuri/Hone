@@ -103,11 +103,14 @@ export function smsSendVerdict(
 }
 
 /**
- * The number every studio's texts are sent from today (the Hone-wide sender), as E.164, or null when it cannot be named: a deployment
- * that sends through a Messaging Service SID alone does not know its number. Null fails closed: a STOP on that phone is never lifted.
- * Per-studio senders (a later PR) replace this; no new studio send path is added here.
+ * The number every studio's texts are sent from today (the Hone-wide sender), as E.164, or null when it cannot be named. sendSmsSafely
+ * sends through TWILIO_MESSAGING_SERVICE_SID whenever it is set and uses TWILIO_FROM_NUMBER only otherwise, so with a Messaging Service
+ * the number is unknown here (the service picks it) and this is null. Null fails closed: ANY standing STOP on that phone blocks; once a
+ * START has lifted the STOP on the number the client wrote to, nothing stands and texting resumes. Per-studio senders (a later PR)
+ * replace this; no new studio send path is added here.
  */
 export function currentSmsSender(env: Record<string, string | undefined> = process.env): string | null {
+  if (env.TWILIO_MESSAGING_SERVICE_SID) return null;
   return normalizePhoneForSms(env.TWILIO_FROM_NUMBER ?? null);
 }
 

@@ -199,5 +199,7 @@ describe("parse and sender", () => {
   it("the outbound sender is TWILIO_FROM_NUMBER, normalized; a Messaging Service alone cannot name it (null)", () => {
     expect(currentSmsSender({ TWILIO_FROM_NUMBER: "(604) 555-0100" })).toBe(A);
     expect(currentSmsSender({ TWILIO_MESSAGING_SERVICE_SID: "MG123" })).toBeNull();
+    // Both set: sendSmsSafely uses the Messaging Service, whose number is not known here, so the sender is unknown (fail closed).
+    expect(currentSmsSender({ TWILIO_MESSAGING_SERVICE_SID: "MG123", TWILIO_FROM_NUMBER: "+16045550100" })).toBeNull();
   });
 });
