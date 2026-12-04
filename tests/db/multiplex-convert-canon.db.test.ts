@@ -477,13 +477,23 @@ describe("the retire never voids a pass another tab ADDED to the earlier area (r
   };
 
   it("first press: a pass added after the replacement was made and before the retire is refused and stays live", async () => {
-    const { oldId, press } = await setup();
+    const { m, oldId, press } = await setup();
     let added = "";
     upd.afterCreate = async () => { added = await addPass(oldId); };
     const res = await press();
     expect(added).not.toBe("");
     expect(res, "refused as changed elsewhere").toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
     expect(await stateOf(oldId, added)).toEqual({ blockLive: true, passLive: true });
+    // A refusal AFTER the replacement was created leaves BOTH areas live, and the banner's Finish completes the switch.
+    const { rows: [{ block_id: twinId }] } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
+    const { rows: [twin] } = await adminQuery(`select deleted_at from public.session_blocks where id=$1`, [twinId]);
+    expect(twin.deleted_at, "the replacement is live").toBeNull();
+    const { rows: [{ updated_at: nowVersion }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
+    const { rows: seenNow } = await adminQuery(`select id from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [oldId]);
+    const done = await m.finishMultiplexSwitchAction({ clientId: studio.clientId, sessionId, legacyBlockId: oldId, twinBlockId: twinId, legacyUpdatedAt: nowVersion, legacyPassIds: seenNow.map((r) => r.id as string) } as never);
+    expect(done, "Finish completes it").toMatchObject({ ok: true });
+    const { rows: [fin] } = await adminQuery(`select deleted_at from public.session_blocks where id=$1`, [oldId]);
+    expect(fin.deleted_at, "the earlier area is retired by Finish").not.toBeNull();
   }, 60_000);
 
   it("retry: a pass added inside the retry press (before its retire) is refused and stays live", async () => {

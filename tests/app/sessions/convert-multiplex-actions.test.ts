@@ -341,8 +341,15 @@ describe("convertAreaToMultiplexAction", () => {
     expect(h.blocks[OLD.id]!.deleted_at, "the block is retired").not.toBeNull();
     expect(h.entries.find((e) => e.id === "late")!.deleted_at, "the late pass is still live").toBeNull();
     h.hook = null;
-    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: true, newBlockId: "new-1" });
+    // NEVER SILENT: the retry voided a pass this press did not see, so it carries the same notice as the call that would have voided it first.
+    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: true, newBlockId: "new-1", notice: MULTIPLEX_CONVERT_LATE_PASS });
     expect(h.entries.filter((e) => e.deleted_at === null), "the retry voided it although the block was already retired").toHaveLength(0);
+  });
+  it("a bundle from before this change sends no pass ids: the reload message, and nothing is created, voided or retired", async () => {
+    const r = await convertAreaToMultiplexAction({ ...INPUT, legacyPassIds: undefined } as never);
+    expect(r).toEqual({ ok: false, error: "This page is out of date. Reload, then try again." });
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
   });
   it("P1: a block with ONLY primary_area and side (no area rows) carries that body area to the new area", async () => {
     h.areas[OLD.id] = [];
@@ -917,6 +924,14 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     expect(h.blocks["new-1"]!.deleted_at, "the MultiPlex area is untouched").toBeNull();
     expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(0);
   });
+  it("a bundle from before this change (no pass ids or no version) gets the reload message, not 'changed elsewhere', and nothing is voided", async () => {
+    for (const old of [{ legacyPassIds: undefined }, { legacyUpdatedAt: undefined }]) {
+      const r = await finishMultiplexSwitchAction({ ...FIN, ...old } as never);
+      expect(r).toEqual({ ok: false, error: "This page is out of date. Reload, then try again." });
+    }
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(2);
+  });
   it("a banner that saw an OLDER version of the earlier area is refused as changed elsewhere, and nothing is voided or retired", async () => {
     const r = await finishMultiplexSwitchAction({ ...FIN, legacyUpdatedAt: "2026-05-01T00:00:00.000Z" });
     expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
@@ -1012,7 +1027,7 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     h.blocks[OLD.id]!.delete_reason = MULTIPLEX_CONVERT_RETIRE_REASON;
     h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null });
     h.entries.forEach((e) => { if (e.id !== "late") e.deleted_at = "x"; });
-    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: true });
+    expect(await finishMultiplexSwitchAction(FIN), "a pass the banner did not see was voided, so the notice is set").toEqual({ ok: true, notice: MULTIPLEX_CONVERT_LATE_PASS });
     expect(h.entries.find((e) => e.id === "late")!.deleted_at).not.toBeNull();
     expect(h.retireBlock).not.toHaveBeenCalled();
     expect(h.create).not.toHaveBeenCalled();
