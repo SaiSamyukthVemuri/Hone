@@ -109,7 +109,7 @@ const OLD: Record<string, unknown> & { id: string } = {
   tolerance_rating: 3, reaction_type: null, reaction_notes: null, caution_for_next_session: false, caution_note: null, numbing_status: null, numbing_notes: null,
 };
 const NEW = { id: "new-1", session_id: "s1", updated_at: "2026-06-02T10:00:00.000Z", sort_order: 2, deleted_at: null, probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", primary_area: "Chin", side: "left", machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex" };
-const INPUT = { clientId: "c1", sessionId: "s1", blockId: OLD.id, multiplexDeviceId: "unit-pur", expectedUpdatedAt: "2026-06-01T10:00:00.000Z", legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] as string[] };
+const INPUT = { clientId: "c1", sessionId: "s1", blockId: OLD.id, multiplexDeviceId: "unit-pur", expectedUpdatedAt: "2026-06-01T10:00:00.000Z", legacyPassIds: ["e1", "e2"] };
 function world(over: Record<string, unknown> = {}, images = 0) {
   h.blocks = { [OLD.id]: { ...OLD, ...over }, "new-1": { ...NEW } };
   h.images = images;
@@ -348,7 +348,7 @@ describe("convertAreaToMultiplexAction", () => {
   it("RACE: Finish (the pending banner) with a pass another tab adds after Finish's last read is refused; everything stays live", async () => {
     h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];
     h.hook = late;
-    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] });
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] });
     expect(r).toEqual({ ok: false, error: "This area changed elsewhere. Reload, then make changes in the new MultiPlex area." });
     expect(h.hook).toBeNull();
     expect(liveIds()).toEqual(["e1", "e2", "late"]);
@@ -392,7 +392,7 @@ describe("convertAreaToMultiplexAction", () => {
   it("RACE: Finish with machine settings another tab records after Finish's last read is refused with the same message; everything stays visible", async () => {
     h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];
     h.hook = () => { h.captures.push("cap-late"); };
-    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] });
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] });
     expect(r).toEqual({ ok: false, error: HAS_CAPTURES_KEPT });
     expect(h.hook).toBeNull();
     expect(liveIds()).toEqual(["e1", "e2"]);
@@ -401,7 +401,7 @@ describe("convertAreaToMultiplexAction", () => {
   it("Finish on an area that already holds machine settings is refused with the same message (no reload loop)", async () => {
     h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];
     h.captures = ["cap-1"];
-    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] });
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] });
     expect(r).toEqual({ ok: false, error: HAS_CAPTURES_KEPT });
     expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
   });
@@ -572,7 +572,7 @@ describe("a FAILED retire command is PARTIAL, never success, and writes nothing 
   it("finish: the same error is a failure with the 'press again' sentence, not ok, and nothing is voided", async () => {
     h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];
     h.rpcError = true;
-    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] });
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] });
     expect(r).toEqual({ ok: false, error: expect.stringMatching(/Press Remove this earlier area again/) });
     expect(h.retireBlock).not.toHaveBeenCalled();
     expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(2);
@@ -1021,7 +1021,7 @@ describe("recovery after an interrupted Save: the replacement's version token", 
 });
 
 describe("finishMultiplexSwitchAction (retire-only)", () => {
-  const FIN = { clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] as string[] };
+  const FIN = { clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] };
   beforeEach(() => { h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }]; });
   it("retires ONLY the legacy area, photo-safe, and NEVER creates", async () => {
     await expect(finishMultiplexSwitchAction(FIN)).resolves.toEqual({ ok: true });
@@ -1031,7 +1031,7 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(0);
   });
   it("a bundle from before this change (no pass ids or no version) gets the reload message, not 'changed elsewhere', and nothing is voided", async () => {
-    for (const old of [{ legacyPassIds: undefined }, { legacyUpdatedAt: undefined }, { legacyCaptureIds: undefined }]) {
+    for (const old of [{ legacyPassIds: undefined }, { legacyUpdatedAt: undefined }]) {
       const r = await finishMultiplexSwitchAction({ ...FIN, ...old } as never);
       expect(r).toEqual({ ok: false, error: "This page is out of date. Reload, then try again." });
     }

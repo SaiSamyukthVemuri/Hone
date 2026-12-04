@@ -217,18 +217,7 @@ export default async function SessionDetailPage({
         }
       }
     }
-    // THE MACHINE-SETTINGS CAPTURES ON EACH LIVE LEGACY AREA (0223), ids only. The MultiPlex switch and Finish send the set this page saw, and the retire (0411) refuses
-    // when the area holds a capture outside it (another tab's settings stay visible). A failed read leaves the set empty, which the database refuses for an area that
-    // holds any capture: fail closed, the practitioner reloads.
-    const legacyCaptureIds: Record<string, string[]> = {};
-    if (blockData) {
-      const legacyIds = blockData.blocks.filter((b) => b.deleted_at == null && b.machine_profile_id == null && b.studio_machine_id == null).map((b) => b.id);
-      if (legacyIds.length > 0) {
-        const { data: caps, error: capsErr } = await (await createClient()).from("treatment_setup_captures").select("id, session_block_id").in("session_block_id", legacyIds);
-        if (!capsErr) for (const c of caps ?? []) (legacyCaptureIds[c.session_block_id as string] ??= []).push(c.id as string);
-      }
-    }
-    return { blockData, nativeReadings, nativeUnitNames, legacyCaptureIds };
+    return { blockData, nativeReadings, nativeUnitNames };
   };
   const readPreviousVisit = () =>
     loadPreviousVisitNote({
@@ -460,7 +449,6 @@ export default async function SessionDetailPage({
   const blockData = electrolysisContext?.blockChain.blockData ?? null;
   const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = electrolysisContext?.blockChain.nativeReadings ?? {};
   const nativeUnitNames: Record<string, string> = electrolysisContext?.blockChain.nativeUnitNames ?? {};
-  const legacyCaptureIds: Record<string, string[]> = electrolysisContext?.blockChain.legacyCaptureIds ?? {};
   const multiplexOffer = electrolysisContext?.multiplexOffer ?? null;
   const convertClaims = electrolysisContext?.convertRead?.claims ?? [];
   const convertClaimsOk = electrolysisContext?.convertRead?.ok ?? false;
@@ -889,7 +877,6 @@ export default async function SessionDetailPage({
             ? previousVisitProbe(lastTreatment.blocks, probeLotInventory)
             : null}
           nativeReadings={nativeReadings}
-          legacyCaptureIds={legacyCaptureIds}
           nativeUnitNames={nativeUnitNames}
           orphanEntries={blockData.orphan_entries}
           clientTagLabels={clientTags.map((t) => t.label)}

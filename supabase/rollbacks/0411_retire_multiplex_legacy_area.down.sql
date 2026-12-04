@@ -6,6 +6,6 @@
 begin;
 set local lock_timeout = '5s';
 
-drop function if exists public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], uuid[], text);
+drop function if exists public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], text);
 
 commit;

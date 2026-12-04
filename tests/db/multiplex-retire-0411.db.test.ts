@@ -16,8 +16,8 @@ import { adminQuery, adminTx, asRole, closePool, resolveLocalDbUrl, seedMember, 
 let studio: SeededStudio;
 let other: SeededStudio;
 let sessionId = "";
-const RETIRE = `select public.retire_multiplex_legacy_area($1::uuid, $2::uuid, $3::uuid, $4::timestamptz, $5::uuid[], $6::uuid[], $7::text) as r`;
-const SIG = "public.retire_multiplex_legacy_area(uuid,uuid,uuid,timestamptz,uuid[],uuid[],text)";
+const RETIRE = `select public.retire_multiplex_legacy_area($1::uuid, $2::uuid, $3::uuid, $4::timestamptz, $5::uuid[], $6::text) as r`;
+const SIG = "public.retire_multiplex_legacy_area(uuid,uuid,uuid,timestamptz,uuid[],text)";
 const ADD_PASS = `select * from public.add_electrolysis_pass($1::uuid, $2::uuid, $3::uuid, null, 'Chin', array['Chin']::text[], null, null, 'thermo', null, null, null, null, null, null, 'Picoflash', 10, 15, null, '13.56 MHz', 77, null, null, 40, 3, null)`;
 
 // A machine-settings capture on a legacy area, through the real 0223 command as the practitioner: xCell Pur MultiPlex, published from the shipped catalogue.
@@ -80,7 +80,7 @@ async function stateOf(blockId: string) {
   const { rows: en } = await adminQuery(`select id, deleted_at, delete_reason, deleted_by from public.electrolysis_entries where block_id=$1 order by id`, [blockId]);
   return { block: { live: b.deleted_at === null, reason: b.delete_reason, by: b.deleted_by }, passes: en.map((e) => ({ id: e.id as string, live: e.deleted_at === null, reason: e.delete_reason, by: e.deleted_by })) };
 }
-const retire = (userId: string, a: { id: string; version: string | null; seen: string[]; caps?: string[] | null }, client = studio.clientId) => userQuery(userId, RETIRE, [sessionId, client, a.id, a.version, a.seen, a.caps === undefined ? [] : a.caps, REASON]).then((r) => r.rows[0].r as string);
+const retire = (userId: string, a: { id: string; version: string | null; seen: string[] }, client = studio.clientId) => userQuery(userId, RETIRE, [sessionId, client, a.id, a.version, a.seen, REASON]).then((r) => r.rows[0].r as string);
 
 describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
   it("EXECUTE: authenticated only (anon and service_role cannot run it)", async () => {
@@ -88,12 +88,12 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
       `select r, has_function_privilege(r, '${SIG}', 'execute') ok from unnest(array['anon','authenticated','service_role']) r order by r`,
     );
     expect(rows.map((x) => [x.r, x.ok])).toEqual([["anon", false], ["authenticated", true], ["service_role", false]]);
-    await expect(asRole("anon", (q) => q(`select public.retire_multiplex_legacy_area(null,null,null,null,null,null,null)`))).rejects.toThrow(/permission denied/);
+    await expect(asRole("anon", (q) => q(`select public.retire_multiplex_legacy_area(null,null,null,null,null,null)`))).rejects.toThrow(/permission denied/);
     const { rows: [p] } = await adminQuery(`select prosecdef, proconfig from pg_proc where oid = '${SIG}'::regprocedure`);
     expect(p.prosecdef).toBe(true);
     expect(p.proconfig).toEqual(['search_path=""']);
     const { rows: [{ n }] } = await adminQuery(`select count(*)::int n from pg_proc where proname = 'retire_multiplex_legacy_area'`);
-    expect(n, "exactly one signature (no stale overload without the capture check)").toBe(1);
+    expect(n, "exactly one signature (no stale overload with the seen-capture set)").toBe(1);
   });
 
   it("seen version and seen passes: voids exactly those passes and retires the block alone, attributed to the caller, with the reason", async () => {
@@ -126,17 +126,15 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
     expect(JSON.stringify(await stateOf(a.id))).toBe(before);
   });
 
-  it("an area that ALREADY holds a machine-settings capture (recorded before the switch) is refused 'has_captures', whatever the caller sends: the block, its passes and its capture are unchanged", async () => {
+  it("an area that ALREADY holds a machine-settings capture (recorded before the switch) is refused 'has_captures': the block, its passes and its capture are unchanged", async () => {
     const a = await legacyArea();
     const cap = await capture(a.id);
     const { rows: [{ v }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') v from public.session_blocks where id=$1`, [a.id]);
     expect(v, "a 0223 capture does not move the block's version: the version check alone cannot see it").toBe(a.version);
     const capRow = JSON.stringify((await adminQuery(`select * from public.treatment_setup_captures where id=$1`, [cap])).rows);
     const before = JSON.stringify(await stateOf(a.id));
-    for (const caps of [[cap], [], null]) {
-      expect(await retire(studio.userId, { id: a.id, version: a.version, seen: a.passIds, caps })).toBe("has_captures");
-      expect(JSON.stringify(await stateOf(a.id)), "nothing written: the block and every pass stay live").toBe(before);
-    }
+    expect(await retire(studio.userId, { id: a.id, version: a.version, seen: a.passIds })).toBe("has_captures");
+    expect(JSON.stringify(await stateOf(a.id)), "nothing written: the block and every pass stay live").toBe(before);
     expect(JSON.stringify((await adminQuery(`select * from public.treatment_setup_captures where id=$1`, [cap])).rows), "the capture is untouched").toBe(capRow);
   });
 
@@ -191,7 +189,7 @@ describe("0411: the row lock serialises the retire against another tab's add-pas
     try {
       const { rows: [{ entry_id: added }] } = await tab2.query(ADD_PASS, [sessionId, studio.clientId, a.id]);
       const { rows: [{ pid }] } = await tab1.query(`select pg_backend_pid() pid`);
-      const pending = tab1.query(RETIRE, [sessionId, studio.clientId, a.id, a.version, a.passIds, [], REASON]);
+      const pending = tab1.query(RETIRE, [sessionId, studio.clientId, a.id, a.version, a.passIds, REASON]);
       expect(await waiting(pid), "the retire waits on the block's row lock").toBe(true);
       await tab2.query("commit");
       expect((await pending).rows[0].r).toBe("changed");
@@ -211,7 +209,7 @@ describe("0411: the row lock serialises the retire against another tab's add-pas
     const tab1 = await connect(studio.userId);
     const tab2 = await connect(studio.userId);
     try {
-      expect((await tab1.query(RETIRE, [sessionId, studio.clientId, a.id, a.version, a.passIds, [], REASON])).rows[0].r).toBe("retired");
+      expect((await tab1.query(RETIRE, [sessionId, studio.clientId, a.id, a.version, a.passIds, REASON])).rows[0].r).toBe("retired");
       const { rows: [{ pid }] } = await tab2.query(`select pg_backend_pid() pid`);
       const pending = tab2.query(ADD_PASS, [sessionId, studio.clientId, a.id]).then(() => "added", (e: Error) => e.message);
       expect(await waiting(pid), "the add-pass waits on the block's row lock").toBe(true);
@@ -234,7 +232,7 @@ describe("0411: the row lock serialises the retire against another tab's add-pas
     try {
       await tab2.query(CAPTURE, [a.id, machineId, captureReadings(), sessionId, studio.clientId]);
       const { rows: [{ pid }] } = await tab1.query(`select pg_backend_pid() pid`);
-      const pending = tab1.query(RETIRE, [sessionId, studio.clientId, a.id, a.version, a.passIds, [], REASON]);
+      const pending = tab1.query(RETIRE, [sessionId, studio.clientId, a.id, a.version, a.passIds, REASON]);
       expect(await waiting(pid), "the retire waits on the block's row lock").toBe(true);
       await tab2.query("commit");
       expect((await pending).rows[0].r).toBe("has_captures");
@@ -254,7 +252,7 @@ describe("0411: the row lock serialises the retire against another tab's add-pas
     const tab1 = await connect(studio.userId);
     const tab2 = await connect(studio.userId);
     try {
-      expect((await tab1.query(RETIRE, [sessionId, studio.clientId, a.id, a.version, a.passIds, [], REASON])).rows[0].r).toBe("retired");
+      expect((await tab1.query(RETIRE, [sessionId, studio.clientId, a.id, a.version, a.passIds, REASON])).rows[0].r).toBe("retired");
       const { rows: [{ pid }] } = await tab2.query(`select pg_backend_pid() pid`);
       const pending = tab2.query(CAPTURE, [a.id, machineId, captureReadings(), sessionId, studio.clientId]).then(() => "captured", (e: Error) => e.message);
       expect(await waiting(pid), "the capture waits on the block's row lock").toBe(true);

@@ -101,8 +101,6 @@ type Props = {
   // What each NATIVE block (machine_profile_id set) recorded, by block id, and the studio's own names for the units. The card renders these
   // instead of the legacy entry's readings, which for a native block hold only the database default (pulse_count 1).
   nativeReadings?: Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
-  /** The machine-settings capture ids (0223) on each live legacy area at render: the MultiPlex switch and Finish send the set they saw. */
-  legacyCaptureIds?: Record<string, string[]>;
   nativeUnitNames?: Record<string, string>;
   orphanEntries: ElectrolysisEntry[];
   clientTagLabels?: ReadonlyArray<string>;
@@ -137,7 +135,6 @@ export function SessionBlocksView({
   clientId,
   blocks,
   nativeReadings = {},
-  legacyCaptureIds = {},
   nativeUnitNames = {},
   orphanEntries,
   clientTagLabels = [],
@@ -190,7 +187,6 @@ export function SessionBlocksView({
           probeLotInventory={probeLotInventory}
           autoEdit={block.id === autoEditBlockId}
           nativeReadings={nativeReadings}
-          legacyCaptureIds={legacyCaptureIds}
           nativeUnitNames={nativeUnitNames}
           multiplexConvertOffer={multiplexOffer}
           pendingTwinId={pendingConversions.get(block.id) ?? null}
@@ -263,7 +259,6 @@ function BlockSection({
   probeLotInventory = [],
   autoEdit = false,
   nativeReadings = {},
-  legacyCaptureIds = {},
   nativeUnitNames = {},
   multiplexConvertOffer = null,
   pendingTwinId = null,
@@ -276,8 +271,6 @@ function BlockSection({
   /** HON-8: the MultiPlex route, so a SAVED legacy area can be switched to MultiPlex by the explicit step. Not the new-area offer: it never changes how a saved native area edits. */
   multiplexConvertOffer?: { deviceId: string } | null;
   nativeReadings?: Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
-  /** The machine-settings capture ids (0223) on each live legacy area at render: the MultiPlex switch and Finish send the set they saw. */
-  legacyCaptureIds?: Record<string, string[]>;
   nativeUnitNames?: Record<string, string>;
   block: SessionBlockWithEntries;
   sessionId: string;
@@ -391,7 +384,7 @@ function BlockSection({
         const split = finishCarriedSplit(block, entriesSorted, pendingTwin, pendingTwin?.electrolysis_entries ?? []);
         const groups = legacyReadingGroups(block, entriesSorted);
         return (
-          <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} legacyUpdatedAt={block.updated_at} legacyPassIds={entriesSorted.filter((e) => !e.deleted_at).map((e) => e.id)} legacyCaptureIds={legacyCaptureIds[block.id] ?? []} twinBlockId={pendingTwinId} carried={split.carried} groups={split.history.length > 0 ? [{ title: "Values the MultiPlex area does not hold", rows: split.history }, ...groups] : groups} passCount={legacyPassCount(entriesSorted.filter((e) => !e.deleted_at))} />
+          <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} legacyUpdatedAt={block.updated_at} legacyPassIds={entriesSorted.filter((e) => !e.deleted_at).map((e) => e.id)} twinBlockId={pendingTwinId} carried={split.carried} groups={split.history.length > 0 ? [{ title: "Values the MultiPlex area does not hold", rows: split.history }, ...groups] : groups} passCount={legacyPassCount(entriesSorted.filter((e) => !e.deleted_at))} />
         );
       })()}
       {editing ? (
@@ -402,7 +395,6 @@ function BlockSection({
           block={block}
           firstEntry={entriesSorted[0] ?? null}
           livePassIds={entriesSorted.filter((e) => !e.deleted_at).map((e) => e.id)}
-          liveCaptureIds={legacyCaptureIds[block.id] ?? []}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
           // Multi-area (0128): seed the editor from the block's structured
