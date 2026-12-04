@@ -387,18 +387,39 @@ test("a copied area WITH a photo: a retire that fails after the passes are voide
 // ---- a genuine second MultiPlex area: no switch was ever started (Insurance P2) -----------------------------------------------------------------------
 // The page cannot tell a look-alike from an interrupted switch, so it only OFFERS. The finish is retire-only (it never makes an area) and "Keep both areas" leaves
 // the visit exactly as it was.
-test("a look-alike second area with no switch started: Keep both leaves two areas, and finishing retires only the earlier one and never makes a third", async ({ page }) => {
+async function insertTwinOf(f: Awaited<ReturnType<typeof seedCopy>>, source: string, sortDelta: number): Promise<string> {
+  const id = randomUUID();
+  await sql(
+    `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, probe_key, probe_brand, probe_material, probe_piece_type, probe_lot_number, probe_lot_confirmed, machine_profile_id, machine_mode_key)
+     select $1, studio_id, session_id, sort_order + $4, primary_area, side, probe_key, probe_brand, probe_material, probe_piece_type, probe_lot_number, probe_lot_confirmed, $3, 'multiplex' from public.session_blocks where id=$2`,
+    [id, source, XCELL, sortDelta],
+    f.actor,
+  );
+  await sql(`insert into public.session_block_areas (id, studio_id, session_block_id, area, laterality, display_order) values ($1,$2,$3,'Chin','left',0)`, [randomUUID(), f.s.studioId, id]);
+  return id;
+}
+const recordConversion = (f: Awaited<ReturnType<typeof seedCopy>>, legacyId: string, newId: string) =>
+  sql(`insert into public.treatment_area_create_claims (studio_id, session_id, idempotency_key, payload_digest, block_id) values ($1,$2,$3,$4,$5)`, [f.s.studioId, f.todaySessionId, `mpx-convert-${legacyId}`, "0123456789abcdef0123456789abcdef", newId]);
+
+test("a deliberate look-alike MultiPlex area with NO conversion record is never offered anything: no banner, both areas stay", async ({ page }) => {
   test.setTimeout(300_000);
   const f = await seedCopy();
   const copied = await copyIntoToday(page, f);
-  const twinId = randomUUID();
-  await sql(
-    `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, probe_key, probe_brand, probe_material, probe_piece_type, probe_lot_number, probe_lot_confirmed, machine_profile_id, machine_mode_key)
-     select $1, studio_id, session_id, sort_order + 1, primary_area, side, probe_key, probe_brand, probe_material, probe_piece_type, probe_lot_number, probe_lot_confirmed, $3, 'multiplex' from public.session_blocks where id=$2`,
-    [twinId, copied.id, XCELL],
-    f.actor,
-  );
-  await sql(`insert into public.session_block_areas (id, studio_id, session_block_id, area, laterality, display_order) values ($1,$2,$3,'Chin','left',0)`, [randomUUID(), f.s.studioId, twinId]);
+  const twinId = await insertTwinOf(f, copied.id, 1);
+  expect((await blocksOf(f.todaySessionId)).length).toBe(2);
+  await page.goto(`/clients/${f.clientId}/sessions/${f.todaySessionId}`);
+  await expect(page.getByTestId(`area-section-${copied.id}`)).toBeVisible({ timeout: T });
+  await expect(page.getByTestId(`area-section-${twinId}`)).toBeVisible({ timeout: T });
+  await expect(page.getByTestId("multiplex-convert-pending"), "no record, no offer").toHaveCount(0);
+  expect((await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at), "two live areas, unchanged").toHaveLength(2);
+});
+
+test("an interrupted switch found by its record: Keep both leaves two areas, Finish retires only the earlier one and never makes a third", async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await seedCopy();
+  const copied = await copyIntoToday(page, f);
+  const twinId = await insertTwinOf(f, copied.id, 1);
+  await recordConversion(f, copied.id, twinId);
   const total = async () => (await blocksOf(f.todaySessionId)).length;
   expect(await total()).toBe(2);
 
@@ -413,7 +434,6 @@ test("a look-alike second area with no switch started: Keep both leaves two area
   await expect(page.getByTestId(`area-section-${copied.id}`)).toBeVisible({ timeout: T });
   await expect(page.getByTestId("multiplex-convert-pending")).toHaveCount(0);
   expect((await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at), "two live areas, unchanged").toHaveLength(2);
-  expect(await total(), "no third area").toBe(2);
 
   // FINISH (the offer returns once the dismissal is cleared): the earlier area is retired, the MultiPlex area stays, and still no third area.
   await page.evaluate(() => window.localStorage.clear());
@@ -425,6 +445,31 @@ test("a look-alike second area with no switch started: Keep both leaves two area
   const live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
   expect(live.map((b) => b.id)).toEqual([twinId]);
   expect(await total(), "finishing never makes an area").toBe(2);
+});
+
+test("TWO identical copied areas, only the first switched: only the switched copy is offered Finish, and the other copy keeps its area and no offer", async ({ page }) => {
+  test.setTimeout(300_000);
+  const f = await seedCopy();
+  const copied = await copyIntoToday(page, f);
+  // A second legacy area identical to the first (sorted after it), and the MultiPlex replacement of the FIRST (sorted last).
+  const second = randomUUID();
+  await sql(
+    `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, probe_key, probe_brand, probe_material, probe_piece_type, probe_lot_number, probe_lot_confirmed, mode)
+     select $1, studio_id, session_id, sort_order + 1, primary_area, side, probe_key, probe_brand, probe_material, probe_piece_type, probe_lot_number, probe_lot_confirmed, mode from public.session_blocks where id=$2`,
+    [second, copied.id],
+    f.actor,
+  );
+  await sql(`insert into public.session_block_areas (id, studio_id, session_block_id, area, laterality, display_order) values ($1,$2,$3,'Chin','left',0)`, [randomUUID(), f.s.studioId, second]);
+  const twinId = await insertTwinOf(f, second, 1);
+  await recordConversion(f, copied.id, twinId);
+  await page.goto(`/clients/${f.clientId}/sessions/${f.todaySessionId}`);
+  await expect(page.getByTestId(`area-section-${copied.id}`).getByTestId("multiplex-convert-pending")).toBeVisible({ timeout: T });
+  await expect(page.getByTestId(`area-section-${second}`)).toBeVisible({ timeout: T });
+  await expect(page.getByTestId(`area-section-${second}`).getByTestId("multiplex-convert-pending"), "the unswitched copy is never offered Finish").toHaveCount(0);
+  await page.getByTestId("multiplex-convert-pending-finish").click({ timeout: T });
+  await page.getByTestId("multiplex-finish-confirm").click();
+  await expect(page.getByTestId(`area-section-${copied.id}`)).toHaveCount(0, { timeout: T });
+  expect((await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at).map((b) => b.id).sort()).toEqual([second, twinId].sort());
 });
 
 test("OLDER CHART shapes: areas only in primary_area/side, a probe typed as free text, and a pass with only intensity/duration. Copy from, then MultiPlex: the area and side carry, nothing is dropped silently", async ({ page }) => {

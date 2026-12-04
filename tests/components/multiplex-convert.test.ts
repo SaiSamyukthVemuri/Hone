@@ -330,6 +330,44 @@ describe("a form open on MultiPlex only because the saved label says so", () => 
   });
 });
 
+describe("after an interrupted Save the form stays editable and carries the replacement's version", () => {
+  const partial = { ok: false, error: "The MultiPlex area was made, but the earlier area could not be removed yet.", partial: true, replacementToken: "tok-1" };
+  it("a PLAIN partial (the retire is unfinished) leaves the draft editable: typing still works, and the next Save sends the version and the NEW text", async () => {
+    convert.convertAreaToMultiplexAction.mockResolvedValueOnce(partial).mockResolvedValue({ ok: true, newBlockId: "n1" });
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    expect(panel.props!.settingDraftFrozen, "a plain failure never freezes the draft").toBe(false);
+    await typeNotes("edited after the partial");
+    expect(notes().value).toBe("edited after the partial");
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(2);
+    const second = convert.convertAreaToMultiplexAction.mock.calls[1]![0];
+    expect(second.replacementToken).toBe("tok-1");
+    expect(second.shared.readings.comments).toBe("edited after the partial");
+    expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].replacementToken ?? null).toBeNull();
+  });
+  it("an UNRESOLVED answer holds the draft (the next press replays it unchanged)", async () => {
+    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: false, error: "lost", partial: true, unresolved: true });
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    expect(panel.props!.settingDraftFrozen).toBe(true);
+  });
+  it("a plain refusal after an unresolved one releases the hold", async () => {
+    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: false, error: "lost", partial: true, unresolved: true }).mockResolvedValueOnce({ ok: false, error: "This area changed elsewhere." });
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    expect(panel.props!.settingDraftFrozen).toBe(true);
+    await press(save());
+    expect(panel.props!.settingDraftFrozen).toBe(false);
+  });
+});
+
 describe("flips while loading or saving, and typed MultiPlex readings across a flip", () => {
   it("MultiPlex -> Picoflash -> MultiPlex: the form hands the panel ONE host-owned park store both times, so typed readings survive the remount", async () => {
     await mount(BASE, READINGS);
@@ -536,18 +574,6 @@ describe("recovery finds an interrupted switch by the conversion's own record", 
     const lookalike = { ...N, id: "88888888-8888-4888-8888-888888888888", ...sameShape };
     expect(pendingMultiplexConversions([L, gone, lookalike], [{ oldId: L.id, newId: gone.id, generation: 0 }]).size).toBe(0);
   });
-  it("a failed claim read shows NO banner at all (never a look-alike guess); no claims and a good read falls back to the look-alike", () => {
-    const lookalike = { ...N, ...sameShape, primary_area: L.primary_area, side: L.side };
-    expect(pendingMultiplexConversions([L, lookalike], [], false).size).toBe(0);
-    expect(pendingMultiplexConversions([L, lookalike], [], true).get(L.id)).toBe(lookalike.id);
-  });
-  it("two identical legacy areas and ONE look-alike twin: one offer only (the earlier by sort order)", () => {
-    const L2 = { ...L, id: "99999999-9999-4999-8999-999999999999", sort_order: 1.5 };
-    const twin = { ...N, ...sameShape, primary_area: L.primary_area, side: L.side };
-    const out = pendingMultiplexConversions([L, L2, twin], [], true);
-    expect(out.size).toBe(1);
-    expect(out.get(L.id)).toBe(twin.id);
-  });
   it("two identical legacy areas, the replacement claimed by the LATER one: the earlier one is never paired with it (order-independent), and pairsWith refuses the fallback", () => {
     const L2 = { ...L, id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", sort_order: 1.5 };
     const twin = { ...N, ...sameShape, primary_area: L.primary_area, side: L.side };
@@ -570,9 +596,6 @@ describe("recovery finds an interrupted switch by the conversion's own record", 
     expect(pendingMultiplexConversions([L, N], [{ oldId: "33333333-3333-4333-8333-333333333333", newId: N.id }]).size).toBe(0);
     expect(pendingMultiplexConversions([L, N], [{ oldId: L.id, newId: "44444444-4444-4444-8444-444444444444" }]).size).toBe(0);
     expect(pendingMultiplexConversions([L, { ...N, deleted_at: "x" }], [{ oldId: L.id, newId: N.id }]).size).toBe(0);
-  });
-  it("a pair made before the record was read (same areas, probe and lot) is still found by the look-alike fallback", () => {
-    expect(pendingMultiplexConversions([L, { ...N, probe_key: L.probe_key, probe_lot_number: L.probe_lot_number, primary_area: "Chin" }]).get(L.id)).toBe(N.id);
   });
 });
 

@@ -765,6 +765,8 @@ export function BlockSetupForm({
   // HON-8: a SAVED legacy area switches to MultiPlex IN PLACE (see `convertEligible`). Nothing is written on selection; Save performs the switch. `convertGeneration` is
   // the key generation the server named after an area it made was deleted (a fresh attempt); `convertNotice` is a line the practitioner must read before moving on.
   const [convertGeneration, setConvertGeneration] = useState(0);
+  // The VERSION of the MultiPlex area an earlier press made (from a partial answer). The next press sends it so an edit made since is applied instead of refused.
+  const [replacementToken, setReplacementToken] = useState<string | null>(null);
   const [convertNotice, setConvertNotice] = useState<string | null>(null);
   const searchParams = useSearchParams();
   const [resumedSaveKey] = useState<string | null>(() =>
@@ -1785,6 +1787,7 @@ export function BlockSetupForm({
           blockId: block.id,
           multiplexDeviceId: multiplexRoute.deviceId,
           generation: convertGeneration,
+          replacementToken,
           // The version this form loaded: a stale switch is refused like a stale edit (another tab saved the area since).
           expectedUpdatedAt: blockVersion,
           shared: {
@@ -1798,18 +1801,22 @@ export function BlockSetupForm({
             ...clinicalResponse,
           },
           initialSetup: chosen && handoffGroups.length > 0 ? { machineId: chosen.identity.deviceId as string, modeKey: chosen.identity.modeKey as string, idempotencyKey: CONVERT_KEY_PLACEHOLDER, groups: handoffGroups } : null,
-        }).catch(() => ({ ok: false as const, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true as const, nextGeneration: undefined }));
+        }).catch(() => ({ ok: false as const, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true as const, unresolved: true as const, nextGeneration: undefined, replacementToken: undefined }));
         if (!res.ok) {
           setError(res.error);
           if (res.nextGeneration !== undefined) setConvertGeneration(res.nextGeneration);
-          // A create that may have committed (or whose retire is unfinished) holds the draft: pressing Save again, unchanged, is the recovery.
-          if (res.partial) {
+          if (res.replacementToken) setReplacementToken(res.replacementToken);
+          // ONLY an unresolved answer (it may have committed) holds the draft: pressing Save again, unchanged, replays it. Any plain failure, an unfinished retire included, leaves the
+          // form EDITABLE (and clears an earlier hold), so an edit made now reaches the server with the replacement's version.
+          if (res.unresolved) {
             setSaveUnresolved(true);
             return { status: "unknown" };
           }
+          setSaveUnresolved(false);
           return { status: "failed", message: res.error };
         }
         parkedLegacyRef.current = null;
+        setReplacementToken(null);
         setSaveConfirmed(true);
         if (res.notice) {
           // A line to read before moving on: keep the form (frozen) until OK.

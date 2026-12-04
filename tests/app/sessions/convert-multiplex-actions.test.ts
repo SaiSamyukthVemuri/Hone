@@ -26,6 +26,9 @@ const h = vi.hoisted(() => ({
   item: {} as Record<string, unknown>,
   areas: {} as Record<string, Array<{ area: string; laterality: string }>>,
   claims: [] as Array<{ idempotency_key: string; block_id: string }>,
+  digests: {} as Record<string, string>,
+  rev: 1,
+  claimsError: false,
 }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { active: true }, studio: { id: "st1" } }) }));
 vi.mock("@/lib/sessions/session-lineage", () => ({ assertSessionForClient: async () => undefined, SessionLineageError: class extends Error {} }));
@@ -45,6 +48,7 @@ vi.mock("@/lib/supabase/server", () => ({
       q.like = (_c: string, v: string) => { st.like = v; return q; };
       q.maybeSingle = async () => (h.retireReadError && t === "session_blocks" && st.cols === "deleted_at" ? { data: null, error: { message: "rls" } } : t === "record_keeping_sterile_items" ? { data: h.itemLot === null ? null : { lot_number: h.itemLot, probe_key: "sterex-gold-two-piece-f3-short", expiry_date: null, date_discarded: null, ...h.item }, error: null } : h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
       q.then = (res: (v: unknown) => unknown) => {
+        if (t === "treatment_area_create_claims" && h.claimsError) return res({ data: null, error: { message: "rls" } });
         if (t === "treatment_area_create_claims") return res({ data: h.claims.filter((c) => !st.like || c.idempotency_key.startsWith(st.like.replace(/%$/, ""))), error: null });
         if (t === "session_blocks") return res({ data: (st.ids ?? []).map((i) => h.blocks[i]).filter((b) => b && (st.sess === undefined || b.session_id === st.sess)), error: null });
         if (t === "treatment_images") return res({ data: [], count: h.images, error: null });
@@ -75,25 +79,55 @@ function world(over: Record<string, unknown> = {}, images = 0) {
     { id: "e2", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null },
   ];
 }
+// What the database command leaves on the area it writes: the shared columns, the body areas, the first pass's values and (when readings ride along) the reading group's first revision.
+function materialize(a: Record<string, unknown>, bump = false) {
+  if (!h.blocks["new-1"]) return;
+  const r = (a.readings ?? {}) as { hairsTreated?: number | null; comments?: string | null; observationChips?: string[] | null };
+  h.blocks["new-1"] = {
+    ...h.blocks["new-1"], minutes_performed: a.minutesPerformed ?? null, probe_key: a.probeOptionKey ?? null, probe_lot_number: a.probeLotNumber ?? null,
+    probe_inventory_item_id: a.probeInventoryItemId ?? null, probe_lot_confirmed: a.probeLotConfirmed ?? null, tolerance_rating: a.toleranceRating ?? null, reaction_type: a.reactionType ?? null,
+    reaction_notes: a.reactionNotes ?? null, caution_for_next_session: a.cautionForNextSession ?? null, caution_note: a.cautionNote ?? null, numbing_status: a.numbingStatus ?? null, numbing_notes: a.numbingNotes ?? null,
+    ...(bump ? { updated_at: `bumped-${Date.now()}-${Math.random()}` } : {}),
+  };
+  h.areas["new-1"] = (a.areas as Array<{ area: string; laterality: string }>) ?? [];
+  h.newEntries = [{ id: "n1", deleted_at: null, hairs_treated: r.hairsTreated ?? null, comments: r.comments ?? null, observation_chips: r.observationChips ?? null }];
+  const groups = (a.initialSetup as { groups?: Array<{ readings: Array<{ stageKey: string | null; fieldKey: string; value: unknown }> }> } | undefined)?.groups ?? [];
+  if (groups.length > 0) setReadings(groups.flatMap((g) => g.readings), 1);
+}
+function setReadings(rows: Array<{ stageKey: string | null; fieldKey: string; value: unknown }>, revision: number) {
+  h.readings.mockResolvedValue({ ok: true, unitNames: {}, readings: rows.map((x) => ({ groupKey: "g-1", revision, stageKey: x.stageKey, fieldKey: x.fieldKey, value: x.value })) });
+}
 beforeEach(() => {
   vi.clearAllMocks();
   h.hook = null;
   h.madeError = false;
   h.claims = [];
+  h.claimsError = false;
   h.newEntries = null;
   h.retireReadError = false;
   h.itemLot = "LOT-SYN-77";
   h.item = {};
   h.areas = {};
-  // The keyed create records its claim (key -> the area it made), as the database command does in the same transaction.
-  h.create.mockImplementation(async (a: { createKey?: string; initialSetup?: { idempotencyKey: string } }) => {
+  // The keyed create records its claim (key -> the area it made) AND the area's content, as the database command does in the same transaction. A replay of the same key answers with the
+  // area already made when the payload is the same, and is refused when it is not (the command digests the payload).
+  h.digests = {};
+  h.create.mockImplementation(async (a: Record<string, unknown> & { createKey?: string; initialSetup?: { idempotencyKey: string } }) => {
     const key = a.initialSetup?.idempotencyKey ?? a.createKey;
-    if (key && !h.claims.some((c) => c.idempotency_key === key)) h.claims.push({ idempotency_key: key, block_id: "new-1" });
+    const digest = JSON.stringify({ ...a, createKey: undefined, initialSetup: a.initialSetup ? { ...a.initialSetup, idempotencyKey: undefined } : undefined });
+    if (key && h.claims.some((c) => c.idempotency_key === key)) {
+      return h.digests[key] === digest ? { ok: true, block: { id: h.claims.find((c) => c.idempotency_key === key)!.block_id } } : { ok: false, error: "That save key was already used for different details." };
+    }
+    if (key) {
+      h.claims.push({ idempotency_key: key, block_id: "new-1" });
+      h.digests[key] = digest;
+    }
+    materialize(a);
     return { ok: true, block: { id: "new-1" } };
   });
-  h.update.mockResolvedValue({ ok: true, block: { id: "new-1" } });
+  h.update.mockImplementation(async (a: Record<string, unknown>) => { materialize(a, true); return { ok: true, block: { id: "new-1" } }; });
   h.readings.mockResolvedValue({ ok: true, readings: [], unitNames: {} });
-  h.record.mockResolvedValue({ ok: true });
+  h.rev = 1;
+  h.record.mockImplementation(async (a: { groups: Array<{ readings: Array<{ stageKey: string | null; fieldKey: string; value: unknown }> }> }) => { h.rev += 1; setReadings(a.groups.flatMap((g) => g.readings), h.rev); return { ok: true }; });
   h.voidEntry.mockImplementation(async (f: FormData) => {
     const e = h.entries.find((x) => x.id === f.get("id"));
     if (!e || e.deleted_at) throw new Error("This pass has already been removed.");
@@ -168,14 +202,13 @@ describe("convertAreaToMultiplexAction", () => {
     expect(h.create.mock.calls[0]![0]).toMatchObject({ areas: [{ area: "Lip", laterality: "left" }], probeOptionKey: "sterex-gold-two-piece-f3-long", probeLotNumber: "LOT-TYPED-NOW", minutesPerformed: 9, createKey: multiplexConvertKey(OLD.id) });
     expect(h.create.mock.calls[0]![0].readings.comments).toBe("edited");
   });
-  it("with those edits, a retire failure then Save again finishes the retire and applies the edits to the SAME replacement: one create, no second area", async () => {
+  it("with those edits, a retire failure then Save again (same form, no token) finishes the retire: one create, the replacement already holds the form, nothing is rewritten", async () => {
     const edited = { ...INPUT, shared: { areas: [{ area: "Lip", laterality: "left" }], probeLotNumber: "LOT-TYPED-NOW" } };
     h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
-    expect(await convertAreaToMultiplexAction(edited as never)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
+    expect(await convertAreaToMultiplexAction(edited as never)).toMatchObject({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
     await expect(convertAreaToMultiplexAction(edited as never)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
     expect(h.create).toHaveBeenCalledTimes(1);
-    expect(h.update).toHaveBeenCalledTimes(1);
-    expect(h.update.mock.calls[0]![0]).toMatchObject({ blockId: "new-1", areas: [{ area: "Lip", laterality: "left" }], probeLotNumber: "LOT-TYPED-NOW", expectedUpdatedAt: "2026-06-02T10:00:00.000Z" });
+    expect(h.update).not.toHaveBeenCalled();
   });
   it("the same areas, probe and lot as saved (untouched form values) still pass, with the other shared fields laid over", async () => {
     await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { areas: [{ area: "Chin", laterality: "left" }], probeOptionKey: "sterex-gold-two-piece-f3-short", probeLotNumber: " LOT-SYN-77 ", minutesPerformed: 9 } })).resolves.toMatchObject({ ok: true });
@@ -188,6 +221,7 @@ describe("convertAreaToMultiplexAction", () => {
     expect(h.create).not.toHaveBeenCalled();
     await expect(convertAreaToMultiplexAction({ ...INPUT, expectedUpdatedAt: "2026-06-01T10:00:00.000Z" })).resolves.toMatchObject({ ok: true });
     h.create.mockClear();
+    h.claims = [];
     world({ updated_at: "2026-06-01T10:05:00.000Z", deleted_at: "2026-06-01T10:05:00.000Z", delete_reason: MULTIPLEX_CONVERT_RETIRE_REASON });
     await expect(convertAreaToMultiplexAction({ ...INPUT, expectedUpdatedAt: "2026-06-01T10:00:00.000Z" })).resolves.toMatchObject({ ok: true });
   });
@@ -203,6 +237,7 @@ describe("convertAreaToMultiplexAction", () => {
   it("the retire is the same photo-safe route with or without photos (a photo added after a count of 0 is never voided): passes first, then the block alone", async () => {
     for (const images of [0, 3]) {
       world({}, images);
+      h.claims = [];
       h.voidEntry.mockClear(); h.retireBlock.mockClear();
       await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
       expect(h.voidEntry).toHaveBeenCalledTimes(2);
@@ -223,7 +258,7 @@ describe("convertAreaToMultiplexAction", () => {
     world({}, 1);
     h.voidEntry.mockImplementationOnce(async (f: FormData) => { h.entries.find((x) => x.id === f.get("id"))!.deleted_at = "now"; }).mockRejectedValueOnce(new Error("Could not remove this pass. Please try again."));
     const first = await convertAreaToMultiplexAction(INPUT);
-    expect(first).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
+    expect(first).toMatchObject({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true, replacementToken: expect.any(String) });
     expect(h.retireBlock, "the block is only retired after every pass is voided").not.toHaveBeenCalled();
     await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
     expect(h.create, "the retry finds the live claimed replacement: it never creates again").toHaveBeenCalledTimes(1);
@@ -232,7 +267,7 @@ describe("convertAreaToMultiplexAction", () => {
 
   it("a block retire that fails after the passes are voided says to press again; the retry finishes it", async () => {
     h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
-    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
+    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true, replacementToken: expect.any(String) });
     await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
     expect(h.retireBlock).toHaveBeenCalledTimes(2);
   });
@@ -269,7 +304,7 @@ describe("convertAreaToMultiplexAction", () => {
   it("Willow #1: a FAILED re-read of the new area is not 'deleted': partial, no fresh key, nothing retired", async () => {
     h.madeError = true;
     const r = await convertAreaToMultiplexAction(INPUT);
-    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true });
+    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true, unresolved: true });
     expect((r as { nextGeneration?: number }).nextGeneration, "no fresh key on an unreadable area").toBeUndefined();
     expect(h.voidEntry).not.toHaveBeenCalled();
     expect(h.retireBlock).not.toHaveBeenCalled();
@@ -403,7 +438,7 @@ describe("a failed read of the legacy area\'s retire state is PARTIAL, never suc
   it("convert: the read errors after the create and the voids: partial, no success, the new area is reported so a retry finishes", async () => {
     h.retireReadError = true;
     const r = await convertAreaToMultiplexAction(INPUT);
-    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
+    expect(r).toMatchObject({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true, replacementToken: expect.any(String) });
     expect(h.retireBlock, "the block was not retired on an unreadable state").not.toHaveBeenCalled();
   });
   it("finish: the same read error is a failure with the 'press again' sentence, not ok", async () => {
@@ -416,41 +451,6 @@ describe("a failed read of the legacy area\'s retire state is PARTIAL, never suc
 
 describe("a retry never creates a second area; every key the form sends wins and is validated; the shared fields are an allowlist", () => {
   const SETUP = (el: number) => ({ machineId: "unit-pur", modeKey: "multiplex", idempotencyKey: "browser-key-1", groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: [{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: el }, observationSource: "machine-displayed" }] }] });
-  const asMade = () => { h.blocks["new-1"] = { ...OLD, id: "new-1", sort_order: 2, updated_at: "2026-06-02T10:00:00.000Z", machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex" }; };
-  it("a partial, then an EDIT (a lot typo), then Save again: ONE create in total, the edit lands on the live replacement, and the earlier area ends retired", async () => {
-    h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
-    expect(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never })).toMatchObject({ ok: false, partial: true });
-    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-FIXED" }, initialSetup: SETUP(12) as never })).resolves.toMatchObject({ ok: true, newBlockId: "new-1" });
-    expect(h.create).toHaveBeenCalledTimes(1);
-    expect(h.update.mock.calls[0]![0]).toMatchObject({ blockId: "new-1", probeLotNumber: "LOT-FIXED" });
-    expect(h.blocks[OLD.id]!.deleted_at).not.toBeNull();
-  });
-  it("the same-form retry with nothing changed writes nothing to the replacement", async () => {
-    h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
-    await convertAreaToMultiplexAction(INPUT);
-    asMade();
-    h.newEntries = [{ id: "n1", deleted_at: null, hairs_treated: 12, comments: "note", observation_chips: ["Fine hair"] }];
-    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toMatchObject({ ok: true });
-    expect(h.update).not.toHaveBeenCalled();
-    expect(h.record).not.toHaveBeenCalled();
-  });
-  it("changed MultiPlex readings on the retry are a NEW capture on the same area (the group is revised, never a second group); the same readings write nothing; a double press has one key", async () => {
-    h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
-    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
-    asMade();
-    h.readings.mockResolvedValue({ ok: true, unitNames: {}, readings: [{ groupKey: "g-1", revision: 1, stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 12 } }] });
-    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
-    expect(h.record, "same readings: nothing recorded").not.toHaveBeenCalled();
-    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(14) as never });
-    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(14) as never });
-    expect(h.record).toHaveBeenCalledTimes(2);
-    const [a, b] = h.record.mock.calls.map((c) => c[0]);
-    expect(a).toMatchObject({ blockId: "new-1", machineId: "unit-pur", modeKey: "multiplex" });
-    expect(a.groups[0]).toMatchObject({ groupKey: "g-1", newGroupRef: null });
-    expect(a.idempotencyKey).toMatch(/^mpx-capture-/);
-    expect(b.idempotencyKey, "the same payload is the same key: never a duplicate capture").toBe(a.idempotencyKey);
-    expect(h.create).toHaveBeenCalledTimes(1);
-  });
   it("a claim whose replacement is deleted, or lives in another session, is not adopted: the create runs", async () => {
     h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id, 3), block_id: "elsewhere" }, { idempotency_key: multiplexConvertKey(OLD.id, 2), block_id: "gone" }];
     h.blocks.elsewhere = { ...NEW, id: "elsewhere", session_id: "s2" };
@@ -528,62 +528,172 @@ describe("a retry never creates a second area; every key the form sends wins and
   });
 });
 
-describe("adopt applies only the form's own edits, refuses plainly, and keys captures by revision", () => {
+describe("recovery after an interrupted Save: the replacement's version token", () => {
   const SETUP = (el: number) => ({ machineId: "unit-pur", modeKey: "multiplex", idempotencyKey: "browser-key-1", groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: [{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: el }, observationSource: "machine-displayed" }] }] });
-  const partialThenReplacement = async (replacement: Record<string, unknown>) => {
-    h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
-    await convertAreaToMultiplexAction(INPUT);
-    h.blocks["new-1"] = { ...OLD, id: "new-1", sort_order: 2, updated_at: "2026-06-02T10:00:00.000Z", machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex", ...replacement };
-    h.newEntries = [{ id: "n1", deleted_at: null, hairs_treated: 12, comments: "note", observation_chips: ["Fine hair"] }];
-    h.update.mockClear();
-  };
-  it("a lot fixed in the REPLACEMENT's own form is not reverted by a Save from the untouched legacy form", async () => {
-    await partialThenReplacement({ probe_lot_number: "LOT-FIXED-ELSEWHERE" });
-    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toMatchObject({ ok: true });
-    expect(h.update, "the form changed nothing from the legacy area").not.toHaveBeenCalled();
+  const failRetire = (times = 1) => { for (let i = 0; i < times; i++) h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" })); };
+  const tokenOf = (r: unknown) => (r as { replacementToken?: string }).replacementToken;
+  const liveMade = () => Object.values(h.blocks).filter((b) => b.machine_profile_id === "dectro-apilus:xcell-pur" && b.deleted_at === null).length;
+
+  it("every partial result names the replacement's version; a successful result carries none", async () => {
+    failRetire();
+    const first = await convertAreaToMultiplexAction(INPUT);
+    expect(first).toMatchObject({ ok: false, partial: true });
+    expect(tokenOf(first)).toMatch(/^[0-9a-f]{32}$/);
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: true, newBlockId: "new-1" });
   });
-  it("a form edit is applied over the replacement's CURRENT values, and keys the form did not change keep them", async () => {
-    await partialThenReplacement({ probe_lot_number: "LOT-FIXED-ELSEWHERE" });
-    await convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 } });
-    expect(h.update.mock.calls[0]![0]).toMatchObject({ minutesPerformed: 9, probeLotNumber: "LOT-FIXED-ELSEWHERE" });
-  });
-  it("a DEFINITIVE update refusal is a plain refusal (no partial, the form stays editable) and a retry still adopts", async () => {
-    await partialThenReplacement({});
-    h.update.mockResolvedValueOnce({ ok: false, error: "That probe is not in the catalog." });
-    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 } });
-    expect(r).toEqual({ ok: false, error: "That probe is not in the catalog." });
+  it("(a) the same form again, with or without the token: the replacement already holds it, nothing is written, the retire finishes", async () => {
+    failRetire(2);
+    const first = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never, replacementToken: tokenOf(first) });
+    await expect(convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never })).resolves.toEqual({ ok: true, newBlockId: "new-1" });
     expect(h.create).toHaveBeenCalledTimes(1);
-    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 } })).resolves.toMatchObject({ ok: true });
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+    expect(liveMade()).toBe(1);
   });
-  it("an UNRESOLVED update answer is partial", async () => {
-    await partialThenReplacement({});
+  it("(b) A, then B, then A again on the LOT: each press applies the FULL form with the version the last answer named; the final replacement equals the form and the earlier area is retired", async () => {
+    failRetire(2);
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-A" } }));
+    const r2 = await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-B" }, replacementToken: t1 });
+    expect(h.blocks["new-1"]!.probe_lot_number).toBe("LOT-B");
+    const t2 = tokenOf(r2);
+    expect(t2, "a new version after a write").toBeTruthy();
+    expect(t2).not.toBe(t1);
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-A" }, replacementToken: t2 })).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.blocks["new-1"]!.probe_lot_number).toBe("LOT-A");
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.blocks[OLD.id]!.deleted_at).not.toBeNull();
+    expect(liveMade()).toBe(1);
+  });
+  it("(b) A, B, A, B again on the READINGS: three captures with three DIFFERENT keys (the key names the revision it revises), the final latest reading is the form's", async () => {
+    failRetire(3);
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
+    const t2 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(14) as never, replacementToken: t1 }));
+    const t3 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never, replacementToken: t2 }));
+    await expect(convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(14) as never, replacementToken: t3 })).resolves.toMatchObject({ ok: true });
+    expect(h.record).toHaveBeenCalledTimes(3);
+    const keys = h.record.mock.calls.map((c) => c[0].idempotencyKey);
+    expect(new Set(keys).size, "the first and the last capture carry the same readings and must not share a key").toBe(3);
+    expect(h.record.mock.calls[0]![0].groups[0]).toMatchObject({ groupKey: "g-1", newGroupRef: null });
+    const latest = (await h.readings()).readings as Array<{ revision: number; value: { value: number } }>;
+    expect(latest.map((r) => r.value.value)).toEqual([14]);
+    expect(h.create).toHaveBeenCalledTimes(1);
+  });
+  it("readings B were recorded ELSEWHERE and this is the legacy form's A with NO token: refused as changed, no capture, the replacement is not overwritten", async () => {
+    failRetire();
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    setReadings([{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 14 } }], 2);
+    const r = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is still there").toBeNull();
+  });
+  it("(d) a token that is no longer the replacement's version is refused as changed elsewhere, and nothing is written", async () => {
+    failRetire();
+    const t1 = tokenOf(await convertAreaToMultiplexAction(INPUT));
+    h.blocks["new-1"]!.probe_lot_number = "LOT-EDITED-ELSEWHERE";
+    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-FROM-FORM" }, replacementToken: t1 });
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.blocks["new-1"]!.probe_lot_number).toBe("LOT-EDITED-ELSEWHERE");
+  });
+  it("the version ignores what adopt never overwrites: a photo or a later pass on the replacement does not invalidate it", async () => {
+    failRetire();
+    const t1 = tokenOf(await convertAreaToMultiplexAction(INPUT));
+    h.images = 5;
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-NEXT" }, replacementToken: t1 })).resolves.toMatchObject({ ok: true });
+    expect(h.update.mock.calls[0]![0]).toMatchObject({ probeLotNumber: "LOT-NEXT" });
+  });
+  it("(c) a lost create answer: the press that never got it has no token and the SAME form: it adopts (the replacement already holds the form), no second area", async () => {
+    const real = h.create.getMockImplementation()!;
+    h.create.mockImplementationOnce(async (a: never) => { await real(a); return { ok: false, error: "network", unresolved: true }; });
+    const first = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    expect(first).toMatchObject({ ok: false, partial: true, unresolved: true });
+    await expect(convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never })).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(liveMade()).toBe(1);
+    expect(h.claims).toHaveLength(1);
+  });
+  it("(c) a lost create answer and then an EDITED form with no token: the replay is refused (a used key with different details): 'already switched', nothing is made or written", async () => {
+    const real = h.create.getMockImplementation()!;
+    h.create.mockImplementationOnce(async (a: never) => { await real(a); return { ok: false, error: "network", unresolved: true }; });
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-NEW" }, initialSetup: SETUP(12) as never });
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/already switched/) });
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.claims).toHaveLength(1);
+    expect(liveMade()).toBe(1);
+  });
+  it("(c) tokenless and the replacement differs from the original payload (changed since): the replay answers with it, and it is NEVER overwritten", async () => {
+    failRetire();
+    await convertAreaToMultiplexAction(INPUT);
+    h.blocks["new-1"]!.probe_lot_number = "LOT-EDITED-ELSEWHERE";
+    const r = await convertAreaToMultiplexAction(INPUT);
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.create, "the first press and the replay: the replay was refused or answered, never a second area").toHaveBeenCalledTimes(2);
+    expect(liveMade()).toBe(1);
+  });
+  it("the update COMMITTED but its answer was lost: the next press, still carrying the OLD token, finds the replacement equal to the form and just finishes the retire", async () => {
+    failRetire();
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-A" } }));
+    const real = h.update.getMockImplementation()!;
+    h.update.mockImplementationOnce(async (a: never) => { await real(a); return { ok: false, error: "network", unresolved: true }; });
+    const lost = await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-B" }, replacementToken: t1 });
+    expect(lost).toMatchObject({ ok: false, partial: true, unresolved: true });
+    expect(tokenOf(lost), "the answer already carries the version after the write").toBeTruthy();
+    h.update.mockClear();
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-B" }, replacementToken: t1 })).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.update, "nothing is written twice").not.toHaveBeenCalled();
+  });
+  it("two tabs press first at once with DIFFERENT payloads: one replacement, one claim; the other tab is refused and a later press is 'already switched'", async () => {
+    const [a, b] = await Promise.all([
+      convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-TAB-A" } }),
+      convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-TAB-B" } }),
+    ]);
+    expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1);
+    expect(h.claims).toHaveLength(1);
+    expect(liveMade()).toBe(1);
+    const later = await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-TAB-B" } });
+    expect(later.ok === false && /already switched|changed elsewhere|changed after/.test(later.error)).toBe(true);
+    expect(h.claims).toHaveLength(1);
+  });
+  it("a DEFINITIVE update refusal is a plain failure: not unresolved, the same version is returned, nothing else is written, the earlier area stays", async () => {
+    failRetire();
+    const t1 = tokenOf(await convertAreaToMultiplexAction(INPUT));
+    h.update.mockResolvedValueOnce({ ok: false, error: "That probe is not in the catalog." });
+    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 }, replacementToken: t1 });
+    expect(r).toEqual({ ok: false, error: "That probe is not in the catalog.", replacementToken: t1 });
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
+  });
+  it("an UNRESOLVED update answer holds the draft (unresolved) and names the version now", async () => {
+    failRetire();
+    const t1 = tokenOf(await convertAreaToMultiplexAction(INPUT));
     h.update.mockResolvedValueOnce({ ok: false, error: "unsure", unresolved: true });
-    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 } })).resolves.toMatchObject({ ok: false, partial: true });
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 }, replacementToken: t1 })).resolves.toMatchObject({ ok: false, partial: true, unresolved: true, replacementToken: expect.any(String) });
   });
-  it("more than one reading group: refused plainly, nothing recorded, nothing updated, not partial", async () => {
-    await partialThenReplacement({});
+  it("more than one reading group: refused plainly (not unresolved), nothing recorded or updated", async () => {
+    failRetire();
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
     h.readings.mockResolvedValue({ ok: true, unitNames: {}, readings: [
       { groupKey: "g-1", revision: 1, stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 12 } },
       { groupKey: "g-2", revision: 1, stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 13 } },
     ] });
-    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 }, initialSetup: SETUP(14) as never });
+    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 }, initialSetup: SETUP(14) as never, replacementToken: t1 });
     expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/more than one set of readings/) });
-    expect(r).not.toHaveProperty("partial");
+    expect(r).not.toHaveProperty("unresolved");
     expect(h.record).not.toHaveBeenCalled();
     expect(h.update).not.toHaveBeenCalled();
   });
-  it("A then B then A again is a THIRD capture: the key names the revision it revises", async () => {
-    await partialThenReplacement({});
-    const at = (el: number, revision: number) => h.readings.mockResolvedValue({ ok: true, unitNames: {}, readings: [{ groupKey: "g-1", revision, stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: el } }] });
-    at(12, 1);
-    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(14) as never });
-    at(14, 2);
-    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
-    at(12, 3);
-    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(14) as never });
-    const keys = h.record.mock.calls.map((c) => c[0].idempotencyKey);
-    expect(keys).toHaveLength(3);
-    expect(new Set(keys).size).toBe(3);
+  it("a capture refused DEFINITIVELY after the update wrote: plain failure carrying the NEW version, so the next press is judged against what is there", async () => {
+    failRetire();
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
+    h.record.mockResolvedValueOnce({ ok: false, code: "rejected", error: "Out of range." });
+    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 9 }, initialSetup: SETUP(99) as never, replacementToken: t1 });
+    expect(r).toMatchObject({ ok: false, error: "Out of range.", replacementToken: expect.any(String) });
+    expect(r).not.toHaveProperty("unresolved");
+    expect(tokenOf(r)).not.toBe(t1);
   });
   it("the generation is derived on the SERVER (one past the highest claimed), never taken from the browser", async () => {
     h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id, 4), block_id: "gone" }];
@@ -594,10 +704,17 @@ describe("adopt applies only the form's own edits, refuses plainly, and keys cap
   it("the lot length limit is measured on the TRIMMED lot", async () => {
     await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: `  ${"L".repeat(120)}  ` } })).resolves.toMatchObject({ ok: true });
   });
+  it("a failed claim read before anything is written is a plain failure (the form stays editable)", async () => {
+    h.claimsError = true;
+    const r = await convertAreaToMultiplexAction(INPUT);
+    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_UNKNOWN });
+    expect(h.create).not.toHaveBeenCalled();
+  });
 });
 
 describe("finishMultiplexSwitchAction (retire-only)", () => {
   const FIN = { clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1" };
+  beforeEach(() => { h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }]; });
   it("retires ONLY the legacy area, photo-safe, and NEVER creates", async () => {
     await expect(finishMultiplexSwitchAction(FIN)).resolves.toEqual({ ok: true });
     expect(h.create, "a look-alike with no switch started must never get a third area").not.toHaveBeenCalled();
@@ -643,9 +760,6 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     ["a twin of another session", () => { h.blocks["new-1"]!.session_id = "other"; }],
     ["a twin that is EARLIER than the legacy area", () => { h.blocks["new-1"]!.sort_order = 0; }],
     ["a legacy area that already has a machine identity", () => { h.blocks[OLD.id]!.machine_profile_id = "x"; }],
-    ["a twin with other body areas", () => { h.areas["new-1"] = [{ area: "Lip", laterality: "left" }]; }],
-    ["a twin with another probe", () => { h.blocks["new-1"]!.probe_key = "other"; }],
-    ["a twin with another lot", () => { h.blocks["new-1"]!.probe_lot_number = "OTHER"; }],
   ])("refuses %s and changes nothing", async (_n, mutate) => {
     mutate();
     expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });
@@ -664,12 +778,25 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     expect(h.voidEntry, "the orphan is not re-stamped with the switch's reason").not.toHaveBeenCalled();
     expect(h.entries[0]!.deleted_at).toBeNull();
   });
-  it("Willow #2 (finish): a primary_area-only legacy area with side null finishes against the new area's Chin|not_applicable; a probe typed by hand matches a twin with none", async () => {
-    h.blocks[OLD.id]!.side = null;
-    h.blocks[OLD.id]!.probe_key = "typed-by-hand";
-    h.blocks["new-1"]!.probe_key = null;
-    h.areas[OLD.id] = [];
-    h.areas["new-1"] = [{ area: "Chin", laterality: "not_applicable" }];
+  it("the look-alike fallback is GONE: a twin with the same areas, probe and lot but only an unrelated (uuid) claim is refused, and so is a twin with no claim at all", async () => {
+    h.claims = [{ idempotency_key: "0b7f6b50-1111-4111-8111-111111111111", block_id: "new-1" }];
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });
+    h.claims = [];
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });
+    expect(h.retireBlock).not.toHaveBeenCalled();
+  });
+  it("a failed claim read refuses (never a guess)", async () => {
+    h.claimsError = true;
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });
+    expect(h.retireBlock).not.toHaveBeenCalled();
+  });
+  it("two identical copies, ONE switched: the replacement's record names only the first copy, so Finish on the second copy is refused (either sort order)", async () => {
+    for (const secondSort of [0.5, 1.5]) {
+      h.retireBlock.mockClear();
+      h.blocks["copy-2"] = { ...OLD, id: "copy-2", sort_order: secondSort };
+      expect(await finishMultiplexSwitchAction({ ...FIN, legacyBlockId: "copy-2" }), `copy sorted at ${secondSort}`).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });
+      expect(h.retireBlock).not.toHaveBeenCalled();
+    }
     expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: true });
   });
   it("P3-c: a legacy area ALREADY retired still gets its cleanup: a live late pass is voided, the block is not retired again", async () => {
