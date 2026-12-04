@@ -1,1 +1,1 @@
-{"pr":1935,"runtime":true,"migrations":[],"release_receipt":"01-ops/1935-release-receipt.json"}
+{"pr":1935,"runtime":true,"migrations":["supabase/migrations/0411_retire_multiplex_legacy_area.sql"],"release_receipt":"01-ops/1935-release-receipt.json"}
