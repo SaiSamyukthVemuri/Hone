@@ -15,15 +15,11 @@ export function multiplexConvertKey(oldBlockId: string, generation = 0): string 
   return generation > 0 ? `${MULTIPLEX_CONVERT_KEY_PREFIX}${oldBlockId}-g${generation}` : `${MULTIPLEX_CONVERT_KEY_PREFIX}${oldBlockId}`;
 }
 
-export const MULTIPLEX_CONVERT_TITLE = "Switch this area to MultiPlex?";
-export const MULTIPLEX_CONVERT_BODY =
-  "MultiPlex has its own readings (EL, slow and flash thermolysis, pulse count). This area holds readings from the earlier setup, so it cannot hold both. " +
-  "Switching makes a MultiPlex area with the same body areas, probe, lot, notes and observations, and removes this area's earlier readings from this visit. " +
-  "Other visits are not changed. Anything you have typed here and not saved is not carried over.";
+/** The quiet line shown in the form (no gate) while MultiPlex is chosen on a saved area: what Save will do. Nothing is written until Save. */
+export const MULTIPLEX_INPLACE_SUMMARY_TITLE = "Saving switches this area to MultiPlex";
+export const MULTIPLEX_INPLACE_SUMMARY_BODY =
+  "Until you save, nothing changes: you can switch back and your entries are kept. On Save, this area's body areas, probe, lot and the notes and observations shown here move to a MultiPlex area, and the earlier readings stay in this visit's history with the earlier area. Photos stay attached to the earlier area and remain in this visit's photos. Other visits are not changed.";
 export const MULTIPLEX_CONVERT_NO_READINGS = "No readings have been entered in this area yet.";
-export const MULTIPLEX_CONVERT_CONFIRM = "Switch this area to MultiPlex";
-export const MULTIPLEX_CONVERT_CANCEL = "Keep this area as it is";
-export const MULTIPLEX_CONVERT_PENDING = "Switching…";
 export const MULTIPLEX_CONVERT_PHOTOS_CHECKING = "Checking for photos on this area…";
 export const MULTIPLEX_CONVERT_PHOTOS_UNKNOWN = "Any photos on this area are not removed or changed.";
 /** The panel's line about photos. A photo is never removed: it stays in this visit's photos, named for this area (its link stays on the retired area). */
@@ -37,7 +33,7 @@ export function multiplexConvertPhotosLine(count: number): string | null {
   return `${n} attached to this area. ${them} not removed or changed. ${stay} in this visit's photos, still named for this area, and ${itWill} appear inside the new MultiPlex area.`;
 }
 export const MULTIPLEX_CONVERT_PARTIAL =
-  "The MultiPlex area was made, but the earlier area could not be removed yet. Press Switch again to finish; it will not make a second area.";
+  "The MultiPlex area was made, but the earlier area could not be removed yet. Press Save again to finish; it will not make a second area.";
 export const MULTIPLEX_CONVERT_FAILED = "Could not switch this area to MultiPlex. Nothing was changed. Try again.";
 export const MULTIPLEX_CONVERT_RETIRE_REASON = "Replaced by a MultiPlex area (explicit switch from this chart).";
 
@@ -46,17 +42,17 @@ export { legacyReadingRows, legacyReadingGroups, legacyPassCount, legacyCarriedR
 export type { LegacyReadingGroup } from "./legacy-area-shape";
 
 export const MULTIPLEX_CONVERT_NEW_AREA_REMOVED =
-  "The MultiPlex area made earlier for this switch was removed, so nothing was retired and this area is unchanged. Press Switch again to make a fresh MultiPlex area.";
+  "The MultiPlex area made earlier for this switch was removed, so nothing was retired and this area is unchanged. Press Save again to make a fresh MultiPlex area.";
 export const MULTIPLEX_CONVERT_UNKNOWN =
-  "The answer was lost, so we cannot tell whether the switch finished. Reload the chart. If a MultiPlex area is there, use Finish switching on the earlier area. If not, press Switch again.";
+  "The answer was lost, so we cannot tell whether the switch finished. Reload the chart. If a MultiPlex area is there, use Finish switching on the earlier area. If not, press Save again.";
 export const MULTIPLEX_CONVERT_CHANGED =
-  "This area was changed after you pressed Switch, so that attempt cannot be repeated. Press Switch again to start a fresh switch. If a MultiPlex area from the earlier attempt is already in this visit, remove the extra one afterwards.";
+  "This area was changed after you pressed Save, so that attempt cannot be repeated. Press Save again to start a fresh switch. If a MultiPlex area from the earlier attempt is already in this visit, remove the extra one afterwards.";
 export const MULTIPLEX_CONVERT_LATE_PASS = "A pass added while switching was set aside with the earlier area; re-enter it in the MultiPlex area if you need it.";
 
-// The offer on a legacy area that has a MultiPlex look-alike in the same visit. It RETIRES ONLY: it never makes an area.
-export const MULTIPLEX_PENDING_TITLE = "A MultiPlex area like this one is already in this visit.";
+// The offer on a legacy area whose switch to a MultiPlex area was recorded but not finished. It RETIRES ONLY: it never makes an area.
+export const MULTIPLEX_PENDING_TITLE = "A MultiPlex area was made from this one in this visit.";
 export const MULTIPLEX_PENDING_BODY =
-  "If you were switching this area to MultiPlex and it was not finished, finish by removing this earlier copy. If this is a second area on purpose, keep both areas.";
+  "This area was being switched to MultiPlex and the switch was not finished. Finish by removing this earlier copy, or keep both areas.";
 export const MULTIPLEX_PENDING_ACTION = "Finish switching this area";
 export const MULTIPLEX_PENDING_KEEP = "Keep both areas";
 export const MULTIPLEX_FINISH_TITLE = "Remove this earlier area?";
@@ -79,23 +75,50 @@ type PendingBlock = {
   side: string | null;
   structured_areas?: ReadonlyArray<{ area: string; laterality: string }> | null;
 };
-import { areaSignature, carriedProbeKey } from "./legacy-area-shape";
+import { XCELL_PUR_PROFILE_ID } from "./xcell-pur";
+import { XCELL_MULTIPLEX_MODE_KEY } from "./xcell-route";
+/** The old area a conversion key names, or null for any other key. `mpx-convert-<old id>` or `mpx-convert-<old id>-g<N>`. */
+export function convertClaimOldId(key: string): string | null {
+  const m = /^mpx-convert-(.+?)(?:-g\d+)?$/.exec(key);
+  return m ? m[1]!.toLowerCase() : null;
+}
+/** One recorded conversion: the create claim the keyed create wrote (read-only to members) maps the conversion key to the area it made. */
+export type ConvertClaim = { oldId: string; newId: string; /** The key's generation (0 for the first attempt). Absent reads as 0. */ generation?: number };
+/** The generation a conversion key carries: 0 for `mpx-convert-<id>`, N for `mpx-convert-<id>-gN`. */
+export function convertClaimGeneration(key: string): number {
+  const m = /-g(\d+)$/.exec(key);
+  return m ? Number(m[1]) : 0;
+}
+
 /**
- * A switch whose create committed but whose retire did not (the practitioner closed the tab): a LIVE legacy area (no machine identity) with a LATER live native
- * MultiPlex area carrying the same body areas, probe and lot. The create key is not readable (block_write_receipts grants nothing to any role), so this is read
- * from the visit's own areas, so a look-alike may be a genuine second area: it only ever OFFERS (with Keep both) "Finish switching this area"; it never retires anything by itself, so a look-alike cannot lose an area.
+ * A switch whose create committed but whose retire did not (the practitioner closed the tab): a LIVE legacy area (no machine identity) paired with the live native
+ * MultiPlex area it was converted into. THE PAIR IS IDENTIFIED BY THE CONVERSION'S OWN RECORD ONLY: the keyed create wrote a claim (treatment_area_create_claims, readable by
+ * studio members) mapping `mpx-convert-<old id>[-gN]` to the area it made. There is no look-alike fallback: a second area added on purpose is never offered for removal of its
+ * lookalike, and two identical copies with one switched pair only the switched one. It only ever OFFERS (with Keep both); it never retires anything by itself.
  */
-export function pendingMultiplexConversions(blocks: ReadonlyArray<PendingBlock>): Map<string, string> {
-  const live = blocks.filter((b) => !b.deleted_at);
+/**
+ * THE ONE PAIR PREDICATE, used by the banner (via `resolveConversionPair`), by Finish and by the retry. `twin` is a replacement of `legacy` when a claim of `legacy` (any generation)
+ * names it and it is a native xCell Pur MultiPlex area later in the sort order. A claim read that failed pairs nothing. Liveness of the two areas is the caller's.
+ */
+export function pairsWith(legacy: PendingBlock, twin: PendingBlock, claims: ReadonlyArray<ConvertClaim>, claimsOk: boolean): boolean {
+  if (!claimsOk || twin.id === legacy.id || twin.machine_profile_id !== XCELL_PUR_PROFILE_ID || twin.machine_mode_key !== XCELL_MULTIPLEX_MODE_KEY || !(Number(twin.sort_order) > Number(legacy.sort_order))) return false;
+  return claims.some((c) => c.oldId === legacy.id.toLowerCase() && c.newId === twin.id);
+}
+
+/** The live replacement of ONE legacy area, or null. Two live recorded replacements: the highest generation. (Finish accepts any recorded one through `pairsWith`.) */
+export function resolveConversionPair(legacy: PendingBlock, blocks: ReadonlyArray<PendingBlock>, claims: ReadonlyArray<ConvertClaim>, claimsOk = true): string | null {
+  if (legacy.deleted_at || legacy.machine_profile_id !== null || legacy.studio_machine_id !== null) return null;
+  const mine = claims.filter((c) => c.oldId === legacy.id.toLowerCase());
+  const gen = (id: string) => Math.max(...mine.filter((c) => c.newId === id).map((c) => c.generation ?? 0));
+  const live = blocks.filter((n) => !n.deleted_at && pairsWith(legacy, n, claims, claimsOk)).sort((a, b) => gen(b.id) - gen(a.id));
+  return live[0]?.id ?? null;
+}
+
+export function pendingMultiplexConversions(blocks: ReadonlyArray<PendingBlock>, claims: ReadonlyArray<ConvertClaim> = [], claimsOk = true): Map<string, string> {
   const out = new Map<string, string>();
-  for (const l of live) {
-    if (l.machine_profile_id !== null || l.studio_machine_id !== null) continue;
-    const sig = areaSignature(l);
-    if (!sig) continue;
-    const twin = live.find(
-      (n) => n.id !== l.id && n.machine_mode_key === "multiplex" && n.sort_order > l.sort_order && carriedProbeKey(n) === carriedProbeKey(l) && n.probe_lot_number === l.probe_lot_number && areaSignature(n) === sig,
-    );
-    if (twin) out.set(l.id, twin.id);
+  for (const l of blocks) {
+    const twin = resolveConversionPair(l, blocks, claims, claimsOk);
+    if (twin) out.set(l.id, twin);
   }
   return out;
 }

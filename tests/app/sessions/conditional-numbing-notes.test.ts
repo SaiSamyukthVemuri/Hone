@@ -13,7 +13,8 @@ function read(rel: string): string {
 const BASE = "app/(app)/clients/[id]/sessions/[sessionId]";
 const FORM = read(`${BASE}/block-setup-form.tsx`);
 const SIMPLE = read(`${BASE}/simplified-entry-form.tsx`);
-const ACTIONS = read(`${BASE}/block-actions.ts`);
+// The create's pure normalizers live in lib/sessions/area-normalize.ts (moved verbatim, HON-8): the guards read both files as one source.
+const ACTIONS = read(`${BASE}/block-actions.ts`) + read("lib/sessions/area-normalize.ts");
 const VIEW = read(`${BASE}/session-blocks-view.tsx`);
 const SNAPSHOT = read("lib/sessions/treatment-setup-snapshot.ts");
 

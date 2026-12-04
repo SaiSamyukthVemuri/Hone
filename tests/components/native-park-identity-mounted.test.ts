@@ -213,6 +213,31 @@ describe("saving the area drops what was parked for it (M6)", () => {
   });
 });
 
+describe("a SAVED area switched to MultiPlex in place keeps the readings typed before a flip away and back", () => {
+  it("MultiPlex -> Picoflash -> MultiPlex: the panel remounts with the saved block id and must NOT clear the host-owned park (Codex P2, 213f89ed3)", async () => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(createElement(BlockSetupForm, {
+        sessionId: "s1", clientId: "c1", previousBlock: null, block: { ...BLOCK, apilus_modality: "Thermolysis", mode: "thermolysis" } as never, firstEntry: null, multiplexConvertOffer: { deviceId: "unit-pur" },
+        initialAreas: [{ area: "Upper lip", side: "center" }] as never, defaultMachineFrequency: null, onCancel: () => undefined,
+      }));
+    });
+    await chooseMultiplex(host!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await setValue(draftInputs().find((i) => i.type === "number")!, "47");
+    expect(firstDraftValue()).toBe("47");
+    await act(async () => { const sel = host!.querySelector<HTMLSelectElement>('[data-testid="modality-select"]')!; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(sel, "Picoflash"); sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(draftInputs().length, "the MultiPlex fields are gone while another modality is chosen").toBe(0);
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    await openPanel(); // the saved-area panel mounts with the saved block id (it is what the practitioner sees after leaving MultiPlex)
+    await chooseMultiplex(host!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(firstDraftValue(), "what was typed comes back").toBe("47");
+  });
+});
+
 describe("the create guard's mode line (M1) is defence in depth, so it is pinned by source", () => {
   it("the create payload's mode, modality and energy level are each gated on the native kind", () => {
     // Under a native machine the switch has already cleared the draft's mode (the Mode pills EXIT MultiPlex, they never set a mode beside it),

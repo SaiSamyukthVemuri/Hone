@@ -259,6 +259,10 @@ export type MachineFirstSetupPanelProps = {
   initialLegacyChosen?: boolean;
   /** A saved area that already holds xCell Pur readings: native machines are listed but cannot be chosen. */
   nativeLocked?: boolean;
+  /** HON-8: a legacy area being switched to MultiPlex in place: the other native machines stay disabled, but the 'add a new area' note is not shown. */
+  hideNativeLockedNote?: boolean;
+  /** Where typed native readings are parked per machine and mode. The host may own it so the readings survive a remount of this panel (a switch back and forth between MultiPlex and another mode). */
+  parkStore?: { current: Map<string, ParkedSettingDraft> };
   /**
    * The unit stored on the area's own record (its studio_machine_id), or null. This, not the panel's current pick, decides that a saved
    * area is native when its unit is no longer selectable.
@@ -382,6 +386,8 @@ function MachineFirstSetupPanelImpl({
   onMultiplexOutcome,
   initialLegacyChosen = false,
   nativeLocked = false,
+  hideNativeLockedNote = false,
+  parkStore,
   savedDeviceId = null,
   savedModeKey = null,
   onKindChange,
@@ -686,9 +692,14 @@ function MachineFirstSetupPanelImpl({
       : "none";
   // WHAT SHE TYPED FOR EACH NATIVE IDENTITY, kept in memory while this NEW area is open, so choosing another machine or mode and coming back
   // restores exactly her entries. Never stored. Cleared when the area is saved (a block exists) and dies with the panel.
-  const parkedNative = useRef(new Map<string, ParkedSettingDraft>());
+  const ownParkedNative = useRef(new Map<string, ParkedSettingDraft>());
+  const parkedNative = parkStore ?? ownParkedNative;
+  const blockIdAtMount = useRef(blockId);
   useEffect(() => {
-    if (blockId) parkedNative.current.clear();
+    // The area has just BEEN SAVED (a block appeared on a panel that mounted without one): what was parked for it dies with the save. A panel that MOUNTS on a saved block is
+    // not that event: the in-place MultiPlex switch remounts the panel with the saved block id when the practitioner leaves MultiPlex, and the host-owned store holds the readings
+    // typed before the flip, which must come back when they return. The host clears its own store when its form closes.
+    if (blockId && !blockIdAtMount.current) parkedNative.current.clear();
   }, [blockId]);
   // THE LAST REQUEST THIS PANEL HAS FINISHED WITH (applied, or dropped for a reason that will not change).
   const handledMultiplexSeq = useRef(applyRequestOnMount ? 0 : (multiplexRequest?.seq ?? 0));
@@ -905,7 +916,7 @@ function MachineFirstSetupPanelImpl({
           {unitNames[savedDeviceId as string] ?? "This area's machine"} is saved on this area but is no longer available. Its settings stay as recorded.
         </p>
       )}
-      {scope && nativeLocked && (
+      {scope && nativeLocked && !hideNativeLockedNote && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="machine-native-locked">
           {xcellRouted ? "This area already has readings saved in the other xCell modes. Add a new area to chart MultiPlex." : "This area already has xCell Pur readings. Add a new area to chart another machine."}
         </p>

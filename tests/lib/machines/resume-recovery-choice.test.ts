@@ -342,7 +342,7 @@ describe("submit() enforces the recovery gates for every caller", () => {
 
   it("submit() returns before anything else when the predicate holds, so no create (and no unkeyed create) can start", () => {
     // ONE save function (`runSave`) holds the gate; the button and Save visit both call it, so neither can bypass it.
-    expect(FORM).toMatch(/function runSave\(\): Promise<SaveOutcome> \{\s*if \(saveBlocked\) return Promise\.resolve\(\{ status: "held"[^\n]*\n(?:[^\n]*\n)*?\s*setError\(null\);/);
+    expect(FORM).toMatch(/function runSaveFor\(draft: Draft, labelOnlyIdle: boolean\): Promise<SaveOutcome> \{\s*if \(saveBlocked\) return Promise\.resolve\(\{ status: "held"[^\n]*\n(?:[^\n]*\n)*?\s*setError\(null\);/);
     expect(FORM).toMatch(/function submit\(\) \{\s*startTransition\(async \(\) => \{\s*await runSave\(\);/);
   });
 
@@ -356,6 +356,7 @@ describe("submit() enforces the recovery gates for every caller", () => {
   });
 
   it("the keyed create path is unchanged: the attached setup is still computed once per attempt", () => {
-    expect(FORM).toContain("const attachedSetup = machineSetupForSave();");
+    // HON-8: computed once per attempt, and NOT at all for an in-place conversion (which uses the server-derived key and must leave no area_op behind).
+    expect(FORM).toContain("const attachedSetup = convertSave ? null : machineSetupForSave();");
   });
 });

@@ -8,7 +8,8 @@ import { join } from "node:path";
 // contract + the form/display integration.
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
-const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
+// The create's pure normalizers live in lib/sessions/area-normalize.ts (moved verbatim, HON-8): the guards read both files as one source.
+const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts") + read("lib/sessions/area-normalize.ts");
 const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
 const EDITOR = read("components/multi-area-editor.tsx");
 const VIEW = read("app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view.tsx");

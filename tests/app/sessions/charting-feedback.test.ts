@@ -15,9 +15,9 @@ const FORM = read(
   "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx",
 );
 const SUGG = read("lib/record-keeping/probe-lot-suggestion.ts");
-const ACTIONS = read(
-  "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
-);
+// The create's pure normalizers live in lib/sessions/area-normalize.ts (moved verbatim, HON-8): the guards read both files as one source.
+const ACTIONS =
+  read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts") + read("lib/sessions/area-normalize.ts");
 const VIEW = read(
   "app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view.tsx",
 );
