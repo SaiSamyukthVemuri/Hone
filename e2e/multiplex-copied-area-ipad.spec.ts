@@ -737,6 +737,39 @@ test("a saved area whose Modality already says MultiPlex (label only) opens on t
   await expectReadingsOnCard(page, live[0]!.id);
 });
 
+test("FIRST-EVER MultiPlex save (no registered machine), retire refused, a READING corrected, Save again: the correction is recorded against the replacement's own machine, one live area, no second machine made", async ({ page }) => {
+  test.setTimeout(300_000);
+  const p = await photoFixture(page);
+  const machinesBefore = (await sql<{ n: number }>(`select count(*)::int n from public.studio_machines where studio_id=$1`, [p.f.s.studioId]))[0]!.n;
+  const release = await holdRetire(p.copied.id);
+  try {
+    await chooseMultiplex(page);
+    await fillMultiplex(page);
+    await page.getByTestId(SAVE).click({ timeout: T });
+    await expect(formError(page)).toContainText(/Press Save again to finish/, { timeout: T });
+  } finally {
+    await release();
+  }
+  const mid = (await blocksOf(p.f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL);
+  expect(mid, "the create committed once").toHaveLength(1);
+  const machinesAfterCreate = (await sql<{ n: number }>(`select count(*)::int n from public.studio_machines where studio_id=$1`, [p.f.s.studioId]))[0]!.n;
+  await expect(page.getByTestId(SAVE)).toBeEnabled({ timeout: T });
+  await inputs(page).nth(0).fill("14"); // EL corrected between the partial and the retry
+  await expect(inputs(page).nth(0)).toHaveValue("14");
+  await page.getByTestId(SAVE).click({ timeout: T });
+  await expect.poll(async () => (await blocksOf(p.f.todaySessionId)).filter((b) => !b.deleted_at).map((b) => b.id), { timeout: T, message: "one live area, the new one" }).toEqual([mid[0]!.id]);
+  await expect.poll(async () => (await readingsOf(mid[0]!.id))["displayed_el"], { timeout: T, message: "the corrected EL is the current reading" }).toBe("14");
+  expect((await blocksOf(p.f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "never a second MultiPlex area").toHaveLength(1);
+  const caps = await sql<{ studio_machine_id: string; revision: number }>(`select studio_machine_id, revision from public.treatment_setup_captures where session_block_id=$1 order by revision`, [mid[0]!.id]);
+  expect(caps.length, "the first capture and the correction").toBe(2);
+  const own = (await sql<{ studio_machine_id: string }>(`select studio_machine_id from public.session_blocks where id=$1`, [mid[0]!.id]))[0]!.studio_machine_id;
+  expect(own, "the replacement has a machine").toBeTruthy();
+  expect(new Set(caps.map((c) => c.studio_machine_id)), "both captures on the replacement's own machine").toEqual(new Set([own]));
+  expect((await sql<{ n: number }>(`select count(*)::int n from public.studio_machines where studio_id=$1`, [p.f.s.studioId]))[0]!.n, "the retry made no machine").toBe(machinesAfterCreate);
+  expect(machinesAfterCreate, "the create made at most the one placeholder").toBeLessThanOrEqual(machinesBefore + 1);
+  await expectPhotosKept(page, p);
+});
+
 test("an interrupted Save, then a further EDIT (a lot typo fixed), then Save again: exactly ONE live MultiPlex area, holding the edit; the earlier area retired; the photo still on it", async ({ page }) => {
   test.setTimeout(300_000);
   const p = await photoFixture(page);
