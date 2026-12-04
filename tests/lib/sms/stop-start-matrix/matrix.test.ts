@@ -1,52 +1,87 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { passesConsentGate } from "@/lib/sms/consent-gate";
 import {
-  honeSuppressionAllowsSend,
-  isPhoneSuppressedPhoneWide,
-  selectHoneSuppressionTargets,
-  type SuppressionCandidate,
-} from "@/lib/sms/suppression";
-import { isHelpKeyword, isStopKeyword } from "@/lib/sms/twilio";
+  currentSmsSender,
+  decideStart,
+  decideStop,
+  smsSendVerdict,
+  stopBlocks,
+  type SenderKeywordFacts,
+  type SmsConsentPurpose,
+  type SmsPermissionFacts,
+} from "@/lib/sms/consent-ledger";
+import { isPhoneSuppressedPhoneWide, selectHoneSuppressionTargets, type SuppressionCandidate } from "@/lib/sms/suppression";
+import { isHelpKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
 import type { SmsType } from "@/lib/types/database";
-import { MATRIX, PR1_SEAMS, type MatrixRow } from "./matrix";
+import { MATRIX, PR5_SEAMS, type MatrixRow } from "./matrix";
 
-// Executes the rows of ./matrix.ts whose seams exist at base 8314841c3, and turns every other row into an `it.todo` naming what it
-// waits on. Pure: no database, no provider, synthetic numbers only. The integrity block at the bottom keeps the table and this file
-// from drifting: a row marked executable must have a case here, and a case here must belong to an executable row.
+// Executes the rows of ./matrix.ts against the PR1 seams (lib/sms/consent-ledger.ts, lib/sms/twilio.ts, lib/sms/phone-suppression-lookup.ts),
+// and turns every waiting row into an `it.todo` naming what it waits on. Pure: no database, no provider, synthetic numbers only. The integrity
+// block at the bottom keeps the table and this file from drifting.
+
+vi.mock("@/lib/sms/suppression-candidates", () => ({
+  readClientSuppressionCandidates: async () => ({ ok: true, candidates: [] }),
+  readProspectSuppressionCandidates: async () => ({ ok: true, candidates: [] }),
+}));
+const { lookupPhoneWideSuppression } = await import("@/lib/sms/phone-suppression-lookup");
 
 const executed = new Set<string>();
 /** Registers a case under a matrix row id so the integrity check can see it. */
-function row(id: string, title: string, fn: () => void) {
+function row(id: string, title: string, fn: () => void | Promise<void>) {
   executed.add(id);
   it(`${id} ${title}`, fn);
 }
 
-const ALL_ON = { id: "studio-a", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
+// Synthetic numbers. A and B are two studios' own sender numbers; P is the client's phone, P2 another phone.
+const A = "+16045550100";
+const B = "+16045550200";
+const P = "+16475550101";
+const P2 = "+16475550202";
+const T0 = "2026-12-01T10:00:00.000Z";
+const BOTH: readonly SmsConsentPurpose[] = ["appointment_confirmations", "appointment_reminders"];
 const APPOINTMENT_TEXTS: SmsType[] = ["confirmation", "reminder_24h", "reminder_2h"];
-const CONSENTED = { phone: "+16475550101", sms_consent_at: "2026-11-01T12:00:00Z", sms_opted_out_at: null };
-const STOPPED = { ...CONSENTED, sms_opted_out_at: "2026-12-01T09:00:00Z" };
+const ALL_ON = { id: "studio", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
 
-const cand = (over: Partial<SuppressionCandidate> = {}): SuppressionCandidate => ({
-  id: "c1",
-  studio_id: "studio-a",
-  phone: "+16475550101",
-  sms_opted_out_at: null,
+const at = (offsetMs: number) => new Date(Date.parse(T0) + offsetMs).toISOString();
+const facts = (over: Partial<SmsPermissionFacts> = {}): SmsPermissionFacts => ({ phone: P, purposes: [...BOTH], unwordedConsent: false, keywords: [], ...over });
+const stoppedAt = (sender: string | null, stopAt = T0, startAt: string | null = null): SenderKeywordFacts => ({ sender, lastStopAt: stopAt, lastStartAt: startAt });
+const verdict = (f: SmsPermissionFacts, purpose: SmsConsentPurpose, sender: string | null) => smsSendVerdict(f, { purpose, sender });
+const keywordInput = (over: Partial<Parameters<typeof decideStop>[0]> = {}) => ({
+  messageSid: "SM1",
+  senderPhone: P,
+  studioNumber: A,
+  recordedMessageSids: new Set<string>(),
   ...over,
 });
+const startInput = (keywords: SenderKeywordFacts[], agreedPurposes: readonly SmsConsentPurpose[] = BOTH, over: Partial<Parameters<typeof decideStop>[0]> = {}) => ({
+  ...keywordInput(over),
+  agreedPurposes,
+  keywords,
+});
+const cand = (over: Partial<SuppressionCandidate> = {}): SuppressionCandidate => ({ id: "c1", studio_id: "studio-a", phone: P, sms_opted_out_at: null, ...over });
 
 describe("parse", () => {
-  const STOP_FAMILY = ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"];
-  const WRAPPERS = [(w: string) => w, (w: string) => w.toLowerCase(), (w: string) => `  ${w}  `, (w: string) => `\t${w}\n`, (w: string) => ` ${w} `, (w: string) => w[0] + w.slice(1).toLowerCase()];
+  const STOP_FAMILY = ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "OPTOUT", "REVOKE"];
+  const WRAPPERS = [
+    (w: string) => w,
+    (w: string) => w.toLowerCase(),
+    (w: string) => `  ${w}  `,
+    (w: string) => `\t${w}\n`,
+    (w: string) => ` ${w} `,
+    (w: string) => w[0] + w.slice(1).toLowerCase(),
+  ];
 
-  row("P1", "every STOP family word opts out in any case and with surrounding whitespace", () => {
+  row("P1", "every STOP family word opts out in any case and with surrounding whitespace; malformed words do not", () => {
     for (const word of STOP_FAMILY) for (const wrap of WRAPPERS) expect(isStopKeyword(wrap(word)), JSON.stringify(wrap(word))).toBe(true);
-  });
-
-  row("P1", "malformed words are not a STOP. (Trailing punctuation, P1b, and free text, P1c, are todo rows, not pinned here.)", () => {
     for (const body of ["STOPP", "S T O P", "", "   "]) expect(isStopKeyword(body), body).toBe(false);
     for (const nonString of [null, undefined]) expect(isStopKeyword(nonString)).toBe(false);
+  });
+
+  row("P1b", "trailing punctuation still opts out; the word must otherwise be the whole body", () => {
+    for (const body of ["Stop.", "STOP!", "stop?", "  quit. ", "END!!", "Stop,"]) expect(isStopKeyword(body), body).toBe(true);
+    expect(isStopKeyword("STOPP.")).toBe(false);
   });
 
   row("P2", "START, UNSTOP and YES are neither STOP nor HELP", () => {
@@ -56,71 +91,244 @@ describe("parse", () => {
     }
   });
 
-  row("P4", "HELP and INFO parse as HELP and never as STOP", () => {
+  row("P3", "START and UNSTOP parse as start in any case, with whitespace and punctuation; near-misses do not", () => {
+    for (const word of ["START", "UNSTOP"]) {
+      for (const wrap of [...WRAPPERS, (w: string) => `${w}!`, (w: string) => `${w.toLowerCase()}.`]) {
+        const body = wrap(word);
+        expect(isStartKeyword(body), JSON.stringify(body)).toBe(true);
+        expect(isStopKeyword(body) || isHelpKeyword(body), JSON.stringify(body)).toBe(false);
+      }
+    }
+    for (const body of ["START NOW", "restart", "STARTED", "", "  "]) expect(isStartKeyword(body), body).toBe(false);
+    for (const nonString of [null, undefined]) expect(isStartKeyword(nonString)).toBe(false);
+  });
+
+  row("P4", "HELP and INFO parse as HELP, never as STOP or START", () => {
     for (const body of ["HELP", "help", "  Info\n", "INFO"]) {
       expect(isHelpKeyword(body), body).toBe(true);
-      expect(isStopKeyword(body), body).toBe(false);
+      expect(isStopKeyword(body) || isStartKeyword(body), body).toBe(false);
     }
   });
 });
 
 describe("stop", () => {
-  row("S1", "STOP blocks all three appointment texts, and the phone-wide lookup used by waitlist texts", () => {
-    for (const smsType of APPOINTMENT_TEXTS) expect(passesConsentGate({ studio: ALL_ON, client: STOPPED, smsType })).toEqual({ ok: false, reason: "client_opted_out" });
-    expect(honeSuppressionAllowsSend(STOPPED)).toBe(false);
-    // A waitlist prospect row carrying the opt-out suppresses the number for the waitlist senders too.
-    expect(isPhoneSuppressedPhoneWide({ candidates: [cand({ id: "p1", sms_opted_out_at: "2026-12-01T09:00:00Z" })], phone: "+1 (647) 555-0101" })).toBe(true);
+  row("S1", "a STOP to A's number refuses every purpose from A even with consent; the waitlist row lookup stays phone-wide", () => {
+    const f = facts({ keywords: [stoppedAt(A)] });
+    for (const purpose of BOTH) expect(verdict(f, purpose, A)).toEqual({ ok: false, reason: "stopped" });
+    expect(isPhoneSuppressedPhoneWide({ candidates: [cand({ id: "p1", sms_opted_out_at: T0 })], phone: "+1 (647) 555-0101" })).toBe(true);
   });
 
-  row("S2", "a STOP from an unknown or digit-less sender selects nothing", () => {
+  row("S2", "a STOP from an unknown or unusable phone selects nothing and is not recorded", () => {
     expect(selectHoneSuppressionTargets({ candidates: [cand()], fromPhone: "+16475559999" })).toEqual({ targets: [], alreadyOptedOutCount: 0 });
     expect(selectHoneSuppressionTargets({ candidates: [cand()], fromPhone: "" })).toEqual({ targets: [], alreadyOptedOutCount: 0 });
-    expect(selectHoneSuppressionTargets({ candidates: [cand({ phone: null })], fromPhone: "+16475550101" })).toEqual({ targets: [], alreadyOptedOutCount: 0 });
+    expect(selectHoneSuppressionTargets({ candidates: [cand({ phone: null })], fromPhone: P })).toEqual({ targets: [], alreadyOptedOutCount: 0 });
+    expect(decideStop(keywordInput({ senderPhone: "" }))).toEqual({ outcome: "nothing_to_stop" });
   });
 
   row("S3", "'647-555-0101' stored and '+16475550101' inbound are the same person", () => {
-    const sel = selectHoneSuppressionTargets({ candidates: [cand({ phone: "647-555-0101" })], fromPhone: "+16475550101" });
-    expect(sel.targets).toEqual([{ id: "c1", studio_id: "studio-a" }]);
+    expect(selectHoneSuppressionTargets({ candidates: [cand({ phone: "647-555-0101" })], fromPhone: P }).targets).toEqual([{ id: "c1", studio_id: "studio-a" }]);
   });
 });
 
 describe("queue", () => {
-  row("Q1-gate", "STOP leaves the SMS gate closed for confirmation, 24h and 2h; the unstopped twin passes", () => {
+  const STAMP = { phone: P, sms_consent_at: "2026-11-01T12:00:00Z", sms_opted_out_at: T0 };
+
+  row("Q1-gate", "the row gate is terminal for a practitioner's or unsourced opt-out; a twilio_stop stamp passes it and the ledger decides", () => {
     for (const smsType of APPOINTMENT_TEXTS) {
-      expect(passesConsentGate({ studio: ALL_ON, client: STOPPED, smsType })).toEqual({ ok: false, reason: "client_opted_out" });
-      expect(passesConsentGate({ studio: ALL_ON, client: CONSENTED, smsType }).ok).toBe(true);
+      expect(passesConsentGate({ studio: ALL_ON, client: { ...STAMP, sms_opt_out_source: "practitioner" }, smsType })).toEqual({ ok: false, reason: "client_opted_out" });
+      expect(passesConsentGate({ studio: ALL_ON, client: STAMP, smsType })).toEqual({ ok: false, reason: "client_opted_out" });
+      expect(passesConsentGate({ studio: ALL_ON, client: { ...STAMP, sms_opt_out_source: "twilio_stop" }, smsType }).ok).toBe(true);
+      expect(passesConsentGate({ studio: ALL_ON, client: { ...STAMP, sms_opted_out_at: null }, smsType }).ok).toBe(true);
     }
+    const ledger = facts({ keywords: [stoppedAt(A)] });
+    for (const purpose of BOTH) expect(verdict(ledger, purpose, A)).toEqual({ ok: false, reason: "stopped" });
   });
 
-  row("Q2", "a stale snapshot would send; the refreshed row (what the cron re-reads before dispatch) is refused, on first fire and on a retry fire", () => {
-    for (const smsType of ["reminder_24h", "reminder_2h"] as const) {
-      const selectedBeforeStop = passesConsentGate({ studio: ALL_ON, client: CONSENTED, smsType });
-      expect(selectedBeforeStop.ok, "the hazard: a snapshot taken before STOP passes").toBe(true);
-      // STOP lands. Each fire (the first, and a retry after a definite refusal) re-reads the row and gates again.
-      for (let fire = 0; fire < 2; fire++) expect(passesConsentGate({ studio: ALL_ON, client: STOPPED, smsType })).toEqual({ ok: false, reason: "client_opted_out" });
-    }
+  row("Q2", "facts read before a STOP would send; facts read after refuse, on first fire and on a retry; a START lifts it again", () => {
+    expect(verdict(facts(), "appointment_reminders", A), "the hazard: facts read before the STOP").toEqual({ ok: true });
+    const afterStop = facts({ keywords: [stoppedAt(A)] });
+    for (let fire = 0; fire < 2; fire++) expect(verdict(afterStop, "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
+    expect(verdict(facts({ keywords: [stoppedAt(A, T0, at(1000))] }), "appointment_reminders", A)).toEqual({ ok: true });
+  });
+
+  describe("Q3 waitlist lookup after a STOP", () => {
+    const saved = { from: process.env.TWILIO_FROM_NUMBER, svc: process.env.TWILIO_MESSAGING_SERVICE_SID };
+    afterEach(() => {
+      for (const [k, v] of [
+        ["TWILIO_FROM_NUMBER", saved.from],
+        ["TWILIO_MESSAGING_SERVICE_SID", saved.svc],
+      ] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    });
+    const adminWith = (keywords: SenderKeywordFacts[] | "error") =>
+      ({
+        rpc: async () =>
+          keywords === "error"
+            ? { data: null, error: { code: "XX000" } }
+            : {
+                data: {
+                  phone: P,
+                  purposes: [],
+                  unworded_consent: false,
+                  keywords: keywords.map((k) => ({ sender: k.sender, last_stop_at: k.lastStopAt, last_start_at: k.lastStartAt })),
+                },
+                error: null,
+              },
+      }) as never;
+    const ask = async (keywords: SenderKeywordFacts[] | "error") => {
+      process.env.TWILIO_FROM_NUMBER = A;
+      delete process.env.TWILIO_MESSAGING_SERVICE_SID;
+      return lookupPhoneWideSuppression(adminWith(keywords), P);
+    };
+
+    row("Q3", "suppressed by a STOP on the sending number, lifted by START, untouched by a STOP elsewhere, unknown when unreadable", async () => {
+      expect(await ask([stoppedAt(A)])).toEqual({ ok: true, suppressed: true });
+      expect(await ask([stoppedAt(A, T0, at(1000))])).toEqual({ ok: true, suppressed: false });
+      expect(await ask([stoppedAt(B)])).toEqual({ ok: true, suppressed: false });
+      expect(await ask("error")).toEqual({ ok: false });
+    });
   });
 });
 
 describe("duplicate", () => {
-  row("D1", "the same STOP delivered twice: the second selects nothing new, so no second stamp and no second audit row", () => {
-    // One row, so the case holds under either STOP scope (it does not depend on how many studios a STOP reaches).
+  row("D1", "the same STOP twice: the second row selection finds nothing new, so no second stamp and no second audit row", () => {
     const rows = [cand({ id: "a" })];
-    const first = selectHoneSuppressionTargets({ candidates: rows, fromPhone: "+16475550101" });
-    expect(first.targets).toHaveLength(1);
-    const afterFirst = rows.map((r) => ({ ...r, sms_opted_out_at: "2026-12-01T09:00:00Z" }));
-    const second = selectHoneSuppressionTargets({ candidates: afterFirst, fromPhone: "+16475550101" });
-    expect(second).toEqual({ targets: [], alreadyOptedOutCount: 1 });
+    expect(selectHoneSuppressionTargets({ candidates: rows, fromPhone: P }).targets).toHaveLength(1);
+    const afterFirst = rows.map((r) => ({ ...r, sms_opted_out_at: T0 }));
+    expect(selectHoneSuppressionTargets({ candidates: afterFirst, fromPhone: P })).toEqual({ targets: [], alreadyOptedOutCount: 1 });
+  });
+
+  row("D1-ledger", "one ledger event per MessageSid: recorded, then duplicate; no sid still records; unusable phone is nothing_to_stop; unknown To is recorded", () => {
+    expect(decideStop(keywordInput())).toEqual({ outcome: "recorded" });
+    expect(decideStop(keywordInput({ recordedMessageSids: new Set(["SM1"]) }))).toEqual({ outcome: "duplicate" });
+    expect(decideStop(keywordInput({ messageSid: null }))).toEqual({ outcome: "recorded" });
+    expect(decideStop(keywordInput({ senderPhone: "" }))).toEqual({ outcome: "nothing_to_stop" });
+    expect(decideStop(keywordInput({ studioNumber: null }))).toEqual({ outcome: "recorded" });
+  });
+
+  row("D2", "a duplicate START: same MessageSid is a duplicate, a new one is a noop; nothing restored, verdict unchanged", () => {
+    const restoredState = [stoppedAt(A, T0, at(1000))];
+    const before = verdict(facts({ keywords: restoredState }), "appointment_reminders", A);
+    expect(decideStart(startInput(restoredState, BOTH, { recordedMessageSids: new Set(["SM1"]) }))).toEqual({ outcome: "duplicate", restoredPurposes: [] });
+    expect(decideStart(startInput(restoredState, BOTH, { messageSid: "SM2" }))).toEqual({ outcome: "noop", restoredPurposes: [] });
+    expect(verdict(facts({ keywords: restoredState }), "appointment_reminders", A)).toEqual(before);
+    expect(before).toEqual({ ok: true });
+  });
+
+  row("D3", "a redelivered STOP whose first delivery failed re-stops after a later START (accepted); a recorded one is a duplicate", () => {
+    const afterStart = [stoppedAt(A, T0, at(1000))];
+    expect(verdict(facts({ keywords: afterStart }), "appointment_reminders", A)).toEqual({ ok: true });
+    // First delivery failed (500): the MessageSid is not in the ledger, so the redelivery is processed now, AFTER the START.
+    expect(decideStop(keywordInput({ messageSid: "SM-retry", recordedMessageSids: new Set() }))).toEqual({ outcome: "recorded" });
+    const afterRedelivery = [stoppedAt(A, at(2000), at(1000))];
+    expect(verdict(facts({ keywords: afterRedelivery }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
+    // Had the first delivery been recorded, the redelivery changes nothing.
+    expect(decideStop(keywordInput({ messageSid: "SM-retry", recordedMessageSids: new Set(["SM-retry"]) }))).toEqual({ outcome: "duplicate" });
+  });
+});
+
+describe("start", () => {
+  const STOPPED_A = [stoppedAt(A)];
+  const RESTORED_A = [stoppedAt(A, T0, at(1000))];
+
+  row("T1", "START to A restores both agreed purposes; stopped before, ok for both after", () => {
+    expect(decideStart(startInput(STOPPED_A))).toEqual({ outcome: "restored", restoredPurposes: [...BOTH] });
+    for (const purpose of BOTH) {
+      expect(verdict(facts({ keywords: STOPPED_A }), purpose, A)).toEqual({ ok: false, reason: "stopped" });
+      expect(verdict(facts({ keywords: RESTORED_A }), purpose, A)).toEqual({ ok: true });
+    }
+  });
+
+  row("T2", "START never grants a purpose the client did not agree to", () => {
+    const confirmationsOnly = ["appointment_confirmations"] as const;
+    expect(decideStart(startInput(STOPPED_A, confirmationsOnly))).toEqual({ outcome: "restored", restoredPurposes: ["appointment_confirmations"] });
+    const f = facts({ purposes: [...confirmationsOnly], keywords: RESTORED_A });
+    expect(verdict(f, "appointment_confirmations", A)).toEqual({ ok: true });
+    expect(verdict(f, "appointment_reminders", A)).toEqual({ ok: false, reason: "no_consent_for_purpose" });
+    expect(decideStart(startInput(STOPPED_A, []))).toEqual({ outcome: "restored", restoredPurposes: [] });
+    expect(verdict(facts({ purposes: [], keywords: RESTORED_A }), "appointment_confirmations", A)).toEqual({ ok: false, reason: "no_consent_for_purpose" });
+  });
+
+  row("T3", "no elapsed-time reset: any gap restores; the same instant stays stopped; decideStart has no clock; the migration has no interval", () => {
+    const MIN = 60_000;
+    for (const gap of [1, 9 * MIN + 59_000, 10 * MIN, 10 * MIN + 1000, 30 * 24 * 60 * MIN]) {
+      expect(verdict(facts({ keywords: [stoppedAt(A, T0, at(gap))] }), "appointment_reminders", A), `gap ${gap} ms`).toEqual({ ok: true });
+    }
+    expect(verdict(facts({ keywords: [stoppedAt(A, T0, T0)] }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
+    expect(decideStart.length).toBe(1);
+    const code = readFileSync(join(process.cwd(), "supabase/migrations/0410_sms_stop_start_ledger.sql"), "utf8")
+      .split("\n")
+      .map((line) => line.replace(/--.*$/, ""))
+      .join("\n");
+    expect(code).not.toMatch(/\binterval\b|\bminutes?\b/i);
+  });
+
+  row("T4", "START with nothing to restore is a noop: never stopped, already restored, or stopped only elsewhere", () => {
+    expect(decideStart(startInput([]))).toEqual({ outcome: "noop", restoredPurposes: [] });
+    expect(decideStart(startInput(RESTORED_A))).toEqual({ outcome: "noop", restoredPurposes: [] });
+    expect(decideStart(startInput([stoppedAt(B)]))).toEqual({ outcome: "noop", restoredPurposes: [] });
+  });
+
+  row("T5", "consent follows the number: P2 has none before or after START; an old row-only consent asks again; an unusable phone is invalid", () => {
+    for (const keywords of [[], [stoppedAt(A, T0, at(1000))]]) {
+      expect(verdict(facts({ phone: P2, purposes: [], keywords }), "appointment_reminders", A)).toEqual({ ok: false, reason: "no_consent_for_purpose" });
+    }
+    expect(verdict(facts({ phone: P2, purposes: [], unwordedConsent: true }), "appointment_reminders", A)).toEqual({ ok: false, reason: "needs_fresh_consent" });
+    expect(verdict(facts({ phone: null }), "appointment_reminders", A)).toEqual({ ok: false, reason: "invalid_phone" });
   });
 });
 
 describe("wrong-studio", () => {
-  row("W1-today", "TODAY (PR1 replaces): one STOP selects the phone's rows in every studio, whatever number it arrived on; B's gate then refuses", () => {
+  row("W1", "STOP to A refuses A for every purpose and leaves B ok; the ledger holds only (A, P)", () => {
+    const f = facts({ keywords: [stoppedAt(A)] });
+    for (const purpose of BOTH) {
+      expect(verdict(f, purpose, A)).toEqual({ ok: false, reason: "stopped" });
+      expect(verdict(f, purpose, B)).toEqual({ ok: true });
+    }
+    expect(f.keywords.map((k) => k.sender)).toEqual([A]);
+    expect(stopBlocks(f.keywords, B)).toBe(false);
+  });
+
+  row("W1-record", "the row record stays phone-wide, but B's appointment send is decided by the ledger, not the stamp", () => {
     const rows = [cand({ id: "a", studio_id: "studio-a" }), cand({ id: "b", studio_id: "studio-b" })];
-    // The selector has no studio or To parameter at all (see suppression.ts), so the arriving number cannot narrow it.
-    const sel = selectHoneSuppressionTargets({ candidates: rows, fromPhone: "+16475550101" });
-    expect(sel.targets.map((t) => t.studio_id).sort()).toEqual(["studio-a", "studio-b"]);
-    expect(passesConsentGate({ studio: { ...ALL_ON, id: "studio-b" }, client: STOPPED, smsType: "reminder_24h" })).toEqual({ ok: false, reason: "client_opted_out" });
+    expect(selectHoneSuppressionTargets({ candidates: rows, fromPhone: P }).targets.map((t) => t.studio_id).sort()).toEqual(["studio-a", "studio-b"]);
+    const stamped = { phone: P, sms_consent_at: "2026-11-01T12:00:00Z", sms_opted_out_at: T0 };
+    const studioB = { ...ALL_ON, id: "studio-b" };
+    expect(passesConsentGate({ studio: studioB, client: { ...stamped, sms_opt_out_source: "twilio_stop" }, smsType: "reminder_24h" }).ok).toBe(true);
+    expect(verdict(facts({ keywords: [stoppedAt(A)] }), "appointment_reminders", B)).toEqual({ ok: true });
+    expect(passesConsentGate({ studio: studioB, client: { ...stamped, sms_opt_out_source: "practitioner" }, smsType: "reminder_24h" })).toEqual({
+      ok: false,
+      reason: "client_opted_out",
+    });
+  });
+
+  row("W2", "START to B's number is a noop and A stays stopped", () => {
+    const keywords = [stoppedAt(A)];
+    expect(decideStart(startInput(keywords, BOTH, { studioNumber: B }))).toEqual({ outcome: "noop", restoredPurposes: [] });
+    for (const purpose of BOTH) expect(verdict(facts({ keywords }), purpose, A)).toEqual({ ok: false, reason: "stopped" });
+  });
+
+  row("W3", "START from another phone restores nothing for it and leaves P stopped; an unusable sender restores nothing", () => {
+    const keywordsOfP = [stoppedAt(A)];
+    expect(decideStart(startInput([], [], { senderPhone: P2 }))).toEqual({ outcome: "noop", restoredPurposes: [] });
+    expect(decideStart(startInput(keywordsOfP, BOTH, { senderPhone: "" }))).toEqual({ outcome: "noop", restoredPurposes: [] });
+    expect(verdict(facts({ keywords: keywordsOfP }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
+  });
+
+  row("W5", "a START to the wrong number returns no consent and restores nothing", () => {
+    const result = decideStart(startInput([stoppedAt(A)], [], { studioNumber: B }));
+    expect(result).toEqual({ outcome: "noop", restoredPurposes: [] });
+    expect(Object.keys(result).sort()).toEqual(["outcome", "restoredPurposes"]);
+  });
+
+  row("W7", "TODAY: with an unknown outbound sender any standing STOP blocks; a START to the stopped number lifts it; a named sender scopes", () => {
+    expect(currentSmsSender({ TWILIO_MESSAGING_SERVICE_SID: "MG1", TWILIO_FROM_NUMBER: A })).toBeNull();
+    expect(currentSmsSender({ TWILIO_FROM_NUMBER: A })).toBe(A);
+    expect(stopBlocks([stoppedAt(B)], null)).toBe(true);
+    expect(stopBlocks([stoppedAt(B, T0, at(1000))], null)).toBe(false);
+    expect(stopBlocks([stoppedAt(B)], A)).toBe(false);
   });
 });
 
@@ -132,35 +340,39 @@ describe("matrix integrity", () => {
   });
 
   it("every executable row has a case in this file, and every case belongs to an executable row", () => {
-    // `executed` is filled while the describe blocks above are collected, before this case runs.
     expect([...executed].sort()).toEqual(byStatus("executable").map((r) => r.id).sort());
   });
 
-  it("every row that waits on something names it; every ruling row states its question", () => {
+  it("waiting rows name their seams, ruling rows state their question, covered rows cite a test", () => {
     for (const r of MATRIX) {
-      if (r.status === "needs-pr1-seam" || r.status === "needs-harness") expect(r.seams?.length, `${r.id} seams`).toBeGreaterThan(0);
-      if (r.status === "needs-sam-ruling") expect(r.ambiguity, `${r.id} ambiguity`).toBeTruthy();
       expect(r.expect.length, `${r.id} expect`).toBeGreaterThan(0);
+      if (r.status === "waiting-on-pr5") expect(r.seams?.length, `${r.id} seams`).toBeGreaterThan(0);
+      if (r.status === "needs-sam-ruling") expect(r.ambiguity, `${r.id} ambiguity`).toBeTruthy();
+      if (r.status === "covered-elsewhere") expect(r.coveredBy?.length, `${r.id} coveredBy`).toBeGreaterThan(0);
     }
   });
 
-  it("every 'PR1 replaces' entry names a real test file and the test titles it quotes exist in it", () => {
-    for (const r of MATRIX) for (const entry of r.prReplaces ?? []) {
-      const file = entry.match(/tests\/[\w/.-]+\.test\.ts/)?.[0];
-      expect(file, entry).toBeTruthy();
-      const src = readFileSync(join(process.cwd(), file as string), "utf8");
-      for (const m of entry.matchAll(/'([^']+)'|"([^"]+)"/g)) expect(src.includes(m[1] ?? m[2]), `${file}: ${m[1] ?? m[2]}`).toBe(true);
+  it("every cited test exists: the file is real and, when a title is quoted, the title is in it", () => {
+    for (const r of MATRIX) {
+      for (const entry of r.coveredBy ?? []) {
+        const [path, quoted] = entry.split(" > ");
+        const src = readFileSync(join(process.cwd(), path), "utf8");
+        if (quoted) {
+          const title = quoted.replace(/^'/, "").replace(/'$/, "");
+          expect(src.includes(title), `${r.id}: ${path} lacks "${title}"`).toBe(true);
+        }
+      }
     }
   });
 
-  it("every row a proposed seam claims to serve exists", () => {
+  it("every row a PR5 seam claims to serve exists (a waiting row, or a TODAY characterization PR5 replaces)", () => {
     const ids = new Set(MATRIX.map((r) => r.id));
-    for (const seam of PR1_SEAMS) for (const id of seam.for) expect(ids.has(id), `${seam.name} -> ${id}`).toBe(true);
+    for (const seam of PR5_SEAMS) for (const id of seam.for) expect(ids.has(id), `${seam.name} -> ${id}`).toBe(true);
   });
 });
 
-describe("waiting on PR1, a harness or a ruling", () => {
-  for (const r of MATRIX.filter((x) => x.status !== "executable")) {
+describe("waiting on PR5 or on Sam", () => {
+  for (const r of MATRIX.filter((x) => x.status === "waiting-on-pr5" || x.status === "needs-sam-ruling")) {
     it.todo(`${r.id} [${r.status}] ${r.title} :: ${(r.seams ?? [r.ambiguity ?? ""])[0]}`);
   }
 });
