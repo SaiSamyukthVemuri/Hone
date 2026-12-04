@@ -946,3 +946,139 @@ test.describe("capacity-off Day: each column shows that practitioner's own hours
     });
   }
 });
+
+// HON-48 follow-up (Sam, 4 Dec 2026): the five-column header on desktop and
+// iPad, with the practitioner list open and collapsed. Five synthetic
+// practitioners whose long names share a prefix and differ only at the end, so
+// a name cut to its prefix would leave the columns told apart by initials
+// alone. Capacity on; the fifth has no personal row, so its header falls back
+// to the studio's hours and says "Studio hours". The earliest personal hours
+// start at 07:00, so the grid opens scrolled to the 7 AM row.
+//   * the whole "Studio hours" label is shown, never cut by an ellipsis;
+//   * every full name is printed in its header (wrapped, not truncated), and
+//     also carried in its title;
+//   * the first hour row starts at or below the sticky header's bottom, and no
+//     hour row or hour label is painted over the header band, in particular
+//     not over the corner cell above the time rail.
+test.describe("five-column Day header: long names, studio hours, first hour row", () => {
+  let five: E2eSeed;
+  let fiveDay: string;
+  let crew: Array<{ id: string; name: string; color: string; open: string | null; close: string | null }>;
+  const FIRST_HOUR_LABEL = "7 AM"; // the earliest personal hours open at 07:00
+
+  test.beforeAll(async () => {
+    five = await seedE2eStudio();
+    await setStudioTimezone(five.studioId, TZ);
+    await setStudioCapacityEnabled(five.studioId, true);
+    const [d] = await sql<{ day: string; dow: number }>(
+      "select ((now() at time zone $1)::date+9)::text as day, extract(dow from ((now() at time zone $1)::date+9))::int as dow",
+      [TZ],
+    );
+    fiveDay = d.day;
+    await seedStudioWideDefault(five.studioId, d.dow, true, "09:00", "17:00");
+    const ownerId = await getOwnerPractitionerId(five.studioId);
+    const ids = [ownerId];
+    for (let i = 0; i < 4; i++) ids.push((await seedE2eMember(five)).practitionerId);
+    const shape: Array<[string, string, string | null, string | null]> = [
+      ["Synthetic Studio Practitioner Ana", "rose", "07:00", "13:00"],
+      ["Synthetic Studio Practitioner Bo", "teal", "09:00", "17:00"],
+      ["Synthetic Studio Practitioner Cy", "amber", "12:00", "20:00"],
+      ["Synthetic Studio Practitioner Di", "indigo", "08:00", "14:00"],
+      // No personal row: the header shows the studio's hours and says so.
+      ["Synthetic Studio Practitioner Ed", "violet", null, null],
+    ];
+    crew = shape.map(([name, color, open, close], i) => ({ id: ids[i], name, color, open, close }));
+    for (const p of crew) {
+      await sql("update public.practitioners set display_name=$3, color=$4 where studio_id=$1 and id=$2", [five.studioId, p.id, p.name, p.color]);
+      if (p.open && p.close) await seedPractitionerDefault(five.studioId, p.id, d.dow, true, p.open, p.close);
+    }
+  });
+
+  async function setList(page: Page, open: boolean) {
+    const toggle = page.getByTestId("calendar-sidebar-toggle");
+    if ((await toggle.getAttribute("aria-expanded")) !== String(open)) await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", String(open));
+  }
+
+  // Sampled points across the sticky header row: the topmost element at each
+  // must belong to that row, never to an hour row or hour label scrolled under it.
+  async function headerBandLeaks(page: Page): Promise<string[]> {
+    return page.getByTestId("team-day-view").evaluate((view) => {
+      const row = view.querySelector('[data-testid="team-day-column-header"]')!.parentElement!;
+      const r = row.getBoundingClientRect();
+      const v = view.getBoundingClientRect();
+      const leaks: string[] = [];
+      const left = Math.max(r.left, v.left) + 1;
+      const right = Math.min(r.right, v.right) - 1;
+      for (let x = left; x <= right; x += 8) {
+        for (const y of [r.top + 2, r.top + r.height / 2, r.bottom - 2]) {
+          const hit = document.elementFromPoint(x, y);
+          if (hit && !row.contains(hit)) leaks.push(`${Math.round(x - v.left)},${Math.round(y - r.top)}: ${(hit.textContent ?? "").trim().slice(0, 20) || hit.tagName}`);
+        }
+      }
+      return leaks;
+    });
+  }
+
+  for (const vp of [
+    { label: "desktop", viewport: { width: 1280, height: 1000 }, touch: false },
+    { label: "ipad", viewport: { width: 820, height: 1180 }, touch: true },
+  ]) {
+    test.describe(vp.label, () => {
+      test.use({ viewport: vp.viewport, hasTouch: vp.touch });
+
+      for (const listOpen of [true, false]) {
+        const state = listOpen ? "open" : "collapsed";
+        test(`${vp.label}, list ${state}: full names, the whole "Studio hours" label, and the first hour row below the header`, async ({ page }) => {
+          await loginAsOwner(page, five);
+          await page.goto(`/calendar?view=day&day=${fiveDay}`);
+          await setList(page, listOpen);
+          const view = page.getByTestId("team-day-view");
+          await expect(view).toHaveAttribute("data-column-count", "5");
+
+          // Problem 3: the grid opened on the first hour; that row sits at or below the header.
+          const headerRow = page.getByTestId("team-day-column-header").first().locator("xpath=..");
+          const headerBottom = (await headerRow.boundingBox())!.y + (await headerRow.boundingBox())!.height;
+          const firstRow = view.getByText(FIRST_HOUR_LABEL, { exact: true });
+          const firstTop = (await firstRow.boundingBox())!.y;
+          const scrollTop = await view.evaluate((el) => el.scrollTop);
+          console.log(`[hon48 geometry] ${vp.label} ${state}: scrollTop=${scrollTop} headerBottom=${headerBottom.toFixed(1)} firstRowTop=${firstTop.toFixed(1)}`);
+          expect.soft(firstTop, `the ${FIRST_HOUR_LABEL} row starts at or below the sticky header`).toBeGreaterThanOrEqual(headerBottom - 0.5);
+          expect.soft(await headerBandLeaks(page), "nothing from the hour grid is painted over the header row").toEqual([]);
+
+          for (const p of crew) {
+            const h = header(page, p.id);
+            await h.scrollIntoViewIfNeeded();
+            // Problem 2: the full name is printed (wrapped, never cut) and carried in its title.
+            const name = h.getByText(p.name, { exact: true });
+            await expect(name).toBeVisible();
+            const cut = await name.evaluate((el) => ({ w: el.scrollWidth > el.clientWidth, h: el.scrollHeight > el.clientHeight + 1 }));
+            expect.soft(cut, `${p.name} is not clipped`).toEqual({ w: false, h: false });
+            await expect.soft(h.locator(`[title="${p.name}"]`)).toHaveCount(1);
+            const hb = (await h.boundingBox())!, nb = (await name.boundingBox())!;
+            expect.soft(nb.x + nb.width, `${p.name} stays inside its column`).toBeLessThanOrEqual(hb.x + hb.width + 0.5);
+          }
+
+          // Problem 1: the whole "Studio hours" label is shown inside Ed's column.
+          const ed = crew[4];
+          const edHeader = header(page, ed.id);
+          await edHeader.scrollIntoViewIfNeeded();
+          await expect(edHeader.getByTestId("team-day-column-hours")).toHaveAttribute("data-hours-source", "studio");
+          const label = edHeader.getByText("Studio hours");
+          await expect.soft(label).toBeInViewport({ ratio: 1 });
+          expect.soft(await label.evaluate((el) => el.scrollWidth <= el.clientWidth), "the Studio hours label is not cut").toBe(true);
+          const hb = (await edHeader.boundingBox())!, lb = (await label.boundingBox())!;
+          expect.soft(lb.x).toBeGreaterThanOrEqual(hb.x - 0.5);
+          expect.soft(lb.x + lb.width, "the Studio hours label stays inside its column").toBeLessThanOrEqual(hb.x + hb.width + 0.5);
+          const vb = (await view.boundingBox())!;
+          expect.soft(lb.x + lb.width, "and inside the calendar box").toBeLessThanOrEqual(vb.x + vb.width + 0.5);
+
+          // Columns never widen past the box into a page-level sideways scroll.
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+          await view.evaluate((el) => { el.scrollLeft = 0; });
+          await page.screenshot({ path: test.info().outputPath(`hon48-five-${vp.label}-${state}.png`) });
+        });
+      }
+    });
+  }
+});
