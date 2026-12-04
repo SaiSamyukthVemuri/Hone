@@ -1,0 +1,108 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SmsType } from "@/lib/types/database";
+import {
+  currentSmsSender,
+  parseSmsPermissionFacts,
+  purposeForSmsType,
+  smsSendVerdict,
+  stopBlocks,
+  type SmsConsentPurpose,
+  type SmsPermissionFacts,
+  type SmsVerdictReason,
+} from "./consent-ledger";
+
+// The database side of lib/sms/consent-ledger.ts: one reader and two writers, each a service_role-only definer (0409 / 0410). Never throws;
+// a failed or malformed read is `{ ok: false }` and every caller fails CLOSED (no SMS; email is a separate channel and is unaffected).
+// Nothing here logs a number.
+
+export type FactsRead = { ok: true; facts: SmsPermissionFacts } | { ok: false };
+
+export async function readSmsPermissionFacts(
+  admin: SupabaseClient,
+  studioId: string | null,
+  phone: string,
+): Promise<FactsRead> {
+  try {
+    const { data, error } = await admin.rpc("sms_send_permission_facts", { p_studio_id: studioId, p_phone: phone });
+    if (error) return { ok: false };
+    const facts = parseSmsPermissionFacts(data);
+    return facts ? { ok: true, facts } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export type AppointmentSmsPermission = { ok: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
+
+/** The send-time check for one appointment SMS: consent for its purpose at this studio and phone, and no standing STOP. */
+export async function checkAppointmentSmsPermission(
+  admin: SupabaseClient,
+  input: { studioId: string; phone: string; smsType: SmsType; sender?: string | null },
+): Promise<AppointmentSmsPermission> {
+  const read = await readSmsPermissionFacts(admin, input.studioId, input.phone);
+  if (!read.ok) return { ok: false, reason: "permission_read_failed" };
+  return smsSendVerdict(read.facts, {
+    purpose: purposeForSmsType(input.smsType),
+    sender: input.sender === undefined ? currentSmsSender() : input.sender,
+  });
+}
+
+/** Whether the keyword ledger holds a standing STOP for this phone against today's sender. `{ ok: false }` = unknown (fail closed). */
+export async function ledgerStopStands(
+  admin: SupabaseClient,
+  phone: string,
+): Promise<{ ok: true; stopped: boolean } | { ok: false }> {
+  const read = await readSmsPermissionFacts(admin, null, phone);
+  if (!read.ok) return { ok: false };
+  if (!read.facts.phone) return { ok: true, stopped: false };
+  return { ok: true, stopped: stopBlocks(read.facts.keywords, currentSmsSender()) };
+}
+
+/** What 0410 record_sms_keyword answered (see decideStop / decideStart), or "error" when it could not be reached. */
+export type KeywordRecord = "recorded" | "restored" | "duplicate" | "nothing_to_stop" | "noop" | "error";
+const KEYWORD_RECORDS: ReadonlySet<string> = new Set(["recorded", "restored", "duplicate", "nothing_to_stop", "noop"]);
+
+export async function recordSmsKeyword(
+  admin: SupabaseClient,
+  input: { sender: string; phone: string; kind: "stop" | "start"; messageSid: string | null },
+): Promise<KeywordRecord> {
+  try {
+    const { data, error } = await admin.rpc("record_sms_keyword", {
+      p_sender: input.sender,
+      p_phone: input.phone,
+      p_kind: input.kind,
+      p_message_sid: input.messageSid,
+    });
+    if (error) return "error";
+    return typeof data === "string" && KEYWORD_RECORDS.has(data) ? (data as KeywordRecord) : "error";
+  } catch {
+    return "error";
+  }
+}
+
+/** Records a booking's SMS consent, one ledger row per purpose, with the exact wording shown. */
+export async function recordSmsConsent(
+  admin: SupabaseClient,
+  input: {
+    studioId: string;
+    clientId: string;
+    purposes: ReadonlyArray<SmsConsentPurpose>;
+    wordingText: string;
+    wordingVersion: string;
+  },
+): Promise<{ ok: true; rows: number } | { ok: false; code: string | null }> {
+  try {
+    const { data, error } = await admin.rpc("record_sms_consent", {
+      p_studio_id: input.studioId,
+      p_client_id: input.clientId,
+      p_purposes: [...input.purposes],
+      p_wording_text: input.wordingText,
+      p_wording_version: input.wordingVersion,
+    });
+    if (error) return { ok: false, code: error.code ?? null };
+    return { ok: true, rows: typeof data === "number" ? data : 0 };
+  } catch {
+    return { ok: false, code: null };
+  }
+}

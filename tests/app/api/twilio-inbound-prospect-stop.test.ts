@@ -21,6 +21,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 //   * prospect send eligibility — tests/lib/waitlist/prospect-sms-consent.test.ts.
 
 import { candidateRows, pagedSource, type PagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 
 type Row = { id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null };
 
@@ -82,6 +83,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       };
     },
     rpc(fn: string, args?: Record<string, unknown>) {
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       if (fn === "waitlist_prospect_suppression_candidates") return h.prospectSource.query();
       if (fn === "suppress_waitlist_prospects") {
         const ids = (args?.p_entry_ids as string[]) ?? [];

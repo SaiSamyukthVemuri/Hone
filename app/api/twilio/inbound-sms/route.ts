@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
   isHelpKeyword,
+  isStartKeyword,
   isStopKeyword,
   maskedPhone,
   normalizePhoneForMatch,
@@ -17,6 +18,7 @@ import {
 } from "@/lib/sms/suppression-candidates";
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
 import { APPOINTMENT_SMS_HELP_REPLY } from "@/lib/sms/appointment-sms-copy";
+import { recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
 
 // Twilio inbound SMS webhook (PR Twilio v1).
 //
@@ -43,8 +45,17 @@ import { APPOINTMENT_SMS_HELP_REPLY } from "@/lib/sms/appointment-sms-copy";
 //      as opted out. Audit one row per matched client; STOP failure on
 //      the audit insert does not roll back the opt-out (the opt-out
 //      is the critical safety action).
-//   7. Non-STOP body: empty <Response/>. We do NOT store the body or
-//      try to interpret it; v1 is opt-out only, not conversational.
+//   7. START / UNSTOP (0410): lift a standing STOP for (To, From) in the
+//      keyword ledger and nothing else. It touches no client or waitlist
+//      row and creates no consent; the send-time verdict decides what it
+//      restores (lib/sms/consent-ledger.ts). A ledger failure is a 500 so
+//      Twilio retries; the MessageSid makes the retry one event.
+//   8. Any other body: empty <Response/>. We do NOT store the body or
+//      try to interpret it.
+//
+// STOP (0410) is recorded in the keyword ledger keyed (To, From) FIRST,
+// then the existing row stamps run unchanged. The ledger is what the
+// appointment send path reads, and what START can lift.
 //
 // Logging discipline:
 //   * Never log From or To numbers, masked or not, in a log line (MSG-007:
@@ -66,7 +77,7 @@ function messageTwiml(text: string): string {
 
 // STOP-family keywords get an EMPTY response. The opt-out confirmation a person receives is the carrier's / Twilio's own (on a toll-free
 // number the carrier answers STOP itself and Twilio blocks the number, so a <Message> from here would be a duplicate or fail 21610).
-// The opt-out RECORDING below is unchanged. HELP/INFO keep Hone's reply; START/UNSTOP remain a no-op.
+// HELP/INFO keep Hone's reply. START/UNSTOP also get an EMPTY response: the provider's own opt-in confirmation is the reply.
 const HELP_TWIML = messageTwiml(APPOINTMENT_SMS_HELP_REPLY);
 
 const EMPTY_TWIML =
@@ -182,10 +193,20 @@ export async function POST(req: Request): Promise<Response> {
     return twimlResponse(HELP_TWIML);
   }
 
+  if (isStartKeyword(body)) {
+    // START lifts only a STOP standing on (To, From); it writes nothing otherwise. No row is touched and no consent is created.
+    const recorded = await recordSmsKeyword(createAdminClient(), { sender: to, phone: from, kind: "start", messageSid });
+    if (recorded === "error") {
+      logError("twilio_inbound_start_record_failed", { messageSid });
+      return NextResponse.json({ ok: false }, { status: 500 });
+    }
+    logEvent("twilio_inbound_start", { messageSid, outcome: recorded });
+    return twimlResponse(EMPTY_TWIML);
+  }
+
   if (!isStopKeyword(body)) {
-    // v1 is opt-out only: any other inbound message is acknowledged
-    // with an empty TwiML and not persisted. We do not log the body
-    // (could be PII); we log only the masked From for traceability.
+    // Any other inbound message is acknowledged with an empty TwiML and
+    // not persisted. We do not log the body (could be PII).
     logEvent("twilio_inbound_non_stop", { messageSid });
     return twimlResponse(EMPTY_TWIML);
   }
@@ -199,6 +220,14 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const admin = createAdminClient();
+
+  // 0410: the STOP is a fact about (To, From) first. Recorded BEFORE the row stamps; a failure is a 500 so Twilio retries (the MessageSid
+  // makes the retry one event). An unusable To is still recorded (sender unknown) and blocks every sender.
+  const stopRecorded = await recordSmsKeyword(admin, { sender: to, phone: from, kind: "stop", messageSid });
+  if (stopRecorded === "error") {
+    logError("twilio_inbound_stop_record_failed", { messageSid });
+    return NextResponse.json({ ok: false }, { status: 500 });
+  }
 
   // Find every client whose stored phone (normalized to digits only)
   // matches the inbound From. STOP applies phone-wide: if the same

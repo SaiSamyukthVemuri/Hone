@@ -114,6 +114,11 @@ async function fixture(label: string, phone: string): Promise<Fixture> {
     `update public.clients set name = $2, phone = $3, sms_consent_at = now() where id = $1`,
     [s.clientId, CLIENT_NAME, phone],
   );
+  // 0409: an appointment text needs a worded consent in the ledger for its purpose.
+  await adminQuery(
+    `select public.record_sms_consent($1, $2, '{appointment_confirmations,appointment_reminders}', 'Text me appointment confirmations and reminders.', 'appointment_sms_consent_v2')`,
+    [s.studioId, s.clientId],
+  );
   const starts = new Date(Date.now() + 24 * 3_600_000);
   const ends = new Date(starts.getTime() + 3_600_000);
   const appt = await adminQuery(

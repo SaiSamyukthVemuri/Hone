@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 
 // ===========================================================================
 // SMS-02 — the reminder cron's SMS ACCOUNTING, driven through the real route
@@ -82,7 +83,9 @@ const h = vi.hoisted(() => {
 
   const admin = {
     from: (table: string) => query(table),
-    rpc: (fn: string) => {
+    rpc: (fn: string, args?: Record<string, unknown>) => {
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       state.rpcs.push(fn);
       if (fn === "claim_reminder_sms_send") {
         return Promise.resolve(

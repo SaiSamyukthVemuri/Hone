@@ -41,6 +41,7 @@ import {
   recordProspectSmsConsentAction,
   recordProspectSmsConsentFormAction,
 } from "@/app/(app)/settings/waitlist/consent-actions";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const ACTOR = "22222222-2222-4222-8222-222222222222";
@@ -106,6 +107,8 @@ function arrangeClients() {
       return pagedSource(() => h.optedOutClients, { fail: () => h.clientsError !== null }).query();
     },
     rpc(name: string, args?: Record<string, unknown>) {
+      const permission = permissionRpc(name, args);
+      if (permission) return Promise.resolve(permission) as never;
       if (name === "waitlist_prospect_suppression_candidates") {
         adminReads.push(`rpc:${name}`);
         return pagedSource(() => h.prospects, { fail: () => h.prospectsError !== null }).query();

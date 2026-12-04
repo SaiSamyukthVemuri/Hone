@@ -56,6 +56,9 @@ import {
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
+import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
+import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
+import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
 import { normalizePhoneForMatch } from "@/lib/sms/twilio";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import {
@@ -2083,6 +2086,35 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   // itself. It is NOT total: the consent/toggle gate and the `claim_sms_send`
   // race guard run BEFORE that try. Contained at the boundary rather than by
   // editing the helper, so SMS product behaviour is unchanged by this PR.
+  // 0409: a ticked box is recorded in the consent ledger, one row per appointment purpose, with the exact wording the client saw and its
+  // version, BEFORE the confirmation SMS asks for it. Only when the committed client's consent is on record and the submitted number is
+  // the client's own stored number (the same rule as the consent stamp above; the database binds the row to the stored number). An
+  // unticked box records nothing and the booking is unaffected. Soft-fail: a ledger error never undoes the booking (the SMS then skips).
+  if (
+    smsConsent &&
+    committedClientId &&
+    clientSmsConsentAt &&
+    normalizePhoneForMatch(phone).length > 0 &&
+    normalizePhoneForMatch(phone) === normalizePhoneForMatch(clientPhone)
+  ) {
+    const consentClientId = committedClientId;
+    await postCommit("public_booking_sms_consent_ledger_threw", undefined, async () => {
+      const recorded = await recordSmsConsent(admin, {
+        studioId: studio.id,
+        clientId: consentClientId,
+        purposes: SMS_CONSENT_PURPOSES,
+        wordingText: appointmentSmsConsentWording(studio.name),
+        wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
+      });
+      if (!recorded.ok) {
+        logInternalBookingError("public_booking_sms_consent_ledger_failed", {
+          code: recorded.code,
+          studioId: studio.id,
+          emailFingerprint: hashFingerprint(normalizedEmail),
+        });
+      }
+    });
+  }
   await postCommit("public_booking_confirmation_sms_threw", undefined, () =>
     sendBookingConfirmationSmsToClient({
       admin,

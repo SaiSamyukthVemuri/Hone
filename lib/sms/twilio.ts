@@ -345,6 +345,9 @@ export function validateTwilioFormRequest(
 // STOP keyword detection
 // ---------------------------------------------------------------------------
 
+// Twilio's default Advanced Opt-Out keyword lists (Twilio Help Center, "Twilio support for opt-out keywords (SMS STOP filtering)" and
+// "What are the default opt-out, opt-in and help keywords?"): opt-out STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, plus OPTOUT and
+// REVOKE (added to the defaults for the 2025 CTIA revocation rules); opt-in START, YES, UNSTOP (YES deferred, below); help HELP, INFO.
 const STOP_KEYWORDS = new Set<string>([
   "STOP",
   "STOPALL",
@@ -352,29 +355,45 @@ const STOP_KEYWORDS = new Set<string>([
   "CANCEL",
   "END",
   "QUIT",
+  "OPTOUT",
+  "REVOKE",
 ]);
 
-/**
- * True if the body is one of the recognized opt-out keywords. We
- * uppercase + trim before checking and treat the entire body as the
- * keyword (Twilio's STOP filter behaves the same way). Anything else,
- * including stylized STOP-LIKE words ("STOP PLEASE", "stop everything"),
- * does NOT match; this is intentionally conservative for v1.
- */
-export function isStopKeyword(body: string | null | undefined): boolean {
-  if (typeof body !== "string") return false;
-  const normalized = body.trim().toUpperCase();
-  return STOP_KEYWORDS.has(normalized);
-}
+// START / UNSTOP: the holder's re-opt-in (0410). It never creates consent: it only lifts that phone's STOP on the number it was sent to,
+// and the send-time verdict still needs a consent the client gave that studio for the purpose (lib/sms/consent-ledger.ts).
+// YES is a Twilio default opt-in keyword but is NOT honoured here yet: a client answering "yes" to a confirmation is not asking to resume
+// texting. OPEN RULING (Sam, R-AMB-4); adding it is this one set. Loose wording ("stop texting me") is likewise an open ruling.
+const START_KEYWORDS = new Set<string>(["START", "UNSTOP"]);
 
-// HELP and INFO are the only other keywords the inbound route answers: a REPLY to the person who wrote in, never a proactive send, and it
-// touches no data. START / UNSTOP are deliberately NOT here: re-subscribing changes consent, which is a separate decision.
+// HELP and INFO: a REPLY to the person who wrote in, never a proactive send, and it touches no data. A studio-specific HELP text comes
+// with per-studio numbers (a later PR).
 const HELP_KEYWORDS = new Set<string>(["HELP", "INFO"]);
 
-/** True if the whole body (trimmed, upper-cased) is HELP or INFO. Same matching rule as isStopKeyword. */
+/**
+ * The whole body as one keyword: trimmed, upper-cased, with trailing punctuation dropped ("Stop.", "STOP!" match). Anything else in the
+ * body ("STOP PLEASE", "stop everything") is not a keyword; this stays exact-match on purpose.
+ */
+function keywordOf(body: string | null | undefined): string | null {
+  if (typeof body !== "string") return null;
+  return body.trim().toUpperCase().replace(/[.!?,;:]+$/, "").trim();
+}
+
+/** True if the body is one of the recognized opt-out keywords (see keywordOf for the matching rule). */
+export function isStopKeyword(body: string | null | undefined): boolean {
+  const k = keywordOf(body);
+  return k !== null && STOP_KEYWORDS.has(k);
+}
+
+/** True if the body is START or UNSTOP. Same matching rule as isStopKeyword. */
+export function isStartKeyword(body: string | null | undefined): boolean {
+  const k = keywordOf(body);
+  return k !== null && START_KEYWORDS.has(k);
+}
+
+/** True if the whole body is HELP or INFO. Same matching rule as isStopKeyword. */
 export function isHelpKeyword(body: string | null | undefined): boolean {
-  if (typeof body !== "string") return false;
-  return HELP_KEYWORDS.has(body.trim().toUpperCase());
+  const k = keywordOf(body);
+  return k !== null && HELP_KEYWORDS.has(k);
 }
 
 // ---------------------------------------------------------------------------

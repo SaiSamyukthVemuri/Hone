@@ -8,8 +8,9 @@
 // SCOPE. Appointment confirmations and reminders ONLY (the three bodies in lib/sms/templates.ts). Waitlist texts are a different
 // program with their own consent text and are NOT covered by anything here.
 //
-// VERSIONS. The text version is recorded here, in the PR and on the evidence page; clients.* has no text-version column (a later,
-// separate change). A consent given before this wording shipped was given under V1 and is NOT widened: it is provably earlier by its
+// VERSIONS. The text version is recorded here, in the PR and on the evidence page, and (0409) in sms_consent_events beside the exact text
+// the client saw (appointmentSmsConsentWording). Change the wording -> change the version.
+// A consent given before this wording shipped was given under V1 and is NOT widened: it is provably earlier by its
 // `sms_consent_at` timestamp. New wording applies only to consents given from now on.
 
 /** The wording shown with the checkbox from the release that introduced this file. */
@@ -64,6 +65,15 @@ export const APPOINTMENT_SMS_CONSENT_DISCLOSURE: ReadonlyArray<string> = [
   "Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
   "Consent isn't a condition of booking. Email will still be used for appointment messages.",
 ];
+
+/**
+ * The exact consent wording a client agrees to by ticking the box: the label and every disclosure line, in the order the form shows them
+ * (components/sms/AppointmentSmsConsent.tsx renders the same two sources). Stored verbatim in sms_consent_events with
+ * APPOINTMENT_SMS_CONSENT_VERSION. `studioName` is the server-resolved studio name, never form input. The policy links are not text.
+ */
+export function appointmentSmsConsentWording(studioName: string): string {
+  return [appointmentSmsConsentLabel(studioName), ...APPOINTMENT_SMS_CONSENT_DISCLOSURE].join("\n");
+}
 
 /** Reply to HELP and INFO. One GSM-7 segment (checked by a test). */
 export const APPOINTMENT_SMS_HELP_REPLY =

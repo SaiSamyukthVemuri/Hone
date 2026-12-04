@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
 
 // SEC-004. Drives the REAL publicBookAppointmentAction with tripwires (same
 // scaffold as new-client-waitlist-gate.test.ts). Expiry and single use of the
@@ -19,6 +20,7 @@ const START_ISO = START.toISOString();
 
 const dbWrites: Array<{ table: string; op: string }> = [];
 const rpcCalls: string[] = [];
+const consentLedgerCalls: Array<Record<string, unknown>> = [];
 const intakeCalls: unknown[] = [];
 const confirmationEmails: unknown[] = [];
 const practitionerEmails: unknown[] = [];
@@ -42,6 +44,7 @@ const scenario = {
   clientStudioId: STUDIO_ID,
   clientSmsConsentAt: null as string | null,
   rpcResult: "created" as string,
+  commandClientPhone: null as string | null,
 };
 const eqCalls: Array<[string, unknown]> = [];
 
@@ -113,10 +116,14 @@ function makeChain(table: string) {
 
 const admin = {
   from: (table: string) => makeChain(table),
-  rpc: async (fn: string) => {
+  rpc: async (fn: string, args?: Record<string, unknown>) => {
     rpcCalls.push(fn);
+    if (fn === "record_sms_consent") {
+      consentLedgerCalls.push({ ...args, smsSentBefore: smsCalls.length });
+      return { data: 2, error: null };
+    }
     return {
-      data: scenario.rpcResult !== "created" ? [{ result: scenario.rpcResult }] : [{ result: "created", client_id: CLIENT_ID, appointment_id: APPT_ID, created_at: new Date().toISOString() }],
+      data: scenario.rpcResult !== "created" ? [{ result: scenario.rpcResult }] : [{ result: "created", client_id: CLIENT_ID, appointment_id: APPT_ID, created_at: new Date().toISOString(), ...(scenario.commandClientPhone ? { client_phone: scenario.commandClientPhone } : {}) }],
       error: null,
     };
   },
@@ -276,6 +283,7 @@ beforeEach(() => {
   scenario.clientStudioId = STUDIO_ID;
   scenario.clientSmsConsentAt = null;
   scenario.rpcResult = "created";
+  scenario.commandClientPhone = null;
   admissionOverride = null;
   authorizeCalls.length = 0;
   authorizeResult = "authorized";
@@ -389,6 +397,46 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     const r = await publicBookAppointmentAction(form({ email: "fresh@example.test" }));
     expect(r.ok).toBe(true);
     expect(rpcCalls).toEqual(["create_public_appointment_for_new_client"]);
+  });
+
+  // 0409: the consent ledger. Unticked records nothing and still books; ticked records both appointment purposes with the exact wording
+  // and version, before the confirmation SMS is attempted.
+  it("SMS box unticked: the visit books and no consent is recorded", async () => {
+    admissionOverride = { ok: true, mode: "open", source: "persisted" };
+    consentLedgerCalls.length = 0;
+    const r = await publicBookAppointmentAction(form({ email: "fresh@example.test" }));
+    expect(r.ok).toBe(true);
+    expect(rpcCalls).not.toContain("record_sms_consent");
+    expect(consentLedgerCalls).toEqual([]);
+  });
+
+  it("SMS box ticked: one ledger call, both purposes, the exact wording and version, before the SMS", async () => {
+    admissionOverride = { ok: true, mode: "open", source: "persisted" };
+    consentLedgerCalls.length = 0;
+    const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true" }));
+    expect(r.ok).toBe(true);
+    expect(consentLedgerCalls).toEqual([
+      {
+        p_studio_id: STUDIO_ID,
+        p_client_id: CLIENT_ID,
+        p_purposes: ["appointment_confirmations", "appointment_reminders"],
+        p_wording_text: appointmentSmsConsentWording("Waitlisted Studio"),
+        p_wording_version: APPOINTMENT_SMS_CONSENT_VERSION,
+        smsSentBefore: 0,
+      },
+    ]);
+    expect(String(consentLedgerCalls[0]!.p_wording_text)).toContain("Text me appointment confirmations and reminders");
+    expect(smsCalls.length).toBe(1);
+  });
+
+  it("SMS box ticked with a different phone than the client on file: no consent is recorded", async () => {
+    admissionOverride = { ok: true, mode: "open", source: "persisted" };
+    consentLedgerCalls.length = 0;
+    // The command adopts a row whose stored phone differs from the one typed.
+    scenario.commandClientPhone = "+16045550199";
+    const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true" }));
+    expect(r.ok).toBe(true);
+    expect(consentLedgerCalls).toEqual([]);
   });
 
   it("EXCEPTION: an AUTHORIZED invitation proves the address, so it is not refused as unconfirmed", async () => {
