@@ -55,6 +55,8 @@ export type SmsPermissionFacts = {
   /** The normalized number the facts are about; null when the number is not addressable. */
   phone: string | null;
   purposes: ReadonlyArray<SmsConsentPurpose>;
+  /** The latest worded consent time per purpose at this studio and phone (absent when the facts carry none). */
+  consentAt?: Partial<Record<SmsConsentPurpose, string>>;
   /** A client of the studio at this number holds a consent only on its row (no phone, wording or version recorded with it). */
   unwordedConsent: boolean;
   keywords: ReadonlyArray<SenderKeywordFacts>;
@@ -78,24 +80,62 @@ function senderStopStands(k: SenderKeywordFacts): boolean {
   return start === null || start <= stop;
 }
 
-/** Whether a STOP blocks texting this phone from `sender` (E.164, or null when the outbound sender cannot be named). Pure. */
-export function stopBlocks(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string | null): boolean {
+/**
+ * Whether a STOP blocks texting this phone from `sender` (E.164, or null when the outbound sender cannot be named). Pure.
+ * `freshConsentAt`: the time of this studio's latest worded consent for the purpose being sent (ms), or null. Under Sam's ruling
+ * (4 Dec 2026, option A) it is the ONLY thing that lifts an unknown-sender STOP (the legacy shared-number STOPs), and only for that studio
+ * and only when it is later than the STOP; a START never does.
+ */
+export function stopBlocks(
+  keywords: ReadonlyArray<SenderKeywordFacts>,
+  sender: string | null,
+  freshConsentAt: number | null = null,
+): boolean {
   for (const k of keywords) {
     if (!senderStopStands(k)) continue;
-    // An unknown-sender STOP, or an unknown outbound sender, can never be shown to be "a different sender": it blocks.
-    if (k.sender === null || sender === null) return true;
-    if (k.sender === sender) return true;
+    if (k.sender === null) {
+      const stop = ms(k.lastStopAt);
+      if (stop !== null && freshConsentAt !== null && freshConsentAt > stop) continue;
+      return true;
+    }
+    // An unknown OUTBOUND sender can never be shown to be "a different sender": it blocks.
+    if (sender === null || k.sender === sender) return true;
   }
   return false;
 }
 
-/** The send-time verdict. Pure. */
+/**
+ * A Twilio STOP stamped on the client row at `rowStopAt` stands unless the ledger holds a START for this phone LATER than the stamp, from
+ * the sender being checked (any sender when the outbound sender is unknown). This closes the deploy window: a STOP handled by the
+ * pre-0410 route, or one whose From the ledger could not normalize, exists only as a row stamp, and must still block. An unreadable
+ * stamp time fails closed.
+ */
+export function rowStopStands(
+  keywords: ReadonlyArray<SenderKeywordFacts>,
+  sender: string | null,
+  rowStopAt: string | null,
+  freshConsentAt: number | null = null,
+): boolean {
+  if (rowStopAt === null) return false;
+  const stamped = ms(rowStopAt);
+  if (stamped === null) return true;
+  // The stamp's sender is unknown, so (as for any unknown-sender STOP) a later worded consent to this studio also lifts it here.
+  if (freshConsentAt !== null && freshConsentAt > stamped) return false;
+  return !keywords.some((k) => {
+    const start = ms(k.lastStartAt);
+    return start !== null && start > stamped && (sender === null || k.sender === sender);
+  });
+}
+
+/** The send-time verdict. Pure. `rowStopAt`: the client row's Twilio-STOP stamp, when it has one. */
 export function smsSendVerdict(
   facts: SmsPermissionFacts,
-  input: { purpose: SmsConsentPurpose; sender: string | null },
+  input: { purpose: SmsConsentPurpose; sender: string | null; rowStopAt?: string | null },
 ): SmsVerdict {
   if (!facts.phone) return { ok: false, reason: "invalid_phone" };
-  if (stopBlocks(facts.keywords, input.sender)) return { ok: false, reason: "stopped" };
+  const consentAt = ms(facts.consentAt?.[input.purpose] ?? null);
+  if (stopBlocks(facts.keywords, input.sender, consentAt)) return { ok: false, reason: "stopped" };
+  if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, consentAt)) return { ok: false, reason: "stopped" };
   if (facts.purposes.includes(input.purpose)) return { ok: true };
   // No worded consent for this purpose. An old row-only consent means "ask again", not "never agreed".
   if (facts.purposes.length === 0 && facts.unwordedConsent) return { ok: false, reason: "needs_fresh_consent" };
@@ -126,6 +166,16 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
     // An unknown purpose (a value added to the enum later) is simply not one of ours.
     if ((SMS_CONSENT_PURPOSES as ReadonlyArray<unknown>).includes(p)) purposes.push(p as SmsConsentPurpose);
   }
+  const consentAt: Partial<Record<SmsConsentPurpose, string>> = {};
+  if (r.consents !== undefined) {
+    if (!Array.isArray(r.consents)) return null;
+    for (const c of r.consents) {
+      if (!c || typeof c !== "object") return null;
+      const e = c as Record<string, unknown>;
+      if (typeof e.last_at !== "string") return null;
+      if ((SMS_CONSENT_PURPOSES as ReadonlyArray<unknown>).includes(e.purpose)) consentAt[e.purpose as SmsConsentPurpose] = e.last_at;
+    }
+  }
   const keywords: SenderKeywordFacts[] = [];
   for (const k of r.keywords) {
     if (!k || typeof k !== "object") return null;
@@ -138,7 +188,7 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
       lastStartAt: e.last_start_at as string | null,
     });
   }
-  return { phone: phone as string | null, purposes, unwordedConsent: r.unworded_consent, keywords };
+  return { phone: phone as string | null, purposes, consentAt, unwordedConsent: r.unworded_consent, keywords };
 }
 
 // ---------------------------------------------------------------------------

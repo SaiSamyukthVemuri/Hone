@@ -21,6 +21,7 @@ export function permissionRpc(fn: string, args?: Record<string, unknown>): { dat
     };
   }
   if (fn === "record_sms_keyword") return { data: args?.p_kind === "stop" ? "recorded" : "noop", error: null };
+  if (fn === "record_sms_provider_stop") return { data: "recorded", error: null };
   if (fn === "record_sms_consent") return { data: Array.isArray(args?.p_purposes) ? args.p_purposes.length : 0, error: null };
   return undefined;
 }

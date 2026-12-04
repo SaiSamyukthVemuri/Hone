@@ -18,6 +18,7 @@ const FNS = [
   "public.record_sms_consent(uuid, uuid, public.sms_consent_purpose[], text, text)",
   "public.record_sms_keyword(text, text, text, text)",
   "public.sms_send_permission_facts(uuid, text)",
+  "public.record_sms_provider_stop(text, text)",
 ];
 const WORDING = "Text me appointment confirmations and reminders from Hone on behalf of Harness.\nMsg & data rates may apply.";
 const VERSION = "appointment_sms_consent_v2";
@@ -286,6 +287,56 @@ describe("STOP and START keyed (sender number, client phone)", () => {
     await adminQuery(`delete from public.clients where id = $1`, [c.id]);
     const n = await adminQuery(`select count(*)::int n from public.sms_keyword_events where phone_e164 = $1`, [c.e164]);
     expect(n.rows[0]!.n).toBe(1);
+  });
+});
+
+describe("Sam's rulings of 4 Dec 2026 (second round)", () => {
+  const providerStop = (sender: string | null, phone: string) =>
+    adminQuery(`select public.record_sms_provider_stop($1, $2) as r`, [sender, phone]).then((r) => String(r.rows[0]!.r));
+
+  it("Twilio 21610 is a STOP on that sender, idempotently; a START to that sender lifts it; other senders are unaffected", async () => {
+    const c = await client(S);
+    await consent(S, c.id);
+    expect(await providerStop(A_NUM, c.e164)).toBe("recorded");
+    expect(await providerStop(A_NUM, c.e164)).toBe("already_stopped");
+    const n = await adminQuery(`select count(*)::int n from public.sms_keyword_events where phone_e164 = $1 and source = 'provider_21610'`, [c.e164]);
+    expect(n.rows[0]!.n).toBe(1);
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect(await verdict(S, c.e164, "appointment_reminders", B_NUM)).toEqual({ ok: true });
+    expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: true });
+    expect(await providerStop(A_NUM, "abc")).toBe("nothing_to_stop");
+  });
+
+  it("a legacy (unknown-sender) STOP: no START lifts it; a fresh worded consent AFTER it lifts it for that studio only", async () => {
+    const c = await client(S);
+    const sameAtT = await client(T);
+    await adminQuery(`update public.clients set phone = $2 where id = $1`, [sameAtT.id, c.e164]); // the same person at studio T
+    await consent(S, c.id); // consent BEFORE the STOP
+    await consent(T, sameAtT.id);
+    await keyword("unusable", c.e164, "stop"); // an unknown-sender STOP, like the legacy backfill
+    expect(await keyword(A_NUM, c.e164, "start")).toBe("noop");
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
+    await consent(S, c.id); // fresh worded consent to S, after the STOP
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: true });
+    expect(await verdict(T, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
+  });
+
+  it("two keywords in ONE transaction are ordered (clock_timestamp): STOP then START restores", async () => {
+    const c = await client(S);
+    await consent(S, c.id);
+    await adminTx(async (q) => {
+      await q(`select public.record_sms_keyword($1, $2, 'stop', null)`, [A_NUM, c.e164]);
+      const r = await q(`select public.record_sms_keyword($1, $2, 'start', null) as r`, [A_NUM, c.e164]);
+      expect(r.rows[0]!.r).toBe("restored");
+    });
+    const order = await adminQuery(
+      `select (max(occurred_at) filter (where kind = 'start')) > (max(occurred_at) filter (where kind = 'stop')) as later
+         from public.sms_keyword_events where phone_e164 = $1`,
+      [c.e164],
+    );
+    expect(order.rows[0]!.later).toBe(true);
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: true });
   });
 });
 

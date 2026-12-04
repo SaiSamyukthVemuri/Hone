@@ -10,7 +10,7 @@ import {
   type SenderKeywordFacts,
   type SmsPermissionFacts,
 } from "@/lib/sms/consent-ledger";
-import { isHelpKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
+import { FREE_TEXT_STOP_PHRASES, isHelpKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
 
 // 0409 / 0410: the pure send-time verdict and the inbound keyword decisions (Sam, 4 Dec 2026). The database twins are pinned against a
 // migrated database in tests/db/sms-consent-stop-start-ledger.db.test.ts.
@@ -94,6 +94,40 @@ describe("smsSendVerdict", () => {
     expect(stopBlocks([stop(A, "2025-01-01T00:00:00Z")], A)).toBe(true);
   });
 
+  it("Sam option A: a legacy (unknown-sender) STOP is lifted for ONE studio only by its fresh worded consent recorded AFTER the STOP", () => {
+    const legacy = { sender: null, lastStopAt: T0, lastStartAt: null };
+    // Fresh worded consent at this studio, after the STOP, for this purpose: lifted for this studio.
+    expect(
+      smsSendVerdict(facts({ consentAt: { appointment_reminders: T1 }, keywords: [legacy] }), { purpose: "appointment_reminders", sender: A }),
+    ).toEqual({ ok: true });
+    // Consent BEFORE the STOP (or at the same instant) does not lift it.
+    expect(
+      smsSendVerdict(facts({ consentAt: { appointment_reminders: "2026-11-30T00:00:00Z" }, keywords: [legacy] }), {
+        purpose: "appointment_reminders",
+        sender: A,
+      }),
+    ).toEqual({ ok: false, reason: "stopped" });
+    expect(smsSendVerdict(facts({ consentAt: { appointment_reminders: T0 }, keywords: [legacy] }), { purpose: "appointment_reminders", sender: A })).toEqual({
+      ok: false,
+      reason: "stopped",
+    });
+    // Another studio (whose facts carry no fresh consent) stays blocked; so does a purpose not freshly agreed.
+    expect(smsSendVerdict(facts({ keywords: [legacy] }), { purpose: "appointment_reminders", sender: A })).toEqual({ ok: false, reason: "stopped" });
+    expect(
+      smsSendVerdict(facts({ consentAt: { appointment_reminders: T1 }, keywords: [legacy] }), { purpose: "appointment_confirmations", sender: A }),
+    ).toEqual({ ok: false, reason: "stopped" });
+    // A START never lifts a legacy STOP.
+    expect(decideStart({ messageSid: "SM5", senderPhone: P, studioNumber: A, recordedMessageSids: new Set(), agreedPurposes: [...BOTH], keywords: [legacy] }))
+      .toEqual({ outcome: "noop", restoredPurposes: [] });
+  });
+
+  it("fresh consent does NOT lift a STOP on a known sender: only a START to that sender does", () => {
+    expect(smsSendVerdict(facts({ consentAt: { appointment_reminders: T2 }, keywords: [stop(A)] }), { purpose: "appointment_reminders", sender: A })).toEqual({
+      ok: false,
+      reason: "stopped",
+    });
+  });
+
   it("a STOP whose sender is unknown blocks every sender; an unknown outbound sender is blocked by any STOP", () => {
     expect(stopBlocks([stop(null)], A)).toBe(true);
     expect(stopBlocks([stop(null)], B)).toBe(true);
@@ -103,6 +137,39 @@ describe("smsSendVerdict", () => {
 
   it("an unreadable STOP time fails closed", () => {
     expect(stopBlocks([{ sender: A, lastStopAt: "not a time", lastStartAt: T2 }], A)).toBe(true);
+  });
+});
+
+describe("a Twilio-STOP row stamp stands until a later START from the sender checked (the deploy-window hole)", () => {
+  const STAMP = "2026-12-05T10:00:00.000Z";
+  const v = (keywords: SenderKeywordFacts[], sender: string | null = A) =>
+    smsSendVerdict(facts({ keywords }), { purpose: "appointment_reminders", sender, rowStopAt: STAMP });
+
+  it("a stamp with NO ledger event blocks (a STOP the old route handled, or a From the ledger could not normalize)", () => {
+    expect(v([])).toEqual({ ok: false, reason: "stopped" });
+  });
+
+  it("a stamp followed by a later START from the same sender is lifted", () => {
+    expect(v([{ sender: A, lastStopAt: null, lastStartAt: "2026-12-05T10:00:01.000Z" }])).toEqual({ ok: true });
+  });
+
+  it("a START before the stamp, at the same instant, or from another sender does not lift it", () => {
+    expect(v([{ sender: A, lastStopAt: null, lastStartAt: "2026-12-05T09:59:59.000Z" }])).toEqual({ ok: false, reason: "stopped" });
+    expect(v([{ sender: A, lastStopAt: null, lastStartAt: STAMP }])).toEqual({ ok: false, reason: "stopped" });
+    expect(v([{ sender: B, lastStopAt: null, lastStartAt: "2026-12-05T11:00:00.000Z" }])).toEqual({ ok: false, reason: "stopped" });
+  });
+
+  it("with an unknown outbound sender, any later START lifts the stamp (a standing ledger STOP still blocks)", () => {
+    expect(v([{ sender: B, lastStopAt: null, lastStartAt: "2026-12-05T11:00:00.000Z" }], null)).toEqual({ ok: true });
+    expect(v([{ sender: B, lastStopAt: "2026-12-05T12:00:00.000Z", lastStartAt: "2026-12-05T11:00:00.000Z" }], null)).toEqual({
+      ok: false,
+      reason: "stopped",
+    });
+  });
+
+  it("an unreadable stamp fails closed; no stamp changes nothing", () => {
+    expect(smsSendVerdict(facts(), { purpose: "appointment_reminders", sender: A, rowStopAt: "garbage" })).toEqual({ ok: false, reason: "stopped" });
+    expect(smsSendVerdict(facts(), { purpose: "appointment_reminders", sender: A, rowStopAt: null })).toEqual({ ok: true });
   });
 });
 
@@ -162,12 +229,48 @@ describe("inbound keyword parsing", () => {
     for (const w of ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "OPTOUT", "REVOKE"]) {
       for (const body of [w, w.toLowerCase(), `  ${w}\n`, `${w}.`, `${w}!`, `${w}!!`]) expect(isStopKeyword(body), body).toBe(true);
     }
-    for (const body of ["STOP PLEASE", "please stop", "stop texting me", "STOPP", "S T O P", "", null, undefined, ".STOP"]) {
+    // ("STOP PLEASE", "please stop" and "stop texting me" are free-text opt-outs now: see below.)
+    for (const body of ["stop everything", "STOPP", "S T O P", "", null, undefined, ".STOP"]) {
       expect(isStopKeyword(body as string), String(body)).toBe(false);
     }
   });
 
-  it("opt-in: START and UNSTOP; YES is not honoured yet (open ruling)", () => {
+  it("free-text opt-outs (Sam, 4 Dec 2026): the ten phrases, whole message or first clause, any case, punctuation, apostrophes", () => {
+    const positives = [
+      "stop texting me",
+      "Please stop",
+      "STOP PLEASE",
+      "Unsubscribe me.",
+      "remove me!",
+      "Opt me out",
+      "opt out",
+      "Don't text me",
+      "Don\u2019t text me. Thanks",
+      "do not text me",
+      "No more texts!!",
+      "Please stop, thank you",
+      "  stop texting me  ",
+    ];
+    for (const body of positives) expect(isStopKeyword(body), body).toBe(true);
+    expect(FREE_TEXT_STOP_PHRASES).toHaveLength(10);
+  });
+
+  it("free text that is not a clear opt-out does NOT stop", () => {
+    const negatives = [
+      "stop by the front desk",
+      "can you stop the 2pm appointment",
+      "don't stop texting me",
+      "I will stop in at 3",
+      "text me later",
+      "please stop by at 3",
+      "remove me from the 2pm slot",
+      "is it ok to stop the cream before?",
+      "no more texts about parking, but reminders are fine",
+    ];
+    for (const body of negatives) expect(isStopKeyword(body), body).toBe(false);
+  });
+
+  it("opt-in: START and UNSTOP only; YES restores nothing (Sam: not part of Hone's reactivation)", () => {
     for (const body of ["START", "start", " Unstop ", "START."]) expect(isStartKeyword(body), body).toBe(true);
     for (const body of ["YES", "yes", "START NOW", "restart", "STARTED", ""]) expect(isStartKeyword(body), body).toBe(false);
   });
@@ -190,7 +293,16 @@ describe("parse and sender", () => {
         unworded_consent: false,
         keywords: [{ sender: A, last_stop_at: T0, last_start_at: null }],
       }),
-    ).toEqual({ phone: P, purposes: ["appointment_reminders"], unwordedConsent: false, keywords: [stop(A)] });
+    ).toEqual({ phone: P, purposes: ["appointment_reminders"], consentAt: {}, unwordedConsent: false, keywords: [stop(A)] });
+    expect(
+      parseSmsPermissionFacts({
+        phone: P,
+        purposes: ["appointment_reminders"],
+        consents: [{ purpose: "appointment_reminders", last_at: T1 }, { purpose: "studio_waitlist", last_at: T1 }],
+        unworded_consent: false,
+        keywords: [],
+      })?.consentAt,
+    ).toEqual({ appointment_reminders: T1 });
     expect(parseSmsPermissionFacts(null)).toBeNull();
     expect(parseSmsPermissionFacts({ phone: P, purposes: [], keywords: [] })).toBeNull();
     expect(parseSmsPermissionFacts({ phone: P, purposes: [], unworded_consent: false, keywords: [{ sender: 5 }] })).toBeNull();

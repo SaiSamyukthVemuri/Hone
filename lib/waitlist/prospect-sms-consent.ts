@@ -497,3 +497,10 @@ export function parsePractitionerSmsConsentInput(
     },
   };
 }
+
+/**
+ * 0410 (Sam, 4 Dec 2026): what the owner is told after recording a consent for someone. The attestation is kept on their record, but it
+ * carries no wording or version, so claim_waitlist_invitation_sms reads it as no consent and the invitation text skips it.
+ */
+export const OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN =
+  "Saved on their record, but Hone won't text them from it. Texts now need the person's own opt-in on your waitlist form.";

@@ -12,11 +12,17 @@ const SENDER = "+15550001111";
 const SID = `SM${"0f".repeat(16)}`;
 type Facts = { purposes: string[]; unworded_consent: boolean; keywords: Array<Record<string, string | null>> };
 
+const providerStops: Array<Record<string, unknown>> = [];
+
 function admin(facts: Facts | "error") {
   const rpcs: string[] = [];
   const client = {
     rpc(fn: string, args?: Record<string, unknown>) {
       rpcs.push(fn);
+      if (fn === "record_sms_provider_stop") {
+        providerStops.push(args ?? {});
+        return Promise.resolve({ data: "recorded", error: null });
+      }
       if (fn === "sms_send_permission_facts") {
         if (facts === "error") return Promise.resolve({ data: null, error: { code: "08006" } });
         return Promise.resolve({ data: { phone: "+16475550123", ...facts }, error: null });
@@ -51,6 +57,7 @@ beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
   process.env.TWILIO_FROM_NUMBER = SENDER;
   delete process.env.TWILIO_MESSAGING_SERVICE_SID;
+  providerStops.length = 0;
   fetchMock = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: SID }), { status: 201 })));
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -113,6 +120,34 @@ describe("the booking confirmation asks the send-time verdict before any claim",
       skipped: true,
       reason: "client_opted_out",
     });
+  });
+
+  it("a Twilio-STOP row stamp with no ledger event blocks the confirmation (deploy window); a later START lifts it", async () => {
+    const stamp = { sms_opted_out_at: "2026-10-02T00:00:00Z", sms_opt_out_source: "twilio_stop" };
+    const none = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
+    expect(await sendBookingConfirmationSmsToClient(input(none.client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
+    expect(none.rpcs).toEqual(["sms_send_permission_facts"]);
+    const later = admin({ purposes: BOTH, unworded_consent: false, keywords: [{ sender: SENDER, last_stop_at: null, last_start_at: "2026-10-03T00:00:00Z" }] });
+    expect(await sendBookingConfirmationSmsToClient(input(later.client, stamp))).toEqual({ ok: true, messageSid: SID });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("Twilio 21610 (unsubscribed recipient) is recorded as a STOP on the sender we sent from; other refusals record nothing", async () => {
+    const { client } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
+    fetchMock.mockImplementationOnce(() =>
+      Promise.resolve(new Response(JSON.stringify({ code: 21610, message: "unsubscribed" }), { status: 400 })),
+    );
+    const r = await sendBookingConfirmationSmsToClient(input(client));
+    expect(r.ok).toBe(false);
+    expect(providerStops).toEqual([{ p_sender: SENDER, p_phone: "+16475550123" }]);
+
+    providerStops.length = 0;
+    const other = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
+    fetchMock.mockImplementationOnce(() =>
+      Promise.resolve(new Response(JSON.stringify({ code: 21211, message: "invalid number" }), { status: 400 })),
+    );
+    await sendBookingConfirmationSmsToClient(input(other.client));
+    expect(providerStops).toEqual([]);
   });
 
   it("with a Messaging Service the sender is unknown: any standing STOP blocks", async () => {

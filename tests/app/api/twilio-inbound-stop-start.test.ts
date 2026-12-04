@@ -10,12 +10,20 @@ const h = vi.hoisted(() => ({
   keywordError: false,
   calls: [] as string[],
   keywordArgs: [] as Array<Record<string, unknown>>,
+  alerts: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
   return { ...real, validateTwilioFormRequest: () => h.validSignature };
 });
+
+vi.mock("@/lib/ops/alerts", () => ({
+  recordOpsAlert: (input: Record<string, unknown>) => {
+    h.alerts.push(input);
+    return Promise.resolve();
+  },
+}));
 
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
@@ -71,6 +79,7 @@ beforeEach(() => {
   h.keywordError = false;
   h.calls = [];
   h.keywordArgs = [];
+  h.alerts = [];
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -101,6 +110,28 @@ describe("STOP", () => {
   });
 });
 
+describe("STOP from a From the ledger cannot normalize (required test b)", () => {
+  it("still stops: the ledger answers nothing_to_stop, the row stamps still run, and the send gate treats that stamp as a STOP", async () => {
+    h.keywordAnswer = "nothing_to_stop";
+    const res = await POST(
+      new Request("https://hone.care/api/twilio/inbound-sms", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "sig" },
+        body: new URLSearchParams({ From: "555-0123", To: TO, Body: "STOP", MessageSid: "SM7" }).toString(),
+      }) as never,
+    );
+    expect(res.status).toBe(200);
+    expect(h.calls[0]).toBe("rpc:record_sms_keyword");
+    expect(h.calls).toContain("from:clients");
+    // The stamp then blocks at send time with no ledger event (tests/lib/sms/consent-ledger.test.ts, "a stamp with NO ledger event").
+  });
+
+  it("a free-text opt-out ('Stop texting me') is a STOP and reaches the ledger", async () => {
+    await say("Stop texting me");
+    expect(h.keywordArgs).toEqual([{ p_sender: TO, p_phone: FROM, p_kind: "stop", p_message_sid: "SM1" }]);
+  });
+});
+
 describe("START", () => {
   for (const body of ["START", "unstop", "Start."]) {
     it(`"${body}" is one ledger call for (To, From): no row read or written, no consent, empty reply`, async () => {
@@ -123,9 +154,19 @@ describe("START", () => {
     const res = await say("START");
     expect(res.status).toBe(200);
     expect(await res.text()).not.toContain("<Message>");
+    // ...and an operator SEES it: one durable ops alert, no number in it.
+    expect(h.alerts).toHaveLength(1);
+    expect(h.alerts[0]).toMatchObject({ severity: "warning", event: "twilio_inbound_start_record_failed", safeDetails: { twilio_message_sid: "SM1" } });
+    expect(JSON.stringify(h.alerts[0])).not.toContain(FROM.slice(2));
   });
 
-  it("YES is not a START (open ruling): nothing is read or written", async () => {
+  it("a recorded START raises no alert", async () => {
+    h.keywordAnswer = "restored";
+    await say("START");
+    expect(h.alerts).toEqual([]);
+  });
+
+  it("YES is not a START (Sam: START and UNSTOP only): nothing is read or written", async () => {
     const res = await say("YES");
     expect(res.status).toBe(200);
     expect(h.calls).toEqual([]);

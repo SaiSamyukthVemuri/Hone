@@ -28,7 +28,7 @@ import {
   passesConsentGate,
   type ConsentGateInput,
 } from "./consent-gate";
-import { checkAppointmentSmsPermission } from "./consent-ledger-store";
+import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
 
 // SMS send helpers used by the booking, reschedule, and reminder cron
 // paths. Each top-level function follows the strict claim-then-send-
@@ -537,6 +537,7 @@ async function sendReminder(
   const permission = await checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
+    rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
     smsType,
   });
   if (!permission.ok) {
@@ -773,6 +774,8 @@ async function sendWithLedgerRow(args: {
     body: args.body,
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
   });
+  // 21610: the provider already blocks this pair; Hone records it as a STOP on this sender.
+  await noteProviderOptOut(args.admin, args.to, result);
   return { result, messageId };
 }
 
@@ -848,6 +851,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   const permission = await checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
+    rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
     smsType: args.smsType,
   });
   if (!permission.ok) {

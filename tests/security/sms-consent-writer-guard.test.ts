@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 // (record_sms_keyword). A practitioner-recorded waitlist attestation uses its own 0208 command and is not a write matched here.
 
 const ROOT = "app/(app)";
-const LEDGER_WRITERS = /\.rpc\(\s*["'](record_sms_consent|record_sms_keyword)["']/;
+const LEDGER_WRITERS = /\.rpc\(\s*["'](record_sms_consent|record_sms_keyword|record_sms_provider_stop)["']/;
 const EVIDENCE_WRITE = /\.(update|insert|upsert)\(\s*\{[^}]*\b(sms_consent_[a-z_]+|sms_opted_out_at|sms_opt_out_source)\b/;
 
 function files(dir: string): string[] {
