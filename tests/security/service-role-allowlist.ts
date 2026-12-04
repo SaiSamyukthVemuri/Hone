@@ -61,9 +61,9 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "lib/portal/presentation-server.ts",
-    purpose: "Render only published client portal copy for an enrolled studio.",
-    why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only its published copy.",
-    scopeGuard: "portalRedesignEnrolled(studioId)",
+    purpose: "Render only published client portal copy, or the owner's classic-portal choice, for one studio.",
+    why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only that studio's published copy and classic flag; service_role cannot select the draft column.",
+    scopeGuard: '.eq("studio_id", studioId)',
   },
   {
     path: "lib/audit/governed-writes.ts",

@@ -370,6 +370,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 306,
   },
   {
+    id: "settings-client-portal",
+    title: "Client portal",
+    category: "Settings",
+    href: "/settings/studio/client-portal",
+    description: "Edit the portal your clients see, or switch to the classic portal",
+    keywords: ["client portal", "portal wording", "welcome heading", "welcome message", "overview sections", "classic portal", "switch to classic", "publish portal"],
+    visibility: "owner",
+    priority: 307,
+  },
+  {
     id: "settings-booking",
     title: "Booking",
     category: "Settings",
@@ -1000,10 +1010,6 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     route: "/settings/payments",
     reason:
       "Doorway or legacy URL that only redirects to a focused settings view. Each view is registered individually.",
-  },
-  {
-    route: "/settings/studio/client-portal",
-    reason: "Owner-only portal pilot. Only enrolled owners see its Studio settings entry; global search does not have the pilot enrollment context.",
   },
   {
     route: "/settings/studio",

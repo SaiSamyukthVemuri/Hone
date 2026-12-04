@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // "You're all caught up."; a successful empty read must still say it.
 const state = vi.hoisted(() => ({ consent: { status: "ok", templates: [] } as unknown }));
 vi.mock("server-only", () => ({}));
+// The classic portal (an owner's explicit switch) renders the "all caught up" copy on its home page; studio-portal.test.ts covers both layouts.
+vi.mock("@/lib/portal/presentation-server", () => ({ getPublishedPortalPresentation: async () => null }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("redirect"); } }));
 vi.mock("next/link", () => ({ default: (p: { children?: unknown }) => p.children ?? null }));
 vi.mock("@/app/_components/MarketingFooter", () => ({ MarketingFooter: () => null }));

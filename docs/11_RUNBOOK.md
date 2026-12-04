@@ -56,12 +56,12 @@ If a client reports a magic link that "stopped working":
 - If mail does not arrive, check the studio portal policy, whether the client is active, the transactional email provider and rate-limit events. Keep the raw token and mailbox out of support logs.
 - A NEW magic link request invalidates nothing: prior unconsumed rows remain valid until their `expires_at`. Issuing a fresh link is always safe.
 
-## Client portal pilot and rollback
+## Client portal default and rollback
 
 1. Verify the deployment’s server-side database connection resolves to an isolated project or the loopback test stack. Use synthetic studio owners and clients, a captured mail inbox, and test payment data. Run the [portal smoke](./12_SMOKE_TESTS.md#2-portal-smoke) against the proposed release.
-2. Apply the reviewed presentation-settings migration through the normal migration release process. Leave `HONE_PORTAL_REDESIGN_STUDIO_IDS` empty for deployment with the classic layout. Old sessions and emailed links keep their existing URLs.
-3. For the approved Willow pilot, configure only Willow’s verified studio UUID in that server variable and deploy the configuration. An owner can open Settings → Client portal, save a draft, inspect the client preview and publish. Confirm the new overview with the same signed-in client, then confirm a second, unenrolled studio still shows the classic layout.
-4. To roll back Willow at once, use the owner setting to return to the classic portal and reload `/portal` in the same session. The saved draft, signatures, bookings, messages and card references persist. Removing the UUID from deployment configuration and redeploying also disables the redesigned layout. If the appointment query fails in either layout, verify Retry recovers before interpreting an empty calendar.
+2. Apply migration 0408 through the normal migration release process before deploying the app that relies on it. The redesigned portal is then the default for every studio; there is no deployment variable. A studio without saved settings shows the default wording. Existing rows without a published copy are marked classic, so their clients keep the portal they saw. Old sessions and emailed links keep their existing URLs.
+3. Every studio owner can open Settings → Client portal, save a draft, inspect the client preview and publish. Published wording is kept.
+4. To return one studio to the classic portal, its owner uses Switch to classic and reloads `/portal` in the same session. This works before anything is saved. The saved draft, signatures, bookings, messages and card references persist. Preview and Publish new portal switches back. If the portal cannot read a studio's saved preference (a read error or unusable stored copy), that studio's clients see the classic portal; a studio with nothing saved sees the new default. If the appointment query fails in either layout, verify Retry recovers before interpreting an empty calendar.
 
 ## Live payments ARE enabled for approved studios — and real money is moving
 

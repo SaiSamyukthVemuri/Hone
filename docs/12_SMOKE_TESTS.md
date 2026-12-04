@@ -88,11 +88,11 @@ Do NOT exercise this against production data.
 6. Sign out by clearing the cookie. Confirm `/portal/messages` redirects when anonymous.
 7. To verify the new 60-minute window: issue a magic link, wait ~35 minutes (well past the old 30-minute TTL), then click. The Continue page must render. A regression to the 30-minute TTL would surface the generic "this secure link can't be used right now" error.
 
-### Client portal pilot on an isolated deployment
+### Client portal on an isolated deployment
 
 - Sign in from an original portal email, view a synthetic confirmed booking, reschedule it, and reopen that email in the same session. Verify one appointment at the new studio-local time, the old time absent, and the management link opens the replacement. Repeat for a staff calendar move. Simulate a failed read and retry before checking a genuinely empty calendar.
 - Sign out, reopen the used or expired email and request a new link. Verify exactly one captured email for the registered address, explicit Continue, and access only to the expected account and studio. Opening the original URL without pressing the button must send zero messages. Run the same-email, two-studio case with the other studio’s session active.
-- In the pilot studio, save a draft and verify clients still see the published view. Publish and inspect both a returning client and a first-time client with required paperwork. Verify unread messages, signed-form versions, an outstanding form and the saved-card summary. Check the secure replacement control without submitting a card or charging. In a second studio confirm the first studio’s copy and data are absent. Switch to classic and revisit the original link in the same browser.
+- In a studio with no saved settings, verify clients see the new portal with default wording. Save a draft and verify clients still see the published view. Publish and inspect both a returning client and a first-time client with required paperwork. Verify unread messages, signed-form versions, an outstanding form and the saved-card summary. Check the secure replacement control without submitting a card or charging. In a second studio confirm the first studio’s copy and data are absent. Switch to classic and revisit the original link in the same browser.
 
 ## 3. Consent smoke (treatment + photo)
 
