@@ -1,0 +1,1 @@
+{"pr":1941,"runtime":true,"migrations":["supabase/migrations/0409_sms_consent_ledger.sql","supabase/migrations/0410_sms_stop_start_ledger.sql"],"release_receipt":"01-ops/1941-release-receipt.json"}
