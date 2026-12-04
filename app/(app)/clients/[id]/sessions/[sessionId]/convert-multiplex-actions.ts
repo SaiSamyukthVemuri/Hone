@@ -437,7 +437,12 @@ async function adoptExistingReplacement(ctx: {
   for (const g of sent) for (const r of g.readings) wanted.set(`${r.stageKey ?? ""}|${r.fieldKey}`, valueKey(r.value));
   // A form with NO readings is an explicit state, not "nothing to compare": the practitioner may have cleared them after the partial. Finishing would keep values they removed, and a
   // capture cannot hold an empty group, so refuse before anything is written (the replacement and the earlier area stay as they are).
-  if (wanted.size === 0 && T.latest.size > 0) return { ok: false, error: READINGS_CLEARED, replacementToken: T.token };
+  // THE SUBMITTED VERSION IS CHECKED FIRST: a stale form is refused as changed elsewhere and is handed NO version (the form would store it, and its next press would then overwrite the
+  // other tab's changes). Only a matching version reaches the cleared-readings refusal, and that refusal gives back the version it was sent (none, when it was sent none).
+  if (wanted.size === 0 && T.latest.size > 0) {
+    if (input.replacementToken && input.replacementToken !== T.token) return { ok: false, error: CHANGED_ELSEWHERE };
+    return { ok: false, error: READINGS_CLEARED, ...(input.replacementToken ? { replacementToken: input.replacementToken } : {}) };
+  }
   const readingsSame = wanted.size === T.latest.size && [...wanted].every(([k, v]) => T.latest.get(k) === v);
   const sharedSame = JSON.stringify(comparable(T.have)) === JSON.stringify(comparable(payload));
   const freshToken = async (): Promise<string | undefined> => {

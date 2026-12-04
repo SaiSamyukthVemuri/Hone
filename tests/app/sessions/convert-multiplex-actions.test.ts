@@ -602,6 +602,27 @@ describe("recovery after an interrupted Save: the replacement's version token", 
     expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is still there").toBeNull();
     expect(liveMade()).toBe(1);
   });
+  it("partial, ANOTHER TAB edits the replacement, the form clears every reading: refused as changed elsewhere with NO fresh version, and putting the readings back is still refused; nothing is written", async () => {
+    failRetire(1);
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
+    h.blocks["new-1"]!.probe_lot_number = "LOT-FROM-THE-OTHER-TAB";
+    const cleared = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: null, replacementToken: t1 });
+    expect(cleared).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    expect(tokenOf(cleared), "a stale form is never handed the replacement's current version").toBeUndefined();
+    const back = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never, replacementToken: t1 });
+    expect(back).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.blocks["new-1"]!.probe_lot_number).toBe("LOT-FROM-THE-OTHER-TAB");
+    expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is still there").toBeNull();
+  });
+  it("a TOKENLESS press that cleared every reading is refused and is not handed a version either", async () => {
+    failRetire(1);
+    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    const r = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: null });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/readings/i) });
+    expect(tokenOf(r)).toBeUndefined();
+  });
   it("(d) a token that is no longer the replacement's version is refused as changed elsewhere, and nothing is written", async () => {
     failRetire();
     const t1 = tokenOf(await convertAreaToMultiplexAction(INPUT));
