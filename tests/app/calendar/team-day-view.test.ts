@@ -144,6 +144,46 @@ describe("team day column colour and availability (HON-48, Sam 4 Dec)", () => {
     const day = PAGE.slice(PAGE.indexOf("async function renderTeamDayView"));
     expect(day).toContain("accentClass: c.headerBgClass,");
   });
+
+  // HON-48 (Sam, 4 Dec): capacity off, the band shows the practitioner's own hours while the
+  // tint keeps the window booking uses; their own block is a note that never blocks a click.
+  const renderOwn = (teamExtra: Record<string, unknown>) =>
+    renderToStaticMarkup(createElement(DayColumn, {
+      date: "2030-03-01", appts: [], timedBlocks: [], recurringBreaks: [],
+      blocked: false, tz: TZ, timeFormat: "12h", isOwner: true,
+      practitionerCapacityEnabled: false, currentPractitionerId: "p-owner",
+      currentPractitionerName: "Synthetic Owner", clients: [], services: [],
+      isToday: false, availability: { isOpen: true, openTime: "09:00:00", closeTime: "17:00:00" }, closedDay: false,
+      teamColumn: { practitionerId: "p-bo", name: "Synthetic Bo", allowCreate: true, accentClass: "bg-rose-700", ...teamExtra },
+    } as unknown as Parameters<typeof DayColumn>[0]));
+
+  it("draws the band over the practitioner's own hours and keeps the tint on booking's window", () => {
+    const html = renderOwn({ workingHours: { isOpen: true, openTime: "12:00", closeTime: "20:00" } });
+    const b = band(html);
+    expect(b).toHaveLength(1);
+    // 12:00 is 360px below 06:00; 12:00-20:00 is 480px.
+    expect(b[0]).toMatch(/top:360px/);
+    expect(b[0]).toMatch(/height:480px/);
+    // The tint is still before 09:00 and after 17:00 (booking's window).
+    expect(tints(html)[0]).toMatch(/top:0(px)?;height:180px/);
+    expect(tints(html)[1]).toMatch(/top:660px/);
+  });
+
+  it("own hours off: no band, and the tint still follows booking's window", () => {
+    const html = renderOwn({ workingHours: { isOpen: false, openTime: null, closeTime: null } });
+    expect(band(html)).toHaveLength(0);
+    expect(tints(html)).toHaveLength(2);
+  });
+
+  it("an own block booking does not apply is an outlined note that never takes the click", () => {
+    const html = renderOwn({ unenforced: [{ id: "b1", label: "Unavailable", starts_at: "2030-03-01T22:00:00Z", ends_at: "2030-03-01T23:00:00Z" }] });
+    const note = html.match(/<div[^>]*data-testid="team-day-unenforced-block"[^>]*>/g) ?? [];
+    expect(note).toHaveLength(1);
+    expect(note[0]).toContain("pointer-events-none");
+    expect(note[0]).toContain("border-dashed");
+    expect(html).toContain("Unavailable · Does not block booking");
+    expect(html).toContain('aria-label="Open quick-book draft for Synthetic Bo on 2030-03-01"');
+  });
 });
 
 describe("Day tab", () => {

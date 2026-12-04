@@ -97,6 +97,10 @@ function timeToMinutes(hhmmss: string | null): number | null {
   return h * 60 + m;
 }
 
+// HON-48: the words on a practitioner's own block or break that booking does
+// not apply (capacity off). Plain language, no internal vocabulary (LAW 7).
+export const UNENFORCED_NOTE = "Does not block booking";
+
 // Read-only shared availability for this date, including date overrides.
 // `null` means absent or differing practitioner hours: render no tint rather
 // than fabricating a shared closed/open state. Booking authority is separate.
@@ -201,6 +205,14 @@ type Props = {
     // working hours, so working time reads apart from the neutral unavailable
     // tint. Identity only: it never means available-to-book or a status.
     accentClass?: string;
+    // HON-48 (Sam, 4 Dec): the practitioner's OWN hours, for the band. With
+    // capacity off they can differ from `availability` (the window booking
+    // uses, which keeps the tint). Absent: the band follows `availability`.
+    workingHours?: DayAvailability | null;
+    // Capacity off: this practitioner's own blocks and breaks, which booking
+    // does not apply. Drawn as outlined, non-blocking notes, never as
+    // unavailable time, and they never cover the create control.
+    unenforced?: ReadonlyArray<{ id: string; label: string; starts_at: string; ends_at: string }>;
   };
   // BLOCK-SCOPE F3: under practitioner capacity, active practitioner names so
   // every block and break says whether it closes time for all practitioners or
@@ -333,11 +345,18 @@ export function DayColumn({
         const h = GRID_HEIGHT - topPx;
         if (h > 0) tintRegions.push({ top: topPx, height: h });
       }
-      if (open != null && close != null) {
-        const top = Math.max(0, open - gridTopMinutes);
-        const bottom = Math.min(GRID_HEIGHT, close - gridTopMinutes);
-        if (bottom > top) workingRegion = { top, height: bottom - top };
-      }
+    }
+  }
+  // The band marks the practitioner's own hours (HON-48), which with capacity
+  // off can differ from the booking window the tint above follows.
+  const bandHours = teamColumn?.workingHours !== undefined ? teamColumn.workingHours : availability;
+  if (bandHours?.isOpen) {
+    const open = timeToMinutes(bandHours.openTime);
+    const close = timeToMinutes(bandHours.closeTime);
+    if (open != null && close != null) {
+      const top = Math.max(0, open - gridTopMinutes);
+      const bottom = Math.min(GRID_HEIGHT, close - gridTopMinutes);
+      if (bottom > top) workingRegion = { top, height: bottom - top };
     }
   }
 
@@ -854,6 +873,36 @@ export function DayColumn({
             // PR C: one-off timed blocks are clickable → open the edit drawer.
             onClick={() => setEditingBlock(tb)}
           />
+        );
+      })}
+
+      {/* HON-48 capacity off: the practitioner's own block or break, which
+          booking does not apply. An outlined note, not the striped blocked
+          card: no fill, pointer-events-none (the create control underneath
+          still takes the click) and the words say booking stays open. */}
+      {teamColumn?.unenforced?.map((n) => {
+        const start = new Date(n.starts_at);
+        const end = new Date(n.ends_at);
+        const [h, m] = localTimeString(start, tz).split(":").map(Number);
+        const fromTop = (h - HOUR_START) * 60 + m;
+        if (fromTop < 0 || fromTop >= VISIBLE_MINUTES) return null;
+        const minutes = Math.max(5, Math.round((end.getTime() - start.getTime()) / 60_000));
+        const range = `${formatTimeForStudio(start, tz, timeFormat)}–${formatTimeForStudio(end, tz, timeFormat)}`;
+        const text = `${n.label} · ${UNENFORCED_NOTE}`;
+        return (
+          <div
+            key={`unenforced-${n.id}`}
+            data-testid="team-day-unenforced-block"
+            title={`${text} · ${range}`}
+            style={{
+              top: (fromTop / ROW_MINUTES) * ROW_HEIGHT_PX,
+              height: Math.max(ROW_HEIGHT_PX - 2, (minutes / ROW_MINUTES) * ROW_HEIGHT_PX - 2),
+            }}
+            className="pointer-events-none absolute inset-x-1 z-[4] overflow-hidden rounded-lg border border-dashed border-neutral-500 px-2 py-1 text-[11px] leading-tight text-neutral-800 dark:border-neutral-400 dark:text-neutral-100"
+          >
+            <div className="truncate font-medium">{text}</div>
+            <div className="truncate text-[10px] opacity-80">{range}</div>
+          </div>
         );
       })}
 

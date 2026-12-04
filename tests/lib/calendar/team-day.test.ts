@@ -277,13 +277,17 @@ describe("buildTeamDay: capacity OFF reads studio-wide hours only (parity with t
     expect(day.notWorking.map((n) => n.practitionerId)).toEqual([P[0]]);
   });
 
-  it("personal OPEN, studio CLOSED: capacity OFF stays closed, as booking does", () => {
+  // HON-48 (Sam, 4 Dec): the column now also shows the practitioner's own hours, so it is
+  // kept, but the window booking uses (and so the tint) stays closed, as booking does.
+  it("personal OPEN, studio CLOSED: capacity OFF keeps booking's window closed (the column shows own hours)", () => {
     const day = run(false, {
       defaults: [def(null, TUE, false, null, null), def(P[0], TUE, true, "10:00:00", "12:00:00")],
       overrides: [],
     });
-    expect(day.columns).toEqual([]);
-    expect(day.notWorking.map((n) => n.practitionerId)).toEqual([P[0]]);
+    expect(day.columns[0].availability).toEqual({ isOpen: false, openTime: null, closeTime: null });
+    expect(day.columns[0].closedDay).toBe(true);
+    expect(day.columns[0].hours.window).toEqual({ isOpen: true, openTime: "10:00", closeTime: "12:00" });
+    expect(day.notWorking).toEqual([]);
   });
 
   it("a personal date override is ignored too (studio override wins, else studio weekday)", () => {

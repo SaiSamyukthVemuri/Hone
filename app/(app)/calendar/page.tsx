@@ -40,8 +40,10 @@ import {
   ROW_HEIGHT_PX,
 } from "./calendar-constants";
 import {
+  displayRecurringBreakLabel,
   formatHourLabel,
   monthDayLabel,
+  TIMED_BLOCK_LABEL,
   weekdayLabel,
   weekRangeLabel,
 } from "./calendar-format";
@@ -1088,8 +1090,18 @@ async function renderTeamDayView(opts: {
                   teamColumn={{
                     practitionerId: c.practitionerId,
                     name: c.name,
-                    // The practitioner's own colour marks their working hours in the column body.
+                    // The practitioner's own colour marks their OWN working hours in the column
+                    // body (HON-48, Sam 4 Dec); the neutral tint keeps the window booking uses.
                     accentClass: c.headerBgClass,
+                    workingHours: c.hours.window,
+                    unenforced: [
+                      ...c.unenforcedTimedBlocks.map((b) => ({
+                        id: b.id, label: TIMED_BLOCK_LABEL[b.category] ?? "Unavailable", starts_at: b.starts_at, ends_at: b.ends_at,
+                      })),
+                      ...c.unenforcedRecurringBreaks.map((o) => ({
+                        id: o.id, label: displayRecurringBreakLabel(o.rule?.label), starts_at: o.starts_at, ends_at: o.ends_at,
+                      })),
+                    ],
                     // Owners book anyone active, a member only themselves, capacity on or off.
                     allowCreate: teamColumnAllowsCreate({
                       active: c.active,
@@ -1137,17 +1149,24 @@ function TeamDayColumnHeader({
   column: TeamDayColumn;
   timeFormat: TimeFormat;
 }) {
+  // HON-48 (Sam, 4 Dec): the practitioner's OWN hours, capacity on or off. A
+  // column with no personal row shows the studio's hours and says so; where
+  // booking follows the studio's hours instead (capacity off, retained personal
+  // rows), a second line says that, so the header never promises a window
+  // booking does not use (DESIGN LAW 8).
+  const own = column.hours.window;
   const hours = !column.active
     ? column.practitionerId === null
       ? "No practitioner"
       : "Not on the active team"
-    : column.availability === null
+    : own === null
       ? "Hours not set"
-      : !column.availability.isOpen
+      : !own.isOpen
         ? "Off today"
-        : column.availability.openTime && column.availability.closeTime
-          ? `${formatClockLabel(column.availability.openTime.slice(0, 5), timeFormat)} – ${formatClockLabel(column.availability.closeTime.slice(0, 5), timeFormat)}`
+        : own.openTime && own.closeTime
+          ? `${formatClockLabel(own.openTime.slice(0, 5), timeFormat)} – ${formatClockLabel(own.closeTime.slice(0, 5), timeFormat)}`
           : "Open";
+  const source = column.active && own !== null && column.hours.source === "studio" ? " · Studio hours" : "";
   return (
     <div
       data-testid="team-day-column-header"
@@ -1165,7 +1184,13 @@ function TeamDayColumnHeader({
         </span>
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold">{column.name}</div>
-          <div className="truncate text-[11px] font-medium opacity-90">{hours}</div>
+          <div data-testid="team-day-column-hours" data-hours-source={column.active && own !== null ? column.hours.source : ""}
+            className="truncate text-[11px] font-medium opacity-90">{hours}{source}</div>
+          {column.bookingFollowsStudioHours && (
+            <div data-testid="team-day-booking-note" className="truncate text-[11px] opacity-90">
+              Booking follows studio hours
+            </div>
+          )}
         </div>
       </div>
     </div>

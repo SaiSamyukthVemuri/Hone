@@ -834,3 +834,115 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
     });
   });
 });
+
+// HON-48 (Sam, 4 Dec 2026): "Each Day column should show that practitioner's own
+// working hours and availability", capacity off too. A capacity-off studio can
+// only hold personal hours and scoped blocks retained from when capacity was on
+// (the 0135/0137 guards refuse new ones while it is off), so the fixture replays
+// that: capacity on, seed, capacity off. Booking still reads the studio-wide
+// 09:00-17:00 (slots.ts OFF branch), so the neutral tint keeps that window in
+// every column while each colour band and header shows the practitioner's own
+// hours; the scoped block is an outlined note that does not block booking.
+test.describe("capacity-off Day: each column shows that practitioner's own hours", () => {
+  let own: E2eSeed;
+  let ownDay: string;
+  let team: Array<{ id: string; name: string; color: string; open: string; close: string; source: "own" | "studio"; text: string }>;
+  let blockId: string;
+
+  test.beforeAll(async () => {
+    own = await seedE2eStudio();
+    await setStudioTimezone(own.studioId, TZ);
+    const [d] = await sql<{ day: string; dow: number }>(
+      "select ((now() at time zone $1)::date+8)::text as day, extract(dow from ((now() at time zone $1)::date+8))::int as dow",
+      [TZ],
+    );
+    ownDay = d.day;
+    const ownerId = await getOwnerPractitionerId(own.studioId);
+    const a = await seedE2eMember(own);
+    const b = await seedE2eMember(own);
+    team = [
+      { id: ownerId, name: `Synthetic Kai ${own.runId}`, color: "teal", open: "07:00", close: "13:00", source: "own", text: "7:00 AM – 1:00 PM" },
+      { id: a.practitionerId, name: `Synthetic Rae ${own.runId}`, color: "rose", open: "12:00", close: "20:00", source: "own", text: "12:00 PM – 8:00 PM" },
+      // No personal row: falls back to the studio's hours, labelled so.
+      { id: b.practitionerId, name: `Synthetic Sol ${own.runId}`, color: "indigo", open: "09:00", close: "17:00", source: "studio", text: "9:00 AM – 5:00 PM · Studio hours" },
+    ];
+    for (const p of team) {
+      await sql("update public.practitioners set display_name=$3, color=$4 where studio_id=$1 and id=$2", [own.studioId, p.id, p.name, p.color]);
+    }
+    await seedStudioWideDefault(own.studioId, d.dow, true, "09:00", "17:00");
+    // Personal rows and a scoped block can only be written while capacity is on.
+    await setStudioCapacityEnabled(own.studioId, true);
+    for (const p of team.filter((x) => x.source === "own")) {
+      await seedPractitionerDefault(own.studioId, p.id, d.dow, true, p.open, p.close);
+    }
+    const [row] = await sql<{ id: string }>(
+      "insert into public.studio_timed_blocks (studio_id,practitioner_id,created_by,starts_at,ends_at,category,private_note) " +
+      "select $1,$2,$2,s,s+interval '1 hour','lunch',null from (select ($3::date + time '14:00') at time zone $4 as s) t returning id",
+      [own.studioId, team[1].id, ownDay, TZ],
+    );
+    blockId = row.id;
+    await setStudioCapacityEnabled(own.studioId, false);
+    const [flag] = await sql<{ on: boolean }>("select practitioner_capacity_enabled as on from public.studios where id=$1", [own.studioId]);
+    expect(flag.on).toBe(false);
+    const rows = await sql<{ n: number }>(
+      "select count(*)::int as n from public.studio_availability_default where studio_id=$1 and practitioner_id is not null", [own.studioId]);
+    expect(rows[0].n).toBe(2);
+  });
+
+  for (const vp of [
+    { label: "desktop", viewport: { width: 1280, height: 1000 }, touch: false },
+    { label: "ipad", viewport: { width: 820, height: 1180 }, touch: true },
+  ]) {
+    test.describe(vp.label, () => {
+      test.use({ viewport: vp.viewport, hasTouch: vp.touch });
+
+      test(`${vp.label}: each column's band and header match that practitioner's own hours; the tint stays booking's`, async ({ page }) => {
+        await loginAsOwner(page, own);
+        await page.goto(`/calendar?view=day&day=${ownDay}`);
+        await expect(page.getByTestId("team-day-column")).toHaveCount(team.length);
+        const bands = new Set<string>();
+        for (const p of team) {
+          const h = header(page, p.id);
+          await expect(h.getByTestId("team-day-column-hours")).toHaveText(p.text);
+          await expect(h.getByTestId("team-day-column-hours")).toHaveAttribute("data-hours-source", p.source);
+          // Kai and Rae work other hours than booking's window, and the header says so.
+          await expect(h.getByTestId("team-day-booking-note")).toHaveCount(p.source === "own" ? 1 : 0);
+          if (p.source === "own") await expect(h.getByTestId("team-day-booking-note")).toHaveText("Booking follows studio hours");
+
+          const band = column(page, p.id).getByTestId("team-day-working-band");
+          await expect(band).toHaveCount(1);
+          const span = await band.evaluate((el) => `${(el as HTMLElement).style.top}+${(el as HTMLElement).style.height}`);
+          expect(span).toBe(`${offset(p.open)}px+${offset(p.close) - offset(p.open)}px`);
+          bands.add(span);
+          const headerBg = await h.evaluate((el) => getComputedStyle(el).backgroundColor);
+          expect(await band.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(headerBg);
+
+          // The neutral tint is booking's window (studio 09:00-17:00) in every column.
+          expect(await tints(column(page, p.id))).toEqual([
+            `0px+${offset("09:00")}px`,
+            `${offset("17:00")}px+${(23 - GRID_START_HOUR) * 60 - offset("17:00")}px`,
+          ]);
+        }
+        expect(bands.size).toBe(team.length);
+
+        // Rae's own block: in her column only, as a note that does not block booking.
+        const rae = team[1];
+        for (const p of team) {
+          await expect(column(page, p.id).getByTestId("team-day-unenforced-block")).toHaveCount(p.id === rae.id ? 1 : 0);
+        }
+        const note = column(page, rae.id).getByTestId("team-day-unenforced-block");
+        await expect(note).toContainText("Lunch · Does not block booking");
+        expect(await note.evaluate((el) => (el as HTMLElement).style.top)).toBe(`${offset("14:00")}px`);
+        expect(await note.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
+        // It is not drawn as a blocked card, and the create control under it still answers.
+        await expect(column(page, rae.id).locator('[role="button"][title^="Lunch"]')).toHaveCount(0);
+        await expect(column(page, rae.id).getByRole("button", { name: `Open quick-book draft for ${rae.name} on ${ownDay}` })).toHaveCount(1);
+        expect(blockId).toBeTruthy();
+
+        // The page never scrolls sideways.
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await page.screenshot({ path: test.info().outputPath(`hon48-own-hours-${vp.label}.png`) });
+      });
+    });
+  }
+});

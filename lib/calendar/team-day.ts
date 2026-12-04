@@ -6,7 +6,7 @@ import type {
 import { localDateString } from "@/lib/booking/tz";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import { liveScopedRows } from "@/lib/calendar/block-scope";
-import { resolvePractitionerDayAvailability } from "@/lib/calendar/day-availability";
+import { resolvePractitionerDayAvailability, resolvePractitionerOwnHours } from "@/lib/calendar/day-availability";
 
 // HON-48 team day view: one column per working practitioner for one studio-local
 // date. Pure and display only. It partitions rows the calendar page ALREADY
@@ -35,8 +35,28 @@ export type TeamDayColumn = {
   appts: AppointmentWithPractitionerColor[];
   timedBlocks: StudioTimedBlock[];
   recurringBreaks: RecurringBreakOccurrenceWithRule[];
+  // The window BOOKING uses for this practitioner (capacity OFF: the studio's).
+  // Drives the neutral unavailable tint, so the tint never says a time is
+  // closed or open where booking says otherwise.
   availability: { isOpen: boolean; openTime: string | null; closeTime: string | null } | null;
   closedDay: boolean;
+  // HON-48 (Sam, 4 Dec): the practitioner's OWN working hours, capacity on or
+  // off: their personal row when one applies, else the studio's (source
+  // "studio", labelled so). Drives the header and the colour band. Capacity ON
+  // this is the booking window too.
+  hours: {
+    window: { isOpen: boolean; openTime: string | null; closeTime: string | null } | null;
+    source: "own" | "studio";
+  };
+  // True when the practitioner's own hours differ from the window booking uses
+  // (only possible with capacity OFF, from personal rows retained from when it
+  // was on), so the column says booking follows the studio's hours.
+  bookingFollowsStudioHours: boolean;
+  // Capacity OFF: this practitioner's own blocks and breaks. Booking does not
+  // apply them (0137 writes no reservation), so they are drawn apart from
+  // `timedBlocks`/`recurringBreaks` and never as unavailable time.
+  unenforcedTimedBlocks: StudioTimedBlock[];
+  unenforcedRecurringBreaks: RecurringBreakOccurrenceWithRule[];
 };
 
 export type TeamDay = {
@@ -60,7 +80,8 @@ export function buildTeamDay(args: {
   recurringBreaks: ReadonlyArray<RecurringBreakOccurrenceWithRule>;
   defaults: ReadonlyArray<ScopedDefault>;
   overrides: ReadonlyArray<ScopedOverride>;
-  // Capacity OFF: hours come from studio-wide rows only, as in the slot engine.
+  // Capacity OFF: booking reads studio-wide rows only (slots.ts). The column
+  // still shows each practitioner's own hours and blocks, apart from that.
   capacityEnabled: boolean;
 }): TeamDay {
   const { date, dayOfWeek, tz } = args;
@@ -71,6 +92,9 @@ export function buildTeamDay(args: {
   // Capacity OFF draws studio-wide blocks and breaks only (see liveScopedRows).
   const timedBlocks = liveScopedRows(args.capacityEnabled, args.timedBlocks).filter((b) => onDate(b.starts_at));
   const recurringBreaks = liveScopedRows(args.capacityEnabled, args.recurringBreaks).filter((b) => onDate(b.starts_at));
+  // ...and the scoped ones booking ignores while capacity is off, shown apart.
+  const unenforcedBlocks = args.capacityEnabled ? [] : args.timedBlocks.filter((b) => b.practitioner_id != null && onDate(b.starts_at));
+  const unenforcedBreaks = args.capacityEnabled ? [] : args.recurringBreaks.filter((b) => b.practitioner_id != null && onDate(b.starts_at));
 
   // A NULL practitioner_id block or break is studio-wide: it applies to every
   // column. A scoped one belongs to its own practitioner's column only.
@@ -87,6 +111,13 @@ export function buildTeamDay(args: {
     const window = active && id != null
       ? resolvePractitionerDayAvailability({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id, capacityEnabled: args.capacityEnabled })
       : { availability: null, closedDay: false };
+    const hours = active && id != null
+      ? resolvePractitionerOwnHours({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id })
+      : { window: null, source: "studio" as const };
+    const sameWindow = (a: typeof hours.window, b: typeof window.availability) =>
+      a === null || b === null
+        ? a === b
+        : a.isOpen === b.isOpen && (!a.isOpen || (a.openTime === b.openTime && a.closeTime === b.closeTime));
     return {
       practitionerId: id,
       name,
@@ -99,6 +130,10 @@ export function buildTeamDay(args: {
       recurringBreaks: forPractitioner(recurringBreaks, id),
       availability: window.availability,
       closedDay: window.closedDay,
+      hours,
+      bookingFollowsStudioHours: hours.window !== null && !sameWindow(hours.window, window.availability),
+      unenforcedTimedBlocks: unenforcedBlocks.filter((b) => b.practitioner_id === id),
+      unenforcedRecurringBreaks: unenforcedBreaks.filter((b) => b.practitioner_id === id),
     };
   };
 
@@ -111,8 +146,11 @@ export function buildTeamDay(args: {
     const name = p.display_name?.trim() || "Practitioner";
     const c = column(p.id, name, p.color, true);
     // Unknown hours (no row applies) still get a column: never hide someone
-    // because their schedule was not configured.
-    const working = c.availability === null || c.availability.isOpen || c.appts.length > 0;
+    // because their schedule was not configured. Open by their own hours OR by
+    // the window booking uses keeps the column, so capacity OFF never hides
+    // someone booking would book, nor someone whose own hours say they work.
+    const open = (w: TeamDayColumn["availability"]) => w === null || w.isOpen;
+    const working = open(c.availability) || open(c.hours.window) || c.appts.length > 0;
     if (working) columns.push(c);
     else notWorking.push({ practitionerId: p.id, name });
   }
