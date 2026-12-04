@@ -16,6 +16,13 @@
 /** The wording shown with the checkbox from the release that introduced this file. */
 export const APPOINTMENT_SMS_CONSENT_VERSION = "appointment_sms_consent_v2";
 
+/**
+ * The form field that carries the version of the wording the booking form RENDERED (this same constant, in the browser's bundle). The
+ * server records the consent only when it equals APPOINTMENT_SMS_CONSENT_VERSION, the version whose text it stores; a stale page from an
+ * earlier release records nothing (the booking still succeeds).
+ */
+export const APPOINTMENT_SMS_CONSENT_VERSION_FIELD = "sms_consent_version";
+
 /** The wording every consent given before that release was given under (kept so the evidence page can show it). */
 export const APPOINTMENT_SMS_CONSENT_VERSION_V1 = "appointment_sms_consent_v1";
 export const APPOINTMENT_SMS_CONSENT_V1 = {

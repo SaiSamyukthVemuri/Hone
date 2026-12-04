@@ -58,7 +58,11 @@ import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
 import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
 import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
-import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
+import {
+  APPOINTMENT_SMS_CONSENT_VERSION,
+  APPOINTMENT_SMS_CONSENT_VERSION_FIELD,
+  appointmentSmsConsentWording,
+} from "@/lib/sms/appointment-sms-copy";
 import { normalizePhoneForMatch } from "@/lib/sms/twilio";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import {
@@ -2090,8 +2094,14 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   // version, BEFORE the confirmation SMS asks for it. Only when the committed client's consent is on record and the submitted number is
   // the client's own stored number (the same rule as the consent stamp above; the database binds the row to the stored number). An
   // unticked box records nothing and the booking is unaffected. Soft-fail: a ledger error never undoes the booking (the SMS then skips).
+  // The version the form rendered must be the version whose text this server stores; a stale page (an earlier release) records nothing.
+  const renderedVersion = formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD);
+  if (smsConsent && renderedVersion !== APPOINTMENT_SMS_CONSENT_VERSION) {
+    logInternalBookingError("public_booking_sms_consent_version_mismatch", { studioId: studio.id });
+  }
   if (
     smsConsent &&
+    renderedVersion === APPOINTMENT_SMS_CONSENT_VERSION &&
     committedClientId &&
     clientSmsConsentAt &&
     normalizePhoneForMatch(phone).length > 0 &&

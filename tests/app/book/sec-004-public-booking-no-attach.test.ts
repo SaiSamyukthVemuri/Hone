@@ -413,7 +413,7 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
   it("SMS box ticked: one ledger call, both purposes, the exact wording and version, before the SMS", async () => {
     admissionOverride = { ok: true, mode: "open", source: "persisted" };
     consentLedgerCalls.length = 0;
-    const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true" }));
+    const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: APPOINTMENT_SMS_CONSENT_VERSION }));
     expect(r.ok).toBe(true);
     expect(consentLedgerCalls).toEqual([
       {
@@ -434,9 +434,19 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     consentLedgerCalls.length = 0;
     // The command adopts a row whose stored phone differs from the one typed.
     scenario.commandClientPhone = "+16045550199";
-    const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true" }));
+    const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: APPOINTMENT_SMS_CONSENT_VERSION }));
     expect(r.ok).toBe(true);
     expect(consentLedgerCalls).toEqual([]);
+  });
+
+  it("SMS box ticked on a page that rendered a DIFFERENT wording version (or none): no consent is recorded, the visit still books", async () => {
+    admissionOverride = { ok: true, mode: "open", source: "persisted" };
+    for (const extra of [{ sms_consent_version: "appointment_sms_consent_v1" }, {}] as Array<Record<string, string>>) {
+      consentLedgerCalls.length = 0;
+      const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", ...extra }));
+      expect(r.ok).toBe(true);
+      expect(consentLedgerCalls).toEqual([]);
+    }
   });
 
   it("EXCEPTION: an AUTHORIZED invitation proves the address, so it is not refused as unconfirmed", async () => {

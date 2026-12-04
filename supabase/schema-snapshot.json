@@ -3,7 +3,7 @@
   "migrations": {
     "count": 303,
     "last": "0410_sms_stop_start_ledger.sql",
-    "sha256": "05950ac9af6613efb9895a0d9a2fea44ebfe75e95c45cb9b69367b1be58c2448"
+    "sha256": "43d643fbb8ebbabfd2fda29b7cd1ce16109c975492ac06b362bfe601a73c9c2a"
   },
   "public": {
     "tables": [
@@ -545,6 +545,7 @@
       "record_sms_consent",
       "record_sms_delivery_status",
       "record_sms_keyword",
+      "record_sms_provider_stop",
       "record_sms_result",
       "record_stripe_account_jurisdiction",
       "record_studio_export_audit_governed",

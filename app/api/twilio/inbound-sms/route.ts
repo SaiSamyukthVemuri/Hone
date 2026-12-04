@@ -19,6 +19,7 @@ import {
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
 import { APPOINTMENT_SMS_HELP_REPLY } from "@/lib/sms/appointment-sms-copy";
 import { recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
+import { recordOpsAlert } from "@/lib/ops/alerts";
 
 // Twilio inbound SMS webhook (PR Twilio v1).
 //
@@ -201,6 +202,14 @@ export async function POST(req: Request): Promise<Response> {
       // 200, NOT 500, on purpose: a Twilio retry could arrive after a newer STOP and lift it (events are ordered by receipt; Twilio sends
       // no message time). A START that is not recorded fails closed: the person stays stopped and can send START again.
       logError("twilio_inbound_start_record_failed", { messageSid });
+      // Seen, not just logged: the person asked to resume and is still stopped. No number, no body (MSG-007).
+      await recordOpsAlert({
+        severity: "warning",
+        event: "twilio_inbound_start_record_failed",
+        message: "An inbound START could not be recorded; the sender stays stopped until they send START again.",
+        route: "/api/twilio/inbound-sms",
+        safeDetails: { twilio_message_sid: messageSid },
+      });
       return twimlResponse(EMPTY_TWIML);
     }
     logEvent("twilio_inbound_start", { messageSid, outcome: recorded });

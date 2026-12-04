@@ -18,7 +18,10 @@ import { PRACTITIONER_SMS_CONSENT_SCOPE_TEXT } from "@/lib/waitlist/prospect-sms
 const ENTRY = "33333333-3333-4333-8333-333333333333";
 const action = async () => ({ ok: true as const });
 
-function html(view: SmsConsentView, initialState: { ok: false; message: string } | null = null) {
+function html(
+  view: SmsConsentView,
+  initialState: { ok: false; message: string } | { ok: true; notice?: string } | null = null,
+) {
   return renderToStaticMarkup(
     createElement(EntrySmsConsent, { entryId: ENTRY, entryName: "Ada Lovelace", view, action, initialState }),
   );
@@ -46,11 +49,13 @@ describe("the status line says what is on record, and nothing more", () => {
       status(
         html({ kind: "consented", source: "practitioner", recordedOnLabel: "Oct 9, 2026", agreedOnLabel: "Mar 1, 2026" }),
       ),
-    ).toBe("Texts: consent recorded by the studio on Oct 9, 2026 · they agreed on Mar 1, 2026");
+    ).toBe("Texts: consent recorded by the studio on Oct 9, 2026 · they agreed on Mar 1, 2026 · not used for texts: they need to opt in themselves");
     const unknown = status(
       html({ kind: "consented", source: "practitioner", recordedOnLabel: "Oct 9, 2026", agreedOnLabel: null }),
     );
-    expect(unknown).toBe("Texts: consent recorded by the studio on Oct 9, 2026 · they agreed on a day not known");
+    expect(unknown).toBe(
+      "Texts: consent recorded by the studio on Oct 9, 2026 · they agreed on a day not known · not used for texts: they need to opt in themselves",
+    );
     // The recording day is never presented as the day they agreed.
     expect(unknown).not.toMatch(/agreed on Oct 9/);
   });
@@ -116,6 +121,11 @@ describe("the recording form", () => {
     const markup = html({ kind: "none", recordable: true });
     expect(markup).toMatch(/<details[^>]*>/);
     expect(markup).not.toMatch(/<details[^>]*\bopen\b/);
+  });
+
+  it("0410: after recording, the owner is told the consent is not used for texts and a fresh opt-in is needed", () => {
+    const markup = html({ kind: "none", recordable: true }, { ok: true, notice: "Texts now need the person's own opt-in." });
+    expect(markup).toMatch(/data-testid="sms-consent-notice"[^>]*>Texts now need the person&#x27;s own opt-in\.</);
   });
 
   it("a refusal is announced inline", () => {

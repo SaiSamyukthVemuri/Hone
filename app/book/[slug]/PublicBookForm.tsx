@@ -22,6 +22,7 @@ import {
 } from "@/lib/booking/availability-history";
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
+import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
 import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
 import {
   buildBookingConfirmationCopy,
@@ -484,6 +485,9 @@ export function PublicBookForm({
         : combineAreasAndNotes(areasWanted, notes),
     );
     fd.set("sms_consent", smsConsent ? "true" : "false");
+    // 0409: the version of the wording this form rendered (AppointmentSmsConsent prints the same constant's text). The server records
+    // consent only when it is the version whose text it stores.
+    fd.set(APPOINTMENT_SMS_CONSENT_VERSION_FIELD, APPOINTMENT_SMS_CONSENT_VERSION);
     fd.set(MARKETING_CONSENT_FIELD, marketingConsent ? "true" : "false");
     // PR #163. Optional "How did you hear about us?" answer. Empty
     // string means the visitor did not answer; the action layer

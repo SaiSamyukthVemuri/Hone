@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistInvitationSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely, type SendSmsResult } from "@/lib/sms/twilio";
+import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
 import {
   claimWaitlistInvitationSms,
   settleOutcomeForSend,
@@ -159,6 +160,8 @@ export async function sendWaitlistInvitationSms(args: {
     );
     result = await sendSmsSafely({ to, body, statusCallbackUrl });
   }
+  // 21610: the provider already blocks this pair; Hone records it as a STOP on this sender (lib/sms/consent-ledger-store.ts).
+  await noteProviderOptOut(args.admin, to, result);
 
   const settle = settleOutcomeForSend(result);
   log({

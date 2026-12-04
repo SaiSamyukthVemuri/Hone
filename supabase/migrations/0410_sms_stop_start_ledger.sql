@@ -27,7 +27,9 @@
 -- How the verdict reads the facts (Sam, 4 Dec 2026; pinned by tests/lib/sms/consent-ledger.test.ts and the 0409/0410 DB test):
 --   a STOP to sender X blocks every text from X to that phone, queued reminders included, and has NO effect on another sender's number.
 --   Only a later START from the same phone to X lifts it. A START to a different sender lifts nothing. A STOP whose sender is unknown
---   blocks every sender and is never lifted (fail closed). Today every text goes from the one Hone-wide sender.
+--   (the legacy shared-number STOPs backfilled here, an unusable To, a 21610 through a Messaging Service) blocks every sender; a START
+--   never lifts it, and it is lifted for ONE studio only by that client's fresh worded consent to that studio (a 0409 event) recorded
+--   after the STOP. Today every text goes from the one Hone-wide sender.
 --   5. An owner-recorded waitlist attestation (0208, source 'practitioner') carries no wording and no version, so (Sam) it is no longer
 --      sendable: claim_waitlist_invitation_sms reports its consent as absent. The rows are not changed.
 --
@@ -49,12 +51,13 @@ create table if not exists public.sms_keyword_events (
   sender_e164 text check (sender_e164 is null or sender_e164 ~ '^\+[0123456789]{8,15}$'),
   phone_e164  text not null check (phone_e164 ~ '^\+[0123456789]{8,15}$'),
   kind        text not null check (kind in ('stop', 'start')),
-  source      text not null check (source in ('twilio_inbound', 'legacy_row_opt_out')),
+  source      text not null check (source in ('twilio_inbound', 'legacy_row_opt_out', 'provider_21610')),
   message_sid text unique check (message_sid is null or message_sid ~ '^[A-Za-z0-9]{2,64}$'),
-  occurred_at timestamptz not null default pg_catalog.now(),
+  -- clock_timestamp, not now(): two keywords recorded in one transaction must still be ordered.
+  occurred_at timestamptz not null default pg_catalog.clock_timestamp(),
   -- A START always names the sender it restores; only a STOP may have an unknown sender.
   constraint sms_keyword_events_start_sender_check check (kind = 'stop' or sender_e164 is not null),
-  -- The backfill is STOPs only.
+  -- The backfill and the provider's own block (21610) are STOPs only.
   constraint sms_keyword_events_legacy_check check (source = 'twilio_inbound' or kind = 'stop')
 );
 
@@ -154,7 +157,8 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 3. The one reader: the facts for ONE (studio, phone). Never a list of numbers.
 -- ---------------------------------------------------------------------------
--- { "phone": "+1...", "purposes": ["appointment_reminders", ...], "unworded_consent": true | false,
+-- { "phone": "+1...", "purposes": ["appointment_reminders", ...], "consents": [ { "purpose": ..., "last_at": ts } ],
+--   "unworded_consent": true | false,
 --   "keywords": [ { "sender": "+1..." | null, "last_stop_at": ts | null, "last_start_at": ts | null }, ... ] }
 -- "phone" is null when the input is not addressable (then both lists are empty).
 create or replace function public.sms_send_permission_facts(
@@ -173,6 +177,15 @@ as $$
       select jsonb_agg(distinct e.purpose::text)
         from public.sms_consent_events e
        where v.phone is not null and e.studio_id = p_studio_id and e.phone_e164 = v.phone
+    ), '[]'::jsonb),
+    'consents', coalesce((
+      select jsonb_agg(jsonb_build_object('purpose', c.purpose, 'last_at', c.last_at))
+        from (
+          select e.purpose::text as purpose, max(e.created_at) as last_at
+            from public.sms_consent_events e
+           where v.phone is not null and e.studio_id = p_studio_id and e.phone_e164 = v.phone
+           group by e.purpose
+        ) c
     ), '[]'::jsonb),
     'unworded_consent', exists (
       select 1 from public.clients c
@@ -193,6 +206,46 @@ as $$
   )
   from v;
 $$;
+
+-- The provider's own block (Twilio error 21610, an unsubscribed recipient): the carrier or Twilio already blocks this (sender, phone), so
+-- Hone records it as a STOP on that sender, which only a START from that phone to that sender lifts. Idempotent: nothing is written while
+-- a STOP already stands on the pair. A NULL sender (a Messaging Service whose number is unknown) is kept as an unknown-sender STOP.
+-- Returns 'recorded' | 'already_stopped' | 'nothing_to_stop' (no usable phone).
+create or replace function public.record_sms_provider_stop(
+  p_sender text,
+  p_phone  text
+) returns text
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_phone  text := public.sms_normalized_phone(coalesce(p_phone, ''));
+  v_sender text := public.sms_normalized_phone(coalesce(p_sender, ''));
+  v_stop   timestamptz;
+  v_start  timestamptz;
+begin
+  if v_phone is null then
+    return 'nothing_to_stop';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || coalesce(v_sender, '-') || ':' || v_phone, 0));
+  select max(k.occurred_at) filter (where k.kind = 'stop'), max(k.occurred_at) filter (where k.kind = 'start')
+    into v_stop, v_start
+    from public.sms_keyword_events k
+   where k.phone_e164 = v_phone and k.sender_e164 is not distinct from v_sender;
+  if v_stop is not null and (v_start is null or v_start <= v_stop) then
+    return 'already_stopped';
+  end if;
+  insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid)
+  values (v_sender, v_phone, 'stop', 'provider_21610', null);
+  return 'recorded';
+end;
+$$;
+
+revoke all privileges on function public.record_sms_provider_stop(text, text) from public, anon, authenticated, service_role;
+grant execute on function public.record_sms_provider_stop(text, text) to service_role;
+comment on function public.record_sms_provider_stop(text, text) is
+  'Records the provider''s own block (Twilio 21610) as a STOP for (sender, phone), idempotently. Server path (service_role) only.';
 
 revoke all privileges on function public.record_sms_keyword(text, text, text, text) from public, anon, authenticated, service_role;
 revoke all privileges on function public.sms_send_permission_facts(uuid, text) from public, anon, authenticated, service_role;
@@ -346,7 +399,8 @@ declare
   v_role text;
   v_expected bigint;
 begin
-  foreach v_fn in array array['public.record_sms_keyword(text, text, text, text)', 'public.sms_send_permission_facts(uuid, text)'] loop
+  foreach v_fn in array array['public.record_sms_keyword(text, text, text, text)', 'public.sms_send_permission_facts(uuid, text)',
+                               'public.record_sms_provider_stop(text, text)'] loop
     foreach v_role in array array['anon', 'authenticated'] loop
       if has_function_privilege(v_role, v_fn, 'execute') then
         raise exception '0410 self-check: % can execute %', v_role, v_fn using errcode = 'check_violation';

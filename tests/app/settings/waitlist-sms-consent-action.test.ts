@@ -41,6 +41,7 @@ import {
   recordProspectSmsConsentAction,
   recordProspectSmsConsentFormAction,
 } from "@/app/(app)/settings/waitlist/consent-actions";
+import { OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN } from "@/lib/waitlist/prospect-sms-consent";
 import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 
 const STUDIO = "11111111-1111-4111-8111-111111111111";
@@ -173,7 +174,7 @@ afterEach(() => {
 
 describe("recording", () => {
   it("calls 0208's command once, with the SESSION's studio and actor and the owner's answers", async () => {
-    expect(await record()).toEqual({ ok: true });
+    expect(await record()).toEqual({ ok: true, notice: OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN });
     expect(commands).toEqual([
       {
         name: "record_waitlist_sms_consent_by_practitioner",
@@ -253,6 +254,7 @@ describe("recording", () => {
     expect(commands).toEqual([]);
     expect(await record({ sms_consent_date_known: "known", sms_consent_given_on: "2026-10-09" })).toEqual({
       ok: true,
+      notice: OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN,
     });
   });
 
@@ -262,11 +264,12 @@ describe("recording", () => {
     vi.setSystemTime(new Date("2026-10-10T02:00:00.000Z"));
     expect(await record({ sms_consent_date_known: "known", sms_consent_given_on: "2026-10-10" })).toEqual({
       ok: true,
+      notice: OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN,
     });
   });
 
   it("the useActionState binding is the same action", async () => {
-    expect(await recordProspectSmsConsentFormAction(null, form())).toEqual({ ok: true });
+    expect(await recordProspectSmsConsentFormAction(null, form())).toEqual({ ok: true, notice: OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN });
     expect(commands).toHaveLength(1);
   });
 });
@@ -382,7 +385,7 @@ describe("STOP wins, phone-wide, before the command runs", () => {
       { id: "prospect-b", studio_id: FOREIGN, phone: ENTRY_PHONE, sms_opted_out_at: null },
       { id: "prospect-c", studio_id: FOREIGN, phone: "+14165550199", sms_opted_out_at: OPTED_OUT },
     ];
-    expect(await record()).toEqual({ ok: true });
+    expect(await record()).toEqual({ ok: true, notice: OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN });
     expect(commands).toHaveLength(1);
   });
 
@@ -509,7 +512,7 @@ describe("a number the sender cannot text is refused before anything runs", () =
   for (const phone of ["604-555-0199", "+1 (416) 555-0100", "1 604 555 0199", "+44 7700 900123"]) {
     it(`control: a textable number (${phone}) is checked and recorded as before`, async () => {
       h.entry = { phone };
-      expect(await record()).toEqual({ ok: true });
+      expect(await record()).toEqual({ ok: true, notice: OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN });
       expect(commands).toHaveLength(1);
     });
   }

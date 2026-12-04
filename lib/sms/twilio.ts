@@ -378,10 +378,46 @@ function keywordOf(body: string | null | undefined): string | null {
   return body.trim().toUpperCase().replace(/[.!?,;:]+$/, "").trim();
 }
 
-/** True if the body is one of the recognized opt-out keywords (see keywordOf for the matching rule). */
+// FREE-TEXT OPT-OUTS (Sam, 4 Dec 2026). Clear plain-language requests count as STOP. Twilio and the carriers do NOT act on these (only on
+// the keywords above), so for them Hone's own suppression is the only block. Conservative on purpose: a fixed phrase list, matched against
+// the WHOLE message or its FIRST clause (text up to the first . ! ? , ; or line break), case-, punctuation- and apostrophe-insensitive.
+// "stop by the front desk", "can you stop the 2pm appointment", "don't stop texting me", "I will stop in at 3" and "text me later" are
+// not opt-outs. Anything ambiguous is not a STOP.
+export const FREE_TEXT_STOP_PHRASES: ReadonlyArray<string> = [
+  "stop texting me",
+  "please stop",
+  "stop please",
+  "unsubscribe me",
+  "remove me",
+  "opt me out",
+  "opt out",
+  "dont text me",
+  "do not text me",
+  "no more texts",
+];
+const FREE_TEXT_STOP_SET = new Set(FREE_TEXT_STOP_PHRASES);
+
+function plainWords(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\u2018\u2019'`]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** True when the whole message, or its first clause, is one of FREE_TEXT_STOP_PHRASES. */
+export function isFreeTextOptOut(body: string | null | undefined): boolean {
+  if (typeof body !== "string") return false;
+  const whole = plainWords(body);
+  const firstClause = plainWords(body.split(/[.!?,;\n]/, 1)[0] ?? "");
+  return FREE_TEXT_STOP_SET.has(whole) || FREE_TEXT_STOP_SET.has(firstClause);
+}
+
+/** True if the body is an opt-out: one of the keywords (see keywordOf), or a clear free-text request (isFreeTextOptOut). */
 export function isStopKeyword(body: string | null | undefined): boolean {
   const k = keywordOf(body);
-  return k !== null && STOP_KEYWORDS.has(k);
+  return (k !== null && STOP_KEYWORDS.has(k)) || isFreeTextOptOut(body);
 }
 
 /** True if the body is START or UNSTOP. Same matching rule as isStopKeyword. */

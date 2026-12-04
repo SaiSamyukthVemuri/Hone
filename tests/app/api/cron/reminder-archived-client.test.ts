@@ -47,6 +47,8 @@ const h = vi.hoisted(() => {
     client: freshClient(),
     /** Runs once, at the first read AFTER discovery (the post-discovery pre-filter / refresh). */
     archiveAfterDiscovery: false,
+    /** A STOP (row stamp + ledger STOP on the sender) lands after the reminder was selected, before it is sent. */
+    stopAfterDiscovery: false,
     /** Runs when the email claim is taken, i.e. strictly after the claim. */
     archiveAfterClaim: false,
     discovered: false,
@@ -164,6 +166,12 @@ const h = vi.hoisted(() => {
       if (state.discovered && state.archiveAfterDiscovery) {
         state.client.archived_at = "2026-10-09T12:00:00Z";
         state.archiveAfterDiscovery = false;
+      }
+      if (state.discovered && state.stopAfterDiscovery) {
+        state.client.sms_opted_out_at = "2026-10-08T16:59:00Z";
+        state.client.sms_opt_out_source = "twilio_stop";
+        state.keywords = [{ sender: "+15550001111", last_stop_at: "2026-10-08T16:59:00Z", last_start_at: null }];
+        state.stopAfterDiscovery = false;
       }
       if (table === "clients" || table === "studios") {
         // A by-id live read: answer exactly the columns the select names.
@@ -283,6 +291,7 @@ beforeEach(() => {
   s.client = s.freshClient();
   s.keywords = null;
   s.archiveAfterDiscovery = false;
+  s.stopAfterDiscovery = false;
   s.archiveAfterClaim = false;
   s.discovered = false;
   s.crowd = [];
@@ -428,6 +437,31 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     await run();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+
+  it("required test (c): a reminder SELECTED before the STOP is suppressed at send time; the email still goes once", async () => {
+    h.state.stopAfterDiscovery = true;
+    const body = await run();
+    expect(h.state.stopAfterDiscovery).toBe(false); // the STOP really landed after discovery
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.rpcs).not.toContain("claim_reminder_sms_send");
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(body.reminder_24h).toMatchObject({ succeeded: 1 });
+  });
+
+  it("required test (a), the deploy window: a row stamp with NO ledger event (a STOP the old route handled) blocks the SMS; email still goes", async () => {
+    h.state.client.sms_opted_out_at = "2026-09-20T00:00:00Z";
+    h.state.client.sms_opt_out_source = "twilio_stop";
+    h.state.keywords = [];
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+
+  it("a START from the same number EARLIER than the row stamp does not lift it", async () => {
+    twilioStop("2026-09-19T00:00:00Z");
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("START to the same number lifts it: the reminder SMS goes (the row stamp is not the authority)", async () => {
