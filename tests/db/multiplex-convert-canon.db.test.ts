@@ -391,7 +391,7 @@ describe("the retire never voids a legacy-area edit made in another tab", () => 
       expect(edited.minutes).toBe(33);
       await release();
       // The banner rendered before the edit, so it carries the version it saw.
-      const res = await m.finishMultiplexSwitchAction({ clientId: studio.clientId, sessionId, legacyBlockId: oldId, twinBlockId: twinId, legacyUpdatedAt: formVersion } as never);
+      const res = await m.finishMultiplexSwitchAction({ clientId: studio.clientId, sessionId, legacyBlockId: oldId, twinBlockId: twinId, legacyUpdatedAt: formVersion, legacyPassIds: passIds.get(oldId) } as never);
       expect(res, "refused as changed elsewhere").toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
       expect(await legacyState(oldId), "the legacy edit is live and nothing was voided").toEqual(edited);
     } finally {
