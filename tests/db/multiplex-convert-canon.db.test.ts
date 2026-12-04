@@ -195,6 +195,7 @@ describe("the replacement as the REAL create stored it equals the form's canon, 
         });
       const first = await press();
       expect(first, "the retire is held, so the first press is a partial that names the replacement").toMatchObject({ ok: false, partial: true });
+      expect((first as { replacementToken?: string }).replacementToken, "a version is handed out only for state this press confirmed: the real stored rows equal the form's canon").toMatch(/^v2:/);
       const { rows: claims } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
       expect(claims).toHaveLength(1);
       const areaId = claims[0].block_id as string;
