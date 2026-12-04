@@ -75,6 +75,12 @@ describe("a billed visit's roster read: the dashboard refund of the rest, and an
     expect(r.ok && r.billed.get(A)?.refunds).toEqual([{ amountCents: 3000, status: "pending_stripe" }]);
     expect(r.ok && billedPaymentState(r.billed.get(A)!, card)).toBe("unavailable");
   });
+  it("an open review marks the visit reviewOpen (shown as 'Stripe refund awaiting owner confirmation'); no review, no mark", async () => {
+    const open = await readBilledVisits(fake({ ...withAttempt({}), payment_refunds: [], payment_refund_reviews: [{ appointment_id: A, amount_cents: 1500 }] }), STUDIO, [A]);
+    expect(open.ok && open.billed.get(A)?.reviewOpen).toBe(true);
+    const none = await readBilledVisits(fake({ ...withAttempt({}), payment_refunds: [], payment_refund_reviews: [] }), STUDIO, [A]);
+    expect(none.ok && none.billed.get(A)?.reviewOpen).toBe(false);
+  });
   it("a failed read of the reviews fails the whole read (unknown is not 'no review')", async () => {
     const failing = { from: (t: string) => { const q: Record<string, unknown> = {}; const self = () => q; Object.assign(q, { select: self, eq: self, is: self, not: self, in: self, order: self, range: self, limit: self, then: (res: (v: unknown) => unknown) => res({ data: t === "payment_refund_reviews" ? null : (({ ...base, payment_refunds: [] }) as Record<string, unknown[]>)[t] ?? [], error: t === "payment_refund_reviews" ? { code: "x" } : null }) }); return q; } } as never;
     expect((await readBilledVisits(failing, STUDIO, [A])).ok).toBe(false);
