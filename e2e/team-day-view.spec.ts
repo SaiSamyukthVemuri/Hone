@@ -864,7 +864,7 @@ test.describe("capacity-off Day: each column shows that practitioner's own hours
       { id: ownerId, name: `Synthetic Kai ${own.runId}`, color: "teal", open: "07:00", close: "13:00", source: "own", text: "7:00 AM – 1:00 PM" },
       { id: a.practitionerId, name: `Synthetic Rae ${own.runId}`, color: "rose", open: "12:00", close: "20:00", source: "own", text: "12:00 PM – 8:00 PM" },
       // No personal row: falls back to the studio's hours, labelled so.
-      { id: b.practitionerId, name: `Synthetic Sol ${own.runId}`, color: "indigo", open: "09:00", close: "17:00", source: "studio", text: "9:00 AM – 5:00 PM · Studio hours" },
+      { id: b.practitionerId, name: `Synthetic Sol ${own.runId}`, color: "indigo", open: "09:00", close: "17:00", source: "studio", text: "9:00 AM – 5:00 PM" },
     ];
     for (const p of team) {
       await sql("update public.practitioners set display_name=$3, color=$4 where studio_id=$1 and id=$2", [own.studioId, p.id, p.name, p.color]);
@@ -905,6 +905,9 @@ test.describe("capacity-off Day: each column shows that practitioner's own hours
           const h = header(page, p.id);
           await expect(h.getByTestId("team-day-column-hours")).toHaveText(p.text);
           await expect(h.getByTestId("team-day-column-hours")).toHaveAttribute("data-hours-source", p.source);
+          // The studio fallback is named on its own line, never cut by the hours beside it.
+          await expect(h.getByTestId("team-day-column-hours-source")).toHaveCount(p.source === "studio" ? 1 : 0);
+          if (p.source === "studio") await expect(h.getByTestId("team-day-column-hours-source")).toHaveText("Studio hours");
           // Kai and Rae work other hours than booking's window, and the header says so.
           await expect(h.getByTestId("team-day-booking-note")).toHaveCount(p.source === "own" ? 1 : 0);
           if (p.source === "own") await expect(h.getByTestId("team-day-booking-note")).toHaveText("Booking follows studio hours");
