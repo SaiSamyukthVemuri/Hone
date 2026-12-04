@@ -491,6 +491,8 @@ async function adoptExistingReplacement(ctx: {
   }
 
   // APPLY: the diff of the form against the replacement.
+  // THE VERSION THE CAPTURE MUST FIND: the block's version as THIS press last wrote or read it. If the update ran, its own result; otherwise the version read at the start.
+  let confirmedVersion = T.target.updated_at;
   if (plan.shared) {
     const res = await updateTreatmentAreaWithEntryAction({
       clientId: input.clientId,
@@ -523,6 +525,7 @@ async function adoptExistingReplacement(ctx: {
       // and keeps the version (nothing was written, the form stays editable).
       return /changed elsewhere|stale/i.test(res.error ?? "") ? { ok: false, error: CHANGED_ELSEWHERE } : { ok: false, error: res.error, replacementToken: T.token };
     }
+    confirmedVersion = res.block.updated_at;
   }
   if (plan.readings) {
     // THE REVISION IS THE EXPECTED STAMP: if the readings moved since this press read them (another tab captured), nothing is recorded.
@@ -539,8 +542,11 @@ async function adoptExistingReplacement(ctx: {
       groups: groups as never,
       clientId: input.clientId,
       sessionId: input.sessionId,
+      // THE DATABASE'S OWN CHECK, in the capture's transaction: a capture recorded by another tab after the re-read above moved the block's version, so this write is refused rather than layered on top as the newest readings.
+      expectedUpdatedAt: confirmedVersion,
     });
     if (!rec.ok) {
+      if (rec.code === "rejected" && /changed elsewhere/i.test(rec.error ?? "")) return { ok: false, error: CHANGED_ELSEWHERE };
       const v = await versionOfConfirmed(supabase, ctx.studioId, input, targetId, confirmedStates);
       if (v.kind === "changed") return { ok: false, error: CHANGED_ELSEWHERE };
       const token = v.kind === "confirmed" ? { replacementToken: v.token } : {};
