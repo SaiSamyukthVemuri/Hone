@@ -644,8 +644,12 @@ describe("the retirement race: a write landing after the press's last read stays
     expect(after.passes.filter((p) => p.live).length, "every pass the banner saw is still live too").toBe(seen.length + 1);
   }, 60_000);
 
-  // THE CAPTURE HALF OF THE RACE. 0223's direct capture commands (record_treatment_setup_group / _submission) take FOR SHARE on the block and do not move its version, so a
-  // capture recorded on the earlier area by another tab after the press's last read is invisible to the version check. Hiding the area with the retire would hide that capture.
+  // MACHINE SETTINGS ON THE EARLIER AREA. 0223's direct capture commands (record_treatment_setup_group / _submission) take FOR SHARE on the block and do not move its version, and a
+  // legacy area never shows its captures (the recorded-setups panel mounts only for native areas). So an area holding ANY capture is never switched: the switch would hide settings
+  // the practitioner never saw. Before the create, nothing is made; a capture landing after that check is refused by the retire command itself (0411 'has_captures').
+  // The refusal never says "reload": a reload would show the same area and the same refusal.
+  const HAS_CAPTURES_UNCHANGED = "This area has recorded machine settings, so it can't be switched to MultiPlex. It stays as it is. Nothing was changed.";
+  const HAS_CAPTURES_KEPT = "This area has recorded machine settings, so it can't be switched to MultiPlex. It stays as it is, and the new MultiPlex area is kept.";
   let machineId = "";
   const recordCapture = async (oldId: string): Promise<string> => {
     const c = purContract!;
@@ -671,20 +675,32 @@ describe("the retirement race: a write landing after the press's last read stays
     return { blockLive: b.deleted_at === null, captureIds: cs.map((r) => r.id as string), voidedPasses: en[0].n as number };
   };
 
-  it("first press: another tab RECORDS MACHINE SETTINGS on the earlier area after the press's last read: refused (reload), the capture and the area stay visible", async () => {
+  it("first press on an area that ALREADY holds machine settings (recorded before the page loaded): refused before anything is made; the area, its passes and the capture are unchanged", async () => {
+    const { oldId, press } = await setup();
+    const captured = await recordCapture(oldId);
+    const before = await captureState(oldId);
+    const res = await press();
+    expect(res).toEqual({ ok: false, error: HAS_CAPTURES_UNCHANGED });
+    expect(await captureState(oldId)).toEqual(before);
+    expect(before).toEqual({ blockLive: true, captureIds: [captured], voidedPasses: 0 });
+    const { rows: claims } = await adminQuery(`select 1 from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
+    expect(claims, "no MultiPlex area was made").toHaveLength(0);
+  }, 60_000);
+
+  it("first press: another tab RECORDS MACHINE SETTINGS on the earlier area after the press's last read: refused (not reload), the capture and the area stay visible", async () => {
     const { oldId, press } = await setup();
     let captured = "";
     wire.beforeRetire = async () => { captured = await recordCapture(oldId); };
     const res = await press();
     expect(captured, "the other tab's capture landed inside the press, after its last read").not.toBe("");
-    expect(res).toEqual({ ok: false, error: RELOAD });
+    expect(res).toEqual({ ok: false, error: HAS_CAPTURES_KEPT });
     const after = await captureState(oldId);
     expect(after.blockLive, "the earlier area (and the capture on it) is not hidden").toBe(true);
     expect(after.captureIds).toEqual([captured]);
     expect(after.voidedPasses, "nothing was voided").toBe(0);
   }, 60_000);
 
-  it("Finish (the pending banner): another tab RECORDS MACHINE SETTINGS after Finish's last read: refused (reload), the capture and the area stay visible", async () => {
+  it("Finish (the pending banner): another tab RECORDS MACHINE SETTINGS after Finish's last read: refused (not reload), the capture and the area stay visible", async () => {
     const { m, oldId, press } = await setup();
     const release = await holdRetire(oldId);
     try {
@@ -700,7 +716,7 @@ describe("the retirement race: a write landing after the press's last read stays
     wire.beforeRetire = async () => { captured = await recordCapture(oldId); };
     const res = await m.finishMultiplexSwitchAction({ clientId: studio.clientId, sessionId, legacyBlockId: oldId, twinBlockId: twinId, legacyUpdatedAt: bannerVersion, legacyCaptureIds: [] as string[], legacyPassIds: seen.map((r) => r.id as string) } as never);
     expect(captured, "the other tab's capture landed inside Finish, after its last read").not.toBe("");
-    expect(res).toEqual({ ok: false, error: RELOAD });
+    expect(res).toEqual({ ok: false, error: HAS_CAPTURES_KEPT });
     const after = await captureState(oldId);
     expect(after.blockLive).toBe(true);
     expect(after.captureIds).toEqual([captured]);

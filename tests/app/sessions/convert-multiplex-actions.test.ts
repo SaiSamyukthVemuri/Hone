@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   entries: [] as Array<Record<string, unknown>>,
   /** The machine-settings captures on the earlier area (0223: immutable, never voided, so every one is live). */
   captures: [] as string[],
+  capturesError: false,
   newEntries: null as null | Array<Record<string, unknown>>,
   images: 0,
   hook: null as null | (() => void),
@@ -39,21 +40,20 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({ 
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({ readingsForBlockAction: h.readings, recordSetupSubmissionAction: h.record }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ deleteElectrolysisEntryAction: h.voidEntry }));
 // THE ATOMIC RETIRE COMMAND (retire_multiplex_legacy_area), modelled as ONE transaction over the in-memory chart: `h.hook` is a concurrent write that committed before the command took
-// its row lock (after the press's last read). Under the lock: a moved version, a machine identity, or a live pass outside the seen set is 'changed' and writes nothing; otherwise exactly the
-// seen passes are voided (h.voidEntry) and the block is retired (h.retireBlock), and ANY failure rolls every write back. An area already retired by this switch is 'already_retired', untouched.
-async function retireCommand(a: { p_session_id: string; p_client_id: string; p_block_id: string; p_expected_updated_at: string | null; p_seen_pass_ids: string[] | null; p_seen_capture_ids?: string[] | null; p_reason: string }) {
+// its row lock (after the press's last read). Under the lock: ANY machine-settings capture on the area is 'has_captures' and writes nothing; a moved version, a machine identity, or a live
+// pass outside the seen set is 'changed' and writes nothing; otherwise exactly the seen passes are voided (h.voidEntry) and the block is retired (h.retireBlock), and ANY failure rolls every
+// write back. An area already retired by this switch is 'already_retired', untouched.
+async function retireCommand(a: { p_session_id: string; p_client_id: string; p_block_id: string; p_expected_updated_at: string | null; p_seen_pass_ids: string[] | null; p_reason: string }) {
   const k = h.hook; h.hook = null; k?.();
   if (h.rpcError) return { data: null, error: { message: "connection reset" } };
   const b = h.blocks[a.p_block_id];
   if (!b || b.session_id !== a.p_session_id) return { data: null, error: { message: "Block does not belong to this session." } };
   if (b.deleted_at !== null) return { data: b.delete_reason === a.p_reason ? "already_retired" : "changed", error: null };
+  if (h.captures.length > 0) return { data: "has_captures", error: null };
   if (b.machine_profile_id !== null || b.studio_machine_id !== null || !a.p_expected_updated_at || b.updated_at !== a.p_expected_updated_at) return { data: "changed", error: null };
   const seen = new Set(a.p_seen_pass_ids ?? []);
   const live = h.entries.filter((e) => e.deleted_at === null);
   if (live.some((e) => !seen.has(String(e.id)))) return { data: "changed", error: null };
-  // A capture the caller did NOT see (another tab's machine settings) refuses too; a capture is never voided, and the block is only retired when every one was seen.
-  const seenCaptures = new Set(a.p_seen_capture_ids ?? []);
-  if (h.captures.some((c) => !seenCaptures.has(c))) return { data: "changed", error: null };
   const before = { entries: h.entries.map((e) => ({ ...e })), block: { ...b } };
   try {
     for (const e of live) {
@@ -88,6 +88,7 @@ vi.mock("@/lib/supabase/server", () => ({
         if (t === "treatment_area_create_claims") return res({ data: h.claims.filter((c) => !st.like || c.idempotency_key.startsWith(st.like.replace(/%$/, ""))), error: null });
         if (t === "session_blocks") return res({ data: (st.ids ?? []).map((i) => h.blocks[i]).filter((b) => b && (st.sess === undefined || b.session_id === st.sess)), error: null });
         if (t === "treatment_images") return res({ data: [], count: h.images, error: null });
+        if (t === "treatment_setup_captures") return res(h.capturesError ? { data: null, error: { message: "rls" } } : { data: h.captures.map((id) => ({ id })), error: null });
         if (t === "session_block_areas") return res({ data: st.ids ? st.ids.flatMap((i) => (h.areas[i] ?? [{ area: "Chin", laterality: "left" }]).map((a) => ({ session_block_id: i, ...a }))) : [{ area: "Chin", laterality: "left", display_order: 0 }], error: null });
         if (st.blk === "new-1" && h.newEntries) return res({ data: h.newEntries, error: null });
         return res({ data: st.live ? h.entries.filter((e) => e.deleted_at === null) : h.entries, error: null });
@@ -100,7 +101,7 @@ vi.mock("@/lib/supabase/server", () => ({
 import { normalizeClinicalResponse, normalizeAreaSet, normalizedComments, normalizedChips } from "@/lib/sessions/area-normalize";
 
 const { convertAreaToMultiplexAction, areaPhotoCountAction, finishMultiplexSwitchAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
-const { MULTIPLEX_CONVERT_RETIRE_REASON, multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
+const { MULTIPLEX_CONVERT_RETIRE_REASON, multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_FAILED, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
 
 const OLD: Record<string, unknown> & { id: string } = {
   id: "old-1111-aaaa", session_id: "s1", updated_at: "2026-06-01T10:00:00.000Z", sort_order: 1, primary_area: "Chin", side: "left", deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, minutes_performed: 15,
@@ -113,6 +114,7 @@ function world(over: Record<string, unknown> = {}, images = 0) {
   h.blocks = { [OLD.id]: { ...OLD, ...over }, "new-1": { ...NEW } };
   h.images = images;
   h.captures = [];
+  h.capturesError = false;
   h.entries = [
     { id: "e1", deleted_at: null, hairs_treated: 12, comments: "note", observation_chips: ["Fine hair"] },
     { id: "e2", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null },
@@ -352,28 +354,56 @@ describe("convertAreaToMultiplexAction", () => {
     expect(liveIds()).toEqual(["e1", "e2", "late"]);
     expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
   });
-  it("RACE: machine settings another tab records on the earlier area after the press's last read are refused with the reload message; the area (and every capture) stays visible", async () => {
-    h.captures = ["cap-seen"];
+  // MACHINE SETTINGS (0223 captures) ON THE EARLIER AREA: a legacy area never shows them, so an area holding ANY is never switched. The refusal names the condition and never says
+  // "reload" (a reload shows the same area and the same refusal), and it is NOT the "changed elsewhere" message.
+  const HAS_CAPTURES_UNCHANGED = "This area has recorded machine settings, so it can't be switched to MultiPlex. It stays as it is. Nothing was changed.";
+  const HAS_CAPTURES_KEPT = "This area has recorded machine settings, so it can't be switched to MultiPlex. It stays as it is, and the new MultiPlex area is kept.";
+  it("an area that ALREADY holds machine settings when the page loads is refused before anything is made: nothing created, voided or retired", async () => {
+    h.captures = ["cap-1"];
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: HAS_CAPTURES_UNCHANGED });
+    expect(h.create, "no MultiPlex area is made").not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(liveIds()).toEqual(["e1", "e2"]);
+    expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
+  });
+  it("a capture read that FAILS refuses before anything is made (fail closed)", async () => {
+    h.capturesError = true;
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_FAILED });
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
+  });
+  it("RACE: machine settings another tab records on the earlier area after the press's last read: the retire command refuses (has_captures); the area and its passes stay live", async () => {
     h.hook = () => { h.captures.push("cap-late"); };
-    expect(await convertAreaToMultiplexAction({ ...INPUT, legacyCaptureIds: ["cap-seen"] })).toEqual({ ok: false, error: "This area changed elsewhere. Reload, then make changes in the new MultiPlex area." });
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: HAS_CAPTURES_KEPT });
     expect(h.hook).toBeNull();
-    expect(h.captures).toEqual(["cap-seen", "cap-late"]);
+    expect(h.captures).toEqual(["cap-late"]);
     expect(liveIds(), "nothing was voided").toEqual(["e1", "e2"]);
     expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is not hidden").toBeNull();
   });
-  it("RACE: Finish with machine settings another tab records after Finish's last read is refused; everything stays visible", async () => {
+  it("RACE on a retry (the replacement already exists): a capture landing before the retire is refused with the same message, not 'changed elsewhere' or 'press again'", async () => {
+    h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
+    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: false, partial: true });
+    h.hook = () => { h.captures.push("cap-late"); };
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: HAS_CAPTURES_KEPT });
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(liveIds()).toEqual(["e1", "e2"]);
+    expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
+  });
+  it("RACE: Finish with machine settings another tab records after Finish's last read is refused with the same message; everything stays visible", async () => {
     h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];
     h.hook = () => { h.captures.push("cap-late"); };
     const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] });
-    expect(r).toEqual({ ok: false, error: "This area changed elsewhere. Reload, then make changes in the new MultiPlex area." });
+    expect(r).toEqual({ ok: false, error: HAS_CAPTURES_KEPT });
     expect(h.hook).toBeNull();
     expect(liveIds()).toEqual(["e1", "e2"]);
     expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
   });
-  it("the captures the form SAW are sent to the retire: an area whose every capture was seen is switched", async () => {
-    h.captures = ["cap-seen"];
-    expect(await convertAreaToMultiplexAction({ ...INPUT, legacyCaptureIds: ["cap-seen"] })).toEqual({ ok: true, newBlockId: "new-1" });
-    expect(h.blocks[OLD.id]!.deleted_at).not.toBeNull();
+  it("Finish on an area that already holds machine settings is refused with the same message (no reload loop)", async () => {
+    h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];
+    h.captures = ["cap-1"];
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] });
+    expect(r).toEqual({ ok: false, error: HAS_CAPTURES_KEPT });
+    expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
   });
 
   it("W2: a keyed replay that answers with a DELETED new area retires NOTHING and offers a fresh key generation; the fresh press makes a new area", async () => {
@@ -426,14 +456,6 @@ describe("convertAreaToMultiplexAction", () => {
   it("a bundle from before this change sends no pass ids: the reload message, and nothing is created, voided or retired", async () => {
     const r = await convertAreaToMultiplexAction({ ...INPUT, legacyPassIds: undefined } as never);
     expect(r).toEqual({ ok: false, error: "This page is out of date. Reload, then try again." });
-    expect(h.create).not.toHaveBeenCalled();
-    expect(h.retireBlock).not.toHaveBeenCalled();
-  });
-  it("a bundle from before the capture check sends no capture ids: the reload message, and nothing is created, voided or retired", async () => {
-    for (const bad of [undefined, null, ["not-a-uuid", 7]]) {
-      const r = await convertAreaToMultiplexAction({ ...INPUT, legacyCaptureIds: bad } as never);
-      expect(r).toEqual({ ok: false, error: "This page is out of date. Reload, then try again." });
-    }
     expect(h.create).not.toHaveBeenCalled();
     expect(h.retireBlock).not.toHaveBeenCalled();
   });

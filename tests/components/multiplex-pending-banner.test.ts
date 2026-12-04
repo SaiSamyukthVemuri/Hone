@@ -41,7 +41,7 @@ describe("the look-alike offer", () => {
     expect(host!.querySelector('[data-testid="multiplex-finish-pass-count"]')!.textContent).toBe("2 passes in this area are removed with it.");
     expect(host!.querySelector('[data-testid="multiplex-finish-photos"]')!.textContent).toMatch(/^2 photos are attached/);
     await act(async () => { byId("multiplex-finish-confirm")!.click(); });
-    expect(acts.finishMultiplexSwitchAction).toHaveBeenCalledWith({ clientId: "c1", sessionId: "s1", legacyBlockId: "L", twinBlockId: "N", legacyUpdatedAt: "2026-06-01T10:00:00.000Z", legacyPassIds: ["p1"], legacyCaptureIds: [] });
+    expect(acts.finishMultiplexSwitchAction).toHaveBeenCalledWith({ clientId: "c1", sessionId: "s1", legacyBlockId: "L", twinBlockId: "N", legacyUpdatedAt: "2026-06-01T10:00:00.000Z", legacyPassIds: ["p1"] });
     expect(acts.convertAreaToMultiplexAction, "the offer can never create an area").not.toHaveBeenCalled();
     expect(nav.refresh).toHaveBeenCalled();
   });

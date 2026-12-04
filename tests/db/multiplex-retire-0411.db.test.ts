@@ -10,7 +10,8 @@ import { adminQuery, adminTx, asRole, closePool, resolveLocalDbUrl, seedMember, 
 // 0411 retire_multiplex_legacy_area: the MultiPlex switch's check-and-retire in ONE transaction under the earlier area's row lock (HON-8, retirement race).
 // The command's own contract, read from a migrated database: refusal writes nothing; a success voids exactly the seen passes and retires the block alone; tenant and role are
 // soft_delete_session_block's; and the row lock serialises it against add_electrolysis_pass and the 0223 capture command in BOTH orders (two real connections), so no write can land between
-// its check and its write. A machine-settings capture (0223) the caller did not see refuses the retire exactly like an unseen pass: the capture commands do not move the block's version.
+// its check and its write. An area holding ANY machine-settings capture (0223) is refused 'has_captures' and nothing is written: the practitioner is never shown a legacy area's captures, so
+// the switch never hides them, whether they were recorded before the page loaded or in another tab just before the retire (the capture commands do not move the block's version).
 
 let studio: SeededStudio;
 let other: SeededStudio;
@@ -125,28 +126,18 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
     expect(JSON.stringify(await stateOf(a.id))).toBe(before);
   });
 
-  it.each([
-    ["an empty seen capture set while the area holds a capture", (): string[] | null => []],
-    ["no seen capture set at all (null) while the area holds a capture", (): string[] | null => null],
-    ["a seen capture set naming a different capture", (): string[] | null => [randomUUID()]],
-  ])("refuses %s: 'changed', NOTHING is written, and the capture is untouched", async (_n, seenCaps) => {
-    const a = await legacyArea();
-    const cap = await capture(a.id);
-    const before = JSON.stringify(await stateOf(a.id));
-    expect(await retire(studio.userId, { id: a.id, version: a.version, seen: a.passIds, caps: seenCaps() })).toBe("changed");
-    expect(JSON.stringify(await stateOf(a.id))).toBe(before);
-    expect(await capturesOn(a.id)).toEqual([cap]);
-  });
-
-  it("every capture seen: retired; the captures themselves are never written (immutable, hidden only with the area)", async () => {
+  it("an area that ALREADY holds a machine-settings capture (recorded before the switch) is refused 'has_captures', whatever the caller sends: the block, its passes and its capture are unchanged", async () => {
     const a = await legacyArea();
     const cap = await capture(a.id);
     const { rows: [{ v }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') v from public.session_blocks where id=$1`, [a.id]);
     expect(v, "a 0223 capture does not move the block's version: the version check alone cannot see it").toBe(a.version);
     const capRow = JSON.stringify((await adminQuery(`select * from public.treatment_setup_captures where id=$1`, [cap])).rows);
-    expect(await retire(studio.userId, { id: a.id, version: a.version, seen: a.passIds, caps: [cap] })).toBe("retired");
-    expect((await stateOf(a.id)).block.live).toBe(false);
-    expect(JSON.stringify((await adminQuery(`select * from public.treatment_setup_captures where id=$1`, [cap])).rows)).toBe(capRow);
+    const before = JSON.stringify(await stateOf(a.id));
+    for (const caps of [[cap], [], null]) {
+      expect(await retire(studio.userId, { id: a.id, version: a.version, seen: a.passIds, caps })).toBe("has_captures");
+      expect(JSON.stringify(await stateOf(a.id)), "nothing written: the block and every pass stay live").toBe(before);
+    }
+    expect(JSON.stringify((await adminQuery(`select * from public.treatment_setup_captures where id=$1`, [cap])).rows), "the capture is untouched").toBe(capRow);
   });
 
   it("an area retired by something else (a plain remove) is 'changed', and its orphan pass is not re-stamped", async () => {
@@ -236,7 +227,7 @@ describe("0411: the row lock serialises the retire against another tab's add-pas
     }
   }, 30_000);
 
-  it("a capture holds the block first (FOR SHARE): the retire WAITS, then sees the committed capture and refuses; the capture and the area stay visible", async () => {
+  it("a capture holds the block first (FOR SHARE): the retire WAITS, then sees the committed capture and refuses 'has_captures'; the capture and the area stay visible", async () => {
     const a = await legacyArea();
     const tab2 = await connect(studio.userId);
     const tab1 = await connect(studio.userId);
@@ -246,7 +237,7 @@ describe("0411: the row lock serialises the retire against another tab's add-pas
       const pending = tab1.query(RETIRE, [sessionId, studio.clientId, a.id, a.version, a.passIds, [], REASON]);
       expect(await waiting(pid), "the retire waits on the block's row lock").toBe(true);
       await tab2.query("commit");
-      expect((await pending).rows[0].r).toBe("changed");
+      expect((await pending).rows[0].r).toBe("has_captures");
       await tab1.query("commit");
       const s = await stateOf(a.id);
       expect(s.block.live, "the area (and the capture on it) is not hidden").toBe(true);
