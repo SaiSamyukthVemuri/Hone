@@ -1090,10 +1090,8 @@ async function renderTeamDayView(opts: {
                     name: c.name,
                     // The practitioner's own colour marks their working hours in the column body.
                     accentClass: c.headerBgClass,
-                    // Capacity on: owners book anyone active, a member only
-                    // themselves. Capacity off: as the week grid, any active column.
+                    // Owners book anyone active, a member only themselves, capacity on or off.
                     allowCreate: teamColumnAllowsCreate({
-                      capacityEnabled,
                       active: c.active,
                       isOwner,
                       columnPractitionerId: c.practitionerId,

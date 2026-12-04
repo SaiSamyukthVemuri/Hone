@@ -135,17 +135,20 @@ export function buildTeamDay(args: {
   return { columns, notWorking };
 }
 
-// Who may create from a team-day column. Capacity ON: an owner books any active
-// practitioner; a member books only themselves, so only their own column offers it.
-// Capacity OFF: one studio timeline and the week grid lets every member book (the
-// booking is always the acting practitioner's), so every ACTIVE column offers it.
+// Who may create from a team-day column, capacity on or off: an owner books any
+// active practitioner (the drawer starts on the column's practitioner and the
+// create action assigns them in both modes); a member's booking is always their
+// own, so only their own column offers it. Until HON-48 offered Day to a
+// capacity-off studio with several practitioners (4 Dec), capacity off let every
+// active column create (Insurance S2), which was only reachable with one column;
+// with several, a member's click in a colleague's column would have booked the
+// member into their own column. The week grid is unchanged.
 export function teamColumnAllowsCreate(args: {
-  capacityEnabled: boolean;
   active: boolean;
   isOwner: boolean;
   columnPractitionerId: string | null;
   viewerPractitionerId: string;
 }): boolean {
   if (!args.active) return false;
-  return !args.capacityEnabled || args.isOwner || args.columnPractitionerId === args.viewerPractitionerId;
+  return args.isOwner || args.columnPractitionerId === args.viewerPractitionerId;
 }

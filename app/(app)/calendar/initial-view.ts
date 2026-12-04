@@ -39,8 +39,8 @@ export function isTeamCalendar(
 // offers Day). Until then a capacity-off studio with two or more practitioners,
 // the pilot shape, was offered only Week and Month. The capacity flag no longer
 // decides whether the tab exists; it still decides what the columns read
-// (studio-wide hours and no dormant scoped blocks when off, lib/calendar/team-day.ts)
-// and who may create in a column (teamColumnAllowsCreate). Day is still NOT the
+// (studio-wide hours and no dormant scoped blocks when off, lib/calendar/team-day.ts).
+// Who may create in a column is one rule in both modes (teamColumnAllowsCreate). Day is still NOT the
 // initial view unless isTeamCalendar says so, and week and month are unchanged.
 // A studio with no active practitioner has no day to show.
 export function hasDayView(activePractitioners: ReadonlyArray<unknown>): boolean {

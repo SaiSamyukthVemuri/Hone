@@ -205,8 +205,8 @@ describe("team day page path", () => {
   });
 
   it("a member may book only their own column; owners any active one", () => {
-    // The rule lives in teamColumnAllowsCreate (capacity on: own column or owner; capacity off: any
-    // active column, as the week grid allows); its cases are in capacity-off-scoped-sources.test.ts.
+    // The rule lives in teamColumnAllowsCreate (own column or owner, capacity on or off);
+    // its cases are in capacity-off-scoped-sources.test.ts.
     expect(day).toContain("allowCreate: teamColumnAllowsCreate({");
     expect(day).toContain("viewerPractitionerId: practitioner.id");
   });

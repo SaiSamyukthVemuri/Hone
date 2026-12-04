@@ -813,5 +813,24 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
         await expect(column(page, p.id).getByRole("button", { name: /^Open quick-book draft for / })).toHaveCount(p.id === rae.id ? 1 : 0);
       }
     });
+
+    // The owner books for others, so every active column offers create, and a
+    // booking from a colleague's column starts on that colleague.
+    test("the owner creates in every practitioner's column on a capacity-off Day", async ({ page }) => {
+      await loginAsOwner(page, off);
+      await page.goto(`/calendar?view=day&day=${offDay}`);
+      for (const p of people) {
+        await expect(column(page, p.id).getByRole("button", { name: `Open quick-book draft for ${p.name} on ${offDay}` })).toHaveCount(1);
+      }
+      const sol = people[2];
+      const col = column(page, sol.id);
+      await col.scrollIntoViewIfNeeded();
+      const box = (await col.boundingBox())!;
+      await col.getByRole("button", { name: `Open quick-book draft for ${sol.name} on ${offDay}` })
+        .click({ position: { x: box.width / 2, y: offset("11:00") + 5 } });
+      const drawer = page.getByRole("dialog", { name: "New appointment", exact: true });
+      await expect(drawer).toBeVisible();
+      await expect(drawer.getByRole("combobox", { name: "Practitioner", exact: true })).toHaveValue(sol.id);
+    });
   });
 });
