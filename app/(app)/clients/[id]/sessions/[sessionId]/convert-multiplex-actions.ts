@@ -345,8 +345,9 @@ export async function convertAreaToMultiplexAction(input: {
   }
 
   // EVERY press runs the idempotent retire, even when the block is already retired: a pass added late whose cleanup failed after the block was retired is finished by the retry.
-  const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: old.id });
+  const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: old.id, expectedUpdatedAt: input.expectedUpdatedAt ?? null });
   if (!retired.ok) {
+    if (retired.changed) return { ok: false, error: CHANGED_ELSEWHERE };
     // The replacement exists: hand the form a VERSION of it so an edit made before the next press is applied, not refused, but only a version of what THIS press wrote. An edit by another
     // tab while the retire ran is not covered: no version, and the refusal says so.
     const mine = canonNormalize(toCanonInput(payload, withSetup ? (input.initialSetup!.groups.flatMap((g) => g.readings) as CanonReadingInput[]) : []));
@@ -477,7 +478,8 @@ async function adoptExistingReplacement(ctx: {
     return { ok: false, error, partial: true, ...extra, ...(v.kind === "confirmed" ? { replacementToken: v.token } : {}) };
   };
   const retire = async (): Promise<ConvertToMultiplexResult> => {
-    const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: ctx.oldId });
+    const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: ctx.oldId, expectedUpdatedAt: input.expectedUpdatedAt ?? null });
+    if (!retired.ok && retired.changed) return { ok: false, error: CHANGED_ELSEWHERE };
     if (!retired.ok) return partialWithVersion(MULTIPLEX_CONVERT_PARTIAL);
     return { ok: true, newBlockId: targetId, ...(retired.latePass ? { notice: MULTIPLEX_CONVERT_LATE_PASS } : {}) };
   };
@@ -560,7 +562,18 @@ async function adoptExistingReplacement(ctx: {
  * THE ONE RETIRE, photo-safe: void the area's live passes, retire the block alone, then re-check for a pass added in between and void it too. Never the 0123
  * area-remove (it voids block-scoped photos). Every step is safe to repeat. Returns false when a step failed (a retry finishes the rest).
  */
-async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof createClient>>; clientId: string; sessionId: string; blockId: string }): Promise<{ ok: boolean; latePass: boolean }> {
+async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof createClient>>; clientId: string; sessionId: string; blockId: string; expectedUpdatedAt: string | null }): Promise<{ ok: boolean; latePass: boolean; changed?: boolean }> {
+  // THE EARLIER AREA MUST BE THE ONE THE PRESS KNEW. While it is live, its version is re-read right before anything is voided (and again right before the retire): an edit another tab made since
+  // (a changed block, a pass added) moves it, and the retire is REFUSED, leaving that edit live. The retire commands themselves take no version, so what remains is the gap between this read and
+  // the soft-delete call. A retired area is not checked: a retry finishes it.
+  const unchanged = async (): Promise<boolean | null> => {
+    const { data, error } = await input.supabase.from("session_blocks").select("updated_at, deleted_at").eq("id", input.blockId).maybeSingle();
+    if (error || !data) return null;
+    return data.deleted_at !== null || (input.expectedUpdatedAt !== null && data.updated_at === input.expectedUpdatedAt);
+  };
+  const first = await unchanged();
+  if (first === null) return { ok: false, latePass: false };
+  if (!first) return { ok: false, latePass: false, changed: true };
   // Returns how many live passes it voided (null when a step failed).
   const voidLive = async (): Promise<number | null> => {
     const { data: live, error } = await input.supabase.from("electrolysis_entries").select("id").eq("block_id", input.blockId).is("deleted_at", null);
@@ -587,6 +600,9 @@ async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof cre
   const { data: blk, error: blkErr } = await input.supabase.from("session_blocks").select("deleted_at").eq("id", input.blockId).maybeSingle();
   if (blkErr || !blk) return { ok: false, latePass: false };
   if (blk.deleted_at === null) {
+    const again = await unchanged();
+    if (again === null) return { ok: false, latePass: false };
+    if (!again) return { ok: false, latePass: false, changed: true };
     const r = await softDeleteSessionBlockAction({ clientId: input.clientId, sessionId: input.sessionId, blockId: input.blockId, reason: MULTIPLEX_CONVERT_RETIRE_REASON });
     if (!r.ok) return { ok: false, latePass: false };
   }
@@ -600,7 +616,7 @@ async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof cre
  * FINISH an interrupted switch: RETIRE-ONLY, it NEVER creates. The server proves the twin is live, native MultiPlex, in this session and studio, and LATER than the
  * legacy area, and that the legacy area is live with no machine identity. Only then is the legacy area retired by the same photo-safe route.
  */
-export async function finishMultiplexSwitchAction(input: { clientId: string; sessionId: string; legacyBlockId: string; twinBlockId: string }): Promise<{ ok: true; notice?: string } | { ok: false; error: string }> {
+export async function finishMultiplexSwitchAction(input: { clientId: string; sessionId: string; legacyBlockId: string; twinBlockId: string; legacyUpdatedAt: string }): Promise<{ ok: true; notice?: string } | { ok: false; error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) return { ok: false, error: "Inactive practitioners cannot log sessions." };
   try {
@@ -612,7 +628,7 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   const supabase = await createClient();
   const { data: rows, error } = await supabase
     .from("session_blocks")
-    .select("id, session_id, studio_id, sort_order, deleted_at, delete_reason, machine_profile_id, studio_machine_id, machine_mode_key, probe_key, probe_lot_number, primary_area, side")
+    .select("id, session_id, studio_id, sort_order, updated_at, deleted_at, delete_reason, machine_profile_id, studio_machine_id, machine_mode_key, probe_key, probe_lot_number, primary_area, side")
     .eq("studio_id", studio.id)
     .eq("session_id", input.sessionId)
     .in("id", [input.legacyBlockId, input.twinBlockId]);
@@ -641,7 +657,10 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   });
   // THE SAME PAIR PREDICATE the banner uses: ANY recorded replacement of this area is accepted (not only the highest generation); a failed claim read refuses.
   if (!pairsWith(legacy as never, twin as never, claims, !claimErr)) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
-  const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: legacy.id });
+  // THE VERSION THE BANNER SAW: the earlier area changed since (another tab edited it) is refused with the area left live.
+  if (legacy.deleted_at === null && legacy.updated_at !== input.legacyUpdatedAt) return { ok: false, error: CHANGED_ELSEWHERE };
+  const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: legacy.id, expectedUpdatedAt: input.legacyUpdatedAt });
+  if (!retired.ok && retired.changed) return { ok: false, error: CHANGED_ELSEWHERE };
   if (retired.ok && retired.latePass) return { ok: true, notice: MULTIPLEX_CONVERT_LATE_PASS };
   return retired.ok ? { ok: true } : { ok: false, error: "The earlier area could not be fully removed yet. Nothing new was made. Press Remove this earlier area again to finish." };
 }

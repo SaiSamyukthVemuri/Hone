@@ -460,7 +460,7 @@ describe("a failed read of the legacy area\'s retire state is PARTIAL, never suc
   });
   it("finish: the same read error is a failure with the 'press again' sentence, not ok", async () => {
     h.retireReadError = true;
-    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1" });
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string });
     expect(r.ok).toBe(false);
     expect(h.retireBlock).not.toHaveBeenCalled();
   });
@@ -908,7 +908,7 @@ describe("recovery after an interrupted Save: the replacement's version token", 
 });
 
 describe("finishMultiplexSwitchAction (retire-only)", () => {
-  const FIN = { clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1" };
+  const FIN = { clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string };
   beforeEach(() => { h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }]; });
   it("retires ONLY the legacy area, photo-safe, and NEVER creates", async () => {
     await expect(finishMultiplexSwitchAction(FIN)).resolves.toEqual({ ok: true });
@@ -916,6 +916,12 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     expect(h.retireBlock).toHaveBeenCalledTimes(1);
     expect(h.blocks["new-1"]!.deleted_at, "the MultiPlex area is untouched").toBeNull();
     expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(0);
+  });
+  it("a banner that saw an OLDER version of the earlier area is refused as changed elsewhere, and nothing is voided or retired", async () => {
+    const r = await finishMultiplexSwitchAction({ ...FIN, legacyUpdatedAt: "2026-05-01T00:00:00.000Z" });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.entries.filter((e) => e.deleted_at === null).length, "the earlier area's passes stay live").toBeGreaterThan(0);
   });
   it("with the conversion's OWN RECORD, a twin whose areas, probe and lot differ from the legacy area is finished (edits made in the same Save do not strand recovery)", async () => {
     h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];
