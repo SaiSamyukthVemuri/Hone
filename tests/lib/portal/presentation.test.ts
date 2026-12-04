@@ -26,7 +26,7 @@ describe("portal presentation", () => {
     expect(parsePortalPresentation({ ...orig, welcomeHeading: " " })).toBeNull();
     expect(parsePortalPresentation({ ...orig, welcomeMessage: "a".repeat(601) })).toBeNull();
   });
-  it("shows the new portal by default and the classic portal only after the owner's explicit switch", () => {
+  it("shows the new portal when nothing is saved, and classic after the owner's switch, a failed read or unusable copy", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const custom = { ...defaultPortalPresentation(), welcomeHeading: "Welcome back, {client}." };
     expect(resolvePortalPresentation({ kind: "missing" })).toEqual(defaultPortalPresentation());
@@ -35,9 +35,9 @@ describe("portal presentation", () => {
     expect(resolvePortalPresentation({ kind: "row", published: null, classic: true })).toBeNull();
     expect(resolvePortalPresentation({ kind: "row", published: custom, classic: true })).toBeNull();
     expect(warn).not.toHaveBeenCalled();
-    expect(resolvePortalPresentation({ kind: "row", published: { bad: true }, classic: false })).toEqual(defaultPortalPresentation());
+    expect(resolvePortalPresentation({ kind: "row", published: { bad: true }, classic: false })).toBeNull();
     expect(warn).toHaveBeenLastCalledWith("portal_presentation_invalid");
-    expect(resolvePortalPresentation({ kind: "failed", code: "42P01" })).toEqual(defaultPortalPresentation());
+    expect(resolvePortalPresentation({ kind: "failed", code: "42P01" })).toBeNull();
     expect(warn).toHaveBeenLastCalledWith("portal_presentation_read_failed", "42P01");
   });
   it("reads only the published copy and classic switch for the exact studio and rechecks each request", async () => {
@@ -53,7 +53,10 @@ describe("portal presentation", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(await getPublishedPortalPresentation(first)).toEqual(custom);
     expect(await getPublishedPortalPresentation(first)).toBeNull();
-    for (let i = 0; i < 5; i++) expect(await getPublishedPortalPresentation(first)).toEqual(defaultPortalPresentation());
+    // read ok, nothing saved: the new default
+    for (let i = 0; i < 2; i++) expect(await getPublishedPortalPresentation(first)).toEqual(defaultPortalPresentation());
+    // unusable copy, a read error, a thrown read: classic
+    for (let i = 0; i < 3; i++) expect(await getPublishedPortalPresentation(first)).toBeNull();
     expect(result).toHaveBeenCalledTimes(7);
     expect(warn.mock.calls).toEqual([
       ["portal_presentation_invalid"], ["portal_presentation_read_failed", "42P01"], ["portal_presentation_read_failed", "unknown"],
