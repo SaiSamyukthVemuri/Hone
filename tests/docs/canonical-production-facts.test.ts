@@ -904,6 +904,16 @@ const NO_CURRENT_MAX_DOCS = [
   ["docs/production/known-limitations.md", KNOWN_LIMITATIONS],
 ] as const;
 
+// The migration max / next-free checks ALSO cover these long-lived docs, which CLAUDE.md §2 says must reference the canonical
+// record (by Dec 2026 they still said 0165 / 0157 while the real max was 0404). Only those two checks: the other current-state
+// checks over NO_CURRENT_MAX_DOCS are not yet true of these files.
+const MIGRATION_POINTER_DOCS = [
+  ...NO_CURRENT_MAX_DOCS,
+  ["README.md", read("README.md")],
+  ["docs/09_DATABASE_AND_RLS.md", read("docs/09_DATABASE_AND_RLS.md")],
+  ["docs/10_DEPLOYMENT_AND_ENV.md", read("docs/10_DEPLOYMENT_AND_ENV.md")],
+] as const;
+
 /** The changelog's preamble: everything above the first `## ` heading. */
 function changelogPreamble(): string {
   const idx = RELEASE_CHANGELOG.indexOf("\n## ");
@@ -958,8 +968,8 @@ function repoHostedShapeViolations(i: {
 }
 
 describe("canonical production docs: no independently hardcoded CURRENT migration state", () => {
-  it("current-state, capability-register and known-limitations assert no current migration max", () => {
-    for (const [name, doc] of NO_CURRENT_MAX_DOCS) {
+  it("current-state, capability-register, known-limitations, README, docs/09 and docs/10 assert no current migration max", () => {
+    for (const [name, doc] of MIGRATION_POINTER_DOCS) {
       const hits = findCurrentMaxAssertions(currentProse(doc));
       expect(
         hits,
@@ -970,8 +980,8 @@ describe("canonical production docs: no independently hardcoded CURRENT migratio
     }
   });
 
-  it("none of those three states a next-free migration number either", () => {
-    for (const [name, doc] of NO_CURRENT_MAX_DOCS) {
+  it("none of those docs states a next-free migration number either", () => {
+    for (const [name, doc] of MIGRATION_POINTER_DOCS) {
       const hits = findNextFreeAssertions(currentProse(doc));
       expect(
         hits,
