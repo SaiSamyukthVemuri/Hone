@@ -217,6 +217,42 @@ describe("sandbox paid signup", () => {
     expect(await release(user, 2)).toBe(false);
   });
 
+  // Codex P2 (0387 expire_hone_checkout): a request claims a generation just before the attempt turns 31 minutes old; a concurrent
+  // submission just after the boundary finds no session yet and asks to expire the attempt. That expiry must be refused while the
+  // lease is live, so the first request can still bind its new session; once the lease lapses or is released, expiry proceeds.
+  it("refuses to expire an attempt while a checkout generation is leased, and expires it once the lease is gone", async () => {
+    const user = randomUUID();
+    await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, user + "@example.test"]);
+    const attempt = (await adminQuery("select public.claim_hone_signup($1,'studio','Test studio','Test owner') as a", [user])).rows[0].a;
+    await adminQuery("update public.hone_signup_attempts set created_at = now() - interval '31 minutes' where id=$1", [attempt.id]);
+    const claim = async () => (await adminQuery("select public.claim_hone_checkout_generation($1,$2) as g", [attempt.id, user])).rows[0].g as number | null;
+    const expire = async () => (await adminQuery("select public.expire_hone_checkout($1,$2,null) as e", [attempt.id, user])).rows[0].e as boolean;
+    const state = async () => (await adminQuery("select state from public.hone_signup_attempts where id=$1", [attempt.id])).rows[0].state as string;
+    expect(await claim()).toBe(1);
+    expect(await expire()).toBe(false); // refused: generation 1 is leased and creating a session
+    expect(await state()).toBe("open");
+    const session = "cs_test_" + randomUUID();
+    expect((await adminQuery("select public.bind_hone_checkout($1,$2,$3,'https://checkout.example.test/x') as b", [attempt.id, user, session])).rows[0].b).toBe(true);
+    // A released lease no longer blocks expiry (a fresh attempt, since this one is bound).
+    const user2 = randomUUID();
+    await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user2, user2 + "@example.test"]);
+    const a2 = (await adminQuery("select public.claim_hone_signup($1,'solo','Test studio','Test owner') as a", [user2])).rows[0].a;
+    expect((await adminQuery("select public.claim_hone_checkout_generation($1,$2) as g", [a2.id, user2])).rows[0].g).toBe(1);
+    expect((await adminQuery("select public.expire_hone_checkout($1,$2,null) as e", [a2.id, user2])).rows[0].e).toBe(false);
+    expect((await adminQuery("select public.release_hone_checkout_generation($1,$2,1) as r", [a2.id, user2])).rows[0].r).toBe(true);
+    expect((await adminQuery("select public.expire_hone_checkout($1,$2,null) as e", [a2.id, user2])).rows[0].e).toBe(true);
+    // A lapsed lease (crashed request) no longer blocks expiry either.
+    const user3 = randomUUID();
+    await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user3, user3 + "@example.test"]);
+    const a3 = (await adminQuery("select public.claim_hone_signup($1,'solo','Test studio','Test owner') as a", [user3])).rows[0].a;
+    expect((await adminQuery("select public.claim_hone_checkout_generation($1,$2) as g", [a3.id, user3])).rows[0].g).toBe(1);
+    await adminQuery("update public.hone_signup_attempts set checkout_claimed_at = now() - interval '3 minutes' where id=$1", [a3.id]);
+    expect((await adminQuery("select public.expire_hone_checkout($1,$2,null) as e", [a3.id, user3])).rows[0].e).toBe(true);
+    // A bound session that Stripe reports expired still expires the attempt, even within two minutes of its claim.
+    expect((await adminQuery("select public.expire_hone_checkout($1,$2,$3) as e", [attempt.id, user, session])).rows[0].e).toBe(true);
+    expect(await state()).toBe("expired");
+  });
+
   it("never provisions a second studio or owner for a second COMPLETED Checkout of the same attempt", async () => {
     const f = await fixture("studio");
     expect(await f.receive("evt_" + randomUUID())).toBe(200);

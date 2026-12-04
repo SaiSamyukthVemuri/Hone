@@ -238,3 +238,26 @@ it("keeps the lease when the session was created and bound, and when this reques
   await expect(submit()).rejects.toThrow("confirming-payment");
   expect(released()).toHaveLength(0);
 });
+
+// Codex P2 (checkout-action.ts:85): an interrupted create/bind can leave an unbound session at Stripe. When the lookup for it
+// fails, that session's state is unknown, so the request must fail closed instead of claiming a generation and opening another.
+it("fails closed when the lookup for an unbound earlier session fails, opening no second session", async () => {
+  leaseRpc();
+  const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+  Object.assign(stripe, { findAttemptSession: vi.fn().mockRejectedValue(new Error("stripe lookup timed out")) });
+  hooks.billing.mockReturnValue(stripe);
+  await expect(submit()).rejects.toThrow("reason=checkout-unavailable");
+  expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+  expect(hooks.rpc.mock.calls.map((c) => c[0])).toEqual(["claim_hone_signup"]);
+});
+
+// Codex P2 (0387 expire_hone_checkout): just past the 31-minute boundary a submission can find no session while another request
+// holds a live generation lease and is creating one. The database refuses that expiry; the action must then send the owner to
+// wait on the in-flight request, never report the checkout as expired.
+it("a refused expiry (another request holds the generation lease) waits on that request instead of reporting expiry", async () => {
+  const a = { ...attempt(), created: Math.floor(Date.now() / 1000) - 31 * 60 - 5 };
+  hooks.billing.mockReturnValue({ findAttemptSession: vi.fn().mockResolvedValue(null) });
+  hooks.rpc.mockResolvedValueOnce({ data: a }).mockResolvedValueOnce({ data: false });
+  await expect(submit()).rejects.toThrow("reason=confirming-payment");
+  expect(hooks.rpc.mock.calls.map((c) => c[0])).toEqual(["claim_hone_signup", "expire_hone_checkout"]);
+});

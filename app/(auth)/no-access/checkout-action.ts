@@ -74,7 +74,8 @@ export async function beginStudioCheckout(form: FormData) {
           p_session: previous?.id ?? null,
         });
         if (release.error) throw new Error("release_failed");
-        destination = "/no-access?reason=checkout-expired";
+        // Refused: another request holds a live generation lease and is creating this attempt's session. Wait on it.
+        destination = release.data === false ? "/no-access?reason=confirming-payment" : "/no-access?reason=checkout-expired";
       }
     } else if (a.plan !== plan) {
       destination = "/no-access?reason=checkout-open";
@@ -82,7 +83,8 @@ export async function beginStudioCheckout(form: FormData) {
       destination = a.url;
     } else {
       // A crash can leave a session at Stripe that was never bound. Reuse it rather than open a second one.
-      const prior = await client.findAttemptSession(a).catch(() => null);
+      // A failed lookup leaves that session's state unknown, so it fails closed (checkout-unavailable) rather than open another.
+      const prior = await client.findAttemptSession(a);
       if (prior?.status === "complete") {
         destination = "/no-access?reason=confirming-payment";
       } else {
