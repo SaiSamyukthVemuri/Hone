@@ -94,27 +94,31 @@ describe("smsSendVerdict", () => {
     expect(stopBlocks([stop(A, "2025-01-01T00:00:00Z")], A)).toBe(true);
   });
 
-  it("Sam option A: a legacy (unknown-sender) STOP is lifted for ONE studio only by its fresh worded consent recorded AFTER the STOP", () => {
+  it("Sam option A + verified phone: a legacy (unknown-sender) STOP is lifted for ONE studio and purpose only by a VERIFIED worded consent AFTER it", () => {
     const legacy = { sender: null, lastStopAt: T0, lastStartAt: null };
+    // An UNVERIFIED consent, however recent, lifts nothing (every PR1 booking-form consent is unverified).
+    expect(
+      smsSendVerdict(facts({ consentAt: { appointment_reminders: T2 }, keywords: [legacy] }), { purpose: "appointment_reminders", sender: A }),
+    ).toEqual({ ok: false, reason: "stopped" });
     // Fresh worded consent at this studio, after the STOP, for this purpose: lifted for this studio.
     expect(
-      smsSendVerdict(facts({ consentAt: { appointment_reminders: T1 }, keywords: [legacy] }), { purpose: "appointment_reminders", sender: A }),
+      smsSendVerdict(facts({ verifiedConsentAt: { appointment_reminders: T1 }, keywords: [legacy] }), { purpose: "appointment_reminders", sender: A }),
     ).toEqual({ ok: true });
     // Consent BEFORE the STOP (or at the same instant) does not lift it.
     expect(
-      smsSendVerdict(facts({ consentAt: { appointment_reminders: "2026-11-30T00:00:00Z" }, keywords: [legacy] }), {
+      smsSendVerdict(facts({ verifiedConsentAt: { appointment_reminders: "2026-11-30T00:00:00Z" }, keywords: [legacy] }), {
         purpose: "appointment_reminders",
         sender: A,
       }),
     ).toEqual({ ok: false, reason: "stopped" });
-    expect(smsSendVerdict(facts({ consentAt: { appointment_reminders: T0 }, keywords: [legacy] }), { purpose: "appointment_reminders", sender: A })).toEqual({
+    expect(smsSendVerdict(facts({ verifiedConsentAt: { appointment_reminders: T0 }, keywords: [legacy] }), { purpose: "appointment_reminders", sender: A })).toEqual({
       ok: false,
       reason: "stopped",
     });
     // Another studio (whose facts carry no fresh consent) stays blocked; so does a purpose not freshly agreed.
     expect(smsSendVerdict(facts({ keywords: [legacy] }), { purpose: "appointment_reminders", sender: A })).toEqual({ ok: false, reason: "stopped" });
     expect(
-      smsSendVerdict(facts({ consentAt: { appointment_reminders: T1 }, keywords: [legacy] }), { purpose: "appointment_confirmations", sender: A }),
+      smsSendVerdict(facts({ verifiedConsentAt: { appointment_reminders: T1 }, keywords: [legacy] }), { purpose: "appointment_confirmations", sender: A }),
     ).toEqual({ ok: false, reason: "stopped" });
     // A START never lifts a legacy STOP.
     expect(decideStart({ messageSid: "SM5", senderPhone: P, studioNumber: A, recordedMessageSids: new Set(), agreedPurposes: [...BOTH], keywords: [legacy] }))
@@ -122,7 +126,7 @@ describe("smsSendVerdict", () => {
   });
 
   it("fresh consent does NOT lift a STOP on a known sender: only a START to that sender does", () => {
-    expect(smsSendVerdict(facts({ consentAt: { appointment_reminders: T2 }, keywords: [stop(A)] }), { purpose: "appointment_reminders", sender: A })).toEqual({
+    expect(smsSendVerdict(facts({ verifiedConsentAt: { appointment_reminders: T2 }, keywords: [stop(A)] }), { purpose: "appointment_reminders", sender: A })).toEqual({
       ok: false,
       reason: "stopped",
     });
@@ -149,18 +153,35 @@ describe("a Twilio-STOP row stamp stands until a later START from the sender che
     expect(v([])).toEqual({ ok: false, reason: "stopped" });
   });
 
-  it("a stamp followed by a later START from the same sender is lifted", () => {
-    expect(v([{ sender: A, lastStopAt: null, lastStartAt: "2026-12-05T10:00:01.000Z" }])).toEqual({ ok: true });
+  it("a stamp written by the NEW route beside a ledger STOP is lifted by a later START to the same sender", () => {
+    expect(v([{ sender: A, lastStopAt: "2026-12-05T09:59:58.000Z", lastStartAt: "2026-12-05T10:00:01.000Z" }])).toEqual({ ok: true });
+  });
+
+  it("a ROW-ONLY stamp (old route, deploy window) is a legacy shared-number STOP: START is a no-op on it, only VERIFIED fresh consent lifts it", () => {
+    // No ledger STOP exists, so a START writes nothing (decideStart / record_sms_keyword answer noop) and the facts never carry one.
+    expect(decideStart({ messageSid: "SM8", senderPhone: P, studioNumber: A, recordedMessageSids: new Set(), agreedPurposes: [...BOTH], keywords: [] }))
+      .toEqual({ outcome: "noop", restoredPurposes: [] });
+    expect(v([])).toEqual({ ok: false, reason: "stopped" });
+    expect(
+      smsSendVerdict(facts({ consentAt: { appointment_reminders: "2026-12-05T10:00:01.000Z" } }), { purpose: "appointment_reminders", sender: A, rowStopAt: STAMP }),
+    ).toEqual({ ok: false, reason: "stopped" });
+    expect(
+      smsSendVerdict(facts({ verifiedConsentAt: { appointment_reminders: "2026-12-05T10:00:01.000Z" } }), {
+        purpose: "appointment_reminders",
+        sender: A,
+        rowStopAt: STAMP,
+      }),
+    ).toEqual({ ok: true });
   });
 
   it("a START before the stamp, at the same instant, or from another sender does not lift it", () => {
-    expect(v([{ sender: A, lastStopAt: null, lastStartAt: "2026-12-05T09:59:59.000Z" }])).toEqual({ ok: false, reason: "stopped" });
-    expect(v([{ sender: A, lastStopAt: null, lastStartAt: STAMP }])).toEqual({ ok: false, reason: "stopped" });
-    expect(v([{ sender: B, lastStopAt: null, lastStartAt: "2026-12-05T11:00:00.000Z" }])).toEqual({ ok: false, reason: "stopped" });
+    expect(v([{ sender: A, lastStopAt: "2026-12-05T09:59:58.000Z", lastStartAt: "2026-12-05T09:59:59.000Z" }])).toEqual({ ok: false, reason: "stopped" });
+    expect(v([{ sender: A, lastStopAt: "2026-12-05T09:59:58.000Z", lastStartAt: STAMP }])).toEqual({ ok: false, reason: "stopped" });
+    expect(v([{ sender: B, lastStopAt: "2026-12-05T09:59:58.000Z", lastStartAt: "2026-12-05T11:00:00.000Z" }])).toEqual({ ok: false, reason: "stopped" });
   });
 
   it("with an unknown outbound sender, any later START lifts the stamp (a standing ledger STOP still blocks)", () => {
-    expect(v([{ sender: B, lastStopAt: null, lastStartAt: "2026-12-05T11:00:00.000Z" }], null)).toEqual({ ok: true });
+    expect(v([{ sender: B, lastStopAt: "2026-12-05T09:59:58.000Z", lastStartAt: "2026-12-05T11:00:00.000Z" }], null)).toEqual({ ok: true });
     expect(v([{ sender: B, lastStopAt: "2026-12-05T12:00:00.000Z", lastStartAt: "2026-12-05T11:00:00.000Z" }], null)).toEqual({
       ok: false,
       reason: "stopped",
@@ -235,7 +256,7 @@ describe("inbound keyword parsing", () => {
     }
   });
 
-  it("free-text opt-outs (Sam, 4 Dec 2026): the ten phrases, whole message or first clause, any case, punctuation, apostrophes", () => {
+  it("free-text opt-outs (Sam, 4 Dec 2026; Willow): the thirteen phrases, whole message or first clause, any case, punctuation, apostrophes", () => {
     const positives = [
       "stop texting me",
       "Please stop",
@@ -250,9 +271,12 @@ describe("inbound keyword parsing", () => {
       "No more texts!!",
       "Please stop, thank you",
       "  stop texting me  ",
+      "Stop texting",
+      "Do not text me again.",
+      "No more texts please",
     ];
     for (const body of positives) expect(isStopKeyword(body), body).toBe(true);
-    expect(FREE_TEXT_STOP_PHRASES).toHaveLength(10);
+    expect(FREE_TEXT_STOP_PHRASES).toHaveLength(13);
   });
 
   it("free text that is not a clear opt-out does NOT stop", () => {
@@ -293,16 +317,23 @@ describe("parse and sender", () => {
         unworded_consent: false,
         keywords: [{ sender: A, last_stop_at: T0, last_start_at: null }],
       }),
-    ).toEqual({ phone: P, purposes: ["appointment_reminders"], consentAt: {}, unwordedConsent: false, keywords: [stop(A)] });
+    ).toEqual({ phone: P, purposes: ["appointment_reminders"], consentAt: {}, verifiedConsentAt: {}, unwordedConsent: false, keywords: [stop(A)] });
     expect(
       parseSmsPermissionFacts({
         phone: P,
         purposes: ["appointment_reminders"],
-        consents: [{ purpose: "appointment_reminders", last_at: T1 }, { purpose: "studio_waitlist", last_at: T1 }],
+        consents: [
+          { purpose: "appointment_reminders", last_at: T1, last_verified_at: T0 },
+          { purpose: "appointment_confirmations", last_at: T1, last_verified_at: null },
+          { purpose: "studio_waitlist", last_at: T1 },
+        ],
         unworded_consent: false,
         keywords: [],
-      })?.consentAt,
-    ).toEqual({ appointment_reminders: T1 });
+      }),
+    ).toMatchObject({
+      consentAt: { appointment_reminders: T1, appointment_confirmations: T1 },
+      verifiedConsentAt: { appointment_reminders: T0 },
+    });
     expect(parseSmsPermissionFacts(null)).toBeNull();
     expect(parseSmsPermissionFacts({ phone: P, purposes: [], keywords: [] })).toBeNull();
     expect(parseSmsPermissionFacts({ phone: P, purposes: [], unworded_consent: false, keywords: [{ sender: 5 }] })).toBeNull();

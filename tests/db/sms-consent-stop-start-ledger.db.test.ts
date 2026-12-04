@@ -19,6 +19,7 @@ const FNS = [
   "public.record_sms_keyword(text, text, text, text)",
   "public.sms_send_permission_facts(uuid, text)",
   "public.record_sms_provider_stop(text, text)",
+  "public.sms_stop_event_state(text)",
 ];
 const WORDING = "Text me appointment confirmations and reminders from Hone on behalf of Harness.\nMsg & data rates may apply.";
 const VERSION = "appointment_sms_consent_v2";
@@ -57,6 +58,14 @@ const consent = (studio: SeededStudio, clientId: string, purposes = BOTH) =>
     WORDING,
     VERSION,
   ]).then((r) => Number(r.rows[0]!.n));
+
+/** A VERIFIED consent event, written as the owner: stands in for the future server-side verification command (no PR1 path writes one). */
+const verifiedConsent = (studio: SeededStudio, clientId: string, phone: string, purpose: string) =>
+  adminQuery(
+    `insert into public.sms_consent_events (studio_id, client_id, phone_e164, purpose, source, wording_text, wording_version, phone_verified_at, verification_method)
+     values ($1, $2, $3, $4::public.sms_consent_purpose, 'public_booking', $5, $6, clock_timestamp(), 'sms_otp')`,
+    [studio.studioId, clientId, phone, purpose, WORDING, VERSION],
+  );
 
 const keyword = (sender: string | null, phone: string, kind: "stop" | "start", sid: string | null = `SM${randomUUID().replace(/-/g, "")}`) =>
   adminQuery(`select public.record_sms_keyword($1, $2, $3, $4) as r`, [sender, phone, kind, sid]).then((r) => String(r.rows[0]!.r));
@@ -172,6 +181,20 @@ describe("consent per studio + phone + purpose, with the exact wording", () => {
     await consent(S, c.id);
     await adminQuery(`update public.clients set phone = '+16045550111' where id = $1`, [c.id]);
     expect(await verdict(S, "+16045550111", "appointment_reminders", A_NUM)).toMatchObject({ ok: false });
+  });
+
+  it("the booking path cannot claim a verified phone: record_sms_consent takes no verification argument and writes unverified rows", async () => {
+    const args = await adminQuery(
+      `select pg_get_function_arguments('public.record_sms_consent(uuid, uuid, public.sms_consent_purpose[], text, text)'::regprocedure) a`,
+    );
+    expect(String(args.rows[0]!.a)).not.toMatch(/verif/i);
+    const c = await client(S);
+    await consent(S, c.id);
+    const rows = await adminQuery(`select phone_verified_at, verification_method from public.sms_consent_events where client_id = $1`, [c.id]);
+    expect(rows.rows).toEqual([
+      { phone_verified_at: null, verification_method: null },
+      { phone_verified_at: null, verification_method: null },
+    ]);
   });
 
   it("refuses: no wording or version, a client of another studio, an unsendable number, no purposes", async () => {
@@ -308,7 +331,43 @@ describe("Sam's rulings of 4 Dec 2026 (second round)", () => {
     expect(await providerStop(A_NUM, "abc")).toBe("nothing_to_stop");
   });
 
-  it("a legacy (unknown-sender) STOP: no START lifts it; a fresh worded consent AFTER it lifts it for that studio only", async () => {
+  it("21610 -> fresh (verified) consent -> 21610 again: a NEW provider STOP newer than the consent, and the verdict blocks again (no failing-send loop)", async () => {
+    const c = await client(S);
+    expect(await providerStop(null, c.e164)).toBe("recorded"); // Messaging Service: unknown sender
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
+    await consent(S, c.id); // an UNVERIFIED fresh consent lifts nothing
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect(await providerStop(null, c.e164)).toBe("already_stopped");
+    await verifiedConsent(S, c.id, c.e164, "appointment_reminders"); // a VERIFIED fresh consent lifts it for S
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: true });
+    expect(await providerStop(null, c.e164)).toBe("recorded"); // the next send failed with 21610 again
+    const newer = await adminQuery(
+      `select (select max(occurred_at) from public.sms_keyword_events where phone_e164 = $1 and kind = 'stop')
+            > (select max(created_at) from public.sms_consent_events where phone_e164 = $1 and phone_verified_at is not null) as later`,
+      [c.e164],
+    );
+    expect(newer.rows[0]!.later).toBe(true);
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect(await providerStop(null, c.e164)).toBe("already_stopped");
+  });
+
+  it("sms_stop_event_state: the STOP's own time; lifted only by a later START on the same sender", async () => {
+    const c = await client(S);
+    const sid = `SM${randomUUID().replace(/-/g, "")}`;
+    await keyword(A_NUM, c.e164, "stop", sid);
+    const state = async () => (await adminQuery(`select public.sms_stop_event_state($1) as s`, [sid])).rows[0]!.s as { occurred_at: string; lifted: boolean };
+    const first = await state();
+    expect(first.lifted).toBe(false);
+    await keyword(B_NUM, c.e164, "start"); // another sender: noop
+    expect((await state()).lifted).toBe(false);
+    await keyword(A_NUM, c.e164, "start");
+    const after = await state();
+    expect(after.lifted).toBe(true);
+    expect(after.occurred_at).toBe(first.occurred_at);
+    expect((await adminQuery(`select public.sms_stop_event_state('SMnone') as s`)).rows[0]!.s).toBeNull();
+  });
+
+  it("a legacy (unknown-sender) STOP: no START lifts it, nor an unverified consent; a VERIFIED consent AFTER it lifts it for that studio and purpose only", async () => {
     const c = await client(S);
     const sameAtT = await client(T);
     await adminQuery(`update public.clients set phone = $2 where id = $1`, [sameAtT.id, c.e164]); // the same person at studio T
@@ -317,8 +376,11 @@ describe("Sam's rulings of 4 Dec 2026 (second round)", () => {
     await keyword("unusable", c.e164, "stop"); // an unknown-sender STOP, like the legacy backfill
     expect(await keyword(A_NUM, c.e164, "start")).toBe("noop");
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
-    await consent(S, c.id); // fresh worded consent to S, after the STOP
+    await consent(S, c.id); // fresh worded consent to S, after the STOP, but UNVERIFIED (the booking form's)
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
+    await verifiedConsent(S, c.id, c.e164, "appointment_reminders");
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: true });
+    expect(await verdict(S, c.e164, "appointment_confirmations", A_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await verdict(T, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
   });
 

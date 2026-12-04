@@ -385,6 +385,9 @@ function keywordOf(body: string | null | undefined): string | null {
 // not opt-outs. Anything ambiguous is not a STOP.
 export const FREE_TEXT_STOP_PHRASES: ReadonlyArray<string> = [
   "stop texting me",
+  "stop texting",
+  "do not text me again",
+  "no more texts please",
   "please stop",
   "stop please",
   "unsubscribe me",
@@ -414,10 +417,15 @@ export function isFreeTextOptOut(body: string | null | undefined): boolean {
   return FREE_TEXT_STOP_SET.has(whole) || FREE_TEXT_STOP_SET.has(firstClause);
 }
 
+/** True if the body is one of the opt-out KEYWORDS (the ones Twilio and the carriers act on and confirm themselves). */
+export function isOptOutKeyword(body: string | null | undefined): boolean {
+  const k = keywordOf(body);
+  return k !== null && STOP_KEYWORDS.has(k);
+}
+
 /** True if the body is an opt-out: one of the keywords (see keywordOf), or a clear free-text request (isFreeTextOptOut). */
 export function isStopKeyword(body: string | null | undefined): boolean {
-  const k = keywordOf(body);
-  return (k !== null && STOP_KEYWORDS.has(k)) || isFreeTextOptOut(body);
+  return isOptOutKeyword(body) || isFreeTextOptOut(body);
 }
 
 /** True if the body is START or UNSTOP. Same matching rule as isStopKeyword. */

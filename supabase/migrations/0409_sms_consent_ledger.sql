@@ -59,7 +59,13 @@ create table if not exists public.sms_consent_events (
   -- The exact wording the client saw, and its version. Required: a consent without them is not a consent here.
   wording_text    text not null check (length(wording_text) between 1 and 4000),
   wording_version text not null check (wording_version ~ '^[a-z0-9_]{1,64}$'),
-  created_at      timestamptz not null default pg_catalog.now()
+  -- Proof the client controls this phone number when they consented (Sam, 4 Dec 2026). NULL = unverified. Only a verified consent can
+  -- lift a legacy shared-number STOP (0410). record_sms_consent never sets these: the public booking path cannot claim verification;
+  -- only a future server-side verification command ("verified re-consent", e.g. Twilio Verify) may write a verified event.
+  phone_verified_at   timestamptz,
+  verification_method text check (verification_method is null or verification_method in ('sms_otp')),
+  created_at      timestamptz not null default pg_catalog.now(),
+  constraint sms_consent_events_verification_check check ((phone_verified_at is null) = (verification_method is null))
 );
 
 create index if not exists sms_consent_events_lookup_idx
@@ -103,7 +109,8 @@ revoke all privileges on function public.sms_consent_events_guard() from public,
 -- 3. The one writer
 -- ---------------------------------------------------------------------------
 -- The client must belong to the studio, and the number is the client's OWN stored number (normalized): the caller cannot record a consent
--- for a number the client row does not hold. One row per distinct purpose. Returns the number of rows written.
+-- for a number the client row does not hold. One row per distinct purpose. Returns the number of rows written. It takes no verification
+-- argument and always writes an UNVERIFIED event (phone_verified_at NULL): the booking form proves nothing about who holds the phone.
 create or replace function public.record_sms_consent(
   p_studio_id       uuid,
   p_client_id       uuid,
