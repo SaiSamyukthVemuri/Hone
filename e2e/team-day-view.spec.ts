@@ -6,6 +6,7 @@ import {
   setStudioCapacityEnabled,
   setStudioCapacityBookingEnabled,
   seedPractitionerDefault,
+  seedStudioWideDefault,
   seedServiceEligibility,
   getE2eServiceId,
   getOwnerPractitionerId,
@@ -685,4 +686,116 @@ test("finds a colleague's opening on another day and books the exact previewed s
   await expect(staleDrawer.getByRole("button", { name: "Book appointment", exact: true })).toBeDisabled();
   expect(await appointments()).toHaveLength(1);
   await otherPage.close();
+});
+
+// HON-48 (Sam, 4 Dec 2026): the main studio Calendar offers Day. Staging showed
+// only Week and Month because the Day tab was withheld from a capacity-OFF
+// studio with more than one active practitioner (the pilot shape). Here, a
+// capacity-off studio with three synthetic practitioners: the tab is visible on
+// the week it still opens on, Day draws one column per SELECTED practitioner in
+// that practitioner's colour, and working hours (a colour band) read apart from
+// unavailable time (the neutral tint). With capacity off the hours are the
+// studio-wide hours, the same ones booking uses. Desktop and iPad, one and
+// several practitioners; screenshots kept for the hand-off.
+test.describe("Day option on a capacity-off studio with several practitioners", () => {
+  let off: E2eSeed;
+  let offDay: string;
+  let people: Array<{ id: string; name: string; color: string }>;
+
+  test.beforeAll(async () => {
+    off = await seedE2eStudio();
+    await setStudioTimezone(off.studioId, TZ);
+    const [d] = await sql<{ day: string; dow: number }>(
+      "select ((now() at time zone $1)::date+7)::text as day, extract(dow from ((now() at time zone $1)::date+7))::int as dow",
+      [TZ],
+    );
+    offDay = d.day;
+    await seedStudioWideDefault(off.studioId, d.dow, true, "09:00", "17:00");
+    const ownerId = await getOwnerPractitionerId(off.studioId);
+    const a = await seedE2eMember(off);
+    const b = await seedE2eMember(off);
+    people = [
+      { id: ownerId, name: `Synthetic Owner ${off.runId}`, color: "teal" },
+      { id: a.practitionerId, name: `Synthetic Rae ${off.runId}`, color: "rose" },
+      { id: b.practitionerId, name: `Synthetic Sol ${off.runId}`, color: "indigo" },
+    ];
+    for (const p of people) {
+      await sql("update public.practitioners set display_name=$3, color=$4 where studio_id=$1 and id=$2", [off.studioId, p.id, p.name, p.color]);
+    }
+    const [flag] = await sql<{ on: boolean }>("select practitioner_capacity_enabled as on from public.studios where id=$1", [off.studioId]);
+    expect(flag.on).toBe(false);
+  });
+
+  async function expectColouredColumns(page: Page, shown: typeof people) {
+    await expect(page.getByTestId("team-day-view")).toHaveAttribute("data-column-count", String(shown.length));
+    await expect(page.getByTestId("team-day-column")).toHaveCount(shown.length);
+    const colours = new Set<string>();
+    for (const p of shown) {
+      const h = header(page, p.id);
+      await expect(h).toContainText(p.name);
+      await expect(h).toHaveAttribute("data-color", new RegExp(p.color, "i"));
+      await expect(h).toContainText("9:00 AM – 5:00 PM");
+      const headerBg = await h.evaluate((el) => getComputedStyle(el).backgroundColor);
+      colours.add(headerBg);
+      // Working hours: one band in the header's own colour, 09:00 to 17:00.
+      const workingBand = column(page, p.id).getByTestId("team-day-working-band");
+      await expect(workingBand).toHaveCount(1);
+      expect(await workingBand.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(headerBg);
+      expect(await workingBand.evaluate((el) => `${(el as HTMLElement).style.top}+${(el as HTMLElement).style.height}`))
+        .toBe(`${offset("09:00")}px+${8 * 60}px`);
+      // Unavailable time before 09:00 and after 17:00: the neutral tint.
+      expect(await tints(column(page, p.id))).toEqual([
+        `0px+${offset("09:00")}px`,
+        `${offset("17:00")}px+${(23 - GRID_START_HOUR) * 60 - offset("17:00")}px`,
+      ]);
+    }
+    expect(colours.size).toBe(shown.length);
+    // The page never scrolls sideways; any overflow stays inside the day box.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+
+  for (const vp of [
+    { label: "desktop", viewport: { width: 1280, height: 1000 }, touch: false },
+    { label: "ipad", viewport: { width: 820, height: 1180 }, touch: true },
+  ]) {
+    test.describe(vp.label, () => {
+      test.use({ viewport: vp.viewport, hasTouch: vp.touch });
+
+      test(`${vp.label}: Day is visible beside Week and Month and shows every selected practitioner in colour`, async ({ page }) => {
+        await loginAsOwner(page, off);
+        // Capacity off still OPENS on the week; the Day tab is offered there.
+        await page.goto("/calendar");
+        await expect(page.getByTestId("calendar-view-week")).toHaveAttribute("aria-current", "page");
+        await expect(page.getByTestId("calendar-view-month")).toBeVisible();
+        const dayTab = page.getByTestId("calendar-view-day");
+        await expect(dayTab).toBeVisible();
+        await dayTab.click();
+        await expect(page.getByTestId("calendar-view-day")).toHaveAttribute("aria-current", "page");
+        await expect(page.getByTestId("team-day-view")).toBeVisible();
+
+        await page.goto(`/calendar?view=day&day=${offDay}`);
+        await expectColouredColumns(page, people);
+        await page.screenshot({ path: test.info().outputPath(`hon48-day-several-${vp.label}.png`) });
+
+        // Week and Month still render from Day.
+        await page.getByTestId("calendar-view-week").click();
+        await expect(page.getByTestId("calendar-view-week")).toHaveAttribute("aria-current", "page");
+        await page.getByTestId("calendar-view-month").click();
+        await expect(page.getByTestId("calendar-view-month")).toHaveAttribute("aria-current", "page");
+      });
+
+      test(`${vp.label}: one selected practitioner is one coloured column; zero selected stays explicit`, async ({ page }) => {
+        await loginAsOwner(page, off);
+        const one = people[1];
+        await page.goto(`/calendar?view=day&day=${offDay}&people=${one.id}`);
+        await expectColouredColumns(page, [one]);
+        await page.screenshot({ path: test.info().outputPath(`hon48-day-one-${vp.label}.png`) });
+
+        await page.goto(`/calendar?view=day&day=${offDay}&people=none`);
+        await expect(page.getByTestId("calendar-empty-selection")).toBeVisible();
+        await expect(page.getByTestId("team-day-column")).toHaveCount(0);
+        await expect(page.getByTestId("calendar-view-day")).toHaveAttribute("aria-current", "page");
+      });
+    });
+  }
 });

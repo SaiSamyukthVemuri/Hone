@@ -88,6 +88,64 @@ describe("team day column", () => {
   });
 });
 
+describe("team day column colour and availability (HON-48, Sam 4 Dec)", () => {
+  type Avail = { isOpen: boolean; openTime: string | null; closeTime: string | null } | null;
+  const render = (availability: Avail, accentClass = "bg-rose-700") =>
+    renderToStaticMarkup(createElement(DayColumn, {
+      date: "2030-03-01", appts: [], timedBlocks: [], recurringBreaks: [],
+      blocked: false, tz: TZ, timeFormat: "12h", isOwner: true,
+      practitionerCapacityEnabled: true, currentPractitionerId: "p-owner",
+      currentPractitionerName: "Synthetic Owner", clients: [], services: [],
+      isToday: false, availability, closedDay: availability?.isOpen === false,
+      teamColumn: { practitionerId: "p-bo", name: "Synthetic Bo", allowCreate: true, accentClass },
+    } as unknown as Parameters<typeof DayColumn>[0]));
+  const band = (html: string) => html.match(/<div[^>]*data-testid="team-day-working-band"[^>]*>/g) ?? [];
+  const tints = (html: string) => html.match(/<div[^>]*data-availability-tint=""[^>]*>/g) ?? [];
+
+  it("marks the working hours in the practitioner's own colour, and only those hours", () => {
+    const html = render({ isOpen: true, openTime: "09:00:00", closeTime: "17:00:00" });
+    const b = band(html);
+    expect(b).toHaveLength(1);
+    expect(b[0]).toContain("bg-rose-700");
+    // 1px = 1 minute from 06:00: 09:00 is 180px down, an 8-hour window is 480px tall.
+    expect(b[0]).toMatch(/top:180px/);
+    expect(b[0]).toMatch(/height:480px/);
+    // Unavailable time before and after stays the neutral tint, so the two read differently.
+    expect(tints(html)).toHaveLength(2);
+    expect(tints(html).join("")).not.toContain("bg-rose-700");
+  });
+
+  it("follows each column's own colour", () => {
+    expect(band(render({ isOpen: true, openTime: "10:00:00", closeTime: "14:00:00" }, "bg-teal-700"))[0]).toContain("bg-teal-700");
+  });
+
+  it("a day off has no working band and the whole column is unavailable", () => {
+    const html = render({ isOpen: false, openTime: null, closeTime: null });
+    expect(band(html)).toHaveLength(0);
+    expect(tints(html)).toHaveLength(1);
+  });
+
+  it("hours not set draws no band (it would claim hours nobody configured)", () => {
+    expect(band(render(null))).toHaveLength(0);
+  });
+
+  it("the week grid (no team column) never draws a band", () => {
+    const html = renderToStaticMarkup(createElement(DayColumn, {
+      date: "2030-03-01", appts: [], timedBlocks: [], recurringBreaks: [],
+      blocked: false, tz: TZ, timeFormat: "12h", isOwner: true,
+      practitionerCapacityEnabled: true, currentPractitionerId: "p-owner",
+      currentPractitionerName: "Synthetic Owner", clients: [], services: [],
+      isToday: false, availability: { isOpen: true, openTime: "09:00:00", closeTime: "17:00:00" }, closedDay: false,
+    } as unknown as Parameters<typeof DayColumn>[0]));
+    expect(band(html)).toHaveLength(0);
+  });
+
+  it("the page passes each column's configured colour to its body", () => {
+    const day = PAGE.slice(PAGE.indexOf("async function renderTeamDayView"));
+    expect(day).toContain("accentClass: c.headerBgClass,");
+  });
+});
+
 describe("Day tab", () => {
   const toggle = (dayHref?: string, currentView: "day" | "week" | "month" = "week") =>
     renderToStaticMarkup(createElement(CalendarViewToggle, {
@@ -118,11 +176,13 @@ describe("team day page path", () => {
     );
     expect(PAGE).toContain("isTeamCalendar");
     expect(PAGE).not.toMatch(/studio\.id\s*===/);
-    expect(day).toContain("if (!hasDayView(capacityEnabled, activePractitioners))");
-    // The week and month renderers load the active list for EVERY studio, so a solo capacity-off
-    // studio is offered the Day tab; the availability input stays capacity-gated as before.
+    expect(day).toContain("if (!hasDayView(activePractitioners))");
+    // The week and month renderers load the active list for EVERY studio, so every studio with an
+    // active practitioner is offered the Day tab (capacity on or off, one or several practitioners);
+    // the availability input stays capacity-gated as before.
     expect(PAGE).not.toMatch(/practitioner_capacity_enabled === true \? getPractitionersForStudio/);
-    expect((PAGE.match(/hasDayView\(studio\.practitioner_capacity_enabled === true, activePractitioners\)/g) ?? []).length).toBe(2);
+    expect((PAGE.match(/hasDayView\(activePractitioners\)/g) ?? []).length).toBe(3);
+    expect(PAGE).not.toMatch(/hasDayView\([^)]*capacity/);
     expect(day).not.toContain("if (!capacityEnabled) redirect");
     // The real capacity flag reaches the column and the block scope names, never a hard-coded true.
     expect(day).toContain("practitionerCapacityEnabled={capacityEnabled}");
