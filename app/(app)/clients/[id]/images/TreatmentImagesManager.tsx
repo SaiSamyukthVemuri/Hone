@@ -28,18 +28,8 @@ import { CaptureStageControl } from "./CaptureStageControl";
 import {
   validateTreatmentImageUpload,
 } from "@/lib/images/treatment-images";
+import { runUploadBatch, type UploadFileResult } from "@/lib/images/upload-batch";
 import { GridPhoto } from "./GridPhoto";
-
-// Per-file upload status (PR: multi-file upload). Each selected file is
-// processed independently so one failure never blocks the others.
-type UploadFileStatus = "pending" | "uploading" | "uploaded" | "failed";
-type UploadFileResult = {
-  name: string;
-  status: UploadFileStatus;
-  error?: string;
-  // 0232: stored, but the chosen capture-stage label was not saved.
-  note?: string;
-};
 
 // PR #271 / #272 / #273. Practitioner-only "Treatment Photos" UI.
 // PR #273 adds INLINE gallery previews: the server pre-signs a short-TTL
@@ -245,6 +235,10 @@ export function TreatmentImagesManager({
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [fileResults, setFileResults] = useState<UploadFileResult[]>([]);
+  // HON-43: true while the selection is the files a previous attempt failed to
+  // upload. They stay selected so a camera photo is never lost to a bad
+  // connection; the button then reads "Retry".
+  const [retryPending, setRetryPending] = useState(false);
 
   // PR #284: attach-at-upload context. Default "client" (no session/block).
   const hasSessions = sessionOptions.length > 0;
@@ -301,6 +295,7 @@ export function TreatmentImagesManager({
   function onPick(e: ChangeEvent<HTMLInputElement>) {
     setError(null);
     setFileResults([]);
+    setRetryPending(false);
     setSelectedFiles(Array.from(e.target.files ?? []));
   }
 
@@ -336,67 +331,36 @@ export function TreatmentImagesManager({
       context.sessionBlockId = ctxBlockId;
     }
 
-    const results: UploadFileResult[] = files.map((f) => ({
-      name: f.name,
-      status: "pending",
-    }));
-    setFileResults([...results]);
     setUploading(true);
-    const update = (i: number, status: UploadFileStatus, err?: string, note?: string) => {
-      results[i] = { ...results[i], status, error: err, note };
-      setFileResults([...results]);
-    };
-
-    let anyOk = false;
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      // Per-file client-side validation: the same rules the server enforces
-      // (defense-in-depth: the server re-validates every file). An invalid file
-      // fails on its own and never blocks the valid ones.
-      const v = validateTreatmentImageUpload({
-        contentType: file.type,
-        sizeBytes: file.size,
-      });
-      if (!v.ok) {
-        update(i, "failed", v.error);
-        continue;
-      }
-      update(i, "uploading");
-      try {
+    // Each file is uploaded on its OWN call to the server action, which
+    // re-validates, EXIF-strips and scopes it; one failure never blocks the
+    // others and every file shows its own status (lib/images/upload-batch.ts).
+    const outcome = await runUploadBatch({
+      files,
+      validate: validateTreatmentImageUpload,
+      upload: (file) => {
         const fd = new FormData();
         for (const [k, val] of Object.entries(context)) fd.set(k, val);
         if (canLabelUpload && captureStage) fd.set("captureStage", captureStage);
         fd.set("file", file);
-        const res = await uploadTreatmentImageAction(fd);
-        if (res.ok) {
-          update(
-            i,
-            "uploaded",
-            undefined,
-            "labelNotSaved" in res && res.labelNotSaved
-              ? "label not saved; set it on the photo"
-              : undefined,
-          );
-          anyOk = true;
-        } else {
-          update(i, "failed", res.error);
-        }
-      } catch {
-        update(i, "failed", "Upload failed. Please try again.");
-      }
-    }
+        return uploadTreatmentImageAction(fd);
+      },
+      onProgress: setFileResults,
+    });
     setUploading(false);
-    // Clear the pending selection so a stray re-submit can't re-upload a file
-    // that already succeeded; the per-file results stay visible below. Reset
-    // the context only when the whole batch succeeded.
-    setSelectedFiles([]);
-    if (results.every((r) => r.status === "uploaded")) {
+    // Uploaded files leave the selection, so a re-submit can never store a
+    // photo twice. Files whose upload failed stay selected for "Retry"; the
+    // per-file results stay visible below. The context resets only when the
+    // whole batch succeeded.
+    setSelectedFiles(outcome.retry);
+    setRetryPending(outcome.retry.length > 0);
+    if (outcome.results.every((r) => r.status === "uploaded")) {
       setContextKind("client");
       setCtxSessionId("");
       setCtxBlockId("");
       setCaptureStage("");
     }
-    if (anyOk) router.refresh();
+    if (outcome.anyUploaded) router.refresh();
   }
 
   // Open the larger in-app preview. Lazily mints a FRESH signed URL via the
@@ -597,7 +561,8 @@ export function TreatmentImagesManager({
             {selectedFiles.length > 0 ? (
               <span className="font-medium">
                 {selectedFiles.length} image
-                {selectedFiles.length === 1 ? "" : "s"} selected
+                {selectedFiles.length === 1 ? "" : "s"}{" "}
+                {retryPending ? "not uploaded yet" : "selected"}
               </span>
             ) : (
               "No images chosen yet."
@@ -613,7 +578,11 @@ export function TreatmentImagesManager({
           >
             {uploading
               ? "Uploading…"
-              : selectedFiles.length > 1
+              : retryPending
+                ? selectedFiles.length > 1
+                  ? `Retry ${selectedFiles.length} failed uploads`
+                  : "Retry failed upload"
+                : selectedFiles.length > 1
                 ? `Attach ${selectedFiles.length} images`
                 : "Attach image"}
           </Button>
