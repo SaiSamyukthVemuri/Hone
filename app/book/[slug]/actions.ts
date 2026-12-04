@@ -63,7 +63,7 @@ import {
   APPOINTMENT_SMS_CONSENT_VERSION_FIELD,
   appointmentSmsConsentWording,
 } from "@/lib/sms/appointment-sms-copy";
-import { normalizePhoneForMatch } from "@/lib/sms/twilio";
+import { normalizePhoneForMatch, normalizePhoneForSms } from "@/lib/sms/twilio";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import {
   getNewClientAdmissionMode,
@@ -894,7 +894,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const { data: existingClientRaw, error: lookupErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at`)
+      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source`)
       .eq("studio_id", studio.id)
       .eq("normalized_email", normalizedEmail)
       .is("archived_at", null)
@@ -908,6 +908,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     phone: string | null;
     sms_consent_at: string | null;
     sms_opted_out_at: string | null;
+    sms_opt_out_source?: string | null;
   } | null;
   if (lookupErr) {
     // PR #261: sqlstate code + studioId + salted email fingerprint;
@@ -1112,6 +1113,8 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   // only consent_at can be stamped from this public surface.
   let clientSmsConsentAt: string | null = null;
   let clientSmsOptedOutAt: string | null = null;
+  // 0410: who recorded the opt-out (only a Twilio STOP is handed to the keyword ledger); null = unknown, which keeps it terminal.
+  let clientSmsOptOutSource: string | null = null;
   // Set only on the 0313 command path; run strictly after a committed booking.
   let deferredConsentStamp: (() => Promise<void>) | null = null;
 
@@ -1158,6 +1161,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     clientPhone = existingClient.phone;
     clientSmsConsentAt = existingClient.sms_consent_at ?? null;
     clientSmsOptedOutAt = existingClient.sms_opted_out_at ?? null;
+    clientSmsOptOutSource = existingClient.sms_opt_out_source ?? null;
 
     // 0313. WITH THE FLAG ON, THIS WRITE MUST NOT PRECEDE PROOF. The invitation is
     // `authorized` here only by the recipient's email hash; the CAPABILITY is
@@ -1511,6 +1515,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   }
   if (commandRow?.client_sms_opted_out_at !== undefined) {
     clientSmsOptedOutAt = (commandRow.client_sms_opted_out_at as string | null) ?? null;
+    // The command reports no source. Keep the one read for THIS client; for any other row it is unknown, and an unknown source keeps an
+    // opt-out terminal (fail closed).
+    if (committedClientId !== existingClient?.id) clientSmsOptOutSource = null;
   }
   // 0195 speaks a superset: `created_and_converted` for success, and the nested
   // command's own refusal re-emitted under an `appointment:` prefix. Unwrapping
@@ -2117,6 +2124,8 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
       const recorded = await recordSmsConsent(admin, {
         studioId: studio.id,
         clientId: consentClientId,
+        // Codex 4794836179: bound to the number submitted WITH the agreement; a phone changed meanwhile records nothing.
+        agreedPhone: normalizePhoneForSms(phone) ?? "",
         purposes: SMS_CONSENT_PURPOSES,
         wordingText: appointmentSmsConsentWording(studio.name),
         wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
@@ -2143,6 +2152,8 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         phone: clientPhone,
         sms_consent_at: clientSmsConsentAt,
         sms_opted_out_at: clientSmsOptedOutAt,
+        // Codex 4794836190: a Twilio-STOP stamp is handed to the keyword ledger, where a START to the same number may have lifted it.
+        sms_opt_out_source: clientSmsOptOutSource,
       },
       intakeUrl: intake?.url ?? null,
       manageUrl,

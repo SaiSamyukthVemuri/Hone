@@ -99,6 +99,8 @@ export async function recordSmsConsent(
   input: {
     studioId: string;
     clientId: string;
+    /** The phone the client agreed WITH (the submitted number). 0409 records nothing when it is no longer the client's stored number. */
+    agreedPhone: string;
     purposes: ReadonlyArray<SmsConsentPurpose>;
     wordingText: string;
     wordingVersion: string;
@@ -108,6 +110,7 @@ export async function recordSmsConsent(
     const { data, error } = await admin.rpc("record_sms_consent", {
       p_studio_id: input.studioId,
       p_client_id: input.clientId,
+      p_agreed_phone: input.agreedPhone,
       p_purposes: [...input.purposes],
       p_wording_text: input.wordingText,
       p_wording_version: input.wordingVersion,

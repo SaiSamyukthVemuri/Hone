@@ -331,6 +331,7 @@ export const NO_ROW: Record<string, string> = {
   session_copy_operations: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   sms_outbound_messages: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   sms_consent_events: "No row on a fresh stack (0409 copies no legacy consent). Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only record_sms_consent.",
+  sms_inbound_receipts: "No row on a fresh stack. Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only record_sms_keyword.",
   sms_keyword_events: "No row on a fresh stack (0410's backfill finds no STOP there). Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only record_sms_keyword.",
   stripe_account_provisioning_attempts: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   stripe_charge_attempts: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",

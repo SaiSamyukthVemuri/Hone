@@ -1789,6 +1789,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The SMS consent ledger, live since migration 0409 (texting self-serve PR1): one append-only row per client agreement, keyed by studio, the client's phone number and purpose, with the exact wording the client saw, its version, the source and the time. Studio-scoped evidence about the studio's own clients, so PENDING rather than EXCLUDED; field-review-required because it holds a phone number and consent wording whose export shape has not been reviewed. Deleted with its client. No export surface ships in PR1.",
   },
+  sms_inbound_receipts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned receipt log (0410): the provider MessageSid of every inbound STOP / START, kept only so a provider retry is recognised as a duplicate. No studio_id, no phone number, no studio meaning.",
+  },
   sms_keyword_events: {
     kind: "excluded",
     category: "platform",

@@ -91,6 +91,25 @@ create trigger sms_keyword_events_truncate_guard before truncate on public.sms_k
 
 revoke all privileges on function public.sms_keyword_events_guard() from public, anon, authenticated, service_role;
 
+-- Receipt-level dedup: one row per inbound keyword MessageSid, written by record_sms_keyword whether or not the keyword changed anything.
+-- Not a state change and never read by the verdict.
+create table if not exists public.sms_inbound_receipts (
+  message_sid text primary key check (message_sid ~ '^[A-Za-z0-9]{2,64}$'),
+  kind        text not null check (kind in ('stop', 'start')),
+  received_at timestamptz not null default pg_catalog.clock_timestamp()
+);
+alter table public.sms_inbound_receipts enable row level security;
+alter table public.sms_inbound_receipts force row level security;
+revoke all on public.sms_inbound_receipts from public, anon, authenticated, service_role;
+comment on table public.sms_inbound_receipts is
+  'Platform-owned receipt log: the MessageSid of every inbound STOP / START, kept so a provider retry is always a duplicate, even of a keyword that changed nothing. Written only by record_sms_keyword. No policy; no API role reads or writes it.';
+drop trigger if exists sms_inbound_receipts_row_guard on public.sms_inbound_receipts;
+create trigger sms_inbound_receipts_row_guard before update or delete on public.sms_inbound_receipts
+  for each row execute function public.sms_keyword_events_guard();
+drop trigger if exists sms_inbound_receipts_truncate_guard on public.sms_inbound_receipts;
+create trigger sms_inbound_receipts_truncate_guard before truncate on public.sms_inbound_receipts
+  for each statement execute function public.sms_keyword_events_guard();
+
 -- ---------------------------------------------------------------------------
 -- 2. The one writer
 -- ---------------------------------------------------------------------------
@@ -124,11 +143,18 @@ begin
   if v_sid is not null and v_sid !~ '^[A-Za-z0-9]{2,64}$' then
     raise exception 'record_sms_keyword: not a message id' using errcode = '22023';
   end if;
+  -- RECEIPT-LEVEL DEDUP (Codex 4794836186). Every inbound keyword's MessageSid is remembered, including one that changes nothing (a
+  -- START with nothing to restore, an unusable number). A retry of a known MessageSid is ALWAYS a duplicate, so a lost response to a
+  -- no-op START, followed by a STOP and then a provider retry of that old START, cannot restore texting.
+  if v_sid is not null then
+    insert into public.sms_inbound_receipts (message_sid, kind) values (v_sid, p_kind) on conflict (message_sid) do nothing;
+    get diagnostics v_rows = row_count;
+    if v_rows = 0 then
+      return 'duplicate';
+    end if;
+  end if;
   if v_phone is null then
     return case when p_kind = 'stop' then 'nothing_to_stop' else 'noop' end;
-  end if;
-  if v_sid is not null and exists (select 1 from public.sms_keyword_events k where k.message_sid = v_sid) then
-    return 'duplicate';
   end if;
   if p_kind = 'start' then
     if v_sender is null then
@@ -446,8 +472,9 @@ begin
     end if;
   end loop;
   foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
-    if has_table_privilege(v_role, 'public.sms_keyword_events', 'select, insert, update, delete, truncate, references, trigger') then
-      raise exception '0410 self-check: % holds a privilege on sms_keyword_events', v_role using errcode = 'check_violation';
+    if has_table_privilege(v_role, 'public.sms_keyword_events', 'select, insert, update, delete, truncate, references, trigger')
+       or has_table_privilege(v_role, 'public.sms_inbound_receipts', 'select, insert, update, delete, truncate, references, trigger') then
+      raise exception '0410 self-check: % holds a privilege on the keyword ledger or its receipts', v_role using errcode = 'check_violation';
     end if;
   end loop;
   select count(distinct s.phone) into v_expected

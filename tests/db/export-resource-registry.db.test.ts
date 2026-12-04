@@ -920,7 +920,8 @@ describe("what is excluded, and on what grounds", () => {
       // 8 -> 10 platform: platform_rollouts and platform_rollout_studios (the platform rollout control): Hone's own release switch and pilot list, no studio content.
       // 10 -> 11 platform: client_note_draft_enabled_studios (0399, HON-130), Hone's own switch for autosaved drafts: studio ids and an enable time, no studio content.
       // 11 -> 12 platform: sms_keyword_events (0410, texting PR1), Hone's STOP / START ledger keyed by sender and phone, no studio column.
-      platform: 12,
+      // 12 -> 13 platform: sms_inbound_receipts (0410), the inbound keyword receipt log (MessageSid dedup), no studio column.
+      platform: 13,
       // 7 -> 8 derived: dashboard_attention_events (0298, HELD), an owner's own dismiss/restore tidy-up of the Dashboard Needs
       // attention list. View state, not studio content; every reminder it hides is recomputed from records that ARE exported.
       // 8 -> 10 derived: waitlist_followups and waitlist_decline_owner_emails (0325, HON-7), the owner's follow-up queue and its

@@ -15,12 +15,13 @@ import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio,
 const A_NUM = "+16045550100";
 const B_NUM = "+16045550200";
 const FNS = [
-  "public.record_sms_consent(uuid, uuid, public.sms_consent_purpose[], text, text)",
+  "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)",
   "public.record_sms_keyword(text, text, text, text)",
   "public.sms_send_permission_facts(uuid, text)",
   "public.record_sms_provider_stop(text, text)",
   "public.sms_stop_event_state(text)",
 ];
+const LEDGER_TABLES = ["public.sms_consent_events", "public.sms_keyword_events", "public.sms_inbound_receipts"];
 const WORDING = "Text me appointment confirmations and reminders from Hone on behalf of Harness.\nMsg & data rates may apply.";
 const VERSION = "appointment_sms_consent_v2";
 const BOTH = "{appointment_confirmations,appointment_reminders}";
@@ -50,14 +51,20 @@ async function client(studio: SeededStudio, opts: { legacyConsent?: boolean } = 
   return { id, e164: `+1${area}${tail}` };
 }
 
-const consent = (studio: SeededStudio, clientId: string, purposes = BOTH) =>
-  adminQuery(`select public.record_sms_consent($1, $2, $3::public.sms_consent_purpose[], $4, $5) as n`, [
+/** Records consent for the client's CURRENT stored number (the agreed phone the booking would pass). */
+const consent = async (studio: SeededStudio, clientId: string, purposes = BOTH, agreedPhone?: string) => {
+  const phone =
+    agreedPhone ??
+    String((await adminQuery(`select public.sms_normalized_phone(phone) p from public.clients where id = $1`, [clientId])).rows[0]!.p);
+  return adminQuery(`select public.record_sms_consent($1, $2, $3, $4::public.sms_consent_purpose[], $5, $6) as n`, [
     studio.studioId,
     clientId,
+    phone,
     purposes,
     WORDING,
     VERSION,
   ]).then((r) => Number(r.rows[0]!.n));
+};
 
 /** A VERIFIED consent event, written as the owner: stands in for the future server-side verification command (no PR1 path writes one). */
 const verifiedConsent = (studio: SeededStudio, clientId: string, phone: string, purpose: string) =>
@@ -79,7 +86,7 @@ async function verdict(studio: SeededStudio, phone: string, purpose: "appointmen
 
 describe("grants", () => {
   it("both ledgers: no privilege for anon, authenticated or service_role, and RLS is forced", async () => {
-    for (const table of ["public.sms_consent_events", "public.sms_keyword_events"]) {
+    for (const table of LEDGER_TABLES) {
       for (const role of ["anon", "authenticated", "service_role"]) {
         const r = await adminQuery(`select has_table_privilege($1, $2, 'select, insert, update, delete, truncate, references, trigger') p`, [
           role,
@@ -133,7 +140,7 @@ describe("studio members cannot create consent or clear a STOP", () => {
   it("a member cannot call the writers or the reader", async () => {
     const c = await client(S);
     for (const sql of [
-      `select public.record_sms_consent('${S.studioId}', '${c.id}', '${BOTH}', 'x', 'v1')`,
+      `select public.record_sms_consent('${S.studioId}', '${c.id}', '${c.e164}', '${BOTH}', 'x', 'v1')`,
       `select public.record_sms_keyword('${A_NUM}', '${c.e164}', 'start', null)`,
       `select public.sms_send_permission_facts('${S.studioId}', '${c.e164}')`,
     ]) {
@@ -163,6 +170,19 @@ describe("consent per studio + phone + purpose, with the exact wording", () => {
     ]);
   });
 
+  it("Codex 4794836179: consent binds to the phone AGREED with; if the stored phone changed before the write, nothing is recorded", async () => {
+    const c = await client(S);
+    // A practitioner changes the client's phone between the booking's read and the RPC.
+    await adminQuery(`update public.clients set phone = '+16045550177' where id = $1`, [c.id]);
+    expect(await consent(S, c.id, BOTH, c.e164)).toBe(0);
+    const n = await adminQuery(`select count(*)::int n from public.sms_consent_events where client_id = $1`, [c.id]);
+    expect(n.rows[0]!.n).toBe(0);
+    // The agreed phone that matches the stored one records normally.
+    expect(await consent(S, c.id, BOTH, "+16045550177")).toBe(2);
+    // A typed-format agreed phone is normalized before the comparison.
+    expect(await consent(S, c.id, BOTH, "(604) 555-0177")).toBe(2);
+  });
+
   it("a consent is per purpose: confirmations only does not allow reminders", async () => {
     const c = await client(S);
     await consent(S, c.id, "{appointment_confirmations}");
@@ -185,7 +205,7 @@ describe("consent per studio + phone + purpose, with the exact wording", () => {
 
   it("the booking path cannot claim a verified phone: record_sms_consent takes no verification argument and writes unverified rows", async () => {
     const args = await adminQuery(
-      `select pg_get_function_arguments('public.record_sms_consent(uuid, uuid, public.sms_consent_purpose[], text, text)'::regprocedure) a`,
+      `select pg_get_function_arguments('public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)'::regprocedure) a`,
     );
     expect(String(args.rows[0]!.a)).not.toMatch(/verif/i);
     const c = await client(S);
@@ -200,7 +220,14 @@ describe("consent per studio + phone + purpose, with the exact wording", () => {
   it("refuses: no wording or version, a client of another studio, an unsendable number, no purposes", async () => {
     const c = await client(S);
     const call = (studio: string, clientId: string, purposes: string, wording: string | null, version: string | null) =>
-      adminQuery(`select public.record_sms_consent($1, $2, $3::public.sms_consent_purpose[], $4, $5)`, [studio, clientId, purposes, wording, version]);
+      adminQuery(`select public.record_sms_consent($1, $2, $3, $4::public.sms_consent_purpose[], $5, $6)`, [
+        studio,
+        clientId,
+        c.e164,
+        purposes,
+        wording,
+        version,
+      ]);
     await expect(call(S.studioId, c.id, BOTH, null, VERSION)).rejects.toMatchObject({ code: "22023" });
     await expect(call(S.studioId, c.id, BOTH, WORDING, null)).rejects.toMatchObject({ code: "22023" });
     await expect(call(T.studioId, c.id, BOTH, WORDING, VERSION)).rejects.toMatchObject({ code: "P0002" });
@@ -275,6 +302,19 @@ describe("STOP and START keyed (sender number, client phone)", () => {
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
     const kinds = await adminQuery(`select kind from public.sms_keyword_events where phone_e164 = $1 order by occurred_at, kind`, [c.e164]);
     expect(kinds.rows.map((r) => r.kind)).toEqual(["stop", "start", "stop"]);
+  });
+
+  it("Codex 4794836186: a NOOP START's MessageSid is remembered, so its retry after a later STOP is a duplicate and the STOP stands", async () => {
+    const c = await client(S);
+    await consent(S, c.id);
+    const sid1 = `SM${randomUUID().replace(/-/g, "")}`;
+    expect(await keyword(A_NUM, c.e164, "start", sid1)).toBe("noop"); // nothing to restore: no state change
+    expect(await keyword(A_NUM, c.e164, "stop")).toBe("recorded");
+    expect(await keyword(A_NUM, c.e164, "start", sid1)).toBe("duplicate"); // the retry of the old START
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
+    // The noop wrote no keyword event (receipt-level dedup only).
+    const n = await adminQuery(`select count(*)::int n from public.sms_keyword_events where message_sid = $1`, [sid1]);
+    expect(n.rows[0]!.n).toBe(0);
   });
 
   it("the same MessageSid twice is one event (a provider retry)", async () => {

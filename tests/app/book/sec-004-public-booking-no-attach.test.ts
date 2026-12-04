@@ -43,6 +43,8 @@ const scenario = {
   // lookup's studio_id filter, so a row in another studio can never match.
   clientStudioId: STUDIO_ID,
   clientSmsConsentAt: null as string | null,
+  clientSmsOptedOutAt: null as string | null,
+  clientSmsOptOutSource: null as string | null,
   rpcResult: "created" as string,
   commandClientPhone: null as string | null,
   consentWriteFails: false,
@@ -92,7 +94,8 @@ function makeChain(table: string) {
           ? {
               data: {
                 id: CLIENT_ID, name: "Returning Client", email: "returning@example.test",
-                phone: "+15550100", sms_consent_at: scenario.clientSmsConsentAt, sms_opted_out_at: null,
+                phone: "+15550100", sms_consent_at: scenario.clientSmsConsentAt, sms_opted_out_at: scenario.clientSmsOptedOutAt,
+                sms_opt_out_source: scenario.clientSmsOptOutSource,
               },
               error: null,
             }
@@ -283,6 +286,8 @@ beforeEach(() => {
   scenario.existingClientOnFile = false;
   scenario.clientStudioId = STUDIO_ID;
   scenario.clientSmsConsentAt = null;
+  scenario.clientSmsOptedOutAt = null;
+  scenario.clientSmsOptOutSource = null;
   scenario.rpcResult = "created";
   scenario.commandClientPhone = null;
   scenario.consentWriteFails = false;
@@ -423,6 +428,8 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
       {
         p_studio_id: STUDIO_ID,
         p_client_id: CLIENT_ID,
+        // Codex 4794836179: the phone the client agreed WITH, so a phone changed before the write records nothing.
+        p_agreed_phone: "+15550100",
         p_purposes: ["appointment_confirmations", "appointment_reminders"],
         p_wording_text: appointmentSmsConsentWording("Waitlisted Studio"),
         p_wording_version: APPOINTMENT_SMS_CONSENT_VERSION,

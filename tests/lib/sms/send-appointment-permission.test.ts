@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
@@ -148,6 +149,19 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     );
     await sendBookingConfirmationSmsToClient(input(other.client));
     expect(providerStops).toEqual([]);
+  });
+
+  it("Codex 4794836190: public booking. STOP then START on the same sender; the confirmation SMS is allowed only when the source is passed", async () => {
+    const facts = { purposes: BOTH, unworded_consent: false, keywords: [{ sender: SENDER, last_stop_at: "2026-10-02T00:00:00Z", last_start_at: "2026-10-03T00:00:00Z" }] };
+    const stamp = { sms_opted_out_at: "2026-10-02T00:00:00Z" };
+    // What the public booking action now passes (it reads sms_opt_out_source with the existing client): allowed.
+    expect(await sendBookingConfirmationSmsToClient(input(admin(facts).client, { ...stamp, sms_opt_out_source: "twilio_stop" }))).toEqual({ ok: true, messageSid: SID });
+    // What it passed before the fix (no source): the stamp stayed terminal.
+    expect(await sendBookingConfirmationSmsToClient(input(admin(facts).client, stamp))).toEqual({ ok: false, skipped: true, reason: "client_opted_out" });
+    // The action really reads and forwards the source (pinned at the call site).
+    const action = readFileSync("app/book/[slug]/actions.ts", "utf8");
+    expect(action).toMatch(/sms_consent_at, sms_opted_out_at, sms_opt_out_source`\)\s*\.eq\("studio_id", studio\.id\)/);
+    expect(action).toContain("sms_opt_out_source: clientSmsOptOutSource,");
   });
 
   it("with a Messaging Service the sender is unknown: any standing STOP blocks", async () => {

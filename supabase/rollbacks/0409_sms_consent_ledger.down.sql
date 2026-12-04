@@ -4,7 +4,7 @@
 begin;
 set local lock_timeout = '5s';
 
-drop function if exists public.record_sms_consent(uuid, uuid, public.sms_consent_purpose[], text, text);
+drop function if exists public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text);
 drop table if exists public.sms_consent_events;
 drop function if exists public.sms_consent_events_guard();
 drop type if exists public.sms_consent_purpose;

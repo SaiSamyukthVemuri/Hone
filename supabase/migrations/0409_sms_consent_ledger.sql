@@ -108,12 +108,16 @@ revoke all privileges on function public.sms_consent_events_guard() from public,
 -- ---------------------------------------------------------------------------
 -- 3. The one writer
 -- ---------------------------------------------------------------------------
--- The client must belong to the studio, and the number is the client's OWN stored number (normalized): the caller cannot record a consent
--- for a number the client row does not hold. One row per distinct purpose. Returns the number of rows written. It takes no verification
+-- The client must belong to the studio, and the consent binds to the phone the client AGREED with (p_agreed_phone, the number submitted
+-- with the agreement). It is recorded only when that number, normalized, is the client's stored number at write time, read under a row
+-- lock: if a practitioner changed the phone between the booking's read and this call, NOTHING is recorded and 0 is returned (no error;
+-- the booking is unaffected). The caller can never record a consent for a number the client row does not hold. One row per distinct
+-- purpose. Returns the number of rows written. It takes no verification
 -- argument and always writes an UNVERIFIED event (phone_verified_at NULL): the booking form proves nothing about who holds the phone.
 create or replace function public.record_sms_consent(
   p_studio_id       uuid,
   p_client_id       uuid,
+  p_agreed_phone    text,
   p_purposes        public.sms_consent_purpose[],
   p_wording_text    text,
   p_wording_version text
@@ -139,12 +143,17 @@ begin
 
   select public.sms_normalized_phone(c.phone) into v_phone
     from public.clients c
-   where c.id = p_client_id and c.studio_id = p_studio_id;
+   where c.id = p_client_id and c.studio_id = p_studio_id
+   for share;
   if not found then
     raise exception 'record_sms_consent: no such client at this studio' using errcode = 'P0002';
   end if;
   if v_phone is null then
     raise exception 'record_sms_consent: the client has no sendable number' using errcode = '22023';
+  end if;
+  -- The number agreed with must still be the number on file; otherwise the agreement is not for this number.
+  if public.sms_normalized_phone(coalesce(p_agreed_phone, '')) is distinct from v_phone then
+    return 0;
   end if;
 
   insert into public.sms_consent_events (studio_id, client_id, phone_e164, purpose, source, wording_text, wording_version)
@@ -155,11 +164,11 @@ begin
 end;
 $$;
 
-revoke all privileges on function public.record_sms_consent(uuid, uuid, public.sms_consent_purpose[], text, text)
+revoke all privileges on function public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)
   from public, anon, authenticated, service_role;
-grant execute on function public.record_sms_consent(uuid, uuid, public.sms_consent_purpose[], text, text) to service_role;
+grant execute on function public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text) to service_role;
 
-comment on function public.record_sms_consent(uuid, uuid, public.sms_consent_purpose[], text, text) is
+comment on function public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text) is
   'Records a client''s SMS consent for each purpose, bound to the studio and to the client''s own stored number (normalized), with the exact wording and version. Append-only. Server path (service_role) only.';
 
 -- ---------------------------------------------------------------------------
@@ -168,7 +177,7 @@ comment on function public.record_sms_consent(uuid, uuid, public.sms_consent_pur
 do $$
 declare
   v_role text;
-  v_fn constant text := 'public.record_sms_consent(uuid, uuid, public.sms_consent_purpose[], text, text)';
+  v_fn constant text := 'public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)';
 begin
   foreach v_role in array array['anon', 'authenticated'] loop
     if has_function_privilege(v_role, v_fn, 'execute') then
