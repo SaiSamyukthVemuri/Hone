@@ -63,9 +63,8 @@ export async function sql<T = Record<string, unknown>>(
   }
 }
 
-export async function seedE2eStudio(): Promise<E2eSeed> {
+export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2eSeed> {
   const runId = randomUUID().slice(0, 8);
-  const studioId = randomUUID();
   const slug = `e2e-studio-${runId}`;
   const studioName = `E2E Studio ${runId}`;
   const ownerEmail = `e2e-owner-${runId}@harness.local`;
@@ -2989,4 +2988,12 @@ export async function seedE2eCardOnFileCapability(seed: E2eSeed): Promise<void> 
              'E2E card authorization body', 'card_authorization', 1, 'active', true)`,
     [seed.studioId],
   );
+}
+
+/**
+ * Set the platform rollout for xCell MultiPlex and New view on the OWNED LOCAL stack (the platform tables have no client grant, so this is a direct
+ * database write by the harness, exactly like every other fixture here). The app reads it per request, so no server restart is needed.
+ */
+export async function setPlatformRolloutMode(mode: "off" | "pilot" | "all"): Promise<void> {
+  await sql(`update public.platform_rollouts set mode = $1, updated_at = now() where key = 'charting_new_view_xcell'`, [mode]);
 }

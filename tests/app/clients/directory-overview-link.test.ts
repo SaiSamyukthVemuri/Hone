@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/pending-link", () => ({
-  PendingLink: ({ href, children }: { href: string; children?: unknown }) => createElement("a", { href }, children as never),
+  PendingLink: ({ href, children, pendingLabel: _l, ...rest }: { href: string; children?: unknown; pendingLabel?: string; [k: string]: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
 vi.mock("@/components/pending-button", () => ({ PendingButton: () => null }));
 vi.mock("@/components/formatted-date-time", () => ({ FormattedDateTime: () => null }));
@@ -81,11 +81,14 @@ describe("directory interaction contract (HON-58)", () => {
     expect(read("OverviewFrame.tsx")).toContain("scroll={false}");
   });
 
-  it("controls: client navigation without scroll, no dropdown, no search term echoed, 44px targets", () => {
+  it("controls: client navigation without scroll, no group selector, no search term echoed, 44px targets", () => {
     const src = read("DirectoryControls.tsx");
     expect(src).toContain('"use client"');
     expect(src).toContain("scroll: false");
-    expect(src).not.toMatch(/<select|<option/);
+    // Existing sort/intake/last-visit controls stay exposed; custom client groups were removed, so no group control exists.
+    expect(src).not.toMatch(/name="group"|Client group/);
+    expect(src).toContain('aria-label="Sort by"');
+    expect(src).toContain('aria-label="Last visit"');
     expect(src).not.toMatch(/\$\{state\.q\}|\$\{q\}/);
     expect(src).toContain("min-h-11");
     // Sort and filters apply on change; the typed search text is local state and survives them.

@@ -51,6 +51,7 @@
 
 import { useFormStatus } from "react-dom";
 
+import { usePendingGetForm } from "@/components/pending-get-form";
 import { Button, type ButtonProps } from "@/components/ui/button";
 
 export type PendingButtonProps = Omit<ButtonProps, "pending" | "type"> & {
@@ -63,10 +64,18 @@ export type PendingButtonProps = Omit<ButtonProps, "pending" | "type"> & {
    * instead, which cannot resize the button.
    */
   busyLabel?: string;
+  /**
+   * For a form that keeps its SERVER action attached directly (so it still posts before hydration or without JS) and runs its own submit handler
+   * with preventDefault: that handler's in-flight state is invisible to useFormStatus, so the caller reports it here. Omit it everywhere else.
+   */
+  pending?: boolean;
 };
 
-export function PendingButton({ busyLabel, disabled, ...rest }: PendingButtonProps) {
-  const { pending } = useFormStatus();
+export function PendingButton({ busyLabel, disabled, pending: handlerPending, ...rest }: PendingButtonProps) {
+  // A form ACTION reports through useFormStatus; a GET form that navigates (PendingGetForm) has no action, so it shares its own pending flag instead.
+  const { pending: actionPending } = useFormStatus();
+  const getFormPending = usePendingGetForm();
+  const pending = Boolean(handlerPending) || actionPending || getFormPending;
   return (
     <Button
       {...rest}

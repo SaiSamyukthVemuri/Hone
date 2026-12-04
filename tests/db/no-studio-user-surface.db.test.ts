@@ -814,8 +814,22 @@ const PINNED: string[] = [
   "fn public.audit_actor_is_caller(target_actor_id uuid, target_studio_id uuid)",
   "fn public.can_read_client_legal_identity(target_studio_id uuid)",
   "fn public.can_use_client_legal_identity(target_studio_id uuid)",
+  // 0375 (client identification photo store). Classification: GATED HELPER, CONSTANT REFUSAL. Each is gated on
+  // client_id_photo_actor(studio), an ACTIVE owner or practitioner of THAT studio, and answers the same refusal for everyone else, in
+  // every studio state (tests/db/client-id-photo.db.test.ts pins it per actor): can_read (the RLS predicate) is false, enabled is false,
+  // wording_current returns zero rows. wording_current serves the one GLOBAL approved consent text, never a draft, and only to an
+  // active owner or practitioner; it is not studio data. The five commands that write all refuse a no-studio user and are not listed.
+  "fn public.client_id_photo_can_read(p_studio_id uuid, p_client_id uuid)",
+  "fn public.client_id_photo_enabled(p_studio_id uuid)",
+  "fn public.client_id_photo_wording_current(p_studio_id uuid)",
+  "fn public.client_note_draft_retention()",
+  "fn public.discard_client_note_draft(p_studio_id uuid, p_client_id uuid, p_kind text, p_target text, p_generation uuid)",
   "fn public.dismiss_attention_item(p_studio uuid, p_item_key text, p_instance_token text)",
   "fn public.edit_client_pinned_note(p_studio_id uuid, p_client_id uuid, p_note_id uuid, p_original_text text, p_text text)",
+  // 0394 (HON-123): returns ZERO rows for anyone who is not the studio owner (proved in visit-payment-hardening F1), so a no-studio user reaches an empty read, nothing more.
+  "fn public.get_visit_payment_position(p_studio_id uuid, p_appointment_id uuid)",
+  // 0394 (r4): the batch read and the review acknowledgement are owner-only inside the database: a no-studio user gets zero rows / not_found (proved in payment-refund-reviews).
+  "fn public.get_visit_payment_positions(p_studio_id uuid, p_appointment_ids uuid[])",
   "fn public.is_studio_member(target_studio_id uuid)",
   "fn public.is_studio_owner(target_studio_id uuid)",
   "fn public.latest_setup_for_client(p_studio_id uuid, p_client_id uuid, p_exclude_session_id uuid)",
@@ -826,9 +840,15 @@ const PINNED: string[] = [
   "fn public.receptionist_create_appointment(p_studio_id uuid, p_target_practitioner_id uuid, p_client_id uuid, p_service_id uuid, p_starts_at tim",
   "fn public.receptionist_move_appointment(p_studio_id uuid, p_appointment_id uuid, p_target_practitioner_id uuid, p_expected_starts_at timestamp ",
   "fn public.reconcile_my_pending_invitation()",
+  // record_adjusted_appointment_settlement is deliberately NOT listed. It resolves the caller's studio membership FIRST
+  // (session_actor_practitioner raises for a stranger) and validates input afterwards, so the probe's placeholder arguments
+  // never complete for a no-studio user. record_appointment_settlement (below) validates first and returns an
+  // invalid_input row to anyone, which is why that one counts as reachable. S4 pins the adjusted command's refusal.
   "fn public.record_appointment_settlement(p_studio_id uuid, p_appointment_id uuid, p_method text, p_amount_cents integer, p_note text, p_livemode",
+  "fn public.resolve_payment_refund_review(p_review_id uuid)",
   "fn public.restore_attention_item(p_studio uuid, p_item_key text)",
   "fn public.restore_attention_item_if_latest(p_studio uuid, p_item_key text, p_observed_seq bigint)",
+  "fn public.save_client_note_draft(p_studio_id uuid, p_client_id uuid, p_kind text, p_target text, p_fields jsonb, p_expected_revision integer, p",
   "fn public.session_is_visible(target_session_id uuid)",
   "fn public.set_new_client_admission_mode(p_studio_id uuid, p_mode text)",
   "fn public.set_own_calendar_feed_token_hash(p_studio_id uuid, p_token_hash text)",
@@ -859,13 +879,8 @@ const PINNED: string[] = [
   "fn storage.operation()",
   "fn storage.search(prefix text, bucketname text, limits integer, levels integer, offsets integer, search text, sortcolumn text, sortorder text)",
   "fn storage.search_v2(prefix text, bucket_name text, limits integer, levels integer, start_after text, sort_order text, sort_column text, sort_c",
-  "policy public.demo_requests demo_requests_anonymous_insert [INSERT]",
   "policy public.machine_profile_field_contract machine_profile_field_contract_read [SELECT]",
   "policy public.machine_profile_mode_contract machine_profile_mode_contract_read [SELECT]",
-  "policy public.waitlist waitlist_anonymous_insert [INSERT]",
-  "tbl-insert-admitted public.demo_requests",
-  "tbl-insert-admitted public.waitlist",
-  "nohelper public.demo_requests demo_requests_anonymous_insert [INSERT]",
   "nohelper public.electrolysis_entries electrolysis_entries: members insert [INSERT]",
   "nohelper public.electrolysis_entries electrolysis_entries: members select [SELECT]",
   "nohelper public.electrolysis_entries electrolysis_entries: members update [UPDATE]",
@@ -877,8 +892,6 @@ const PINNED: string[] = [
   "nohelper public.studio_timed_blocks studio_timed_blocks_member_delete_own [DELETE]",
   "nohelper public.studio_timed_blocks studio_timed_blocks_member_insert [INSERT]",
   "nohelper public.studio_timed_blocks studio_timed_blocks_member_update_own [UPDATE]",
-  "nohelper public.waitlist waitlist_anonymous_insert [INSERT]",
-  "nonmember public.demo_requests demo_requests_anonymous_insert [INSERT] qual=null",
   "nonmember public.electrolysis_entries electrolysis_entries: members select [SELECT] qual=session_is_visible(session_id)",
   "nonmember public.electrolysis_entries electrolysis_entries: members insert [INSERT] qual=null",
   "nonmember public.electrolysis_entries electrolysis_entries: members update [UPDATE] qual=session_is_visible(session_id)",
@@ -887,7 +900,6 @@ const PINNED: string[] = [
   "nonmember public.laser_entries laser_entries: members update [UPDATE] qual=session_is_visible(session_id)",
   "nonmember public.machine_profile_field_contract machine_profile_field_contract_read [SELECT] qual=true",
   "nonmember public.machine_profile_mode_contract machine_profile_mode_contract_read [SELECT] qual=true",
-  "nonmember public.waitlist waitlist_anonymous_insert [INSERT] qual=null",
   "insert-resolved public.client_budget_context trigger[refused-at-parent-lookup] policy[refused by policy (guard trigger disabled in a scratch run)]",
   "insert-resolved public.client_clinical_notes trigger[refused-at-parent-lookup] policy[refused by policy (guard trigger disabled in a scratch run)]",
   "insert-resolved public.client_personal_notes trigger[refused-at-parent-lookup] policy[refused by policy (guard trigger disabled in a scratch run)]",
@@ -909,6 +921,8 @@ const PINNED: string[] = [
 describe("S4: the settlement and admission-mode commands refuse a no-studio user at the membership/role check", () => {
   type Call = { name: string; args: string; ownerCode: string; layers: Array<{ label: string; re: RegExp }>; scalar?: boolean; noControl?: boolean; coreAlsoRefuses?: boolean };
   const CALLS: Call[] = [
+    { name: "record_adjusted_appointment_settlement", args: `'%S'::uuid, '${randomUUID()}'::uuid, 'paid_cash', 1000, null, false, 1100, 1000, 'Agreed fee'`, ownerCode: "not_owner",
+      layers: [{ label: "membership", re: /actor := public\.session_actor_practitioner\(p_studio_id\);/ }, { label: "owner", re: /if not public\.is_studio_owner\(p_studio_id\) then/ }] },
     { name: "record_appointment_settlement", args: `'%S'::uuid, '${randomUUID()}'::uuid, 'paid_cash', 1000, null, false`, ownerCode: "owner_only",
       layers: [{ label: "membership", re: /v_practitioner := public\.session_actor_practitioner\(p_studio_id\);/ }, { label: "owner", re: /if not public\.is_studio_owner\(p_studio_id\) then/ }] },
     { name: "supersede_appointment_settlement", args: `'%S'::uuid, '${randomUUID()}'::uuid, 'paid_cash', 1000, 'valid reason', null, false`, ownerCode: "not_owner",
@@ -941,7 +955,9 @@ describe("S4: the settlement and admission-mode commands refuse a no-studio user
     let scratch = def;
     for (const re of remove) {
       expect(scratch, `layer ${re} must be present (else this probe is stale)`).toMatch(re);
-      scratch = scratch.replace(re, (m) => (m.startsWith("if ") ? "if false then" : "v_practitioner := null;"));
+      // The membership layer is an assignment to whatever the function calls its actor variable (v_practitioner in the older
+      // settlement commands, actor in the adjusted checkout): keep the matched variable and null only the right-hand side.
+      scratch = scratch.replace(re, (m) => (m.startsWith("if ") ? "if false then" : m.replace(/:=[\s\S]*$/, ":= null;")));
     }
     const client = new Client({ connectionString: resolveLocalDbUrl() });
     await client.connect();

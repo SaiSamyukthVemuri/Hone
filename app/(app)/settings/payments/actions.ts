@@ -11,6 +11,7 @@
 // (Stripe API exceptions, Postgres errors, unexpected nulls) is logged
 // in structured form server-side and surfaced as GENERIC_STRIPE_ERROR.
 
+import { ACCOUNT_MISMATCH_MESSAGE } from "@/lib/stripe/studio-platform";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -44,6 +45,8 @@ const SAFE_USER_FACING_MESSAGES: ReadonlySet<string> = new Set([
   "Stripe dashboard is available after onboarding is complete.",
   // race-with-another-tab gate
   "Stripe onboarding is already starting in another window. Refresh in a few seconds.",
+  // a payment made with a previous Stripe connection (fixed, id-free)
+  ACCOUNT_MISMATCH_MESSAGE,
 ]);
 
 function logInternal(event: string, detail: unknown) {
@@ -107,6 +110,7 @@ export async function startStripeConnectOnboardingAction(): Promise<void> {
   let url: string;
   try {
     url = await createConnectOnboardingLink({
+      studioId: studio.id,
       stripeAccountId,
       appOrigin: getAppOrigin(),
     });
@@ -220,7 +224,7 @@ export async function openStripeDashboardAction(): Promise<void> {
 
   let url: string;
   try {
-    url = await createExpressDashboardLoginLink(settings.stripe_account_id);
+    url = await createExpressDashboardLoginLink(studio.id, settings.stripe_account_id);
   } catch (err) {
     if (isNextRedirect(err)) throw err;
     logInternal("open_dashboard_failed", {

@@ -191,3 +191,7 @@ Environment variables: see [`.env.local.example`](./.env.local.example) for the 
 Every PR that changes product behavior, data model, security posture, payment behavior, env config, routes, cron, email/SMS, legal copy, or operational behavior **must update the relevant docs in the same PR**. The `.github/pull_request_template.md` checklist enforces this at review time. See [docs/15_DOCS_MAINTENANCE.md](./docs/15_DOCS_MAINTENANCE.md) for the map of "which doc to update for which change."
 
 A PR is not complete if it changes behavior but leaves docs stale.
+
+### Client portal
+
+Every studio's clients see the redesigned portal by default. Owners can edit and publish its wording, or switch their studio to the classic portal, in Settings → Client portal. See the [verification and rollback steps](docs/11_RUNBOOK.md#client-portal-default-and-rollback).

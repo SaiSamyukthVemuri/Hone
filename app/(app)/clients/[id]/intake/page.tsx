@@ -435,7 +435,7 @@ export default async function ClientIntakePage({
                   // says is decided by the projection, which distinguishes an
                   // answer from "you were never asked this" and from "this
                   // record predates the question". See lib/intake/review-answers.
-                  const state = reviewAnswerState(q, responses, intake.status);
+                  const state = reviewAnswerState(q, responses, intake.status, INTAKE_STEPS);
                   return (
                     <div key={q.key} className="flex flex-col gap-1">
                       <dt className="text-xs font-medium text-neutral-500">

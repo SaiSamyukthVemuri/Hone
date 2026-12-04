@@ -5,6 +5,7 @@ import {
   seedNoStudioAuthUser,
   seedOperatorAuthUser,
   getWelcomeEmailStatusBySlug,
+  sql,
 } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
@@ -55,7 +56,7 @@ test.describe("New Studio Wizard access control", () => {
 });
 
 test.describe("operator creates a studio + owner invitation", () => {
-  test("operator reaches the wizard (no studio needed) and creates a studio", async ({
+  test("operator creates a US studio and confirms USD before Stripe setup", async ({
     page,
   }) => {
     const { email: operatorEmail } = await seedOperatorAuthUser();
@@ -82,7 +83,8 @@ test.describe("operator creates a studio + owner invitation", () => {
     await page.locator("#slug").fill(slug);
     await page.locator("#owner_display_name").fill(`E2E Wizard Owner ${runId}`);
     await page.locator("#owner_email").fill(ownerEmail);
-    // timezone defaults to America/Toronto.
+    await page.getByLabel("Payment country and currency").selectOption("US");
+    // The timezone does not determine the payment country.
     await page
       .getByRole("button", { name: /create studio & owner invitation/i })
       .click();
@@ -96,6 +98,15 @@ test.describe("operator creates a studio + owner invitation", () => {
       page.getByRole("link", { name: `/book/${slug}` }).first(),
     ).toBeVisible();
     await expect(page.getByText(ownerEmail)).toBeVisible();
+    await expect(page.getByText("US · USD")).toBeVisible();
+    const [jurisdiction] = await sql<{ payment_country: string; payment_currency: string }>(
+      `select j.payment_country, j.payment_currency
+         from public.studio_payment_jurisdictions j
+         join public.studios s on s.id = j.studio_id
+        where s.slug = $1`,
+      [slug],
+    );
+    expect(jurisdiction).toEqual({ payment_country: "US", payment_currency: "usd" });
     // Owner invitation is pending until the owner's first sign-in.
     await expect(page.getByText(/owner · pending/i)).toBeVisible();
     // PR B: accurate onboarding copy — payments connect per studio.
@@ -135,6 +146,7 @@ test.describe("operator creates a studio + owner invitation", () => {
     await expect(
       page.getByRole("heading", { name: "Studio created", level: 1 }),
     ).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("Not set", { exact: true })).toBeVisible();
     // The welcome email went through the fake transport and was stamped 'sent'.
     await expect
       .poll(() => getWelcomeEmailStatusBySlug(slug), { timeout: 10_000 })
@@ -221,15 +233,30 @@ test.describe("Admin Console V1 (PR #255)", () => {
 });
 
 test.describe("Admin studio detail privacy (PR #256)", () => {
-  test("detail page shows counts/setup metadata, never a raw client name", async ({
+  test("operator sees the last sign-in beside Created and can open the redacted studio detail", async ({
     page,
   }) => {
     // A full studio with an owner + a NAMED client + a service.
     const seed = await seedE2eStudio();
+    const lastSignIn = "2026-03-01T14:23:00Z";
+    await sql("update auth.users set last_sign_in_at = $1 where email = $2", [
+      lastSignIn, seed.ownerEmail,
+    ]);
     const { email: operatorEmail } = await seedOperatorAuthUser();
     await loginViaMagicLink(page, operatorEmail);
 
-    await page.goto(`/admin/studios/${seed.studioId}`);
+    await page.goto("/admin");
+    const studioLink = page.getByRole("link", { name: seed.studioName, exact: true });
+    const studioTable = page.getByRole("table").filter({ has: studioLink });
+    const signInHeader = studioTable.locator('th:has-text("Created") + th');
+    await expect(signInHeader).toContainText("Last sign-in");
+    const index = await signInHeader.evaluate((cell: HTMLTableCellElement) => cell.cellIndex);
+    const row = studioTable.getByRole("row").filter({ has: studioLink });
+    const expected = await page.evaluate((iso) => new Date(iso).toLocaleString([], {
+      month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
+    }), lastSignIn);
+    await expect(row.getByRole("cell").nth(index)).toHaveText(expected);
+    await studioLink.click();
     await expect(
       page.getByRole("heading", { name: seed.studioName, level: 1 }),
     ).toBeVisible();
