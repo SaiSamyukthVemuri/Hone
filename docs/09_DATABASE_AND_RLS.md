@@ -611,8 +611,7 @@ Use this list every time before opening a migration PR.
 
 ## Recent tail (0093 → 0157)
 
-The historical migration table above stops at ~0092. **Everything from 0093 through 0157 is
-applied in production** (prod max = **0157**). Full per-migration purposes and applied status:
+The historical migration table above stops at ~0092. Full per-migration purposes and applied status:
 [docs/production/migration-ledger.md](./production/migration-ledger.md).
 
 ### Timeline summary 0113 → 0157
