@@ -42,10 +42,23 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", async (or
   return { ...m, createTreatmentAreaWithEntryAction: async (i: unknown) => { const out = await mk(i); const h = upd.afterCreate; upd.afterCreate = null; if (h) await h(); return out; }, updateTreatmentAreaWithEntryAction: async (i: unknown) => { const h = upd.before; upd.before = null; if (h) await h(); return (m.updateTreatmentAreaWithEntryAction as (x: unknown) => Promise<unknown>)(i); } };
 });
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined, revalidateTag: () => undefined }));
+// THE RETIREMENT RACE, at the transport: a one-shot hook that runs just BEFORE the app sends the retire command (today the block-only soft delete, after the press's last read; with the
+// fix the one atomic retire command). Whatever lands there is a concurrent write the press never saw. The test body does not name either command's internals, so it runs unchanged on both.
+const wire = vi.hoisted(() => ({ beforeRetire: null as null | (() => Promise<void>) }));
 vi.mock("@/lib/supabase/server", async () => {
   const { createServerClient: make } = await import("@supabase/ssr");
+  const hooked: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (/\/rest\/v1\/rpc\/(soft_delete_session_block|retire_multiplex_legacy_area)\b/.test(url) && wire.beforeRetire) {
+      const h = wire.beforeRetire;
+      wire.beforeRetire = null;
+      await h();
+    }
+    return fetch(input, init);
+  };
   const client = () =>
     make(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+      global: { fetch: hooked },
       cookies: {
         getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
         setAll: (list: Array<{ name: string; value: string }>) => list.forEach(({ name, value }) => jar.set(name, value)),
@@ -528,5 +541,101 @@ describe("the retire never voids a pass another tab ADDED to the earlier area (r
     } finally {
       await release().catch(() => undefined);
     }
+  }, 60_000);
+});
+
+// THE RETIREMENT RACE (HON-8, 4 Dec, before release): every check of the retire was a separate round-trip, so a write by another tab could land between the press's LAST read and the
+// retire. The reproducer puts that write exactly there (the transport hook above) through the REAL actions, real RPCs, real RLS and real GoTrue. Required: the switch stops with the reload
+// message, and the concurrent work stays visible: the earlier area is live, the other tab's pass or edit is live, and the passes the press saw are not voided either.
+describe("the retirement race: a write landing after the press's last read stays visible and the switch asks for a reload", () => {
+  const RELOAD = "This area changed elsewhere. Reload, then make changes in the new MultiPlex area.";
+  const addPass = async (oldId: string) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ session_id: sessionId, client_id: studio.clientId, block_id: oldId, areas: JSON.stringify(["Chin"]), mode: "thermo", apilus_modality: "Picoflash", energy_level: "10", machine_frequency: "13.56 MHz", minutes_performed: "15", hairs_treated: "66", thermolysis_intensity_percent: "40", thermolysis_duration_seconds: "3" })) form.set(k, v);
+    const { addElectrolysisEntryAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/actions");
+    await addElectrolysisEntryAction(form);
+    const { rows } = await adminQuery(`select id from public.electrolysis_entries where block_id=$1 and hairs_treated=66 and deleted_at is null`, [oldId]);
+    expect(rows, "the other tab's pass was added").toHaveLength(1);
+    return rows[0].id as string;
+  };
+  const editLegacy = async (oldId: string) => {
+    const { rows: [b] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
+    const { rows: [e] } = await adminQuery(`select id from public.electrolysis_entries where block_id=$1 and deleted_at is null order by created_at limit 1`, [oldId]);
+    const res = await upd.real!({
+      clientId: studio.clientId, sessionId, blockId: oldId, firstEntryId: e?.id ?? null, expectedUpdatedAt: b.updated_at, mode: "thermo", apilusModality: "Picoflash", energyLevel: 10, machineFrequency: "13.56 MHz",
+      minutesPerformed: 44, probeOptionKey: PROBE, areas: [{ area: "Chin", laterality: "left" }], readings: { hairsTreated: 88, comments: "race edit in tab 2", observationChips: [] },
+    }) as { ok: boolean; error?: string };
+    expect(res.ok, `the other tab's edit lands: ${JSON.stringify(res)}`).toBe(true);
+  };
+  const state = async (oldId: string) => {
+    const { rows: [b] } = await adminQuery(`select deleted_at, minutes_performed from public.session_blocks where id=$1`, [oldId]);
+    const { rows: en } = await adminQuery(`select id, deleted_at, hairs_treated from public.electrolysis_entries where block_id=$1 order by id`, [oldId]);
+    return { blockLive: b.deleted_at === null, minutes: b.minutes_performed, passes: en.map((r) => ({ id: r.id as string, live: r.deleted_at === null, hairs: r.hairs_treated })) };
+  };
+  const setup = async () => {
+    await signIn();
+    const m = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
+    const oldId = await legacyArea();
+    const { rows: [{ updated_at }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
+    const press = () =>
+      m.convertAreaToMultiplexAction({
+        clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, legacyPassIds: passIds.get(oldId)!,
+        shared: base().shared as never,
+        initialSetup: { machineId: SENTINEL, modeKey: "multiplex", idempotencyKey: `canon-${randomUUID()}`.slice(0, 40), groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: base().readings.map((r) => ({ ...r, observationSource: "practitioner-entered" })) }] } as never,
+      });
+    return { m, oldId, press, formVersion: updated_at as string };
+  };
+
+  it("first press: another tab ADDS A PASS after the press's last read: refused (reload), the pass, the seen pass and the area stay live", async () => {
+    const { oldId, press } = await setup();
+    let added = "";
+    wire.beforeRetire = async () => { added = await addPass(oldId); };
+    const res = await press();
+    expect(added, "the other tab's pass landed inside the press, after its last read").not.toBe("");
+    expect(res).toEqual({ ok: false, error: RELOAD });
+    const after = await state(oldId);
+    expect(after.blockLive, "the earlier area is not hidden").toBe(true);
+    expect(after.passes.find((p) => p.id === added), "the other tab's pass is visible").toMatchObject({ live: true, hairs: 66 });
+    expect(after.passes.filter((p) => !p.live), "nothing was voided, not even the passes the press saw").toEqual([]);
+  }, 60_000);
+
+  it("first press: another tab EDITS the earlier area after the press's last read: refused (reload), the edit and every pass stay live", async () => {
+    const { oldId, press } = await setup();
+    let landed = false;
+    wire.beforeRetire = async () => { await editLegacy(oldId); landed = true; };
+    const res = await press();
+    expect(landed, "the other tab's edit landed inside the press, after its last read").toBe(true);
+    expect(res).toEqual({ ok: false, error: RELOAD });
+    const after = await state(oldId);
+    expect(after.blockLive, "the edited area is not hidden").toBe(true);
+    expect(after.minutes, "the other tab's edit is what is stored").toBe(44);
+    expect(after.passes.filter((p) => !p.live), "nothing was voided").toEqual([]);
+    expect(after.passes.some((p) => p.hairs === 88), "the edited reading is visible").toBe(true);
+  }, 60_000);
+
+  it("Finish (the pending banner): another tab ADDS A PASS after Finish's last read: refused (reload), everything stays live", async () => {
+    const { m, oldId, press, formVersion } = await setup();
+    const release = await holdRetire(oldId);
+    try {
+      await press();
+    } finally {
+      await release();
+    }
+    const { rows: [{ block_id: twinId }] } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
+    // The banner renders now: the version and the passes it SEES (after the held first press, which may or may not have voided its passes).
+    const { rows: [{ updated_at: bannerVersion }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
+    const { rows: seen } = await adminQuery(`select id from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [oldId]);
+    const before = await state(oldId);
+    expect(before.blockLive).toBe(true);
+    expect(bannerVersion).toBe(formVersion);
+    let added = "";
+    wire.beforeRetire = async () => { added = await addPass(oldId); };
+    const res = await m.finishMultiplexSwitchAction({ clientId: studio.clientId, sessionId, legacyBlockId: oldId, twinBlockId: twinId, legacyUpdatedAt: bannerVersion, legacyPassIds: seen.map((r) => r.id as string) } as never);
+    expect(added, "the other tab's pass landed inside Finish, after its last read").not.toBe("");
+    expect(res).toEqual({ ok: false, error: RELOAD });
+    const after = await state(oldId);
+    expect(after.blockLive).toBe(true);
+    expect(after.passes.find((p) => p.id === added)).toMatchObject({ live: true, hairs: 66 });
+    expect(after.passes.filter((p) => p.live).length, "every pass the banner saw is still live too").toBe(seen.length + 1);
   }, 60_000);
 });

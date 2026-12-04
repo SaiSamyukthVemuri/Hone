@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   hook: null as null | (() => void),
   madeError: false,
   retireReadError: false,
+  rpcError: false,
   itemLot: "LOT-SYN-77" as string | null,
   item: {} as Record<string, unknown>,
   areas: {} as Record<string, Array<{ area: string; laterality: string }>>,
@@ -36,8 +37,38 @@ vi.mock("@/lib/sessions/session-lineage", () => ({ assertSessionForClient: async
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({ createTreatmentAreaWithEntryAction: h.create, softDeleteSessionBlockAction: h.retireBlock, updateTreatmentAreaWithEntryAction: h.update }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({ readingsForBlockAction: h.readings, recordSetupSubmissionAction: h.record }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ deleteElectrolysisEntryAction: h.voidEntry }));
+// THE ATOMIC RETIRE COMMAND (retire_multiplex_legacy_area), modelled as ONE transaction over the in-memory chart: `h.hook` is a concurrent write that committed before the command took
+// its row lock (after the press's last read). Under the lock: a moved version, a machine identity, or a live pass outside the seen set is 'changed' and writes nothing; otherwise exactly the
+// seen passes are voided (h.voidEntry) and the block is retired (h.retireBlock), and ANY failure rolls every write back. An area already retired by this switch is 'already_retired', untouched.
+async function retireCommand(a: { p_session_id: string; p_client_id: string; p_block_id: string; p_expected_updated_at: string | null; p_seen_pass_ids: string[] | null; p_reason: string }) {
+  const k = h.hook; h.hook = null; k?.();
+  if (h.rpcError) return { data: null, error: { message: "connection reset" } };
+  const b = h.blocks[a.p_block_id];
+  if (!b || b.session_id !== a.p_session_id) return { data: null, error: { message: "Block does not belong to this session." } };
+  if (b.deleted_at !== null) return { data: b.delete_reason === a.p_reason ? "already_retired" : "changed", error: null };
+  if (b.machine_profile_id !== null || b.studio_machine_id !== null || !a.p_expected_updated_at || b.updated_at !== a.p_expected_updated_at) return { data: "changed", error: null };
+  const seen = new Set(a.p_seen_pass_ids ?? []);
+  const live = h.entries.filter((e) => e.deleted_at === null);
+  if (live.some((e) => !seen.has(String(e.id)))) return { data: "changed", error: null };
+  const before = { entries: h.entries.map((e) => ({ ...e })), block: { ...b } };
+  try {
+    for (const e of live) {
+      const f = new FormData();
+      f.set("id", String(e.id)); f.set("session_id", a.p_session_id); f.set("client_id", a.p_client_id); f.set("reason", a.p_reason);
+      await h.voidEntry(f);
+    }
+    const r = await h.retireBlock({ clientId: a.p_client_id, sessionId: a.p_session_id, blockId: a.p_block_id, reason: a.p_reason });
+    if (!r?.ok) throw new Error(r?.error ?? "retire failed");
+  } catch (err) {
+    h.entries = before.entries;
+    h.blocks[a.p_block_id] = before.block;
+    return { data: null, error: { message: err instanceof Error ? err.message : String(err) } };
+  }
+  return { data: "retired", error: null };
+}
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
+    rpc: async (name: string, args: Record<string, unknown>) => (name === "retire_multiplex_legacy_area" ? retireCommand(args as never) : { data: null, error: { message: `unexpected rpc ${name}` } }),
     from: (t: string) => {
       const st: { id?: string; ids?: string[]; live?: boolean; sess?: string; cols?: string; like?: string; blk?: string } = {};
       const q: Record<string, unknown> = {};
@@ -117,6 +148,7 @@ beforeEach(() => {
   h.claimsError = false;
   h.newEntries = null;
   h.retireReadError = false;
+  h.rpcError = false;
   h.itemLot = "LOT-SYN-77";
   h.item = {};
   h.areas = {};
@@ -151,7 +183,7 @@ beforeEach(() => {
     e.deleted_at = "now";
   });
   h.retireBlock.mockImplementation(async (a: { blockId: string; reason?: string }) => {
-    h.hook?.();
+    const k = h.hook; h.hook = null; k?.();
     h.blocks[a.blockId]!.deleted_at = "now";
     h.blocks[a.blockId]!.delete_reason = a.reason ?? null;
     return { ok: true };
@@ -289,10 +321,32 @@ describe("convertAreaToMultiplexAction", () => {
     expect(h.retireBlock).toHaveBeenCalledTimes(2);
   });
 
-  it("a pass added to the area between the void loop and the retire is voided too, never left live on a retired block", async () => {
-    h.hook = () => { h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }); };
-    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toMatchObject({ ok: true, newBlockId: "new-1" });
-    expect(h.entries.filter((e) => e.deleted_at === null), "no live pass hangs off the retired area").toHaveLength(0);
+  // THE RETIREMENT RACE (HON-8, 4 Dec): another tab's write lands AFTER the press's last read and before the retire. It must stay visible: the switch stops and asks for a reload,
+  // and NOTHING is voided or hidden (not the other tab's work, not the passes the press saw, not the block).
+  const late = () => { h.entries.push({ id: "late", deleted_at: null, hairs_treated: 55, comments: null, observation_chips: null }); };
+  const liveIds = () => h.entries.filter((e) => e.deleted_at === null).map((e) => e.id).sort();
+  it("RACE: a pass another tab adds after the press's last read is refused with the reload message; the pass, the seen passes and the area all stay live", async () => {
+    h.hook = late;
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: "This area changed elsewhere. Reload, then make changes in the new MultiPlex area." });
+    expect(h.hook, "the other tab's write happened inside the press").toBeNull();
+    expect(liveIds()).toEqual(["e1", "e2", "late"]);
+    expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is not hidden").toBeNull();
+  });
+  it("RACE: an edit to the earlier area by another tab after the press's last read is refused with the reload message; nothing is voided or hidden", async () => {
+    h.hook = () => { h.blocks[OLD.id]!.updated_at = "2026-06-01T10:09:00.000Z"; h.blocks[OLD.id]!.minutes_performed = 33; };
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: "This area changed elsewhere. Reload, then make changes in the new MultiPlex area." });
+    expect(h.hook).toBeNull();
+    expect(liveIds()).toEqual(["e1", "e2"]);
+    expect(h.blocks[OLD.id]).toMatchObject({ deleted_at: null, minutes_performed: 33 });
+  });
+  it("RACE: Finish (the pending banner) with a pass another tab adds after Finish's last read is refused; everything stays live", async () => {
+    h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];
+    h.hook = late;
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] });
+    expect(r).toEqual({ ok: false, error: "This area changed elsewhere. Reload, then make changes in the new MultiPlex area." });
+    expect(h.hook).toBeNull();
+    expect(liveIds()).toEqual(["e1", "e2", "late"]);
+    expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
   });
 
   it("W2: a keyed replay that answers with a DELETED new area retires NOTHING and offers a fresh key generation; the fresh press makes a new area", async () => {
