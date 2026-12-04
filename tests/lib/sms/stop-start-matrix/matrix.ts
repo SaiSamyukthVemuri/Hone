@@ -483,16 +483,18 @@ export const MATRIX: readonly MatrixRow[] = [
   {
     id: "L3b",
     group: "stop",
-    title: "A START can actually lift a row-only stamp",
+    title: "A row-only stamp is a legacy STOP: START is a no-op, later worded consent lifts it for that studio and purpose",
     given: "a row-only Twilio STOP stamp (L3), no ledger STOP, and the client texts START to the studio's number",
-    when: "the START is recorded",
-    expect: ["the START is written to the keyword ledger, so the verdict's 'later same-sender START' clause (rowStopStands) can see it"],
-    status: "waiting-on-pr1-head",
-    seams: [
-      "record_sms_keyword(kind=start) returns 'noop' and writes NOTHING when no ledger STOP stands on (sender, phone) (0410, the v_stop is null branch), so a row-only stamp can currently be lifted only by fresh consent, never by START. Either the START writer must record when a row stamp stands, or Sam accepts consent-only for this case.",
+    when: "the START is handled, and later when the studio records a worded consent",
+    expect: [
+      "START is a noop: nothing is written, and the stamp still blocks (Sam's option A: an old-route stamp is a shared-number STOP, and START never lifts that)",
+      "a worded consent for the purpose recorded after the stamp lifts it for that studio and that purpose only; an earlier consent does not",
+      "the verdict's 'later same-sender START' clause (L3) stays, for stamps the new route writes alongside a ledger STOP",
     ],
-    ambiguity: "Reachability gap between the pure verdict (which honours a later START) and the writer (which never records one for a row-only stamp).",
+    status: "executable",
+    coveredBy: [DB],
   },
+
 ];
 
 /** Seams the waiting rows need. Names are proposals; the shapes are what matters. */

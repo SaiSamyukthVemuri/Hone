@@ -453,6 +453,21 @@ describe("legacy and carrier STOPs", () => {
     expect(rowStopStands([], A, "not-a-date")).toBe(true);
     expect(verdict(facts(), "appointment_reminders", A, "not-a-date")).toEqual(blocked);
   });
+
+  row("L3b", "a row-only stamp: START is a noop and the stamp still blocks; only a later worded consent lifts it, for that purpose", () => {
+    const stamp = T0;
+    const blocked = { ok: false, reason: "stopped" } as const;
+    // START to the studio's number with an empty ledger writes nothing: the writer sees no STOP standing on (number, phone).
+    expect(decideStart(startInput([]))).toEqual({ outcome: "noop", restoredPurposes: [] });
+    // So the ledger stays empty and the stamp keeps blocking, for every purpose and sender.
+    for (const purpose of BOTH) for (const sender of [A, B]) expect(verdict(facts(), purpose, sender, stamp)).toEqual(blocked);
+    // A worded consent for ONE purpose recorded after the stamp lifts that purpose only.
+    const reconsented = facts({ consentAt: { appointment_reminders: at(5000) } });
+    expect(verdict(reconsented, "appointment_reminders", A, stamp)).toEqual({ ok: true });
+    expect(verdict(reconsented, "appointment_confirmations", A, stamp)).toEqual(blocked);
+    // An earlier consent, or one at the same instant, does not.
+    for (const when of [at(-5000), stamp]) expect(verdict(facts({ consentAt: { appointment_reminders: when } }), "appointment_reminders", A, stamp)).toEqual(blocked);
+  });
 });
 
 describe("matrix integrity", () => {
