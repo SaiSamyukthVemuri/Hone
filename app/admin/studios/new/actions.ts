@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAdmin } from "@/lib/admin";
 import { parseNewStudioInput } from "@/lib/studios/new-studio";
+import { SUPPORTED_JURISDICTIONS } from "@/lib/billing/jurisdiction-setup";
 import { logAdminAction } from "@/lib/audit/admin-actions";
 import { captureServerEvent } from "@/lib/analytics/server";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
@@ -19,14 +20,11 @@ function fail(message: string): never {
   redirect(`${BASE}?error=${encodeURIComponent(message)}`);
 }
 
-// PR #254: internal New Studio Wizard. Operator-only. Automates the EXACT two
-// service-role writes the operator performs by hand in docs/20 §2.1/§2.2:
-//   1. insert studios(name, owner_email, slug, timezone)
-//   2. insert pending_invitations(studio_id, email, role 'owner', display_name)
+// Operator-only studio creation. Record the confirmed payment country and
+// currency before inviting the owner so Stripe onboarding uses the correct platform.
 // The owner practitioner row is NEVER inserted here. It is created by the
 // existing handle_new_user() trigger (migration 0081) on the owner's first
-// invited sign-in, which stamps terms/privacy acceptance. No Stripe, no fee
-// columns, no email automation, no services/availability seeding.
+// invited sign-in, which stamps terms/privacy acceptance.
 export async function createStudioWithOwnerInvite(
   formData: FormData,
 ): Promise<void> {
@@ -61,6 +59,12 @@ export async function createStudioWithOwnerInvite(
   });
   if (!parsed.ok) fail(parsed.error);
   const input = parsed.value;
+
+  const country = formData.get("payment_country");
+  const jurisdiction = SUPPORTED_JURISDICTIONS.find((pair) => pair.country === country);
+  if (country !== null && country !== "" && !jurisdiction) {
+    fail("Choose a supported payment country and currency.");
+  }
 
   // Onboarding v2 (guided welcome email + auto-opening wizard) is opt-in per
   // studio during rollout. When the operator does NOT enable it, this action's
@@ -149,9 +153,62 @@ export async function createStudioWithOwnerInvite(
     fail(`Failed to create studio: ${studioErr?.message ?? "unknown error"}`);
   }
 
-  // 2. Create the owner invitation. On failure, compensating-delete the
-  //    just-created studio (it has no owner, no practitioner, and no client
-  //    data yet) so a failed run never leaves an orphan studio behind.
+  // Both writes must succeed before the owner can be invited by email.
+  const actor = user;
+  async function failSetup(
+    studioId: string,
+    reason: "payment_jurisdiction_failed" | "owner_invite_failed",
+    message: string,
+  ): Promise<never> {
+    const { error: cleanupErr } = await admin
+      .from("studios")
+      .delete()
+      .eq("id", studioId);
+    if (cleanupErr) {
+      // Rare: a setup write failed and the rollback delete failed. Log the
+      // orphaned studio id (no owner/practitioner/clients; it consumes its
+      // unique slug) so it is discoverable for manual cleanup rather than
+      // silently stranded. No client data or secrets in the log line.
+      console.error(
+        JSON.stringify({
+          event: "new_studio_orphan_cleanup_failed",
+          studio_id: studioId,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    }
+    await logAdminAction({
+      actorUserId: actor.id,
+      actorEmail: actor.email ?? null,
+      studioId,
+      targetType: "studio",
+      targetId: studioId,
+      action: "studio_created",
+      outcome: "failed",
+      metadata: { slug: input.slug, reason },
+    });
+    return fail(message);
+  }
+
+  if (jurisdiction) {
+    const { data, error } = await admin.rpc("set_studio_payment_jurisdiction", {
+      p_studio_id: studio.id,
+      p_payment_country: jurisdiction.country,
+      p_payment_currency: jurisdiction.currency,
+      p_actor: user.id,
+      p_reason: "Set payment country and currency during admin studio creation",
+      p_verification_reference: "Studio owner confirmed the business country and charge currency to the admin during onboarding",
+    }).single<{ out_result: string; out_payment_country: string; out_payment_currency: string }>();
+    if (
+      error ||
+      data?.out_result !== "initialized" ||
+      data.out_payment_country !== jurisdiction.country ||
+      data.out_payment_currency !== jurisdiction.currency
+    ) {
+      return failSetup(studio.id, "payment_jurisdiction_failed", "Could not save the payment country and currency. The owner was not invited.");
+    }
+  }
+
   const { error: inviteErr } = await admin.from("pending_invitations").insert({
     studio_id: studio.id,
     email: input.ownerEmail,
@@ -159,34 +216,7 @@ export async function createStudioWithOwnerInvite(
     display_name: input.ownerDisplayName,
   });
   if (inviteErr) {
-    const { error: cleanupErr } = await admin
-      .from("studios")
-      .delete()
-      .eq("id", studio.id);
-    if (cleanupErr) {
-      // Rare: the invite insert failed AND the rollback delete failed. Log the
-      // orphaned studio id (no owner/practitioner/clients; it consumes its
-      // unique slug) so it is discoverable for manual cleanup rather than
-      // silently stranded. No client data or secrets in the log line.
-      console.error(
-        JSON.stringify({
-          event: "new_studio_orphan_cleanup_failed",
-          studio_id: studio.id,
-          timestamp: new Date().toISOString(),
-        }),
-      );
-    }
-    await logAdminAction({
-      actorUserId: user.id,
-      actorEmail: user.email ?? null,
-      studioId: studio.id,
-      targetType: "studio",
-      targetId: studio.id,
-      action: "studio_created",
-      outcome: "failed",
-      metadata: { slug: input.slug, reason: "owner_invite_failed" },
-    });
-    fail(`Failed to create owner invitation: ${inviteErr.message}`);
+    return failSetup(studio.id, "owner_invite_failed", `Failed to create owner invitation: ${inviteErr.message}`);
   }
 
   await logAdminAction({
