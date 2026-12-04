@@ -147,9 +147,9 @@ async function signaturesFor(
   );
 }
 
-/** Open the drawer for a template by its rendered title. */
+/** Open the drawer for a template by its rendered title, in the default portal's forms view. */
 async function openForm(page: Page, title: string) {
-  await page.goto("/portal");
+  await page.goto("/portal?view=records");
   const card = page.locator("li", { hasText: title }).first();
   await expect(card).toBeVisible();
   await card.getByRole("button", { name: "Review and sign" }).click();

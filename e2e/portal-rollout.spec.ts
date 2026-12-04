@@ -86,13 +86,12 @@ async function assertAppointment(page: Page, appointment: { id: string; starts_a
   expect(new Date((await time.getAttribute("datetime"))!).getTime()).toBe(new Date(appointment.starts_at).getTime());
 }
 
-test("original link shows the rescheduled visit once across an owner publish and rollback", async ({
+test("original link shows the rescheduled visit once across the default portal, an owner publish, classic and back", async ({
   page, browser, baseURL,
-}, info) => {
+}) => {
   test.setTimeout(180_000);
-  const pilotStudioId = process.env.HONE_E2E_PORTAL_PILOT_STUDIOS?.split(",")[info.retry];
-  if (!pilotStudioId) throw new Error("The portal pilot fixture must be registered on the local app server.");
-  const studio = await seedE2eStudio(pilotStudioId);
+  // No allow-list or saved settings: a new studio's clients get the new portal with its default copy.
+  const studio = await seedE2eStudio();
   // Public booking creates the same management token, reservation, and client
   // as a real booking. Keep it well in the future throughout the round trip.
   const bookedDay = new Date();
@@ -124,10 +123,11 @@ test("original link shows the rescheduled visit once across an owner publish and
   const originalLink = await portalLink(studio, clientId);
   await enterPortal(page, originalLink);
   const originalSession = await checkActiveSession(page);
-  await expect(page.getByTestId("studio-portal")).toHaveCount(0);
+  await expect(page.getByTestId("studio-portal")).toBeVisible();
   await assertAppointment(page, original);
 
-  // A pre-rollout signature must survive both layouts with the same version and signature.
+  // A signature made in the default portal must survive both layouts with the same version and signature.
+  await page.goto("/portal?view=records");
   await page.locator("li").filter({ hasText: title }).getByRole("button", { name: "Review and sign" }).click();
   await page.getByLabel("Type your full name to sign").fill(studio.clientName);
   await page.getByRole("checkbox", { name: "I have read and agree to this form." }).check();
@@ -149,9 +149,12 @@ test("original link shows the rescheduled visit once across an owner publish and
     const welcome = `Your visit at ${studio.studioName}`;
     await ownerPage.getByLabel("Welcome heading").fill(welcome);
     await ownerPage.getByRole("button", { name: "Save draft" }).click();
+    await expect(ownerPage.getByText("Clients currently see the new portal", { exact: false })).toBeVisible();
     await expect(ownerPage.getByText("Draft saved.", { exact: true })).toBeVisible();
-    await page.reload();
-    await expect(page.getByTestId("studio-portal")).toHaveCount(0);
+    // An unpublished draft never reaches clients.
+    await page.goto("/portal");
+    await expect(page.getByTestId("studio-portal")).toBeVisible();
+    await expect(page.getByRole("heading", { name: welcome })).toHaveCount(0);
     await ownerPage.getByRole("button", { name: "Preview as client" }).click();
     await expect(ownerPage.getByRole("heading", { name: welcome })).toBeVisible();
     await ownerPage.getByRole("button", { name: "Publish portal" }).click();
@@ -203,7 +206,7 @@ test("original link shows the rescheduled visit once across an owner publish and
     );
     const other = await otherStudio.newPage();
     await enterPortal(other, await portalLink(control, controlClient.clientId));
-    await expect(other.getByTestId("studio-portal")).toHaveCount(0);
+    await expect(other.getByTestId("studio-portal")).toBeVisible();
     await expect(other.getByText(control.studioName, { exact: true }).first()).toBeVisible();
     await expect(other.getByText(welcome, { exact: true })).toHaveCount(0);
     await expect(other.getByText(message, { exact: true })).toHaveCount(0);
@@ -217,7 +220,7 @@ test("original link shows the rescheduled visit once across an owner publish and
     await expect(other.getByText(control.studioName, { exact: true }).first()).toBeVisible();
 
     await ownerPage.getByRole("button", { name: "Switch to classic" }).click();
-    await expect(ownerPage.getByText("Classic portal restored.", { exact: true })).toBeVisible();
+    await expect(ownerPage.getByText("Clients now see the classic portal.", { exact: true })).toBeVisible();
     await ownerPage.reload();
     await expect(ownerPage.getByLabel("Welcome heading")).toHaveValue(welcome);
     await followClientEmail(page, originalLink);
@@ -234,6 +237,16 @@ test("original link shows the rescheduled visit once across an owner publish and
       [studio.studioId, clientId],
     );
     expect(unread.client_reviewed_at).toBeNull();
+
+    // Back to the new portal through the same publish path, with the saved copy.
+    await ownerPage.getByRole("button", { name: "Preview as client" }).click();
+    await ownerPage.getByRole("button", { name: "Publish new portal" }).click();
+    await expect(ownerPage.getByText("Portal published.", { exact: true })).toBeVisible();
+    await followClientEmail(page, originalLink);
+    await expectPortalPath(page, "/portal");
+    await expect(page.getByTestId("studio-portal")).toBeVisible();
+    await expect(page.getByRole("heading", { name: welcome })).toBeVisible();
+    await checkActiveSession(page, originalSession);
   } finally {
     await Promise.all([owner.close(), firstTime.close(), otherStudio.close()]);
   }
