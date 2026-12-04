@@ -179,6 +179,8 @@ export async function convertAreaToMultiplexAction(input: {
   shared?: ConvertSharedFields;
   /** The block version the form loaded. A switch of an area that was saved again since is refused like any stale edit (it would overwrite the newer values with this form's copy). */
   expectedUpdatedAt?: string | null;
+  /** The live pass ids of the earlier area the form saw (not yet checked). */
+  legacyPassIds?: string[];
   /** The replacement's version the last answer named (see `adoptExistingReplacement`). A press without it replays the create. */
   replacementToken?: string | null;
   /** The MultiPlex readings the practitioner entered in the form (null/absent: identity only). Its retry key is REPLACED here by the conversion key. */
@@ -616,7 +618,7 @@ async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof cre
  * FINISH an interrupted switch: RETIRE-ONLY, it NEVER creates. The server proves the twin is live, native MultiPlex, in this session and studio, and LATER than the
  * legacy area, and that the legacy area is live with no machine identity. Only then is the legacy area retired by the same photo-safe route.
  */
-export async function finishMultiplexSwitchAction(input: { clientId: string; sessionId: string; legacyBlockId: string; twinBlockId: string; legacyUpdatedAt: string }): Promise<{ ok: true; notice?: string } | { ok: false; error: string }> {
+export async function finishMultiplexSwitchAction(input: { clientId: string; sessionId: string; legacyBlockId: string; twinBlockId: string; legacyUpdatedAt: string; legacyPassIds?: string[] }): Promise<{ ok: true; notice?: string } | { ok: false; error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) return { ok: false, error: "Inactive practitioners cannot log sessions." };
   try {
