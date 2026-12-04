@@ -729,7 +729,8 @@ test("a saved area whose Modality already says MultiPlex (label only) opens on t
   expect(await sourceDigest(f.todaySessionId), "opening it writes nothing").toBe(before);
   await fillMultiplex(page);
   await page.getByTestId(SAVE).click({ timeout: T });
-  await expect.poll(async () => (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at).length, { timeout: T, message: "exactly one area" }).toBe(1);
+  // The label-only area is the ONE live area until the switch finishes, so "one live area" alone is true at once: wait for the live area to be the native MultiPlex one.
+  await expect.poll(async () => (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at).map((b) => b.machine_profile_id), { timeout: T, message: "exactly one area, and it is the MultiPlex one" }).toEqual([XCELL]);
   const live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at);
   expect(live[0]).toMatchObject({ machine_profile_id: XCELL, machine_mode_key: "multiplex" });
   expect((await blocksOf(f.todaySessionId)).find((b) => b.id === labelId)!.deleted_at, "the label-only area is retired").not.toBeNull();
@@ -749,7 +750,10 @@ test("an interrupted Save, then a further EDIT (a lot typo fixed), then Save aga
   } finally {
     await release();
   }
+  // The alert can show a tick before the form un-freezes; a person cannot type that fast, so wait for Save to be live before editing.
+  await expect(page.getByTestId(SAVE)).toBeEnabled({ timeout: T });
   await page.getByTestId("probe-lot-input").fill("LOT-FIXED-77"); // the edit made between the partial and the retry
+  await expect(page.getByTestId("probe-lot-input")).toHaveValue("LOT-FIXED-77");
   await page.getByTestId(SAVE).click({ timeout: T });
   await expect.poll(async () => (await blocksOf(p.f.todaySessionId)).filter((b) => !b.deleted_at).map((b) => b.id), { timeout: T, message: "one live area, the new one" }).toEqual([expect.not.stringMatching(p.copied.id)]);
   const all = await blocksOf(p.f.todaySessionId);
