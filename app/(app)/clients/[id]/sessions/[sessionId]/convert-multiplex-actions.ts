@@ -38,6 +38,7 @@ import {
   multiplexConvertKey,
 } from "@/lib/machines/multiplex-convert";
 import { buildLegacyCarry } from "@/lib/machines/legacy-area-shape";
+import { canonNormalize, canonToken, planRetry, readingsEqual, type CanonInput, type CanonReadingInput, type CanonReadingValue, type CanonReplacement } from "@/lib/machines/multiplex-convert-canon";
 import { createTreatmentAreaWithEntryAction, softDeleteSessionBlockAction, updateTreatmentAreaWithEntryAction } from "./block-actions";
 import { readingsForBlockAction, recordSetupSubmissionAction } from "./machine-setup-actions";
 import { createHash } from "node:crypto";
@@ -71,6 +72,7 @@ type OldBlock = {
   sort_order?: number | null;
   machine_profile_id: string | null;
   studio_machine_id: string | null;
+  machine_mode_key?: string | null;
   minutes_performed: number | null;
   delete_reason: string | null;
   probe_key: string | null;
@@ -160,8 +162,8 @@ function overlayShared(base: CarryPayload, raw: unknown): { ok: true; payload: C
 }
 
 /** A UUID-shaped, DETERMINISTIC retry key for a capture recorded on an adopted replacement: the same payload on the same area is the same key (never a second capture). */
-function captureKey(oldId: string, newId: string, groups: unknown, revision: number): string {
-  const h = createHash("sha256").update(`${oldId}|${newId}|${revision}|${JSON.stringify(groups)}`).digest("hex");
+function captureKey(oldId: string, newId: string, readings: unknown, channels: unknown, revision: number): string {
+  const h = createHash("sha256").update(`${oldId}|${newId}|${revision}|${JSON.stringify(readings)}|${JSON.stringify(channels)}`).digest("hex");
   return `mpx-capture-${h.slice(0, 32)}`;
 }
 
@@ -318,7 +320,7 @@ export async function convertAreaToMultiplexAction(input: {
       .filter((b) => b.deleted_at === null && pairsWith({ id: old.id, sort_order: Number(old.sort_order ?? 0) } as never, b as never, claims, true))
       .sort((x, y) => gen(y.id as string) - gen(x.id as string));
     if (liveTwins[0]) {
-      return adoptExistingReplacement({ supabase, studioId: studio.id, input, oldId: old.id, targetId: liveTwins[0].id as string, targetGeneration: gen(liveTwins[0].id as string), payload, withSetup, createWith });
+      return adoptExistingReplacement({ supabase, studioId: studio.id, input, oldId: old.id, targetId: liveTwins[0].id as string, payload, withSetup });
     }
   }
 
@@ -356,25 +358,36 @@ export async function convertAreaToMultiplexAction(input: {
 
 type ConvertInputShape = Parameters<typeof convertAreaToMultiplexAction>[0];
 
-const valueKey = (v: { kind: string; value?: unknown; reason?: unknown }): string => (v.kind === "value" ? `n:${Number(v.value)}` : v.kind === "text" ? `t:${String(v.value)}` : `a:${String(v.reason)}`);
-const comparable = (p: CarryPayload) => ({
-  ...p,
-  probeLotNumber: (p.probeLotNumber ?? "").trim() || null,
-  probeOptionKey: p.probeOptionKey || null,
-  areas: [...p.areas].map((a) => `${a.area}|${a.laterality ?? ""}`).sort(),
-  readings: { hairsTreated: p.readings.hairsTreated ?? null, comments: (p.readings.comments ?? "").trim() || null, observationChips: [...(p.readings.observationChips ?? [])].sort() },
+/** The form (or a replacement's stored fields, in the same payload shape) as the canon's input. The ONE projection both sides go through. */
+const toCanonInput = (p: CarryPayload, readings: ReadonlyArray<CanonReadingInput>): CanonInput => ({
+  minutesPerformed: p.minutesPerformed,
+  probeOptionKey: p.probeOptionKey,
+  probeLotNumber: p.probeLotNumber,
+  probeLotConfirmed: p.probeLotConfirmed,
+  probeInventoryItemId: p.probeInventoryItemId,
+  areas: p.areas,
+  toleranceRating: p.toleranceRating,
+  reactionType: p.reactionType,
+  reactionNotes: p.reactionNotes,
+  cautionForNextSession: p.cautionForNextSession,
+  cautionNote: p.cautionNote,
+  numbingStatus: p.numbingStatus,
+  numbingNotes: p.numbingNotes,
+  hairsTreated: p.readings.hairsTreated,
+  comments: p.readings.comments,
+  observationChips: p.readings.observationChips,
+  readings,
 });
 
-/** What adopt would overwrite on the replacement, read once: the carried shared fields, the first entry's values, and the TOP reading revision with its values. */
+/** What a retry compares and may overwrite on the replacement, read once and held in the CANONICAL representation (see lib/machines/multiplex-convert-canon.ts). */
 type ReplacementState = {
   target: OldBlock;
-  have: CarryPayload;
   firstEntryId: string | null;
   groupKey: string | null;
   /** The top revision of the one reading group (0 when none). */
   top: number;
-  latest: Map<string, string>;
-  /** A digest of exactly the fields above. NOT `updated_at`: an entry edit may not bump the block, and a photo or a later pass must not invalidate it. */
+  canon: CanonReplacement;
+  /** The digest of `canon`, version-prefixed. NOT `updated_at`: an entry edit may not bump the block, and a photo or a later pass must not invalidate it. */
   token: string;
 };
 type ReplacementRead = { kind: "ok"; value: ReplacementState } | { kind: "many" } | { kind: "fail" };
@@ -391,29 +404,27 @@ async function readReplacement(supabase: Awaited<ReturnType<typeof createClient>
   if (groupKeys.length > 1) return { kind: "many" };
   const target = tRow as unknown as OldBlock;
   const { payload: have } = buildLegacyCarry({ ...target, structured_areas: (tAreas ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as never })) }, (tEntries ?? []) as never);
-  const latest = new Map<string, string>();
   let top = 0;
+  let rows: Array<{ stageKey: string | null; fieldKey: string; value: CanonReadingValue }> = [];
   if (groupKeys[0]) {
     top = Math.max(...read.readings.filter((r) => r.groupKey === groupKeys[0]).map((r) => r.revision));
-    for (const r of read.readings.filter((x) => x.groupKey === groupKeys[0] && x.revision === top)) latest.set(`${r.stageKey ?? ""}|${r.fieldKey}`, valueKey(r.value));
+    rows = read.readings.filter((x) => x.groupKey === groupKeys[0] && x.revision === top).map((r) => ({ stageKey: r.stageKey ?? null, fieldKey: r.fieldKey, value: r.value as CanonReadingValue }));
   }
-  const token = createHash("sha256").update(JSON.stringify({ shared: comparable(have), top, latest: [...latest].sort() })).digest("hex").slice(0, 32);
-  return { kind: "ok", value: { target, have, firstEntryId: (tEntries ?? [])[0]?.id ? String((tEntries ?? [])[0]!.id) : null, groupKey: groupKeys[0] ?? null, top, latest, token } };
+  const canon = canonNormalize(toCanonInput(have, rows));
+  return { kind: "ok", value: { target, firstEntryId: (tEntries ?? [])[0]?.id ? String((tEntries ?? [])[0]!.id) : null, groupKey: groupKeys[0] ?? null, top, canon, token: canonToken(canon) } };
 }
 
-const ALREADY_SWITCHED = "This area was already switched. Use Finish switching, or make changes in the new MultiPlex area.";
-const READINGS_CLEARED = "The new MultiPlex area already holds readings, and this form has none. Put the readings back to finish, or remove them in the new MultiPlex area.";
+const TOKENLESS_DIFFERS = "The new MultiPlex area was already made and differs from this form. Press Save again to apply your changes to it, or reload to see it.";
+const READINGS_REMOVED = "The new MultiPlex area already holds readings that this form no longer has. Put the readings back to finish, or remove them in the new MultiPlex area.";
 const CHANGED_ELSEWHERE = "This area changed elsewhere. Reload, then make changes in the new MultiPlex area.";
+const NO_MACHINE = "The new MultiPlex area has no machine recorded, so this switch cannot be finished from here. Reload the chart.";
 
 /**
- * A LIVE REPLACEMENT ALREADY EXISTS for this area (an earlier press made it, found by the conversion's own claim). This press never creates. The browser presents a VERSION of the replacement
- * (`replacementToken`, a digest of what this would overwrite), and the replacement itself is always the one the claims name:
- *   a. the replacement already equals the FULL form state: write nothing, finish the retire (this covers the answer of an earlier press whose reply was lost);
- *   b. the token matches the replacement's current digest: apply the FULL form state (shared fields, and readings as a NEW capture when they differ from the latest), then retire;
- *   c. no token (the form never got an answer): replay the create with the same key and the same payload. It answers with the replacement only when the payload is the original one; the
- *      replacement is then finished only if it already equals the form. A mismatch or a used key is "already switched";
- *   d. a token that is no longer the replacement's version: refused as "changed elsewhere" (the replacement is never overwritten).
- * Order: read everything, update, capture, retire. A refusal writes nothing; every failure after a write carries a FRESH token so the next press is judged against what is there.
+ * A LIVE REPLACEMENT ALREADY EXISTS for this area (an earlier press made it, found by the conversion's own claim). This press never creates and never resolves a machine: the replacement's
+ * own stored identity is used. What it does is decided by `planRetry` (lib/machines/multiplex-convert-canon.ts, two tables) over the CANONICAL form of the replacement and of this form:
+ *   stale token -> refuse, no token;  no token -> finish when equal, else refuse and hand back the replacement's token;
+ *   valid token -> refuse when a reading was removed; finish when equal; else apply the diff of the FORM against the replacement.
+ * Order inside apply: read everything, update (with the replacement's own version), re-check the readings did not move, capture, retire. A refusal writes nothing.
  */
 async function adoptExistingReplacement(ctx: {
   supabase: Awaited<ReturnType<typeof createClient>>;
@@ -421,10 +432,8 @@ async function adoptExistingReplacement(ctx: {
   input: ConvertInputShape;
   oldId: string;
   targetId: string;
-  targetGeneration: number;
   payload: CarryPayload;
   withSetup: boolean;
-  createWith: (key: string) => ReturnType<typeof createTreatmentAreaWithEntryAction>;
 }): Promise<ConvertToMultiplexResult> {
   const { supabase, input, payload, targetId } = ctx;
   const read = await readReplacement(supabase, ctx.studioId, input, targetId);
@@ -432,19 +441,11 @@ async function adoptExistingReplacement(ctx: {
   // More than one reading group cannot be revised from here: refuse plainly (the form stays editable, nothing is recorded).
   if (read.kind === "many") return { ok: false, error: MULTIPLEX_CONVERT_MANY_GROUPS };
   const T = read.value;
+  const t = T.target;
+  // THE REPLACEMENT'S OWN IDENTITY (never the browser's, never the placeholder sentinel): the capture is recorded against what the create stored.
+  if (!t.studio_machine_id || !t.machine_mode_key || t.machine_profile_id !== XCELL_PUR_PROFILE_ID) return { ok: false, error: NO_MACHINE };
   const sent = ctx.withSetup ? input.initialSetup!.groups : [];
-  const wanted = new Map<string, string>();
-  for (const g of sent) for (const r of g.readings) wanted.set(`${r.stageKey ?? ""}|${r.fieldKey}`, valueKey(r.value));
-  // A form with NO readings is an explicit state, not "nothing to compare": the practitioner may have cleared them after the partial. Finishing would keep values they removed, and a
-  // capture cannot hold an empty group, so refuse before anything is written (the replacement and the earlier area stay as they are).
-  // THE SUBMITTED VERSION IS CHECKED FIRST: a stale form is refused as changed elsewhere and is handed NO version (the form would store it, and its next press would then overwrite the
-  // other tab's changes). Only a matching version reaches the cleared-readings refusal, and that refusal gives back the version it was sent (none, when it was sent none).
-  if (wanted.size === 0 && T.latest.size > 0) {
-    if (input.replacementToken && input.replacementToken !== T.token) return { ok: false, error: CHANGED_ELSEWHERE };
-    return { ok: false, error: READINGS_CLEARED, ...(input.replacementToken ? { replacementToken: input.replacementToken } : {}) };
-  }
-  const readingsSame = wanted.size === T.latest.size && [...wanted].every(([k, v]) => T.latest.get(k) === v);
-  const sharedSame = JSON.stringify(comparable(T.have)) === JSON.stringify(comparable(payload));
+  const canonForm = canonNormalize(toCanonInput(payload, sent.flatMap((g) => g.readings as CanonReadingInput[])));
   const freshToken = async (): Promise<string | undefined> => {
     const again = await readReplacement(supabase, ctx.studioId, input, targetId);
     return again.kind === "ok" ? again.value.token : undefined;
@@ -455,21 +456,16 @@ async function adoptExistingReplacement(ctx: {
     return { ok: true, newBlockId: targetId, ...(retired.latePass ? { notice: MULTIPLEX_CONVERT_LATE_PASS } : {}) };
   };
 
-  // (a) the replacement already holds the form.
-  if (sharedSame && readingsSame) return retire();
-  // (d) a token that is not the replacement's version.
-  if (input.replacementToken && input.replacementToken !== T.token) return { ok: false, error: CHANGED_ELSEWHERE };
-  // (c) no token: only the original payload under the original key may continue.
-  if (!input.replacementToken) {
-    const replay = await ctx.createWith(multiplexConvertKey(ctx.oldId, ctx.targetGeneration));
-    if (!replay.ok) return replay.unresolved ? { ok: false, error: replay.error, partial: true, unresolved: true } : { ok: false, error: ALREADY_SWITCHED };
-    if (replay.block.id !== targetId) return { ok: false, error: ALREADY_SWITCHED };
-    // The replay was answered with the replacement (this IS the original payload), and the replacement differs from it: something changed it since. Never overwrite it.
-    return { ok: false, error: CHANGED_ELSEWHERE };
+  const plan = planRetry({ submittedToken: input.replacementToken, tokenOfT: T.token, canonT: T.canon, canonForm });
+  if (plan.kind === "finish") return retire();
+  if (plan.kind === "refuse") {
+    const error = plan.why === "readings_removed" ? READINGS_REMOVED : input.replacementToken ? CHANGED_ELSEWHERE : TOKENLESS_DIFFERS;
+    const token = plan.token === "current" ? T.token : plan.token === "submitted" ? input.replacementToken : undefined;
+    return { ok: false, error, ...(token ? { replacementToken: token } : {}) };
   }
 
-  // (b) the token matches: apply the FULL form state.
-  if (!sharedSame) {
+  // APPLY: the diff of the form against the replacement.
+  if (plan.shared) {
     const res = await updateTreatmentAreaWithEntryAction({
       clientId: input.clientId,
       sessionId: input.sessionId,
@@ -495,17 +491,25 @@ async function adoptExistingReplacement(ctx: {
       numbingStatus: payload.numbingStatus,
       numbingNotes: payload.numbingNotes,
     } as never).catch(() => ({ ok: false as const, error: MULTIPLEX_CONVERT_PARTIAL, unresolved: true }));
-    // A DEFINITIVE refusal (an invalid value, a stale version) is a plain refusal with its own message: nothing was written, the token still holds, the form stays editable.
-    if (!res.ok) return res.unresolved ? { ok: false, error: res.error, partial: true, unresolved: true, replacementToken: (await freshToken()) ?? T.token } : { ok: false, error: res.error, replacementToken: T.token };
+    if (!res.ok) {
+      if (res.unresolved) return { ok: false, error: res.error, partial: true, unresolved: true, replacementToken: (await freshToken()) ?? T.token };
+      // A STALE version (another tab saved the replacement between the read and this write) is "changed elsewhere" and hands back no version; any other definitive refusal is its own message
+      // and keeps the version (nothing was written, the form stays editable).
+      return /changed elsewhere|stale/i.test(res.error ?? "") ? { ok: false, error: CHANGED_ELSEWHERE } : { ok: false, error: res.error, replacementToken: T.token };
+    }
   }
-  if (!readingsSame) {
+  if (plan.readings) {
+    // THE REVISION IS THE EXPECTED STAMP: if the readings moved since this press read them (another tab captured), nothing is recorded.
+    const again = await readReplacement(supabase, ctx.studioId, input, targetId);
+    if (again.kind !== "ok") return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
+    if (again.value.top !== T.top || !readingsEqual(again.value.canon, T.canon)) return { ok: false, error: CHANGED_ELSEWHERE };
     const groups = sent.map((g) => (T.groupKey ? { groupKey: T.groupKey, newGroupRef: null, channels: g.channels, readings: g.readings } : g));
     const rec = await recordSetupSubmissionAction({
       blockId: targetId,
-      machineId: input.multiplexDeviceId,
-      modeKey: XCELL_MULTIPLEX_MODE_KEY,
+      machineId: t.studio_machine_id,
+      modeKey: t.machine_mode_key,
       // The key names the revision it revises: A, then B, then A again is a THIRD capture (never answered with the first), while a double press of one change is one key.
-      idempotencyKey: captureKey(ctx.oldId, targetId, groups, T.top),
+      idempotencyKey: captureKey(ctx.oldId, targetId, canonForm.readings, sent.map((g) => g.channels), T.top),
       groups: groups as never,
       clientId: input.clientId,
       sessionId: input.sessionId,

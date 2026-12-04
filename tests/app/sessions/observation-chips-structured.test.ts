@@ -12,7 +12,8 @@ function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
-const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
+// The create's pure normalizers live in lib/sessions/area-normalize.ts (moved verbatim, HON-8): the guards read both files as one source.
+const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts") + read("lib/sessions/area-normalize.ts");
 const ROW = read("components/entry-row.tsx");
 const EXPORT = read("app/(app)/settings/data/actions.ts");
 
@@ -43,7 +44,7 @@ describe("block-setup-form — chips are STRUCTURAL state, not derived from text
 describe("block-actions — persists chips structurally + preserves comments", () => {
   it("EntryReadingsInput carries observationChips and normalizedChips writes them", () => {
     expect(ACTIONS).toMatch(/observationChips\?: string\[\] \| null/);
-    expect(ACTIONS).toMatch(/function normalizedChips\(r: EntryReadingsInput\): string\[\]/);
+    expect(ACTIONS).toMatch(/function normalizedChips\(r: \{ observationChips\?: string\[\] \| null \}\): string\[\]/);
     expect(ACTIONS).toMatch(/normalizeChips\(r\.observationChips\)/);
   });
   it("every electrolysis_entries write sets observation_chips ALONGSIDE comments", () => {

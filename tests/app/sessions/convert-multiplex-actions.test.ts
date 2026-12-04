@@ -61,6 +61,8 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
+import { normalizeClinicalResponse, normalizeAreaSet, normalizedComments, normalizedChips } from "@/lib/sessions/area-normalize";
+
 const { convertAreaToMultiplexAction, areaPhotoCountAction, finishMultiplexSwitchAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
 const { MULTIPLEX_CONVERT_RETIRE_REASON, multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_LATE_PASS, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
 
@@ -83,14 +85,23 @@ function world(over: Record<string, unknown> = {}, images = 0) {
 function materialize(a: Record<string, unknown>, bump = false) {
   if (!h.blocks["new-1"]) return;
   const r = (a.readings ?? {}) as { hairsTreated?: number | null; comments?: string | null; observationChips?: string[] | null };
+  // THE REAL NORMALIZERS, not a copy of the fields: a fake that stores what it was given agrees with any comparison, which is how an empty numbing note slipped past. These are the functions
+  // the create command's server action runs before it writes (lib/sessions/area-normalize.ts), so a field the real create transforms is transformed here too.
+  const clin = normalizeClinicalResponse({
+    toleranceRating: (a.toleranceRating as number | null) ?? null, reactionType: (a.reactionType as string | null) ?? null, reactionNotes: (a.reactionNotes as string | null) ?? null,
+    cautionForNextSession: Boolean(a.cautionForNextSession), cautionNote: (a.cautionNote as string | null) ?? null, numbingStatus: (a.numbingStatus as string | null) ?? null, numbingNotes: (a.numbingNotes as string | null) ?? null,
+  });
+  const c = clin.ok ? clin.columns : { tolerance_rating: null, reaction_type: null, reaction_notes: null, caution_for_next_session: false, caution_note: null, numbing_status: null, numbing_notes: null };
+  const lot = typeof a.probeLotNumber === "string" && a.probeLotNumber.trim() ? a.probeLotNumber.trim() : null;
+  const areaSet = normalizeAreaSet((a.areas as Array<{ area: string; laterality: string }>) ?? []);
   h.blocks["new-1"] = {
-    ...h.blocks["new-1"], minutes_performed: a.minutesPerformed ?? null, probe_key: a.probeOptionKey ?? null, probe_lot_number: a.probeLotNumber ?? null,
-    probe_inventory_item_id: a.probeInventoryItemId ?? null, probe_lot_confirmed: a.probeLotConfirmed ?? null, tolerance_rating: a.toleranceRating ?? null, reaction_type: a.reactionType ?? null,
-    reaction_notes: a.reactionNotes ?? null, caution_for_next_session: a.cautionForNextSession ?? null, caution_note: a.cautionNote ?? null, numbing_status: a.numbingStatus ?? null, numbing_notes: a.numbingNotes ?? null,
+    ...h.blocks["new-1"], minutes_performed: a.minutesPerformed ?? null, probe_key: a.probeOptionKey ?? null, probe_lot_number: lot,
+    probe_inventory_item_id: a.probeInventoryItemId ?? null, probe_lot_confirmed: Boolean(a.probeLotConfirmed) && lot !== null, tolerance_rating: c.tolerance_rating, reaction_type: c.reaction_type,
+    reaction_notes: c.reaction_notes, caution_for_next_session: c.caution_for_next_session, caution_note: c.caution_note, numbing_status: c.numbing_status, numbing_notes: c.numbing_notes,
     ...(bump ? { updated_at: `bumped-${Date.now()}-${Math.random()}` } : {}),
   };
-  h.areas["new-1"] = (a.areas as Array<{ area: string; laterality: string }>) ?? [];
-  h.newEntries = [{ id: "n1", deleted_at: null, hairs_treated: r.hairsTreated ?? null, comments: r.comments ?? null, observation_chips: r.observationChips ?? null }];
+  h.areas["new-1"] = areaSet.ok ? areaSet.value : [];
+  h.newEntries = [{ id: "n1", deleted_at: null, hairs_treated: r.hairsTreated ?? null, comments: normalizedComments(r), observation_chips: normalizedChips(r) }];
   const groups = (a.initialSetup as { groups?: Array<{ readings: Array<{ stageKey: string | null; fieldKey: string; value: unknown }> }> } | undefined)?.groups ?? [];
   if (groups.length > 0) setReadings(groups.flatMap((g) => g.readings), 1);
 }
@@ -124,7 +135,12 @@ beforeEach(() => {
     materialize(a);
     return { ok: true, block: { id: "new-1" } };
   });
-  h.update.mockImplementation(async (a: Record<string, unknown>) => { materialize(a, true); return { ok: true, block: { id: "new-1" } }; });
+  // The real command compares the version it is sent with the row's own: a write based on a stale version is refused and writes nothing.
+  h.update.mockImplementation(async (a: Record<string, unknown>) => {
+    if (a.expectedUpdatedAt !== undefined && a.expectedUpdatedAt !== h.blocks["new-1"]?.updated_at) return { ok: false, error: "This settings block was changed elsewhere. Reload the session and re-apply your edit." };
+    materialize(a, true);
+    return { ok: true, block: { id: "new-1" } };
+  });
   h.readings.mockResolvedValue({ ok: true, readings: [], unitNames: {} });
   h.rev = 1;
   h.record.mockImplementation(async (a: { groups: Array<{ readings: Array<{ stageKey: string | null; fieldKey: string; value: unknown }> }> }) => { h.rev += 1; setReadings(a.groups.flatMap((g) => g.readings), h.rev); return { ok: true }; });
@@ -538,7 +554,7 @@ describe("recovery after an interrupted Save: the replacement's version token", 
     failRetire();
     const first = await convertAreaToMultiplexAction(INPUT);
     expect(first).toMatchObject({ ok: false, partial: true });
-    expect(tokenOf(first)).toMatch(/^[0-9a-f]{32}$/);
+    expect(tokenOf(first)).toMatch(/^v2:[0-9a-f]{32}$/);
     expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: true, newBlockId: "new-1" });
   });
   it("(a) the same form again, with or without the token: the replacement already holds it, nothing is written, the retire finishes", async () => {
@@ -584,7 +600,7 @@ describe("recovery after an interrupted Save: the replacement's version token", 
     await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
     setReadings([{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 14 } }], 2);
     const r = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
-    expect(r).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/already made and differs/) });
     expect(h.record).not.toHaveBeenCalled();
     expect(h.update).not.toHaveBeenCalled();
     expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is still there").toBeNull();
@@ -592,11 +608,13 @@ describe("recovery after an interrupted Save: the replacement's version token", 
   it("the practitioner CLEARS every reading after a partial: the retry (with or without the version) is refused, nothing is written, the replacement keeps its readings and the earlier area stays", async () => {
     failRetire(1);
     const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
-    for (const token of [t1, undefined]) {
-      const r = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: null, replacementToken: token });
-      expect(r, "never finishes while keeping readings the form no longer has").toMatchObject({ ok: false, error: expect.stringMatching(/readings/i) });
-      expect((r as { replacementToken?: string }).replacementToken ?? t1).toBeTruthy();
-    }
+    // With the version: refused for the readings, and the version it was sent comes back. Without one: refused as already made, handed the replacement's version; pressing again with it is the
+    // with-version case, still refused.
+    const withToken = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: null, replacementToken: t1 });
+    expect(withToken, "never finishes while keeping readings the form no longer has").toMatchObject({ ok: false, error: expect.stringMatching(/readings/i), replacementToken: t1 });
+    const tokenless = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: null });
+    expect(tokenless).toMatchObject({ ok: false, error: expect.stringMatching(/already made and differs/), replacementToken: t1 });
+    await expect(convertAreaToMultiplexAction({ ...INPUT, initialSetup: null, replacementToken: tokenOf(tokenless) })).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/readings/i) });
     expect(h.record).not.toHaveBeenCalled();
     expect(h.update).not.toHaveBeenCalled();
     expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is still there").toBeNull();
@@ -616,12 +634,76 @@ describe("recovery after an interrupted Save: the replacement's version token", 
     expect(h.blocks["new-1"]!.probe_lot_number).toBe("LOT-FROM-THE-OTHER-TAB");
     expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is still there").toBeNull();
   });
-  it("a TOKENLESS press that cleared every reading is refused and is not handed a version either", async () => {
+  it("a SINGLE-FIELD removal is refused like a clear: the capture cannot express it, nothing is written, the version it was sent comes back", async () => {
     failRetire(1);
-    await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
-    const r = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: null });
-    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/readings/i) });
-    expect(tokenOf(r)).toBeUndefined();
+    const two = { ...SETUP(12), groups: [{ ...(SETUP(12) as { groups: Array<Record<string, unknown>> }).groups[0], readings: [{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 12 } }, { stageKey: null, fieldKey: "frequency", value: { kind: "value", value: 1.85 } }] }] };
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: two as never }));
+    const r = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never, replacementToken: t1 });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/readings/i), replacementToken: t1 });
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
+  });
+  it("a form that sends numbingNotes:\"\" (the create stores null): an unchanged retry after a lost answer is EQUAL, writes nothing and finishes (thread 4795611626)", async () => {
+    const real = h.create.getMockImplementation()!;
+    h.create.mockImplementationOnce(async (a: never) => { await real(a); return { ok: false, error: "network", unresolved: true }; });
+    const form = { ...INPUT, shared: { numbingStatus: "used", numbingNotes: "", reactionNotes: "  ", cautionNote: "", probeLotNumber: "  LOT-SYN-77 " }, initialSetup: SETUP(12) as never };
+    await convertAreaToMultiplexAction(form);
+    expect(h.blocks["new-1"]!.numbing_notes, "the real normalizer stored null").toBeNull();
+    await expect(convertAreaToMultiplexAction(form)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+    expect(liveMade()).toBe(1);
+  });
+  it("the first-ever MultiPlex save with no registered machine (the sentinel route): a retry records the capture against the REPLACEMENT'S stored machine, never the sentinel, and never calls the create (thread 4795611634)", async () => {
+    failRetire(2);
+    const sentinel = { ...INPUT, multiplexDeviceId: "unspecified:xcell-pur" };
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...sentinel, initialSetup: SETUP(12) as never }));
+    h.create.mockClear();
+    const r = await convertAreaToMultiplexAction({ ...sentinel, initialSetup: SETUP(14) as never, replacementToken: t1 });
+    expect(r).toMatchObject({ ok: false, partial: true });
+    expect(h.record).toHaveBeenCalledTimes(1);
+    expect(h.record.mock.calls[0]![0]).toMatchObject({ machineId: "unit-pur", modeKey: "multiplex" });
+    expect(h.create, "a retry never creates, so it never resolves or writes a machine").not.toHaveBeenCalled();
+  });
+  it("a replacement with no machine identity is refused: nothing is written", async () => {
+    failRetire(1);
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
+    h.blocks["new-1"]!.studio_machine_id = null;
+    const r = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(14) as never, replacementToken: t1 });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/no machine recorded/) });
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.update).not.toHaveBeenCalled();
+  });
+  it("TWO TABS press at once with the SAME version and DIFFERENT forms: exactly one applies; the other is refused as changed elsewhere with no version; one replacement", async () => {
+    failRetire(1);
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
+    h.update.mockClear();
+    const [a, b] = await Promise.all([
+      convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-TAB-A" }, initialSetup: SETUP(12) as never, replacementToken: t1 }),
+      convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-TAB-B" }, initialSetup: SETUP(12) as never, replacementToken: t1 }),
+    ]);
+    const results = [a, b];
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    const refused = results.find((r) => !r.ok)!;
+    expect(refused).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    expect(["LOT-TAB-A", "LOT-TAB-B"]).toContain(h.blocks["new-1"]!.probe_lot_number);
+    expect(liveMade()).toBe(1);
+    expect(h.claims).toHaveLength(1);
+  });
+  it("the readings moved between the read and the capture (another tab captured): nothing is recorded and no version is handed back", async () => {
+    failRetire(1);
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
+    // The first read sees revision 1; by the time of the re-check another tab has recorded revision 2.
+    h.update.mockImplementationOnce(async () => { setReadings([{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 99 } }], 2); return { ok: true, block: { id: "new-1" } }; });
+    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-X" }, initialSetup: SETUP(14) as never, replacementToken: t1 });
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
+  });
+  it("FIRST PRESS fixture: the create is called with exactly this input (a canon refactor must not change what the first press sends)", async () => {
+    await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: " LOT-SYN-77 ", numbingStatus: "used", numbingNotes: "cream" }, initialSetup: SETUP(12) as never });
+    expect(JSON.parse(JSON.stringify(h.create.mock.calls[0]![0]))).toMatchSnapshot();
   });
   it("(d) a token that is no longer the replacement's version is refused as changed elsewhere, and nothing is written", async () => {
     failRetire();
@@ -653,19 +735,22 @@ describe("recovery after an interrupted Save: the replacement's version token", 
     h.create.mockImplementationOnce(async (a: never) => { await real(a); return { ok: false, error: "network", unresolved: true }; });
     await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
     const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-NEW" }, initialSetup: SETUP(12) as never });
-    expect(r).toEqual({ ok: false, error: expect.stringMatching(/already switched/) });
-    expect(h.update).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/already made and differs/), replacementToken: expect.stringMatching(/^v2:/) });
+    expect(h.update, "the first press never overwrites").not.toHaveBeenCalled();
     expect(h.claims).toHaveLength(1);
     expect(liveMade()).toBe(1);
+    // Pressing again with the version it was handed applies the form's change.
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-NEW" }, initialSetup: SETUP(12) as never, replacementToken: tokenOf(r) })).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.blocks["new-1"]!.probe_lot_number).toBe("LOT-NEW");
   });
   it("(c) tokenless and the replacement differs from the original payload (changed since): the replay answers with it, and it is NEVER overwritten", async () => {
     failRetire();
     await convertAreaToMultiplexAction(INPUT);
     h.blocks["new-1"]!.probe_lot_number = "LOT-EDITED-ELSEWHERE";
     const r = await convertAreaToMultiplexAction(INPUT);
-    expect(r).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/already made and differs/) });
     expect(h.update).not.toHaveBeenCalled();
-    expect(h.create, "the first press and the replay: the replay was refused or answered, never a second area").toHaveBeenCalledTimes(2);
+    expect(h.create, "a retry never calls the create").toHaveBeenCalledTimes(1);
     expect(liveMade()).toBe(1);
   });
   it("the update COMMITTED but its answer was lost: the next press, still carrying the OLD token, finds the replacement equal to the form and just finishes the retire", async () => {
@@ -689,7 +774,7 @@ describe("recovery after an interrupted Save: the replacement's version token", 
     expect(h.claims).toHaveLength(1);
     expect(liveMade()).toBe(1);
     const later = await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-TAB-B" } });
-    expect(later.ok === false && /already switched|changed elsewhere|changed after/.test(later.error)).toBe(true);
+    expect(later.ok === false && /already made|already switched|changed elsewhere|changed after/.test(later.error)).toBe(true);
     expect(h.claims).toHaveLength(1);
   });
   it("a DEFINITIVE update refusal is a plain failure: not unresolved, the same version is returned, nothing else is written, the earlier area stays", async () => {

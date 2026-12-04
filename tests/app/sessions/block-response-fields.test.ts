@@ -9,13 +9,10 @@ import path from "node:path";
 // rejected server-side before any DB write.
 
 const ROOT = path.resolve(__dirname, "../../..");
-const ACTIONS = readFileSync(
-  path.join(
-    ROOT,
-    "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
-  ),
-  "utf8",
-);
+const ACTIONS =
+  readFileSync(path.join(ROOT, "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts"), "utf8") +
+  // The create's pure normalizers live in lib/sessions/area-normalize.ts (moved verbatim, HON-8): the guards read both files as one source.
+  readFileSync(path.join(ROOT, "lib/sessions/area-normalize.ts"), "utf8");
 const FORM = readFileSync(
   path.join(
     ROOT,
