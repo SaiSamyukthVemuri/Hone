@@ -33,11 +33,13 @@ describe("legacy fee executor removed", () => {
       .trim()
       .split("\n")
       .filter(Boolean);
-    // Exactly two READERS: the fee-eligibility helper, and the dashboard's unpaid-balance check (#1356 AO2: a manual fee on the
-    // appointment makes its amount unavailable). Each is a bare select; neither writes.
-    expect(out.length).toBe(2);
+    // Exactly three READERS: the fee-eligibility helper, the dashboard's unpaid-balance check (#1356 AO2: a manual fee on the
+    // appointment makes its amount unavailable), and the owner-only statement money read, now shared by the studio statement, the client statement, analytics and the Clients tab
+    // (a succeeded real legacy fee is shown as UNRESOLVED, since this ledger records no refund; otherwise it is a recorded fee candidate, never a charge). The studio statement used to
+    // keep its own copy of that read (lib/finance/statement-read.ts) and so omitted the split-payments ledger (Codex P1 on #1827); it now calls the shared reader. Each is a bare select; none writes.
+    expect(out.length).toBe(3);
     const files = out.map((l) => l.split(":")[0]).sort();
-    expect(files).toEqual(["lib/billing/manual-fee-eligibility.ts", "lib/dashboard/other-money-forms.ts"]);
+    expect(files).toEqual(["lib/billing/manual-fee-eligibility.ts", "lib/dashboard/other-money-forms.ts", "lib/finance/statement-money-read.ts"]);
     for (const f of files) {
       const src = read(f);
       const at = src.indexOf('from("manual_fee_charge_attempts")');
@@ -57,7 +59,7 @@ describe("legacy fee executor removed", () => {
     expect(gate).toMatch(/name:\s*"paymentIntents\.create"[\s\S]{0,1500}exactly:\s*1/);
     expect(gate).not.toMatch(/manual-fee-charge\.ts"/);
     // The other gates stay exact.
-    expect(gate).toMatch(/name:\s*"refunds\.create"[\s\S]{0,2000}exactly:\s*1/);
+    expect(gate).toMatch(/name:\s*"refunds\.create"[\s\S]{0,2000}exactly:\s*2/);
     expect(gate).toMatch(/name:\s*"charges\.create"[\s\S]{0,400}exactly:\s*0/);
     expect(gate).toMatch(/name:\s*"checkout\.sessions"[\s\S]{0,600}exactly:\s*0/);
     expect(gate).toMatch(/"lib\/stripe\/server\.ts"/);

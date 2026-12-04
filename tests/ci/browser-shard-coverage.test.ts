@@ -213,8 +213,8 @@ describe("the step that emits the matrix actually RUNS", () => {
     // command `npx playwright test --shard=N/M`, which runs THE WHOLE SUITE.
     //
     // Before this was fixed the whole suite ran under the TARGETED shard count
-    // and the TARGETED 15 min ceiling, while the identical workload gets 4
-    // shards and 18 min when it is named extended: fewer runners and less time
+    // and the TARGETED 19 min ceiling, while the identical workload gets 4
+    // shards and 35 min when it is named extended: fewer runners and less time
     // for strictly more work. Both shards would be cut at the cap and the
     // required check fails closed behind them.
     const script = stepScript("Select browser groups");
@@ -288,6 +288,120 @@ describe("the step that emits the matrix actually RUNS", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // CI-COST-01. The empty-selection rule above emits browser_extended=true for
+  // EVERY diff that selects no group, including docs-only and no-browser diffs
+  // whose shards are skipped. The non-required storage-photos and webkit lanes
+  // read browser_extended directly, so they ran on exactly those diffs. Their
+  // extended term now needs browser_run. storage-photos ALSO runs on any database
+  // change, because CI's db lane starts Supabase without storage-api.
+  // This drives the REAL step output through the REAL job conditions.
+  it("the non-required lanes do not run on a no-browser diff, and still run on extended and full-matrix ones", async () => {
+    // @ts-expect-error - .mjs utility ships without type declarations
+    const { classify } = await import("../../scripts/classify-changes.mjs");
+    const script = stepScript("Select browser groups");
+    const ifOf = (job: string) => {
+      const block = CI_YML.slice(CI_YML.indexOf(`\n  ${job}:\n`));
+      return block.match(/\n {4}if: (.*)\n/)![1];
+    };
+    // Evaluates exactly the expression shapes these two conditions use; anything
+    // else is left unrewritten and refused, so the evaluator cannot silently pass.
+    const evalIf = (expr: string, o: Record<string, string>, event = "push") => {
+      const js = expr
+        .replace(/^\$\{\{\s*|\s*\}\}$/g, "")
+        // CI-COST-03: the validate gate, taken as passed (records-preflight.test.ts pins it).
+        .replace("!cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success')", "true")
+        .replace(/github\.event\.pull_request\.draft != true/g, "true")
+        .replace(/github\.event_name != '(\w+)'/g, (_, v) => String(event !== v))
+        .replace(/needs\.changes\.outputs\.(\w+) == '(\w+)'/g, (_, k, v) => String(o[k] === v))
+        .replace(/contains\(needs\.changes\.outputs\.(\w+), '([^']+)'\)/g, (_, k, v) => String((o[k] ?? "").includes(v)));
+      expect(js, "only booleans and operators remain").toMatch(/^[\s()|&!truefals]*$/);
+      return Function(`return (${js})`)() as boolean;
+    };
+    const outputsFor = (files: string[]) => {
+      const dir = mkdtempSync(path.join(tmpdir(), "hone-ci-step-"));
+      const outFile = path.join(dir, "github_output");
+      try {
+        writeFileSync(outFile, "");
+        symlinkSync(path.join(ROOT, "scripts"), path.join(dir, "scripts"));
+        symlinkSync(path.join(ROOT, "node_modules"), path.join(dir, "node_modules"));
+        writeFileSync(path.join(dir, "changed.txt"), files.join("\n") + "\n");
+        execFileSync("bash", ["-c", script], { cwd: dir, env: { ...localOnlyEnv(), GITHUB_OUTPUT: outFile }, encoding: "utf8" });
+        const o: Record<string, string> = Object.fromEntries(
+          readFileSync(outFile, "utf8").split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
+        );
+        const c = classify(files) as Record<string, unknown>;
+        for (const k of ["full_matrix_required", "payment", "database", "storage_photos", "webkit_surface"]) o[k] = String(c[k]);
+        return o;
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    // CI-COST-04: the extended term holds on a production push only.
+    const SHARDS_EXTENDED = "(github.event_name != 'pull_request' && needs.changes.outputs.browser_run == 'true' && needs.changes.outputs.browser_extended == 'true')";
+    const DATABASE = "needs.changes.outputs.storage_photos == 'true'";
+    // [name, files, storage-photos runs, webkit runs]
+    const cases: Array<[string, string[], boolean, boolean]> = [
+      ["docs-only", ["docs/README.md"], false, false],
+      ["migration-only (no storage reference, database lane only)", ["supabase/migrations/0391_retire_direct_public_lead_inserts.sql"], false, false],
+      ["migration naming storage buckets (database lane, no browser)", ["supabase/migrations/0099_treatment_image_notes.sql"], true, false],
+      ["a migration that cannot be read (deleted) fails safe to both lanes", ["supabase/migrations/0999_not_in_tree.sql"], true, true],
+      ["extended via unattributed app code", ["app/(app)/dashboard/page.tsx"], true, true],
+      ["full matrix", ["vitest.config.ts"], true, true],
+    ];
+    expect(ifOf("storage-photos"), "storage-photos starts on storage_photos, not on any database change").toContain(DATABASE);
+    expect(ifOf("webkit-hon-62"), "webkit has no database term").not.toContain(DATABASE);
+    for (const job of ["storage-photos", "webkit-hon-62"]) {
+      const cond = ifOf(job);
+      expect(cond, `${job} carries the guarded extended term`).toContain(SHARDS_EXTENDED);
+      for (const [name, files, wantStorage, wantWebkit] of cases) {
+        const want = job === "storage-photos" ? wantStorage : wantWebkit;
+        const o = outputsFor(files);
+        expect(evalIf(cond, o), `${job} on ${name}`).toBe(want);
+        if (job === "storage-photos" && name.startsWith("migration-only")) {
+          // The database term, not the extended term, is what keeps this run.
+          expect(o.database, name).toBe("true");
+          expect(o.browser_run, name).toBe("false");
+          expect(evalIf(cond.replace(` || ${DATABASE}`, ""), o), `${job} without the database term on ${name}`).toBe(false);
+        }
+        if (!want) {
+          // Non-vacuity: this diff really carries the empty-selection flag, and the
+          // unguarded condition really would have started the job.
+          expect(o.browser_run, name).toBe("false");
+          expect(o.browser_extended, name).toBe("true");
+          expect(evalIf(cond.replace(SHARDS_EXTENDED, "needs.changes.outputs.browser_extended == 'true'"), o), `${job} unguarded on ${name}`).toBe(true);
+        }
+      }
+    }
+    // CI-COST-04. The cases above are the production push. On a pull request the
+    // extended term alone starts neither lane; every other reason still does.
+    // null: not asserted. A spec's browser group may select the other lane's specs too.
+    const prCases: Array<[string, string[], boolean | null, boolean | null]> = [
+      ["docs-only", ["docs/README.md"], false, false],
+      ["migration-only (no storage reference, database lane only)", ["supabase/migrations/0391_retire_direct_public_lead_inserts.sql"], false, false],
+      ["extended via unattributed app code", ["app/(app)/clients/[id]/edit/page.tsx"], false, false],
+      ["full matrix", ["vitest.config.ts"], true, true],
+      ["a storage photo spec", ["e2e/fett-client-portrait.spec.ts"], true, null],
+      ["a webkit spec", ["e2e/availability-hours-editor.spec.ts"], null, true],
+      ["a payment spec", ["e2e-payment/quick-checkout-payment.spec.ts"], false, true],
+    ];
+    for (const job of ["storage-photos", "webkit-hon-62"]) {
+      const cond = ifOf(job);
+      for (const [name, files, wantStorage, wantWebkit] of prCases) {
+        const want = job === "storage-photos" ? wantStorage : wantWebkit;
+        if (want === null) continue;
+        const o = outputsFor(files);
+        expect(evalIf(cond, o, "pull_request"), `${job} on a PR: ${name}`).toBe(want);
+        if (name.startsWith("extended via")) {
+          // Non-vacuity: the shards really run extended here, and the same diff
+          // still starts the lane on the production push.
+          expect(o.browser_run, name).toBe("true");
+          expect(o.browser_extended, name).toBe("true");
+          expect(evalIf(cond, o, "push"), `${job} on the push: ${name}`).toBe(true);
+        }
+      }
+    }
+  }, 30_000); // drives the real emit step through several classifications: ~4 s alone, over the 5 s default under load
 });
 
 describe("the split covers the same specs, once and only once", () => {

@@ -24,6 +24,8 @@ import Stripe from "stripe";
 
 const h = vi.hoisted(() => ({
   createError: null as unknown,
+  clientThrows: false,
+  claimCalls: 0,
   createReply: null as Record<string, unknown> | null,
   retrieveReply: null as Record<string, unknown> | null,
   retrieveError: null as unknown,
@@ -72,7 +74,10 @@ vi.mock("@/lib/stripe/server", () => ({
   getStripe: () => fakeStripe,
 }));
 vi.mock("@/lib/stripe/session-payment-stripe", () => ({
-  getSessionPaymentStripe: () => fakeStripe,
+  getSessionPaymentStripe: () => {
+    if (h.clientThrows) throw new Error("studio payment jurisdiction read failed");
+    return fakeStripe;
+  },
 }));
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: async (input: { severity: string; event: string }) => {
@@ -138,6 +143,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
     rpc: async (name: string) => {
       if (name !== "claim_session_payment_charge_attempt") return { data: null, error: null };
+      h.claimCalls += 1;
       return {
         data: [
           {
@@ -194,6 +200,8 @@ const ATTEMPT_ROW = {
 
 beforeEach(() => {
   h.createError = null;
+  h.clientThrows = false;
+  h.claimCalls = 0;
   h.createReply = null;
   h.retrieveReply = null;
   h.retrieveError = null;
@@ -218,7 +226,7 @@ beforeEach(() => {
       stripe_payment_method_id: "pm_test",
       card_authorization_signature_id: "sig-1",
     },
-    studio_payment_settings: { stripe_account_id: "acct_test", stripe_livemode: false },
+    studio_payment_settings: { stripe_account_status: "enabled", stripe_charges_enabled: true, stripe_account_id: "acct_test", stripe_livemode: false },
     // Explicit verified synthetic configuration; no runtime country default.
     studio_payment_jurisdictions: { payment_country: "CA", payment_currency: "cad" },
     client_stripe_customers: { stripe_customer_id: "cus_test" },
@@ -474,3 +482,146 @@ for (const path of ["create reply", "known-original reconciliation"]) {
     }
   });
 }
+
+// A THROWN DECLINE BINDS THE INTENT. Real Stripe answers a declined off-session charge with a card error that carries the
+// PaymentIntent (requires_payment_method). The row must store that id, or the payment_intent.payment_failed event that
+// finishes the attempt can never match it. Nothing else changes: no failed write, no cancel, the critical alert stays.
+describe("a thrown decline that carries a live PaymentIntent binds the intent id and writes nothing terminal", () => {
+  const declineWith = (pi: Record<string, unknown>) =>
+    new Stripe.errors.StripeCardError(
+      raw({ code: "card_declined", type: "card_error", statusCode: 402, payment_intent: pi }) as never,
+    );
+  const PI = { id: "pi_thrown_decline", status: "requires_payment_method", amount: AMOUNT, currency: "cad" };
+  const bindWrites = () => h.updates.filter((u) => "stripe_payment_intent_id" in u && u.status === undefined);
+
+  it("binds the id and the status on the pending claim, keeps the critical alert, writes no failure, and cancels nothing", async () => {
+    h.createError = declineWith(PI);
+    const r = await run();
+    expect(r).toMatchObject({ ok: false, outcome: "needs_manual_review", stripePaymentIntentId: PI.id });
+    expect(bindWrites()).toEqual([{ stripe_payment_intent_id: PI.id, stripe_status: "requires_payment_method" }]);
+    expect(wroteFailed(), "never a terminal failure from a non-canceled intent").toBe(false);
+    expect(raisedManualReview()).toBe(true);
+  });
+  it("an error that names an intent id but NO status binds the id and does not write a status (nothing is blanked)", async () => {
+    h.createError = declineWith({ id: "pi_thrown_no_status", amount: AMOUNT, currency: "cad" });
+    const r = await run();
+    expect(r).toMatchObject({ ok: false, outcome: "needs_manual_review", stripePaymentIntentId: "pi_thrown_no_status" });
+    expect(bindWrites()).toEqual([{ stripe_payment_intent_id: "pi_thrown_no_status" }]);
+    expect(bindWrites()[0]).not.toHaveProperty("stripe_status");
+    expect(wroteFailed()).toBe(false);
+    expect(raisedManualReview()).toBe(true);
+  });
+  it("a requires_action intent on a thrown error binds too, and is not written failed", async () => {
+    h.createError = declineWith({ ...PI, id: "pi_thrown_action", status: "requires_action" });
+    await run();
+    expect(bindWrites()).toEqual([{ stripe_payment_intent_id: "pi_thrown_action", stripe_status: "requires_action" }]);
+    expect(wroteFailed()).toBe(false);
+  });
+  it("a replay under the SAME idempotency key binds the same id again, never a second charge", async () => {
+    h.createError = declineWith(PI);
+    await run();
+    h.claimResult = "already_pending";
+    await run();
+    expect(new Set(h.createKeys).size).toBe(1);
+    expect(h.createKeys[0]).toBe(`hone:session_payment:${ATTEMPT}:v1`);
+    expect(new Set(bindWrites().map((u) => u.stripe_payment_intent_id))).toEqual(new Set([PI.id]));
+    expect(wroteFailed()).toBe(false);
+  });
+  it("an attempt that already holds ANOTHER intent id refuses to overwrite it, and still raises the manual-review alert", async () => {
+    h.rows.payment_charge_attempts = { ...ATTEMPT_ROW, stripe_payment_intent_id: "pi_other" };
+    h.createError = declineWith(PI);
+    const r = await run();
+    expect(r).toMatchObject({ ok: false, outcome: "needs_manual_review" });
+    expect(h.updates.some((u) => u.stripe_payment_intent_id === PI.id)).toBe(false);
+    expect(h.alerts.some((a) => a.event === "session_payment_nonterminal_write_refused")).toBe(true);
+    expect(raisedManualReview()).toBe(true);
+    expect(wroteFailed()).toBe(false);
+  });
+  it("a canceled intent on the error still takes the terminal failed path (unchanged)", async () => {
+    h.createError = declineWith({ ...PI, id: "pi_thrown_canceled", status: "canceled" });
+    const r = await run();
+    expect(r).toMatchObject({ ok: false, outcome: "failed" });
+    expect(wroteFailed()).toBe(true);
+    expect(bindWrites()).toEqual([]);
+  });
+  it("a decline with NO intent still records failed and binds nothing (unchanged)", async () => {
+    h.createError = new Stripe.errors.StripeInvalidRequestError(raw({ type: "invalid_request_error", statusCode: 400 }));
+    const r = await run();
+    expect(r).toMatchObject({ ok: false, outcome: "failed" });
+    expect(wroteFailed()).toBe(true);
+    expect(bindWrites()).toEqual([]);
+  });
+  it("a RETURNED declined intent is unchanged: retained by the same write and reported as manual review", async () => {
+    h.createReply = { ...PI, customer: "cus_test", livemode: false };
+    const r = await run();
+    expect(r).toMatchObject({ ok: false, outcome: "needs_manual_review", stripePaymentIntentId: PI.id });
+    expect(h.updates).toContainEqual({ stripe_payment_intent_id: PI.id, stripe_status: "requires_payment_method" });
+    expect(wroteFailed()).toBe(false);
+  });
+});
+
+// HON-90. Hone decides whether a studio may be charged, whatever the provider would allow. A sandbox US account that was NOT onboarded
+// accepted a real charge when the executor was run on an attempt prepared earlier; live Stripe refuses it itself, Hone must too.
+describe("HON-90: the charge executor refuses a studio whose account is not ready, before any Stripe request", () => {
+  const NOT_READY: Array<[string, Record<string, unknown>]> = [
+    ["restricted", { stripe_account_status: "restricted", stripe_charges_enabled: false }],
+    ["pending", { stripe_account_status: "pending", stripe_charges_enabled: false }],
+    ["status enabled but charges_enabled false", { stripe_account_status: "enabled", stripe_charges_enabled: false }],
+    ["charges_enabled true but status not enabled", { stripe_account_status: "restricted", stripe_charges_enabled: true }],
+    ["no snapshot fields at all", {}],
+  ];
+  for (const [name, patch] of NOT_READY) {
+    it(`${name}: no PaymentIntent create, and the attempt is not charged`, async () => {
+      h.rows.studio_payment_settings = { stripe_account_id: "acct_test", stripe_livemode: false, ...patch };
+      h.createReply = { id: "pi_x", status: "succeeded" } as never; // Stripe WOULD accept it
+      const r = await run();
+      expect(h.createKeys, "Stripe was never asked to charge").toEqual([]);
+      expect(r).toMatchObject({ ok: false });
+    });
+  }
+  it("CONTROL (not vacuous): the same studio with an enabled account with charges enabled does reach Stripe", async () => {
+    h.createReply = { id: "pi_x", status: "succeeded", amount: 22500, currency: "cad", latest_charge: "ch_x" } as never;
+    await run();
+    expect(h.createKeys.length).toBe(1);
+  });
+});
+
+// HON-90 (Insurance F2). The readiness guard is for the point where a NEW charge would start. A CLAIMED attempt (pending_stripe) may
+// already have a charge at Stripe, so a replay must still reconcile with it even if the account has since left 'enabled'.
+describe("HON-90: the readiness guard applies to unclaimed attempts only", () => {
+  const NOT_ENABLED = { stripe_account_id: "acct_test", stripe_livemode: false, stripe_account_status: "restricted", stripe_charges_enabled: false };
+
+  it("a claimed pending_stripe attempt with a not-enabled snapshot still reaches reconciliation (the PaymentIntent is retrieved)", async () => {
+    h.rows.studio_payment_settings = NOT_ENABLED;
+    h.claimResult = "already_pending";
+    h.claimPaymentIntentId = "pi_synthetic_original";
+    h.rows.payment_charge_attempts = { ...ATTEMPT_ROW, status: "pending_stripe", stripe_payment_intent_id: h.claimPaymentIntentId };
+    h.retrieveError = new Error("provider unreachable");
+    const r = await run();
+    expect(h.retrieveCalls, "reconciliation was reached").toBe(1);
+    expect(r).not.toMatchObject({ outcome: "lineage_mismatch" });
+    expect(h.createKeys).toEqual([]); // and no new charge is started
+  });
+
+  it("a 'ready' attempt with the same not-enabled snapshot is refused before any Stripe request", async () => {
+    h.rows.studio_payment_settings = NOT_ENABLED;
+    const r = await run();
+    expect(r).toMatchObject({ ok: false, outcome: "lineage_mismatch" });
+    expect(h.retrieveCalls).toBe(0);
+    expect(h.createKeys).toEqual([]);
+  });
+});
+
+describe("HON-90 (Codex P1) charge: the Stripe client is resolved BEFORE the claim", () => {
+  it("a failed client/jurisdiction read refuses the charge with the attempt still 'ready' (nothing claimed, nothing sent), and a retry then proceeds", async () => {
+    h.clientThrows = true;
+    const r = await run();
+    expect(r).toMatchObject({ ok: false, outcome: "blocked" });
+    expect(h.claimCalls, "no claim was made").toBe(0);
+    expect(h.createKeys).toEqual([]);
+    h.clientThrows = false;
+    h.createError = new Stripe.errors.StripeCardError(raw({ code: "card_declined", type: "card_error", statusCode: 402 }));
+    await run();
+    expect(h.createKeys, "the retry reached Stripe").toHaveLength(1);
+  });
+});

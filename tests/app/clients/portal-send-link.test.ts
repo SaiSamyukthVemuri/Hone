@@ -61,7 +61,7 @@ describe("practitioner send action: studio-scoped + rate-limited + reuses issuan
 
 describe("Copy login URL copies a NON-token studio portal address", () => {
   it("copies the /portal/login?studio=... URL, never a token", () => {
-    expect(CARD).toMatch(/navigator\.clipboard\.writeText\(portalLoginUrl\)/);
+    expect(CARD).toMatch(/copyText\(portalLoginUrl\)/);
     // the URL prop is the studio login page (built in page.tsx from the slug)
     expect(CARD).toMatch(/portalLoginUrl: string; \/\/ \/portal\/login\?studio=SLUG/);
     expect(CARD).not.toMatch(/verify\/|rawToken|token_hash/);
@@ -104,6 +104,7 @@ vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: por
 vi.mock("@/lib/rate-limit/public", () => ({ limitPractitionerClientEmail: portal.limit }));
 vi.mock("@/lib/email/send-appointment", () => ({ sendEmailSafely: portal.send }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: portal.from }) }));
+vi.mock("@/lib/portal/portal-access-gate", () => ({ studioPortalAccess: async () => ({ allowed: true, studioName: "Studio" }) })); // HON-47: portal ON for these cases; the portal-off refusal is tests/app/clients/portal-message-portal-off.test.ts
 vi.mock("@/lib/email/studio-identity", () => ({ resolveReplyTo: vi.fn(), studioClientContactEmail: vi.fn() }));
 vi.mock("@/lib/email/templates/portal-message-notification", () => ({ buildPortalMessageNotificationEmail: vi.fn() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.example.test" }));

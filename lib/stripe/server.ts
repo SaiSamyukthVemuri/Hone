@@ -1,22 +1,25 @@
 // Server-only Stripe client + key-mode enforcement.
 //
 // Mode rule: Stripe LIVE mode requires an explicit opt-in
-// (`STRIPE_ALLOW_LIVE_MODE === "true"`) alongside the sk_live_ key.
+// (`STRIPE_ALLOW_LIVE_MODE === "true"`) alongside a live key.
 // Production has been flipped live via the supervised operator process
 // (docs/16 §17.15); environments without the opt-in stay test-mode.
 //
-// Key acceptance matrix:
+// Key acceptance matrix. "test key" is sk_test_ or rk_test_ (standard or
+// restricted); "live key" is sk_live_ or rk_live_. A restricted key gets
+// exactly the gates of the standard key of the same mode; the shape is
+// read only by parseStripeSecretKey() in lib/stripe/key-shape.ts.
 //
-//   VERCEL_ENV         | key prefix | STRIPE_ALLOW_LIVE_MODE | accepted
+//   VERCEL_ENV         | key        | STRIPE_ALLOW_LIVE_MODE | accepted
 //   -----------------  | --------   | --------------------- | --------
-//   production         | sk_test_   | (any)                 |  yes
-//   production         | sk_live_   | "true"                |  yes
-//   production         | sk_live_   | (anything else)       |  NO
-//   preview/development| sk_test_   | (any)                 |  yes
-//   preview/development| sk_live_   | (any)                 |  NO  (Preview/Dev cannot use live)
-//   (no vercel env)    | sk_test_   | (any)                 |  yes
-//   (no vercel env)    | sk_live_   | "true"                |  yes  (e.g. live-staging server)
-//   (no vercel env)    | sk_live_   | (anything else)       |  NO
+//   production         | test key   | (any)                 |  yes
+//   production         | live key   | "true"                |  yes
+//   production         | live key   | (anything else)       |  NO
+//   preview/development| test key   | (any)                 |  yes
+//   preview/development| live key   | (any)                 |  NO  (Preview/Dev cannot use live)
+//   (no vercel env)    | test key   | (any)                 |  yes
+//   (no vercel env)    | live key   | "true"                |  yes  (e.g. live-staging server)
+//   (no vercel env)    | live key   | (anything else)       |  NO
 //
 // Other rules:
 //   * STRIPE_SECRET_KEY is read at first use and never logged.
@@ -30,10 +33,13 @@
 import Stripe from "stripe";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { isDeployedRuntime, isE2eFakeStripeEnabled } from "@/lib/stripe/e2e-fake-guard";
+import { PLATFORM_ENV, secretKeyFor, type StripePlatform } from "@/lib/stripe/platform-routing";
+import { parseStripeSecretKey, stripeSecretKeyBody } from "@/lib/stripe/key-shape";
 
 const STRIPE_API_VERSION = "2026-04-22.dahlia" as const;
 
-let cached: Stripe | null = null;
+// One client per platform account. The CA entry is the existing singleton; a US client is built only on a deliberate getStripeFor("US").
+const cached: Partial<Record<StripePlatform, Stripe>> = {};
 
 /**
  * Throw if the supplied STRIPE_SECRET_KEY is not allowed in the
@@ -43,8 +49,9 @@ let cached: Stripe | null = null;
  * @internal Exported for unit-test usage only.
  */
 export function assertStripeKeyAllowed(raw: string): void {
-  const isTestKey = raw.startsWith("sk_test_");
-  const isLiveKey = raw.startsWith("sk_live_");
+  const shape = parseStripeSecretKey(raw);
+  const isTestKey = shape?.mode === "test";
+  const isLiveKey = shape?.mode === "live";
 
   if (!isTestKey && !isLiveKey) {
     throw new Error("Invalid Stripe secret key format.");
@@ -67,23 +74,23 @@ export function assertStripeKeyAllowed(raw: string): void {
 }
 
 /**
- * A key that is a harness placeholder, not a Stripe key: the e2e harness and CI use `sk_test_dummy`. Real Stripe secret keys
+ * A key that is a harness placeholder, not a Stripe key: the e2e harness and CI use `sk_test_dummy`. Real Stripe secret keys (sk_ or rk_)
  * are long (about 100 characters after the prefix); a short body, or one that reads as a placeholder word, is not one.
  * Used ONLY to stop a local or test run that forgot to switch the fake processor on from sending real requests to Stripe.
  *
  * @internal Exported for unit-test usage only.
  */
 export function isPlaceholderStripeKey(raw: string): boolean {
-  const body = raw.replace(/^sk_(test|live)_/, "");
+  const body = stripeSecretKeyBody(raw);
   if (body.length < 24) return true;
   return /^(dummy|fake|placeholder|anything|your[_-]|example|changeme|test)/i.test(body);
 }
 
-function readSecretOrThrow(): string {
-  const raw = process.env.STRIPE_SECRET_KEY;
+function readSecretOrThrow(platform: StripePlatform): string {
+  const raw = secretKeyFor(platform, process.env);
   if (!raw || raw.length === 0) {
     throw new Error(
-      "STRIPE_SECRET_KEY is not set. Required for Stripe Phase 1 onboarding.",
+      `${PLATFORM_ENV[platform].secretKey} is not set. Required for Stripe Phase 1 onboarding.`,
     );
   }
   assertStripeKeyAllowed(raw);
@@ -109,8 +116,18 @@ function readSecretOrThrow(): string {
  * expectations. Do not bump silently.
  */
 export function getStripe(): Stripe {
-  if (cached) return cached;
-  const secret = readSecretOrThrow();
+  const stripe = getStripeFor("CA");
+  return stripe;
+}
+
+/**
+ * The Stripe client of ONE platform account. getStripe() is exactly getStripeFor("CA"): the Canadian binding, unchanged. The platform
+ * comes from routeStripePlatform() over the studio's verified payment country and currency; it is never defaulted by a caller.
+ */
+export function getStripeFor(platform: StripePlatform): Stripe {
+  const hit = cached[platform];
+  if (hit) return hit;
+  const secret = readSecretOrThrow(platform);
   // appInfo.url is informational (sent in User-Agent). We never want
   // to silently send "https://hone.care" from a Preview/Dev/misconfigured
   // production deployment: that would mis-attribute the origin in
@@ -125,12 +142,13 @@ export function getStripe(): Stripe {
   const appInfo: Stripe.AppInfo = appOrigin
     ? { name: "Hone", url: appOrigin }
     : { name: "Hone" };
-  cached = new Stripe(secret, {
+  const client = new Stripe(secret, {
     apiVersion: STRIPE_API_VERSION,
     typescript: true,
     appInfo,
   });
-  return cached;
+  cached[platform] = client;
+  return client;
 }
 
 export { STRIPE_API_VERSION };
@@ -142,16 +160,8 @@ export { STRIPE_API_VERSION };
  */
 export function inferStripeLivemode(): boolean {
   const key = process.env.STRIPE_SECRET_KEY ?? "";
-  return key.startsWith("sk_live_");
+  return parseStripeSecretKey(key)?.mode === "live";
 }
-
-/**
- * Country for Express connected-account creation. Hardcoded to Canada
- * for the current single-country rollout. To generalize, plumb a
- * per-studio `country` column into the schema and read it here.
- */
-export const STRIPE_CONNECT_COUNTRY: string =
-  process.env.STRIPE_CONNECT_COUNTRY ?? "CA";
 
 // ---------------------------------------------------------------------------
 // App-origin resolution

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 import { E2E_APP_ORIGIN, E2E_WEB_SERVER_ENV } from "./e2e/helpers/local-env";
 
@@ -14,6 +15,15 @@ import { E2E_APP_ORIGIN, E2E_WEB_SERVER_ENV } from "./e2e/helpers/local-env";
 // suite assumes a DISPOSABLE local database (seeded rows are unique
 // per run and are not cleaned up; reset wipes them), which also
 // respects the 0087 clinical delete hardening: no hard deletes.
+// Generate disposable studio IDs before Playwright forks workers. The app and
+// the seed fixture must agree at server startup. A retry gets fresh data.
+const portalPilotStudios = process.env.HONE_E2E_PORTAL_PILOT_STUDIOS ??= [
+  randomUUID(), randomUUID(),
+].join(",");
+
+// Only this synthetic mailbox exposes a portal URL to the recovery journey.
+const recoveryMailbox = process.env.HONE_E2E_PORTAL_RECOVERY_MAILBOX ??= `success+portal-${randomUUID()}@harness.local`;
+
 export default defineConfig({
   // E2E SCHEMA PREFLIGHT. Refuses to run when the local Supabase stack's applied
   // migrations do not match the migrations THIS checkout defines. Every browser
@@ -33,7 +43,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }], ["junit", { outputFile: `junit-results/playwright-${process.pid}.xml`, includeProjectInTestName: true }]] : "list",
   use: {
     baseURL: E2E_APP_ORIGIN,
     trace: "retain-on-failure",
@@ -59,6 +69,12 @@ export default defineConfig({
             // exercising it.
             use: { ...devices["Desktop Safari"], bypassCSP: true },
           },
+          // one complete MultiPlex visit on an emulated iPhone in WebKit (the engine behind iPhone Safari; NOT real Safari, NOT a real device).
+          {
+            name: "webkit-iphone-visit",
+            testMatch: /(xcell-multiplex-visit|multiplex-no-machine)\.spec\.ts$/,
+            use: { ...devices["iPhone 13"], bypassCSP: true },
+          },
           // CLN-006 mounted-keyboard and focus cases in WebKit (non-required
           // job only). Scoped by file AND by title so the rest of these two
           // specs, which Chromium already runs in full, is not repeated here.
@@ -67,6 +83,19 @@ export default defineConfig({
             testMatch: /(finish-appointment-mobile|fett-photos-touch-floor)\.spec\.ts$/,
             grep: /aftercare warning keyboard stays contained|every photo control measures at least 44px/,
             use: { ...devices["Desktop Safari"], bypassCSP: true },
+          },
+          // HON-8: MultiPlex on a brand-new area versus a saved area, on an emulated iPad in WebKit (the engine behind iPad Safari; NOT real Safari). Non-required.
+          {
+            name: "webkit-ipad-multiplex",
+            testMatch: /multiplex-(new|copied)-area-ipad\.spec\.ts$/,
+            use: { ...devices["iPad (gen 7)"], bypassCSP: true },
+          },
+          // The receptionist desk on an emulated iPhone in WebKit. Its sign-in goes through e2e/helpers/desk.ts, which applies the shared WebKit localhost
+          // workaround (webkit-localhost.ts) to the magic link and the redirects after it. Not wired into a CI job here; run it with HONE_E2E_WEBKIT=1.
+          {
+            name: "webkit-receptionist",
+            testMatch: /(desk-calendar|desk-finder-and-isolation|receptionist-onboarding-flow)\.spec\.ts$/,
+            use: { ...devices["iPhone 13"], bypassCSP: true },
           },
         ]
       : []),
@@ -84,7 +113,11 @@ export default defineConfig({
     // With no .next present `next start` exits and the run fails loudly.
     command: process.env.HONE_E2E_REUSE_BUILD === "1" ? "npm run start" : "npm run e2e:server",
     url: E2E_APP_ORIGIN,
-    env: E2E_WEB_SERVER_ENV,
+    env: {
+      ...E2E_WEB_SERVER_ENV,
+      HONE_PORTAL_REDESIGN_STUDIO_IDS: portalPilotStudios,
+      HONE_E2E_PORTAL_RECOVERY_MAILBOX: recoveryMailbox,
+    },
     // TEST-PORT-01. This was `!process.env.CI`, i.e. TRUE locally, which is how
     // a run started in one worktree attached to another worktree's server on the
     // shared port 3111 and reported green about code it never loaded. Hone

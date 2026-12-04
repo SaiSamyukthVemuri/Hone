@@ -681,7 +681,7 @@ Docs/launch checklist final polish
    # or as one command:
    npm run ci
    ```
-3. Commit as `SaiSamyukthVemuri <samyukth.ssv@gmail.com>` (the Vercel author gate requires this).
+3. Commit as `SaiSamyukthVemuri <26781116+SaiSamyukthVemuri@users.noreply.github.com>` (the GitHub no-reply address linked to the account).
 4. Push. Open a PR with the `.github/pull_request_template.md` checklist filled honestly.
 5. STOP. Do not merge until reviewed.
 6. On review approval: `gh pr merge <N> --merge`.
@@ -790,7 +790,7 @@ The single `paymentIntents.create` path is the **unified test-mode executor** `l
 - Migrations apply to prod BEFORE the code PR merges.
 - The PR description is the contract; if it does not match the diff, the reviewer rejects it.
 - Em-dashes in added lines: zero. Use plain hyphens or colons.
-- Commits authored as `SaiSamyukthVemuri <samyukth.ssv@gmail.com>`.
+- Commits authored as `SaiSamyukthVemuri <26781116+SaiSamyukthVemuri@users.noreply.github.com>`.
 
 ## How to write prompts for future PRs
 
@@ -815,7 +815,7 @@ Useful patterns:
 
 Repeat the list in the PR you open, every time:
 
-- Author commits as SaiSamyukthVemuri <samyukth.ssv@gmail.com>
+- Author commits as SaiSamyukthVemuri <26781116+SaiSamyukthVemuri@users.noreply.github.com>
 - Zero em-dashes in added lines.
 - Apply additive migration to prod BEFORE merging code that references new columns.
 - "Do not merge until reviewed."
@@ -847,3 +847,11 @@ This documentation overhaul is itself a docs-only PR. I did NOT:
 The validation gates that DID run: `typecheck`, `lint`, `build`, `git diff --check`, em-dash count, and a grep for stale `hone.studio` references. Each doc was cross-referenced against the actual code, migrations, and PR template at the moment of writing (PR #147 just merged; the deployed SHA was `3ab714f`).
 
 Where a doc references a behavior, the citation is the PR number and the migration number so a future reviewer can spot-check by reading the migration or the action file directly.
+
+## 2026-11-24 · Receptionist appointment booking
+
+The desk can look up a service opening and confirm it through migration 0376. Apply the reviewed migration before enabling this workflow. The existing desk feature switch controls application access.
+
+### 2026-11-27 — Client portal rollout implementation
+
+The owner-published layout uses the same portal identity and operational records as classic. Migration 0398 supplies the optional presentation row. Completing release requires an isolated client journey and a Willow-only activation. Follow the [pilot and rollback procedure](./11_RUNBOOK.md#client-portal-pilot-and-rollback) and record actual deployment evidence separately.

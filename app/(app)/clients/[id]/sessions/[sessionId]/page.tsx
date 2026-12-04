@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { FromLastVisitBand } from "@/components/from-last-visit-band";
 import { notFound } from "next/navigation";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
@@ -19,6 +20,9 @@ import { LaserEntryRow } from "@/components/entry-row";
 import { SessionPerformerLine } from "@/components/session-performer-line";
 import { toPerformerOptions } from "@/lib/sessions/performer-options";
 import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
+import { loadVisitLedger, visitIsBilled } from "@/lib/billing/visit-payments";
+import { historyLines, visitBalance } from "@/lib/billing/visit-payments-core";
+import { visitMoneySummary } from "@/lib/billing/visit-money";
 import { getSessionPaymentEligibility } from "@/lib/billing/session-payment-eligibility";
 import { AftercareExplainedToggle } from "@/app/(app)/records/record-forms";
 import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
@@ -50,7 +54,11 @@ import { DeleteSessionForm } from "./DeleteSessionForm";
 import { NextVisitNoteForm } from "./NextVisitNoteForm";
 import { CopyPreviousAreasPanel } from "./CopyPreviousAreasPanel";
 import { RemovePassButton } from "@/components/remove-pass-button";
+import { previousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { SessionBlocksView } from "./session-blocks-view";
+import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
+import { loadMultiplexOffer } from "@/lib/machines/multiplex-offer";
+import { readingsForBlock, machinesByIds, type MachineDb, type RecordedReading } from "@/lib/machines/machine-queries";
 import {
   addLaserEntryAction,
   deleteLaserEntryAction,
@@ -58,6 +66,11 @@ import {
   updateSessionPerformerAction,
 } from "./actions";
 import { createClient } from "@/lib/supabase/server";
+import { chartingRolloutFor } from "@/lib/rollouts/charting-rollout";
+import { chartingViewForPage } from "@/lib/charting/page-view";
+import { NewViewHint, NewViewOnlyStep } from "@/components/charting-view-context";
+import { ChartingViewShell, ChartingViewToggle, ChartingVisitSummary } from "@/components/charting-view-shell";
+import { buildVisitSummary } from "@/lib/charting/visit-summary";
 import { loadPreviousVisitNote } from "@/lib/sessions/previous-visit-note";
 import {
   attachChartEntryToPlanAction,
@@ -76,10 +89,12 @@ import {
   chartingLabel,
   aftercareLabel,
   completionLabel,
+  autoPostcareNote,
   postcareLabel,
 } from "@/lib/sessions/finish-appointment";
 import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
 import { PostcareSection } from "@/components/appointment/postcare-section";
+import { shouldAutoSendPostcare } from "@/app/(app)/calendar/postcare-auto-send";
 import { ClinicalNotesSection } from "@/components/clinical-notes-section";
 import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement";
 import {
@@ -146,6 +161,87 @@ export default async function SessionDetailPage({
   const linkedAppointmentId = session.appointment_id ?? null;
   const isOwner = practitioner.role === "owner";
 
+  // HON-109 (Records): the reads that used to follow the wave, as closures so they can join it. Moved verbatim, comments included.
+  const readLinkedAppointment = async () => {
+    const supabaseForDefault = await createClient();
+    // BARE-TABLE embed, not a column hint. Migration 0151 replaced the
+    // single-column appointments.service_id FK with a composite
+    // (service_id, studio_id) FK, and PostgREST resolves an
+    // `alias:<fk_column>(...)` hint only against a SINGLE-column FK. The old
+    // column-hint form therefore returned PGRST200 ("Could not
+    // find a relationship between 'appointments' and 'service_id'") on every
+    // request, the error was discarded, and the booked-service default amount
+    // was silently null on this page while quick checkout, which already used
+    // the bare-table form: kept working. Same class of breakage migration 0094
+    // caused and commit 8f0517e swept; 0151 was not swept.
+    // ONE appointment context read. It already existed for the booked-service
+    // payment default; it is WIDENED here to also supply the Finish appointment
+    // workflow (status, end time, postcare send-state, practitioner, modality)
+    // rather than issuing a second read of the same row. Still bounded,
+    // studio-scoped and appointment-id-scoped, still read-only.
+    const result = await supabaseForDefault
+      .from("appointments")
+      .select(
+        "duration_minutes, status, starts_at, ends_at, postcare_email_sent_at, postcare_email_failed_at, postcare_email_claimed_at, postcare_email_send_attempts, service:services(name, price_cents, modality), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)",
+      )
+      .eq("id", linkedAppointmentId)
+      .eq("studio_id", studio.id)
+      // Lineage: the appointment must belong to THIS client too. A session
+      // pointing at another client's appointment yields no row, so the Finish
+      // workflow renders no completion or postcare controls for it.
+      .eq("client_id", id)
+      .maybeSingle();
+    return result;
+  };
+  const readBlockChain = async () => {
+    const blockData = await getSessionWithBlocks(sessionId);
+    // WHAT A NATIVE (xCell Pur MultiPlex ...) AREA RECORDED, for the area card. The legacy entry under such a block carries only the database
+    // default (pulse_count 1), so the card must show the recorded readings instead of it. One read per native block, bound to this session.
+    const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = {};
+    const nativeUnitNames: Record<string, string> = {};
+    if (blockData) {
+      const nativeBlocks = blockData.blocks.filter((b) => b.deleted_at == null && isNativeMachineBlock(b));
+      if (nativeBlocks.length > 0) {
+        const db = (await createClient()) as unknown as MachineDb;
+        await Promise.all(
+          nativeBlocks.map(async (b) => {
+            const got = await readingsForBlock(db, b.id, session.id);
+            nativeReadings[b.id] = got.ok ? { readings: got.value, unavailable: false } : { readings: [], unavailable: true };
+          }),
+        );
+        const ids = [...new Set(Object.values(nativeReadings).flatMap((n) => n.readings.map((r) => r.deviceId)))];
+        if (ids.length > 0) {
+          const named = await machinesByIds(db, studio.id, ids);
+          if (named.ok) for (const m of named.value) nativeUnitNames[m.deviceId] = m.displayName;
+        }
+      }
+    }
+    return { blockData, nativeReadings, nativeUnitNames };
+  };
+  const readPreviousVisit = () =>
+    loadPreviousVisitNote({
+      studioId: studio.id,
+      clientId: id,
+      before: session.started_at,
+    });
+  const readCopyDescriptor = async () =>
+    await (await createClient()).rpc("whole_session_copy_source_descriptor", {
+      p_studio_id: studio.id,
+      p_target_session_id: session.id,
+    });
+  // Electrolysis only: the block-grouped view and everything around it, which used to be seven reads in a row. The native-readings chain inside readBlockChain keeps its own order.
+  const readElectrolysisContext = () =>
+    Promise.all([
+      readBlockChain(),
+      createClient().then((db) => loadMultiplexOffer(db as unknown as MachineDb, studio.id)),
+      getProbeLotSuggestions(studio.id),
+      getProbeLotInventory(studio.id),
+      getSessionNumberForClient(studio.id, id, session.id),
+      getPriorLaserSessionCount(studio.id, id, session.started_at),
+    ]).then(([blockChain, multiplexOffer, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
+      blockChain, multiplexOffer, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
+    }));
+
   const [
     sessionPhotos,
     lastEntry,
@@ -156,6 +252,12 @@ export default async function SessionDetailPage({
     sessionPaymentEligibility,
     pricedForPage,
     settlementLoad,
+    apptResult,
+    electrolysisContext,
+    [activePlansForClient, attachedPlan],
+    previousVisit,
+    lastTreatment,
+    copyDescriptorResult,
   ] = await Promise.all([
     // FETT photos: this visit's photos, signed for 60 s under the Photos tab's
     // trust boundary. Depends only on (studio, client, session).
@@ -198,6 +300,34 @@ export default async function SessionDetailPage({
           getAppointmentSettlements(studio.id, [linkedAppointmentId], isOwner),
         )
       : Promise.resolve(null),
+    // HON-109 (Records): the reads below used to run ONE AFTER ANOTHER after this wave: about 300 ms of serial round trips, while the payment
+    // loaders above (the longest, owner only) were the only thing the page was really waiting for. Each depends ONLY on `core`'s outputs, as the
+    // wave above does; none consumes another's result except the native-readings chain inside readBlockChain, which keeps its own order. What is
+    // read, who may read it, every failure shape and the order the results are CONSUMED in are unchanged; each read keeps its own span.
+    linkedAppointmentId
+      ? timed("session-chart.appointment", readLinkedAppointment)
+      : Promise.resolve(null),
+    session.modality === "electrolysis"
+      ? timed("session-chart.electrolysis-context", readElectrolysisContext)
+      : Promise.resolve(null),
+    timed("session-chart.plans", () =>
+      Promise.all([
+        getActiveTreatmentPlansForClient(studio.id, id),
+        session.treatment_plan_id
+          ? getTreatmentPlanWithCount(studio.id, session.treatment_plan_id)
+          : Promise.resolve(null),
+      ]),
+    ),
+    timed("session-chart.previous-note", readPreviousVisit),
+    timed("session-chart.last-treatment", () =>
+      loadLastChartedTreatment({
+        studioId: studio.id,
+        sessions: clientData.sessions,
+        before: session.started_at,
+        excludeSessionId: session.id,
+      }),
+    ),
+    timed("session-chart.copy-descriptor", readCopyDescriptor),
   ]);
 
   // Pure derivations of the wave's results. Unchanged, and still in the order
@@ -251,37 +381,21 @@ export default async function SessionDetailPage({
       ? (settlementLoad.byAppointmentId.get(linkedAppointmentId) ?? null)
       : null;
 
+  // HON-123: a visit with a live split-payments bill is paid through the split panel. The old single-outcome controls are withdrawn for it (the database
+  // refuses a settlement on a billed visit; this keeps the button from being a dead end). A read that fails is treated as BILLED: hiding the controls is
+  // the safe direction, offering them is not.
+  const visitBilled = linkedAppointmentId && isOwner ? await visitIsBilled(studio.id, linkedAppointmentId) : false;
+  // Owner only: the billed visit's Collected / Refunded / Net, from the same ledger and helper as checkout and the statement. Unreadable = not shown (the card then falls back).
+  const billedLedger = visitBilled && linkedAppointmentId ? await loadVisitLedger(studio.id, linkedAppointmentId) : null;
+  const billedMoney = billedLedger?.ok ? visitMoneySummary(billedLedger.ledger) : null;
+  const billedCurrency = billedLedger?.ok ? (billedLedger.ledger.bill?.currency ?? null) : null;
+  // The same figure checkout shows as "Still to collect": $0.00 for a refunded, fully paid visit (a refund does not reopen a balance).
+  const billedEntries = billedLedger?.ok ? historyLines(billedLedger.ledger) : undefined;
+  // Shown as "Balance due": what is still OWED, so a transfer awaiting confirmation counts (owedCents). collectableCents is for payment limits only (Codex P2 on #1827).
+  const billedStillToCollectCents = billedLedger?.ok ? (visitBalance(billedLedger.ledger)?.owedCents ?? null) : null;
+
   if (linkedAppointmentId) {
-    const supabaseForDefault = await createClient();
-    // BARE-TABLE embed, not a column hint. Migration 0151 replaced the
-    // single-column appointments.service_id FK with a composite
-    // (service_id, studio_id) FK, and PostgREST resolves an
-    // `alias:<fk_column>(...)` hint only against a SINGLE-column FK. The old
-    // column-hint form therefore returned PGRST200 ("Could not
-    // find a relationship between 'appointments' and 'service_id'") on every
-    // request, the error was discarded, and the booked-service default amount
-    // was silently null on this page while quick checkout, which already used
-    // the bare-table form: kept working. Same class of breakage migration 0094
-    // caused and commit 8f0517e swept; 0151 was not swept.
-    // ONE appointment context read. It already existed for the booked-service
-    // payment default; it is WIDENED here to also supply the Finish appointment
-    // workflow (status, end time, postcare send-state, practitioner, modality)
-    // rather than issuing a second read of the same row. Still bounded,
-    // studio-scoped and appointment-id-scoped, still read-only.
-    const apptSpan = startPerfSpan("session-chart.appointment");
-    const { data: apptRow, error: apptErr } = await supabaseForDefault
-      .from("appointments")
-      .select(
-        "duration_minutes, status, starts_at, ends_at, postcare_email_sent_at, postcare_email_failed_at, postcare_email_claimed_at, postcare_email_send_attempts, service:services(name, price_cents, modality), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)",
-      )
-      .eq("id", linkedAppointmentId)
-      .eq("studio_id", studio.id)
-      // Lineage: the appointment must belong to THIS client too. A session
-      // pointing at another client's appointment yields no row, so the Finish
-      // workflow renders no completion or postcare controls for it.
-      .eq("client_id", id)
-      .maybeSingle();
-    apptSpan.end();
+    const { data: apptRow, error: apptErr } = apptResult as NonNullable<typeof apptResult>;
     if (apptErr) {
       // Never throw: a failed default-amount read must not block charting. But
       // it must be OBSERVABLE: swallowing it is what let this regress for a
@@ -330,10 +444,16 @@ export default async function SessionDetailPage({
 
   // Electrolysis sessions render through the block-grouped view. We fetch
   // the with-blocks shape only when needed.
-  const blockData =
-    session.modality === "electrolysis"
-      ? await getSessionWithBlocks(sessionId)
-      : null;
+  const blockData = electrolysisContext?.blockChain.blockData ?? null;
+  const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = electrolysisContext?.blockChain.nativeReadings ?? {};
+  const nativeUnitNames: Record<string, string> = electrolysisContext?.blockChain.nativeUnitNames ?? {};
+  const multiplexOffer = electrolysisContext?.multiplexOffer ?? null;
+  const probeLotSuggestions = electrolysisContext?.probeLotSuggestions ?? { byKey: {}, byLabel: {} };
+  const probeLotInventory = electrolysisContext?.probeLotInventory ?? [];
+  const runningTotal = electrolysisContext?.runningTotal ?? null;
+  const priorLaserCount = electrolysisContext?.priorLaserCount ?? 0;
+
+
 
 
   // FINISH APPOINTMENT workflow context, derived from what is already loaded:
@@ -387,32 +507,14 @@ export default async function SessionDetailPage({
   // practitioner selects (never auto-confirmed; studio-scoped). Electrolysis
   // only; read-only. Replaces the pre-Feature-A studio-wide sterile-item
   // suggestion on this field (which was not probe-specific).
-  const probeLotSuggestions =
-    session.modality === "electrolysis"
-      ? await getProbeLotSuggestions(studio.id)
-      : { byKey: {}, byLabel: {} };
 
   // Migration 0128 charting release: the studio's ACTIVE probe-lot inventory
   // (record_keeping_sterile_items probe rows) for the searchable lot selector.
   // Electrolysis only; studio-scoped. Manual entry always stays available.
-  const probeLotInventory =
-    session.modality === "electrolysis"
-      ? await getProbeLotInventory(studio.id)
-      : [];
 
   // Treatment plan attachment context: the active plans the practitioner
   // can attach to (excludes closed), plus the resolved attached plan + its
   // count if this session is already attached.
-  const [activePlansForClient, attachedPlan] = await timed(
-    "session-chart.plans",
-    () =>
-      Promise.all([
-        getActiveTreatmentPlansForClient(studio.id, id),
-        session.treatment_plan_id
-          ? getTreatmentPlanWithCount(studio.id, session.treatment_plan_id)
-          : Promise.resolve(null),
-      ]),
-  );
 
   // UI defaulting (NOT attachment): the new-treatment-area picker is seeded
   // from a plan's first structured area. Prefer the attached plan; if the
@@ -446,28 +548,12 @@ export default async function SessionDetailPage({
 
   // Running total: only shown for electrolysis sessions (the modality the
   // treatment-time system tracks). Laser sessions skip the line.
-  const runningTotal =
-    session.modality === "electrolysis"
-      ? await getSessionNumberForClient(studio.id, id, session.id)
-      : null;
   // Modality context: how many laser sessions the client had before this
   // electrolysis session. Read-only count; never counts the current
   // session. Only fetched for electrolysis sessions.
-  const priorLaserCount =
-    session.modality === "electrolysis"
-      ? await getPriorLaserSessionCount(studio.id, id, session.started_at)
-      : 0;
   // PR #190 (clinical memory). The note the practitioner left FOR
   // this visit while charting the previous one. Narrow select; only
   // rendered when a note exists, so historical clients see nothing.
-  const supabaseForNote = await createClient();
-  const prevNoteSpan = startPerfSpan("session-chart.previous-note");
-  const previousVisit = await loadPreviousVisitNote({
-    studioId: studio.id,
-    clientId: id,
-    before: session.started_at,
-  });
-  prevNoteSpan.end();
   const fromLastVisit = previousVisit.note;
 
   // POINT-OF-CARE TREATMENT MEMORY (Chloe). Everything she needs to reproduce
@@ -484,14 +570,6 @@ export default async function SessionDetailPage({
   // The candidate is the newest CHARTED session, not the newest session ROW,
   // tapping a modality on /sessions/new creates an empty session immediately,
   // and an abandoned one used to win every "previous session" lookup.
-  const lastTreatment = await timed("session-chart.last-treatment", () =>
-    loadLastChartedTreatment({
-      studioId: studio.id,
-      sessions: clientData.sessions,
-      before: session.started_at,
-      excludeSessionId: session.id,
-    }),
-  );
   // Latest non-superseded entry per note kind, from the sections ALREADY
   // loaded above. No extra query, no note body in any log line.
   const noteHead = (kind: "consultation" | "skin_hair_analysis") => {
@@ -535,15 +613,7 @@ export default async function SessionDetailPage({
   // the SAME function the commit RPC derives its source from. We gate the panel
   // on it (not a separate "latest previous session" query), so page gating and
   // commit can never disagree about which session is the source.
-  const { data: copyDescriptor } = await timed(
-    "session-chart.copy-descriptor",
-    // async + await: a PostgREST builder is a thenable, not a Promise.
-    async () =>
-      await supabaseForNote.rpc("whole_session_copy_source_descriptor", {
-        p_studio_id: studio.id,
-        p_target_session_id: session.id,
-      }),
-  );
+  const { data: copyDescriptor } = copyDescriptorResult;
   const canCopyFromPrevious = Boolean(
     (copyDescriptor as { eligible?: boolean } | null)?.eligible,
   );
@@ -566,7 +636,9 @@ export default async function SessionDetailPage({
       .map((b) => b.id),
   );
 
-  const clientFirstName = clientData.client.name.split(/\s+/)[0] || clientData.client.name;
+  // Staff screen wording: the name the client goes by (HON-58). The postcare PREVIEW below keeps the stored name on purpose (it must match the send).
+  const clientShownName = clientDisplayName(clientData.client);
+  const clientFirstName = clientShownName.split(/\s+/)[0] || clientShownName;
   // " · 1 laser session previously" / " · 3 laser sessions previously"
   const priorLaserClause =
     priorLaserCount > 0
@@ -583,29 +655,46 @@ export default async function SessionDetailPage({
   const isFinalized =
     session.record_status === "finalized" || session.record_status === "void";
 
+  // THE CURRENT / NEW VIEW SWITCH. Hidden unless the rollout setting names this studio (or says all); then nothing
+  // below changes at all and no extra read happens. When it is available, the person's own saved choice is read from
+  // their sign-in profile (a failed read means Current). It is a display choice only and decides nothing else.
+  const { toggleVisible: chartingToggleVisible, view: chartingInitialView } = await chartingViewForPage({
+    rolloutOn: await chartingRolloutFor(practitioner.studio_id),
+    readMetadata: async () => {
+      const {
+        data: { user: authUser },
+      } = await (await createClient()).auth.getUser();
+      return authUser?.user_metadata;
+    },
+  });
+
   // Everything above is server work the practitioner waits on; the render
   // below is what they finally see.
   domainSpan.end();
 
-  return (
+  const page = (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-3">
         <Link
           href={`/clients/${id}?tab=sessions`}
           className="text-sm text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
         >
-          ← {clientData.client.name}
+          ← {clientShownName}
         </Link>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h1 className="text-3xl font-semibold tracking-tight capitalize">
-            {session.modality} session
-          </h1>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <h1 className="text-3xl font-semibold tracking-tight capitalize">
+              {session.modality} session
+            </h1>
+            {chartingToggleVisible ? <ChartingViewToggle /> : null}
+          </div>
           <EditSessionStartedAt
             sessionId={session.id}
             clientId={id}
             startedAtIso={session.started_at}
           />
         </div>
+        <NewViewHint testId="new-view-subtitle">Chart each area, then review the visit.</NewViewHint>
         {/* PR #199 (Chloe iPad retest): the inline line under the
             title is the ONLY performer surface. The separate
             "Performed by" card/dropdown is gone; this line carries a
@@ -780,6 +869,11 @@ export default async function SessionDetailPage({
           sessionId={session.id}
           clientId={id}
           blocks={blockData.blocks}
+          priorProbe={lastTreatment?.session.modality === "electrolysis"
+            ? previousVisitProbe(lastTreatment.blocks, probeLotInventory)
+            : null}
+          nativeReadings={nativeReadings}
+          nativeUnitNames={nativeUnitNames}
           orphanEntries={blockData.orphan_entries}
           clientTagLabels={clientTags.map((t) => t.label)}
           probeLotSuggestions={probeLotSuggestions}
@@ -796,6 +890,7 @@ export default async function SessionDetailPage({
           // copy just created, so recording today's minutes/hairs/observations
           // needs no scroll-back-and-reopen.
           autoEditBlockId={autoEditBlockId}
+          multiplexOffer={multiplexOffer}
         />
       ) : (
         <>
@@ -825,6 +920,8 @@ export default async function SessionDetailPage({
       )}
 
       <SessionPhotos clientId={id} photos={sessionPhotos} />
+
+      {/* New view only (nothing renders in Current view): step 4. The section below is the existing next-visit form, unchanged. */}
 
       {/* PR #190 (clinical memory): plan for the NEXT visit. Saved on
           sessions.next_session_note and shown as "From last visit"
@@ -867,6 +964,8 @@ export default async function SessionDetailPage({
 
           Everything above still saves as you go; nothing here is a new
           lifecycle system. */}
+      {/* New view only: step 5. The finish checklist, postcare and payment below are the existing controls, unchanged and in their existing order. */}
+      <NewViewOnlyStep n={4} title="Review & finish" />
       <section
         data-testid="finish-appointment"
         className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
@@ -946,6 +1045,26 @@ export default async function SessionDetailPage({
           >
             {completionLabel(finishState.completion)}
           </span>
+          {(() => {
+            // The SAME predicate the automatic send uses, asked with the status Finish will produce.
+            const eligibility = shouldAutoSendPostcare({
+              deliveryMode: studio.postcare_delivery_mode,
+              status: "completed",
+              serviceModality: finishAppt?.serviceModality ?? null,
+              clientEmail: clientData.client.email ?? null,
+              aftercareText: studio.postcare_aftercare_text,
+            });
+            const note = autoPostcareNote(studio.postcare_delivery_mode, finishState.completion.kind, eligibility);
+            return note ? (
+              <p
+                data-testid="finish-auto-postcare-note"
+                data-auto-postcare={eligibility.ok ? "will_send" : "will_not_send"}
+                className="text-xs text-neutral-600 dark:text-neutral-400"
+              >
+                {note}
+              </p>
+            ) : null;
+          })()}
           {/* Mounted for BOTH before_start and ready. The shared control owns
               the disabled state AND the timer that re-enables the button the
               moment starts_at passes: mounting it only when already "ready"
@@ -1065,6 +1184,7 @@ export default async function SessionDetailPage({
           withdrawn for one. */}
       {isOwner && sessionPaymentEligibility && (
       <div id="session-payment">
+        <NewViewOnlyStep n={5} title="Session payment" />
         <SessionPaymentPrepareCard
           sessionId={session.id}
           clientId={id}
@@ -1085,7 +1205,12 @@ export default async function SessionDetailPage({
           // appointment can carry a disposition (0187 answers anything else
           // with `not_completed`). Offering the controls on a visit that has
           // not happened yet would be a button that always fails.
-          canRecordSettlement={finishAppt?.status === "completed"}
+          canRecordSettlement={finishAppt?.status === "completed" && !visitBilled}
+          visitBilled={visitBilled}
+          billedMoney={billedMoney}
+          billedCurrency={billedCurrency}
+          billedStillToCollectCents={billedStillToCollectCents}
+          billedEntries={billedEntries}
           // Trusted, server-derived owner flag: gates the owner-only Technical
           // payment details disclosure + the Refund button (server refund
           // authorization is unchanged; it is owner-only there too).
@@ -1107,6 +1232,33 @@ export default async function SessionDetailPage({
         </div>
       )}
     </div>
+  );
+
+  if (!chartingToggleVisible) return page;
+  const visit = buildVisitSummary({
+    modality: session.modality,
+    blocks: blockData?.blocks,
+    laserEntries: session.laser_entries,
+    nextSessionNote: session.next_session_note,
+  });
+  return (
+    // key = this session: another session's page can never inherit this one's view state.
+    <ChartingViewShell
+      key={session.id}
+      initialView={chartingInitialView}
+      summary={
+        <ChartingVisitSummary
+          clientName={clientShownName}
+          kind={visit.kind}
+          areas={visit.areas}
+          count={visit.count}
+          nextVisitNoteRecorded={visit.nextVisitNoteRecorded}
+          paymentStep={Boolean(isOwner && sessionPaymentEligibility)}
+        />
+      }
+    >
+      {page}
+    </ChartingViewShell>
   );
 }
 

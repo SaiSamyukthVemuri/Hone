@@ -4,15 +4,15 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
-import type { PractitionerRole } from "@/lib/types/database";
-import { resend, FROM_ADDRESS } from "@/lib/email/client";
+import type { InvitationRole } from "@/lib/types/database";
+import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const VALID_ROLES: ReadonlyArray<PractitionerRole> = ["owner", "practitioner"];
+const VALID_ROLES: ReadonlyArray<InvitationRole> = ["owner", "practitioner", "receptionist"];
 const PG_UNIQUE_VIOLATION = "23505";
 
 export type InviteResult =
@@ -50,7 +50,9 @@ async function assertOwner(): Promise<OwnerContext> {
   };
 }
 
-// Sends the invitation email through Resend. Never throws; logs failures
+// Sends the invitation email through the SHARED transport (getResendTransport:
+// the real Resend client, or the capture-ledger fake under the E2E marker, so a
+// run can see and retry it like every other app email). Never throws; logs failures
 // and lets the caller continue, since the pending_invitations row plus the
 // share-message UI are the source of truth.
 async function sendInvitationEmail(params: {
@@ -59,7 +61,8 @@ async function sendInvitationEmail(params: {
   studioName: string;
   inviterName: string;
 }): Promise<void> {
-  if (!resend) {
+  const transport = getResendTransport();
+  if (!transport) {
     console.warn(
       "Skipping invitation email: Resend client is not configured.",
     );
@@ -68,7 +71,7 @@ async function sendInvitationEmail(params: {
 
   const { subject, html, text } = buildInvitationEmail(params);
   try {
-    const { error } = await resend.emails.send({
+    const { error } = await transport.emails.send({
       from: FROM_ADDRESS,
       to: params.inviteeEmail,
       subject,
@@ -120,8 +123,8 @@ export async function invitePractitionerAction(
 
   const roleRaw = formData.get("role");
   const role =
-    typeof roleRaw === "string" && VALID_ROLES.includes(roleRaw as PractitionerRole)
-      ? (roleRaw as PractitionerRole)
+    typeof roleRaw === "string" && VALID_ROLES.includes(roleRaw as InvitationRole)
+      ? (roleRaw as InvitationRole)
       : "practitioner";
   const displayName = nullableString(formData.get("display_name"));
 
@@ -154,6 +157,25 @@ export async function invitePractitionerAction(
       ok: false,
       error: `${email} is already a practitioner at this studio.`,
     };
+  }
+
+  // Already on this studio's front desk? The owner reads the studio's receptionist rows under RLS (0216). Accepting a second receptionist invitation
+  // would reactivate in place, harmlessly, but it is a confusing no-op, so refuse it the way a duplicate practitioner is refused.
+  if (role === "receptionist") {
+    const { data: existingDesk, error: deskErr } = await supabase
+      .from("studio_receptionists")
+      .select("id")
+      .eq("studio_id", studioId)
+      // The address is lowercased above, and a front-desk row stores the lowercased invited address, so an exact compare is enough here.
+      .eq("email", email)
+      .eq("active", true)
+      .maybeSingle();
+    if (deskErr) {
+      return { ok: false, error: "Could not check the front desk team." };
+    }
+    if (existingDesk) {
+      return { ok: false, error: `${email} is already on this studio's front desk.` };
+    }
   }
 
   // Already invited at this studio (still pending)?

@@ -30,6 +30,7 @@
  * this slice.
  */
 
+import { machineModelLabel } from "./display-name";
 import {
   findMode,
   modeFields,
@@ -40,6 +41,7 @@ import {
   type ReadingValue,
 } from "./profile-contract";
 import { MACHINE_CATALOGUE, profileById, profileAtVersion } from "./catalogue";
+import { isQuietOnEntry, isRetiredFromNewEntry } from "./entry-policy";
 import {
   carryForwardCompatibility,
   type ValidationOutcome,
@@ -176,9 +178,9 @@ export type FieldGroup = {
   fields: FieldDescriptor[];
 };
 
-function describe(field: MachineField, stageKey: string | null): FieldDescriptor {
+function describe(field: MachineField, stageKey: string | null, quiet = false): FieldDescriptor {
   const advisory: string[] = [];
-  if (field.note) advisory.push(field.note);
+  if (field.note && !quiet) advisory.push(field.note);
   if (field.verification === "pending-evidence" || field.verification === "unverified") {
     advisory.push(
       "This field's label, unit or precision is not yet confirmed against this exact model.",
@@ -225,19 +227,26 @@ export function nativeFieldGroups(
   profile: MachineProfile,
   mode: MachineMode,
 ): FieldGroup[] {
+  // NEW ENTRY ONLY: a field retired from entry is left out here, and a quiet one loses its note (lib/machines/entry-policy.ts). The contract
+  // itself is untouched, so recorded readings still resolve their label and unit from it.
+  const shown = (fields: readonly MachineField[], stageKey: string | null) =>
+    fields
+      .filter((f) => !isRetiredFromNewEntry(profile.profileId, mode.key, f.key))
+      .map((f) => describe(f, stageKey, isQuietOnEntry(profile.profileId, mode.key, f.key)));
   const groups: FieldGroup[] = [];
-  if (mode.fields.length > 0) {
+  const modeFieldsShown = shown(mode.fields, null);
+  if (modeFieldsShown.length > 0) {
     groups.push({
       key: "_mode",
       label: mode.nativeLabel,
-      fields: mode.fields.map((f) => describe(f, null)),
+      fields: modeFieldsShown,
     });
   }
   for (const stage of mode.stages) {
     groups.push({
       key: stage.key,
       label: stage.nativeLabel,
-      fields: stage.fields.map((f) => describe(f, stage.key)),
+      fields: shown(stage.fields, stage.key),
     });
   }
   return groups;
@@ -405,9 +414,7 @@ export function priorSetupView(
   }
 
   return {
-    machine: `${profile.manufacturer} ${profile.model}${
-      profile.variant ? ` (${profile.variant})` : ""
-    }`,
+    machine: machineModelLabel(profile),
     profileId: profile.profileId,
     profileVersion: setup.profileVersion,
     modeLabel: mode?.nativeLabel ?? setup.modeKey,

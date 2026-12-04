@@ -20,7 +20,7 @@ import { readInChunks } from "./in-chunks";
 
 export type MoneyHandling = "counted" | "unavailable" | "quote" | "not_money" | "not_checked";
 
-export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling: MoneyHandling; note: string }> = [
+export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling: MoneyHandling; note: string; plain?: string }> = [
   { table: "payment_charge_attempts", form: "session card payment (succeeded)", handling: "counted", note: "amount minus a readable succeeded refund" },
   { table: "payment_charge_attempts", form: "card payment in flight (pending_stripe)", handling: "unavailable", note: "money may or may not have moved" },
   { table: "payment_charge_attempts", form: "refund succeeded, amount unreadable", handling: "unavailable", note: "AO1: not 'no refund'" },
@@ -30,17 +30,21 @@ export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling:
   { table: "payment_charge_attempts", form: "late-cancellation or no-show fee (succeeded or pending)", handling: "unavailable", note: "a fee is not a credit toward the session price" },
   { table: "payment_charge_attempts", form: "card money in two currencies, or not the studio's", handling: "unavailable", note: "U3: never summed" },
   { table: "manual_fee_charge_attempts", form: "manual late-cancel or no-show fee (succeeded or pending)", handling: "unavailable", note: "a fee, not a credit toward the session price" },
+  { table: "visit_bills", form: "split-payments bill (the visit's one live bill)", handling: "counted", note: "HON-123: the bill total replaces the quote; read by billedOutstanding" },
+  { table: "visit_external_payments", form: "cash (confirmed) or transfer (confirmed)", handling: "counted", note: "HON-123: confirmed money; a pending transfer is reserved and still owed; a voided one is nothing" },
+  { table: "payment_refund_reviews", form: "a refund made in the Stripe dashboard on a billed visit, not yet confirmed by the owner", handling: "counted", note: "HON-122: while one is open the visit is unresolved (a refund in flight): the figure is unavailable, never paid" },
+  { table: "payment_refunds", form: "refund or price reduction on a billed visit", handling: "counted", note: "HON-123: a succeeded refund is handed back; one pending at Stripe makes the figure unavailable" },
   { table: "appointment_settlements", form: "paid_cash, paid_e_transfer, paid_other_external", handling: "counted", note: "the amount collected; another currency is never summed" },
   { table: "appointment_settlements", form: "waived", handling: "counted", note: "owner-attested as owing nothing: the visit drops out" },
   { table: "appointment_settlements", form: "still_owes (a note)", handling: "not_money", note: "never creates or changes an amount" },
   { table: "sessions", form: "price_paid_cents recorded on the session", handling: "unavailable", note: "shown on the client page; a paid amount this balance does not subtract" },
   { table: "services", form: "price", handling: "quote", note: "via resolveAuthoritativeSessionPaymentAmount" },
   { table: "client_pricing", form: "custom price", handling: "quote", note: "via resolveAuthoritativeSessionPaymentAmount" },
-  { table: "appointment_payments", form: "booking-time charge, refund, dispute state", handling: "not_checked", note: "written by database functions; no app code reads it; RLS on, no policy" },
-  { table: "stripe_charge_attempts", form: "appointment-level charge", handling: "not_checked", note: "legacy Connect phase 1; RLS on, no policy" },
-  { table: "stripe_refund_attempts", form: "appointment-level refund attempt", handling: "not_checked", note: "RLS on, no policy" },
-  { table: "stripe_refunds", form: "appointment-level refund", handling: "not_checked", note: "RLS on, no policy" },
-  { table: "stripe_disputes", form: "dispute or chargeback", handling: "not_checked", note: "RLS on, no policy; the label does not claim a final balance" },
+  { table: "appointment_payments", form: "booking-time charge, refund, dispute state", handling: "not_checked", note: "written by database functions; no app code reads it; RLS on, no policy", plain: "card charges taken when a booking was made, and their refunds" },
+  { table: "stripe_charge_attempts", form: "appointment-level charge", handling: "not_checked", note: "legacy Connect phase 1; RLS on, no policy", plain: "older card charges recorded against an appointment" },
+  { table: "stripe_refund_attempts", form: "appointment-level refund attempt", handling: "not_checked", note: "RLS on, no policy", plain: "card refunds that were attempted for an appointment" },
+  { table: "stripe_refunds", form: "appointment-level refund", handling: "not_checked", note: "RLS on, no policy", plain: "card refunds recorded against an appointment" },
+  { table: "stripe_disputes", form: "dispute or chargeback", handling: "not_checked", note: "RLS on, no policy; the label does not claim a final balance", plain: "card disputes and chargebacks" },
   { table: "stripe_payment_audit", form: "audit copy of the four above", handling: "not_money", note: "no independent amount" },
   { table: "pending_booking_payment_sessions", form: "quoted price snapshot, card setup", handling: "not_money", note: "a card on file and a quote; no charge" },
   { table: "studios", form: "late_cancel_fee_cents / no_show_fee_cents", handling: "not_money", note: "policy amounts, not payments" },

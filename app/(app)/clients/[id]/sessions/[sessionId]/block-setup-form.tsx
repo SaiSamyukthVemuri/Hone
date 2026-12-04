@@ -20,7 +20,12 @@
 // actions already accept every field used here, no action behavior
 // change.
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
+import { MULTIPLEX_CONVERT_UNKNOWN, legacyCarriedRows, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
+import { fastChartUrl } from "@/lib/sessions/fast-chart-start";
+import { MultiplexConvertPanel } from "./MultiplexConvertPanel";
+import { areaPhotoCountAction, convertAreaToMultiplexAction } from "./convert-multiplex-actions";
+import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
+import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SaveStatus } from "@/components/sessions/save-status";
@@ -99,7 +104,11 @@ import { AreaPicker } from "@/components/area-picker";
 import { isCanonicalTreatmentArea } from "@/lib/sessions/area-validation";
 import { BodyMapAreaPicker } from "@/components/body-map-area-picker";
 import { MultiAreaEditor } from "@/components/multi-area-editor";
-import { resolveBlockAreas, type BlockArea } from "@/lib/sessions/block-areas";
+import { formatAreaLabel, resolveBlockAreas, type BlockArea } from "@/lib/sessions/block-areas";
+import { useRetainedState } from "@/components/charting-state-provider";
+import { NewViewHint, NewViewStep, useChartingView } from "@/components/charting-view-context"
+import { useReportVisitDraft, visitMachineLine } from "@/components/charting-visit-draft";
+import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import { DraftRegistryProvider, useDraftRegistryState, useReportDraft } from "@/components/machines/draft-registry";
 import { MachineFirstSetupConnected } from "@/components/machines/machine-first-setup-connected";
 import { ProbePicker } from "@/components/probe-picker";
@@ -127,15 +136,34 @@ import {
 } from "./machine-setup-actions";
 import type { GroupSubmission } from "@/lib/machines/setting-groups";
 import {
+  MULTIPLEX_LOAD_FAILED_MESSAGE,
+  MULTIPLEX_LOAD_INITIAL,
+  MULTIPLEX_LOADING_MESSAGE,
+  multiplexLoadStep,
+  multiplexSaveGate,
+} from "@/lib/machines/multiplex-load";
+import {
   createTreatmentAreaWithEntryAction,
   updateTreatmentAreaWithEntryAction,
 } from "./block-actions";
 import { SectionLabel } from "@/components/ui/section-label";
 
+/**
+ * SAVE VISIT: has this area nothing to save? A change in the draft, a machine the practitioner PICKED (`identityDirty`; a one-choice preselect
+ * is display only and never counts), a shown error from the last attempt, or an unresolved create (its retry carries the same key) each mean there
+ * is something to do. Pure so the terms are pinned directly.
+ */
+export function blockNothingToSave(s: { dirty: boolean; identityDirty: boolean; error: string | null; saveUnresolved: boolean }): boolean {
+  return !s.dirty && !s.identityDirty && s.error === null && !s.saveUnresolved;
+}
+
 /** Whether the leave guard is armed: anything unsaved arms it, whether or not a request is in flight; only a CONFIRMED save releases it. */
 export function leaveGuardArmed(dirty: boolean, saveConfirmed: boolean): boolean {
   return dirty && !saveConfirmed;
 }
+
+// The stored modality label that names MultiPlex under Thermolysis (APILUS_MODALITIES_BY_MODE.thermo).
+const MULTIPLEX_MODALITY = "Multiplex";
 
 const EDIT_SAVE_UNCONFIRMED =
   "The connection failed, so whether your changes were saved is not known. Your edits are still here: press Save to try again, or reload the page to see what is saved.";
@@ -178,6 +206,7 @@ function parseOptionalNumber(
 const SIDE_OPTIONS = SESSION_BLOCK_SIDE_OPTIONS;
 
 type Props = {
+  priorProbe?: PreviousVisitProbe | null;
   sessionId: string;
   clientId: string;
   // For "Copy settings from another area in this session" (create mode only).
@@ -192,6 +221,8 @@ type Props = {
   // The block's first/primary entry, if any. In edit mode its readings seed
   // the form and are updated on save; entries 2..N are never touched here.
   firstEntry?: ElectrolysisEntry | null;
+  /** HON-8: every LIVE pass of this area, so the switch lists all the readings it retires (the retire voids every pass, not only the first). */
+  allEntries?: ReadonlyArray<ElectrolysisEntry> | null;
   // Create-mode only: initial value for the treatment area, seeded from the
   // attached treatment plan's primary_area. UI defaulting only: fully
   // editable; never overrides the practitioner's choice on save.
@@ -200,6 +231,10 @@ type Props = {
   // frequency seeded from the practitioner's last-used value. UI
   // defaulting only; fully editable per treatment area.
   defaultMachineFrequency?: string | null;
+  /** MultiPlex is offered to this studio, read with the page. Null = not offered. */
+  multiplexOffer?: { deviceId: string } | null;
+  /** HON-8: the MultiPlex route for an EXISTING area, used only by the explicit switch of a saved legacy area (see multiplexConvertOffer in session-blocks-view). */
+  multiplexConvertOffer?: { deviceId: string } | null;
   // Feature A (reliability): most recent lot/batch per probe in this studio,
   // keyed by probe_key AND by normalized probe_label (free-text fallback), each
   // carrying its confirmed flag. The form auto-populates the lot field for the
@@ -216,6 +251,13 @@ type Props = {
   // primary_area + side when empty.
   initialAreas?: BlockArea[];
   onCancel: () => void;
+  // OPT-IN retained state (components/charting-state-provider.tsx). Absent = exactly the previous
+  // behaviour: every value below is plain component state.
+  // WHAT IS RETAINED so far: the draft, the machine kind and the dirty baseline (`:draft`, `:machineKind`, `:baseline`).
+  // NOT yet retained: the native machine panel's own settings, the machine identity pick and the probe-lot provenance.
+  // A view that opts in must retain those too before it ships, or a switch would drop them. Drop every key of an editor
+  // with `useDiscardRetained()(retainKey)` on cancel and after a confirmed save.
+  retainKey?: string;
 };
 
 type Draft = {
@@ -436,22 +478,29 @@ export function BlockSetupForm({
   savedBlocks,
   block,
   firstEntry,
+  allEntries = null,
   defaultPrimaryArea,
   defaultMachineFrequency,
+  multiplexOffer = null,
+  multiplexConvertOffer = null,
+  priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
   initialAreas,
   onCancel,
+  retainKey,
 }: Props) {
   const isEdit = !!block;
-  const [draft, setDraftRaw] = useState<Draft>(() =>
+  const isNewView = useChartingView() === "new";
+  const [draft, setDraftRaw] = useRetainedState<Draft>(retainKey ? `${retainKey}:draft` : null, () =>
     initialDraft(block, firstEntry, defaultPrimaryArea, defaultMachineFrequency, initialAreas),
   );
   // WHICH KIND OF MACHINE IS IN FORCE, so only that machine's fields show.
   // Opened from the area's SAVED identity (migration 0301), never inferred:
   // an area with no saved identity is "none", and "none" keeps the existing
   // charting fields exactly as they were.
-  const [machineKind, setMachineKind] = useState<"none" | "legacy" | "native">(
+  const [machineKind, setMachineKind] = useRetainedState<"none" | "legacy" | "native">(
+    retainKey ? `${retainKey}:machineKind` : null,
     block?.studio_machine_id ? "native" : block?.machine_profile_id ? "legacy" : "none",
   );
   // A NEW area carries the chosen machine into its Save (one transaction).
@@ -462,6 +511,8 @@ export function BlockSetupForm({
   } | null>(null);
   const draftRegistry = useDraftRegistryState();
   const [identityDirty, setIdentityDirty] = useState(false);
+  // The unit the NEW area's draft is bound to (reported by the panel), so a Mode pill never outlives the machine it describes.
+  const [draftDeviceId, setDraftDeviceId] = useState<string | null>(null);
   useReportDraft({ draft: identityDirty, unresolved: false }, draftRegistry.api);
   // An EXISTING area that already holds legacy readings is never switched to a
   // native machine: that would leave two machines' settings on one area, or
@@ -479,17 +530,34 @@ export function BlockSetupForm({
         firstEntry?.units_of_lye != null),
   );
   // The dirty baseline (set on first render, below). Declared here so the native switch can rebase it.
-  const initialDraftJson = useRef<string | null>(null);
+  // RETAINED WITH THE DRAFT: the baseline the draft is compared against. Rebuilding it from a restored draft
+  // would make an edited draft look saved (no "Unsaved", no leave guard), so with a retainKey the ORIGINAL baseline
+  // is kept alongside the draft and read back on remount.
+  const [retainedBaseline, setRetainedBaseline] = useRetainedState<string | null>(
+    retainKey ? `${retainKey}:baseline` : null,
+    null,
+  );
+  const initialDraftJson = useRef<string | null>(retainedBaseline);
   // The FROZEN setter, reached through a ref because it is declared further
   // down and this callback has to keep one identity.
   const setDraftRef = useRef<(u: (d: Draft) => Draft) => void>(() => undefined);
+  const parkedLegacyRef = useRef<Pick<Draft, "mode" | "apilusModality" | "energyLevel" | "machineFrequency" | "thermolysisIntensityPercent" | "thermolysisDurationSeconds" | "galvanicMa" | "galvanicDurationSeconds" | "unitsOfLye" | "pulseCount" | "pulseDelay"> | null>(null);
   const onKindChange = useCallback(
     (kind: "none" | "legacy" | "native") => {
       if (kind === "native" && legacyDataLocked) return;
       setMachineKind(kind);
+      // WHENEVER THE LEGACY FIELDS BECOME EDITABLE AGAIN, by ANY route (the existing xCell, or no machine chosen), the parked snapshot is CONSUMED into
+      // the draft and dropped. Left parked it would be restored later OVER whatever she typed in between (Codex, #1790).
+      if (kind !== "native" && parkedLegacyRef.current) {
+        const back = parkedLegacyRef.current;
+        parkedLegacyRef.current = null;
+        setDraftRef.current((d) => ({ ...d, ...back }));
+      }
       if (kind === "native") {
         // Switching never mixes settings: the overlapping legacy fields are
         // cleared with the switch, and the area saves them as NOT RECORDED.
+        // PARKED, NOT DESTROYED: what she had typed under the existing workflow (mode, frequency, readings) is kept in memory and
+        // comes back exactly if she returns to the existing workflow in this open area. Never stored, never saved under a native machine.
         const cleared = (d: Draft): Draft => ({
           ...d,
           mode: "",
@@ -504,16 +572,27 @@ export function BlockSetupForm({
           pulseCount: String(PULSE_COUNT_DEFAULT),
           pulseDelay: String(PULSE_DELAY_DEFAULT),
         });
-        setDraftRef.current(cleared);
+        setDraftRef.current((d) => {
+          if (d.mode !== "" || d.machineFrequency !== "" || d.energyLevel !== "" || d.thermolysisIntensityPercent !== "" || d.thermolysisDurationSeconds !== "" || d.galvanicMa !== "" || d.galvanicDurationSeconds !== "" || d.unitsOfLye !== "" || d.apilusModality !== "") {
+            parkedLegacyRef.current = {
+              mode: d.mode, apilusModality: d.apilusModality, energyLevel: d.energyLevel, machineFrequency: d.machineFrequency,
+              thermolysisIntensityPercent: d.thermolysisIntensityPercent, thermolysisDurationSeconds: d.thermolysisDurationSeconds,
+              galvanicMa: d.galvanicMa, galvanicDurationSeconds: d.galvanicDurationSeconds, unitsOfLye: d.unitsOfLye,
+              pulseCount: d.pulseCount, pulseDelay: d.pulseDelay,
+            };
+          }
+          return cleared(d);
+        });
         // REBASE THE DIRTY BASELINE: the switch is not the practitioner's edit. An automatically resolved
         // machine clears a prefilled studio-default frequency, and comparing against the pre-switch draft showed "Unsaved"
         // (and a leave prompt) on an untouched form.
         if (initialDraftJson.current !== null) {
           initialDraftJson.current = JSON.stringify(cleared(JSON.parse(initialDraftJson.current) as Draft));
+          setRetainedBaseline(initialDraftJson.current);
         }
       }
     },
-    [legacyDataLocked],
+    [legacyDataLocked, setRetainedBaseline, setMachineKind],
   );
   const onIdentityDraft = useCallback(
     (
@@ -528,11 +607,64 @@ export function BlockSetupForm({
       // auto-resolving in a panel opened afterwards must not become the live draft the retry could read.
       if (createAttemptRef.current !== null) return;
       identityDraftRef.current = choice;
+      setDraftDeviceId(choice?.deviceId ?? null);
       // Only a pick the practitioner made counts as an unsaved edit.
       if (explicit) setIdentityDirty(choice !== null);
     },
     [],
   );
+  // MULTIPLEX IN THE ONE MODE CONTROL. The panel reports the xCell Pur unit only when the contract row is published and a unit exists.
+  // Picking MultiPlex under the existing xCell choice binds a NEW area to that unit when it is saved; the mode is then frozen with the
+  // area. A saved area is recognised by its stored unit, never by a control.
+  const [multiplexReadingsHost, setMultiplexReadingsHost] = useState<HTMLDivElement | null>(null);
+  const [multiplexRoute, setMultiplexRoute] = useState<{ deviceId: string } | null>(multiplexOffer);
+  // THE ONE OWNER of the MultiPlex load/apply state (lib/machines/multiplex-load.ts). The panel executes and reports back under a token; nothing
+  // else keeps a copy. Save and Save visit read the same derived `multiplexLoad`.
+  const [multiplexState, dispatchMultiplex] = useReducer(multiplexLoadStep, MULTIPLEX_LOAD_INITIAL);
+  const multiplexStateRef = useRef(multiplexState);
+  multiplexStateRef.current = multiplexState;
+  const multiplexRequest = useMemo(
+    () => (multiplexState.seq > 0 ? { seq: multiplexState.seq, want: multiplexState.want } : null),
+    [multiplexState.seq, multiplexState.want],
+  );
+  const multiplexLoad: "loading" | "failed" | null =
+    multiplexSaveGate(multiplexState) === "held" ? "loading" : multiplexSaveGate(multiplexState) === "refused" ? "failed" : null;
+  // The token a load answer must carry while loading, else null.
+  const multiplexLoadToken = multiplexState.phase === "loading" ? multiplexState.seq : null;
+  // A Save visit pressed while MultiPlex was loading or failed leaves its reason on the section for THAT token only (derived, never cleared by hand).
+  const [visitNoticeSeq, setVisitNoticeSeq] = useState<number | null>(null);
+  const multiplexNotice =
+    visitNoticeSeq !== null && visitNoticeSeq === multiplexState.seq
+      ? multiplexState.phase === "loading"
+        ? MULTIPLEX_LOADING_MESSAGE
+        : multiplexState.phase === "failed"
+          ? MULTIPLEX_LOAD_FAILED_MESSAGE
+          : null
+      : null;
+  // THE PANEL IS PRESENT, observed here so an unmount mid-load ends in `failed`, never in `loading` forever. React StrictMode runs an effect cleanup and its
+  // setup back to back in one commit, so absence is judged one microtask later: a remount in the same commit never reports it.
+  const multiplexPanelPresentRef = useRef(true);
+  const onMultiplexPanelPresence = useCallback((present: boolean) => {
+    multiplexPanelPresentRef.current = present;
+    if (present) return;
+    queueMicrotask(() => {
+      const st = multiplexStateRef.current;
+      if (!multiplexPanelPresentRef.current && st.phase === "loading") dispatchMultiplex({ t: "panelGone", token: st.seq });
+    });
+  }, []);
+  // THE SAVED MACHINE FOLLOWS THE PANEL'S WRITES (Codex P2): once a machine change is written, the panel's own written identity is the
+  // record, not the block prop this form first rendered with. `undefined` = nothing written yet, so the prop still stands.
+  const [writtenDeviceId, setWrittenDeviceId] = useState<string | null | undefined>(undefined);
+  const savedDeviceId = writtenDeviceId !== undefined ? writtenDeviceId : (block?.studio_machine_id ?? null);
+  const multiplexSaved = Boolean(savedDeviceId && multiplexRoute && savedDeviceId === multiplexRoute.deviceId);
+  const multiplexSelected =
+    multiplexSaved || (!block && machineKind === "native" && multiplexRoute !== null && draftDeviceId === multiplexRoute.deviceId);
+  // Offered on a NEW area under the existing xCell choice. An area holding legacy values never switches (today's refusal stays).
+  const multiplexOffered =
+    multiplexSaved || (multiplexRoute !== null && !legacyDataLocked && !block && (machineKind === "legacy" || machineKind === "none" || multiplexSelected));
+  const showModeControl = machineKind !== "native" || multiplexSelected;
+  // The Mode controls are held with every other identity control (Codex P1): while this form's save or the panel's identity write is
+  // pending or unresolved, no click may start or undo a MultiPlex choice. `draftFrozen` and `identityWritePending` are declared below.
   const showLegacyFields = machineKind !== "native";
   // A lot/batch belongs to ONE probe. Provenance is therefore tracked PER PROBE
   // rather than as a global "has she edited it?" boolean.
@@ -602,6 +734,52 @@ export function BlockSetupForm({
    * key has to survive her editing something else.
    */
   const router = useRouter();
+  // HON-8: SAVED legacy area -> MultiPlex by an explicit conversion (lib/machines/multiplex-convert.ts). Only an area with no machine identity converts;
+  // a saved native area (any machine) never does, and an area whose MultiPlex route is not offered keeps today's label-only behaviour.
+  const convertible = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && !multiplexSaved && multiplexConvertOffer !== null;
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [convertDismissed, setConvertDismissed] = useState(false);
+  const [convertPending, setConvertPending] = useState(false);
+  const [convertError, setConvertError] = useState<string | null>(null);
+  // An area already saved with the plain MultiPlex LABEL (what the old label-only choice left behind) gets the panel without choosing it again: the
+  // select already says MultiPlex, so there is no change event to wait for.
+  const convertPanelShown =
+    convertible && !convertDismissed && (convertOpen || (block?.apilus_modality === MULTIPLEX_MODALITY && draft.apilusModality === MULTIPLEX_MODALITY));
+  // The panel says how many photos are on the area. null = counting; -1 = could not be read (the panel then says photos are not removed).
+  const [photoCount, setPhotoCount] = useState<number | null>(null);
+  const photoBlockId = block?.id ?? null;
+  useEffect(() => {
+    if (!convertPanelShown || !photoBlockId) return;
+    let live = true;
+    areaPhotoCountAction({ clientId, sessionId, blockId: photoBlockId })
+      .then((r) => { if (live) setPhotoCount(r.ok ? r.count : -1); })
+      .catch(() => { if (live) setPhotoCount(-1); });
+    return () => { live = false; };
+  }, [convertPanelShown, photoBlockId, clientId, sessionId]);
+  const [convertGeneration, setConvertGeneration] = useState(0);
+  const [convertNotice, setConvertNotice] = useState<string | null>(null);
+  const [convertLanding, setConvertLanding] = useState<string | null>(null);
+  async function confirmConvert() {
+    if (!block || !multiplexConvertOffer) return;
+    setConvertPending(true);
+    setConvertError(null);
+    try {
+      const r = await convertAreaToMultiplexAction({ clientId, sessionId, blockId: block.id, multiplexDeviceId: multiplexConvertOffer.deviceId, generation: convertGeneration });
+      if (r.ok && r.notice) {
+        setConvertNotice(r.notice);
+        setConvertLanding(r.newBlockId);
+      } else if (r.ok) router.replace(fastChartUrl(clientId, sessionId, r.newBlockId), { scroll: false });
+      else {
+        if (r.nextGeneration !== undefined) setConvertGeneration(r.nextGeneration);
+        setConvertError(r.error);
+      }
+    } catch {
+      // The answer was lost: we cannot know whether the create committed, so do not claim it did.
+      setConvertError(MULTIPLEX_CONVERT_UNKNOWN);
+    } finally {
+      setConvertPending(false);
+    }
+  }
   const searchParams = useSearchParams();
   const [resumedSaveKey] = useState<string | null>(() =>
     isEdit ? null : readAreaOperationIdAtMount(searchParams),
@@ -941,6 +1119,7 @@ export function BlockSetupForm({
         // destination from the address bar and preserve any newer operation.
         const settledHref = settledAreaOperationHref(resumedSaveKey);
         if (settledHref !== null) router.replace(settledHref, { scroll: false });
+        parkedLegacyRef.current = null; // the area is saved: nothing parked outlives it
         setResume({ state: "saved", blockId: res.blockId });
         return;
       }
@@ -1039,6 +1218,12 @@ export function BlockSetupForm({
   if (initialDraftJson.current === null) {
     initialDraftJson.current = JSON.stringify(draft);
   }
+  // Write the baseline into the retained store AFTER the first commit (never during render), before any edit can happen.
+  useEffect(() => {
+    if (retainKey && retainedBaseline === null && initialDraftJson.current !== null) {
+      setRetainedBaseline(initialDraftJson.current);
+    }
+  }, [retainKey, retainedBaseline, setRetainedBaseline]);
   // THE CREATE ATTEMPT IS AN OWNER. A NEW area saved with prefilled values and an auto-resolved machine has a draft
   // EQUAL to its baseline, and auto-resolution is not an edit, so nothing marked it unsaved: leaving mid-save dropped `bareCreateKeyRef`
   // (not in the URL) and recreating could duplicate a committed save. From submit until a CONFIRMED outcome the attempt is both an unsaved
@@ -1053,6 +1238,15 @@ export function BlockSetupForm({
   const dirty =
     JSON.stringify(draft) !== initialDraftJson.current ||
     draftRegistry.view.anyDraft;
+  // WHAT THE NEW VIEW'S "This visit" CARD SHOWS ABOUT THIS FORM. Display only: the form reports and never reads it back.
+  const [chosenModel, setChosenModel] = useState<string | null>(null);
+  useReportVisitDraft(`block:${block?.id ?? "new"}`, {
+    machine: visitMachineLine(chosenModel, draft.machineFrequency),
+    draftAreas: block ? [] : draft.areas.map(formatAreaLabel),
+    unsaved: dirty,
+    attention: error !== null,
+    activity: `${JSON.stringify(draft)}|${chosenModel ?? ""}`,
+  });
   // THE LEAVE PROMPT is the app's own dialog (never a native confirm).
   const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number } | null>(null);
   // ARMED UNTIL A SAVE IS CONFIRMED. It used to be disarmed while "Saving…" was pending, so closing, reloading or
@@ -1385,6 +1579,7 @@ export function BlockSetupForm({
   const blockVersion = block ? heldVersion : null;
   const saveBlocked =
     pending ||
+    multiplexLoad === "loading" ||
     resume.state === "checking" ||
     resume.state === "saved" ||
     resumeChoicePending ||
@@ -1403,15 +1598,25 @@ export function BlockSetupForm({
     // commit first, the identity write would then be refused as stale, and the choice would be lost silently.
     identityWritePending;
 
-  function submit() {
-    if (saveBlocked) return;
+  // WHAT A HELD SAVE SAYS: the same words on the button's path and on Save visit's.
+  const heldMessage = multiplexLoad === "loading" ? MULTIPLEX_LOADING_MESSAGE : "This area is not ready to save.";
+
+  // THE ONE SAVE. The Save button and Save visit both run it, so there is ONE path (same gates, same retry key). It returns what happened on
+  // EVERY exit: a validation refusal, a hold, a refusal, a lost answer or a save, never a promise that stays pending.
+  function runSave(): Promise<SaveOutcome> {
+    if (saveBlocked) return Promise.resolve({ status: "held", message: heldMessage });
+    const fail = (message: string): Promise<SaveOutcome> => {
+      setError(message);
+      return Promise.resolve({ status: "failed", message });
+    };
     setError(null);
+    // A MULTIPLEX CHOICE THAT COULD NOT LOAD: saving now would write the previous machine's (legacy) area. Refuse, keep the draft.
+    if (multiplexLoad === "failed") return fail(MULTIPLEX_LOAD_FAILED_MESSAGE);
     // THE MACHINE DRAFT BLOCKS THE SAVE WHEN IT IS HALF-FINISHED, and says
     // which group and why. Skipping it would discard numbers she typed;
     // sending it would be refused by the command after a round trip.
     if (machineDraft?.blocking) {
-      setError(machineDraft.blocking);
-      return;
+      return fail(machineDraft.blocking);
     }
     // AN UNRESOLVED INITIAL SAVE IS RETRYABLE, and this is where it used to be
     // refused: the form returned early and told her to reload the chart,
@@ -1420,8 +1625,7 @@ export function BlockSetupForm({
     const el = draft.energyLevel.trim();
     const elNum = el === "" ? null : Number(el);
     if (el !== "" && (!Number.isFinite(elNum) || (elNum as number) < 0)) {
-      setError("Energy level must be a non-negative number.");
-      return;
+      return fail("Energy level must be a non-negative number.");
     }
     const min = draft.minutes.trim();
     const minutesNum = min === "" ? null : parseInt(min, 10);
@@ -1431,13 +1635,11 @@ export function BlockSetupForm({
         (minutesNum as number) < 0 ||
         (minutesNum as number) > MINUTES_MAX)
     ) {
-      setError(`Minutes must be between 0 and ${MINUTES_MAX}.`);
-      return;
+      return fail(`Minutes must be between 0 and ${MINUTES_MAX}.`);
     }
     const trimmedArea = draft.primaryArea.trim();
     if (trimmedArea.length > PRIMARY_AREA_MAX) {
-      setError(`Treatment area must be ${PRIMARY_AREA_MAX} characters or fewer.`);
-      return;
+      return fail(`Treatment area must be ${PRIMARY_AREA_MAX} characters or fewer.`);
     }
     // PR 2: explicit custom-area intent. A non-empty area that isn't canonical
     // can only come from the picker's "Other" free-text path, so flag it so the
@@ -1446,8 +1648,7 @@ export function BlockSetupForm({
       trimmedArea.length > 0 && !isCanonicalTreatmentArea(trimmedArea);
     const trimmedDetail = draft.customAreaDetail.trim();
     if (trimmedDetail.length > CUSTOM_AREA_DETAIL_MAX) {
-      setError(`Specifics must be ${CUSTOM_AREA_DETAIL_MAX} characters or fewer.`);
-      return;
+      return fail(`Specifics must be ${CUSTOM_AREA_DETAIL_MAX} characters or fewer.`);
     }
 
     // Readings (the first pass). All optional except pulse, which defaults
@@ -1459,7 +1660,7 @@ export function BlockSetupForm({
       max: 100,
       label: "Thermolysis intensity",
     });
-    if (!tInt.ok) return setError(tInt.error);
+    if (!tInt.ok) return fail(tInt.error);
     // PR #165. Drop int: true so the parser preserves fractional
     // seconds like 0.15 / 0.2. Migration 0071 widened the DB
     // column to numeric so the round trip is now lossless.
@@ -1467,30 +1668,30 @@ export function BlockSetupForm({
       min: 0,
       label: "Thermolysis duration",
     });
-    if (!tDur.ok) return setError(tDur.error);
+    if (!tDur.ok) return fail(tDur.error);
     const gMa = parseOptionalNumber(draft.galvanicMa, {
       min: 0,
       label: "Galvanic mA",
     });
-    if (!gMa.ok) return setError(gMa.error);
+    if (!gMa.ok) return fail(gMa.error);
     const gDur = parseOptionalNumber(draft.galvanicDurationSeconds, {
       int: true,
       min: 0,
       label: "Galvanic duration",
     });
-    if (!gDur.ok) return setError(gDur.error);
+    if (!gDur.ok) return fail(gDur.error);
     // galvanic_intensity_percent is retired: not parsed, not validated, not sent.
     const ul = parseOptionalNumber(draft.unitsOfLye, {
       min: 0,
       label: "Units of lye",
     });
-    if (!ul.ok) return setError(ul.error);
+    if (!ul.ok) return fail(ul.error);
     const hairs = parseOptionalNumber(draft.hairsTreated, {
       int: true,
       min: 0,
       label: "Total hairs treated",
     });
-    if (!hairs.ok) return setError(hairs.error);
+    if (!hairs.ok) return fail(hairs.error);
     const pulseStr = draft.pulseCount.trim();
     const pulseCount = pulseStr === "" ? null : parseInt(pulseStr, 10);
     // Pulse delay is only recorded when multiple pulses were done. When
@@ -1500,7 +1701,7 @@ export function BlockSetupForm({
     if (pulseCount != null && pulseCount > 1 && draft.pulseDelay.trim() !== "") {
       const pd = Number(draft.pulseDelay);
       if (!Number.isFinite(pd) || pd < PULSE_DELAY_MIN || pd > PULSE_DELAY_MAX) {
-        return setError("Pulse delay must be between 0.03 and 1.90 seconds.");
+        return fail("Pulse delay must be between 0.03 and 1.90 seconds.");
       }
       pulseDelaySeconds = Math.round(pd * 100) / 100;
     }
@@ -1553,7 +1754,7 @@ export function BlockSetupForm({
     // the catch would mint a SECOND retry key for the same save, which is the
     // defect the key exists to prevent.
     const attachedSetup = machineSetupForSave();
-    startTransition(async () => {
+    return (async (): Promise<SaveOutcome> => {
       if (block) {
         // Edit: update the treatment area + its first entry's readings.
         // block_name/block_notes are preserved (the combined action never
@@ -1595,15 +1796,17 @@ export function BlockSetupForm({
         }));
         if (!res.ok) {
           setError(res.error);
-          return;
+          // A LOST ANSWER (the transport failed) is unknown, not "did not save": the edit may have committed.
+          return res.error === EDIT_SAVE_UNCONFIRMED ? { status: "unknown" } : { status: "failed", message: res.error };
         }
         setSaveConfirmed(true);
         closeForm();
-        return;
+        return { status: "saved" };
       }
       // Create: one save → treatment area + first entry. block_name omitted
       // (null), the section title falls back to the area, then a muted
       // placeholder.
+      const nativeCreate = machineKind === "native";
       const bareKey = attachedSetup ? null : (bareCreateKeyRef.current ??= crypto.randomUUID());
       createAttemptRef.current ??= { identity: identityDraftRef.current, unresolved: false };
       const attemptIdentity = createAttemptRef.current.identity;
@@ -1611,24 +1814,28 @@ export function BlockSetupForm({
         clientId,
         sessionId,
         createKey: bareKey,
-        mode: (draft.mode || null) as ElectrolysisMode | null,
-        apilusModality: (draft.apilusModality || null) as ApilusModality | null,
-        energyLevel: elNum,
+        // A NEW AREA ON A NATIVE MACHINE (MultiPlex) carries NO legacy mode or legacy readings: whatever she typed under Thermolysis, Blend or
+        // Galvanic before switching is parked in memory (and comes back if she switches back), never saved under the native machine. The shared
+        // entries (areas, minutes, probe, lot, hairs, notes, observations, tolerance, numbing) are not mode readings and are always sent.
+        mode: nativeCreate ? null : ((draft.mode || null) as ElectrolysisMode | null),
+        apilusModality: nativeCreate ? null : ((draft.apilusModality || null) as ApilusModality | null),
+        energyLevel: nativeCreate ? null : elNum,
         minutesPerformed: minutesNum,
         probeOptionKey: draft.probeKey || null,
         probeLotNumber: draft.probeLotNumber.trim() || null,
         probeLotConfirmed: draft.probeLotConfirmed,
           probeInventoryItemId: draft.probeInventoryItemId,
-        machineFrequency: (draft.machineFrequency || null) as
-          | MachineFrequency
-          | null,
+        // Frequency is a legacy-only field too (parked with the others): a native create never sends it.
+        machineFrequency: nativeCreate ? null : ((draft.machineFrequency || null) as MachineFrequency | null),
         primaryArea: trimmedArea || null,
         side: draft.side || null,
         customAreaDetail: trimmedDetail || null,
         areaIsCustom,
         // Multi-area (0128): authoritative when non-empty.
         areas: draft.areas,
-        readings,
+        readings: nativeCreate
+          ? { ...readings, thermolysisIntensityPercent: null, thermolysisDurationSeconds: null, galvanicMa: null, galvanicDurationSeconds: null, unitsOfLye: null, pulseCount: null, pulseDelaySeconds: null }
+          : readings,
         ...clinicalResponse,
         // THE SETTINGS, WHEN THERE ARE ANY. `prepareHandoff` mints the retry
         // key ONCE and copies the groups, so a keystroke after the save began
@@ -1671,17 +1878,19 @@ export function BlockSetupForm({
           createAttemptRef.current.unresolved = true;
           setError(res.error);
           setSaveUnresolved(true);
+          return { status: "unknown" };
         } else if (createAttemptRef.current.unresolved) {
           // A REFUSAL AFTER A LOST ANSWER IS NOT "NOTHING COMMITTED". The first attempt may have saved; the key stays so the
           // next retry cannot mint a second area, and the practitioner is told to reload and look.
           setError(CREATE_REFUSED_AFTER_LOST_ANSWER);
           setSaveUnresolved(true);
+          return { status: "unknown" };
         } else {
           setError(res.error);
           bareCreateKeyRef.current = null;
           createAttemptRef.current = null;
+          return { status: "failed", message: res.error };
         }
-        return;
       }
       bareCreateKeyRef.current = null;
       createAttemptRef.current = null;
@@ -1692,8 +1901,46 @@ export function BlockSetupForm({
       setSaveUnresolved(false);
       setSaveConfirmed(true);
       closeForm();
+      return { status: "saved" };
+    })();
+  }
+
+  // The button: the same save, inside a transition so `pending` engages (it is part of `saveBlocked`).
+  function submit() {
+    startTransition(async () => {
+      await runSave();
     });
   }
+
+  // SAVE VISIT runs the same save through the same transition. `runSave` itself refuses (held) under every gate in `saveBlocked`, and a
+  // retry after a lost create answer carries the same key, exactly as the button does. Nothing unsaved and no error: no call is made.
+  const saveRootRef = useRef<HTMLDivElement>(null);
+  useRegisterVisitSaver(`block:${block?.id ?? "new"}`, block ? "Treatment area" : "New treatment area", saveRootRef, () => {
+    if (saveBlocked) {
+      // shown on this section (derived from the load state), where the result line sends the practitioner
+      if (multiplexLoad === "loading") setVisitNoticeSeq(multiplexState.seq);
+      return Promise.resolve<SaveOutcome>({ status: "held", message: heldMessage });
+    }
+    // A FAILED MultiPlex load has nothing dirty to save, so the generic "nothing to save" answer below would let Save visit pass silently: refuse it.
+    if (multiplexLoad === "failed") {
+      setVisitNoticeSeq(multiplexState.seq);
+      return Promise.resolve<SaveOutcome>({ status: "held", message: MULTIPLEX_LOAD_FAILED_MESSAGE });
+    }
+    // AN EXISTING AREA WITH UNSAVED MACHINE SETTINGS IS HELD: saving the area closes its form, which would unmount the readings entry and
+    // lose what was typed there, and Save visit never drives that entry's own save. The practitioner saves or discards it with its own button first.
+    if (block && draftRegistry.view.anyDraft) {
+      const message = "This area has unsaved machine settings. Save or discard them first, then Save visit.";
+      setError(message); // shown on this section, where the result line sends the practitioner
+      return Promise.resolve<SaveOutcome>({ status: "held", message });
+    }
+    if (blockNothingToSave({ dirty, identityDirty, error, saveUnresolved })) return Promise.resolve<SaveOutcome>({ status: "nothing" });
+    let p!: Promise<SaveOutcome>;
+    startTransition(async () => {
+      p = runSave();
+      await p;
+    });
+    return p;
+  });
 
   function bumpPulse(delta: number) {
     const current = parseInt(draft.pulseCount, 10);
@@ -1888,6 +2135,96 @@ export function BlockSetupForm({
       </div>
     ) : null;
 
+  const machineSection = (
+    <Fragment key="machine">
+      {/* MPX-03. Machine first: the exact model is chosen before the settings
+          it governs, and the panel then shows that model's own fields under the
+          machine's labels and units. It is a DISPLAY surface - it records
+          nothing, and says so - so every field below remains the record and is
+          untouched by it. No studio or practitioner id reaches this form, so
+          identity is derived on the SERVER by machine-setup-actions.ts, which
+          takes no studio or practitioner argument at all - so the client cannot
+          name an owner, and cannot name the wrong one. See
+          components/machines/machine-first-setup-connected.tsx.
+
+          The block id is passed only when one EXISTS: a new settings block has
+          no row yet, so there is nothing to record readings against and the
+          panel shows the field contract read-only instead of inviting a value
+          it would have to discard. */}
+      <DraftRegistryProvider api={draftRegistry.api} view={draftRegistry.view}>
+      <MachineFirstSetupConnected
+        blockId={block?.id ?? null}
+        clientId={clientId}
+        sessionId={sessionId}
+        // CREATE MODE ONLY. With no block there is nothing to record against,
+        // so the panel hands its draft here and THIS form's Save carries it:
+        // `create_block_with_initial_setup` writes the area and the settings
+        // in one transaction. On an EXISTING block the panel records directly
+        // and this is not supplied, so the two paths never both run.
+        onSettingDraft={block ? undefined : onSettingDraftChanged}
+        // THE MACHINE SETTINGS ARE PART OF THE SAME PAYLOAD. In create mode
+        // the panel's draft is carried into THIS form's save, so the digest
+        // covers it too and it has to freeze with everything else - the same
+        // flag, not a second rule that could disagree.
+        settingDraftFrozen={draftFrozen}
+        // THE PANEL'S REVISION SAVE REACHES THIS FORM through the registry above, so the Cancel button
+        // below can be frozen by it (Codex, #860 4302176844).
+        onIdentityWritePending={setIdentityWritePending}
+        // A studio-default frequency is prefilled, not typed: it does not count as entered work.
+        // A persisted frequency counts even when it equals the default (autoSelectHeld).
+        holdAutoSelect={autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
+        // THE SAVED CHOICE of this area (the record), not a preference.
+        savedIdentity={
+          block
+            ? {
+                profileId: block.machine_profile_id ?? null,
+                deviceId: block.studio_machine_id ?? null,
+                modeKey: block.machine_mode_key ?? null,
+              }
+            : null
+        }
+        onKindChange={onKindChange}
+        multiplexRequest={multiplexRequest}
+        multiplexLoadToken={multiplexLoadToken}
+        onMultiplexRoute={setMultiplexRoute}
+        onMultiplexSettled={(token, result) => dispatchMultiplex({ t: "settled", token, result })}
+        onMultiplexOutcome={(token, outcome) => dispatchMultiplex({ t: outcome === "applied" ? "applied" : "notApplied", token })}
+        onPanelPresence={onMultiplexPanelPresence}
+        multiplexReadingsHost={multiplexReadingsHost}
+        onSavedDeviceChange={(id) => {
+          setWrittenDeviceId(id);
+          dispatchMultiplex({ t: "identityWritten" });
+        }}
+        onIdentityDraft={block ? undefined : onIdentityDraft}
+        onChosenModel={setChosenModel}
+        blockVersion={blockVersion}
+        legacyReadingsLocked={legacyDataLocked}
+        onBlockVersion={(token) => {
+          if (block) setHeldVersion(token);
+        }}
+      />
+      </DraftRegistryProvider>
+
+      {copyMessage && (
+        <p className="text-xs text-neutral-600 dark:text-neutral-400" role="status">
+          {copyMessage}
+        </p>
+      )}
+    </Fragment>
+  );
+  const areasSection = (
+    <Fragment key="areas">
+      {/* Multi-area (0128): areas treated with these settings, each with its
+          own laterality. Replaces the single-area picker; the server persists
+          canonical session_block_areas rows + a legacy primary_area/side. */}
+      <MultiAreaEditor
+        value={draft.areas}
+        onChange={(areas) => update("areas", areas)}
+        idPrefix={`area-${block?.id ?? "new"}-${sessionId}`}
+      />
+    </Fragment>
+  );
+
   return (
     <div className="flex flex-col gap-5 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
       <ConfirmDialog
@@ -1938,80 +2275,30 @@ export function BlockSetupForm({
         )}
       </div>
 
-      {/* MPX-03. Machine first: the exact model is chosen before the settings
-          it governs, and the panel then shows that model's own fields under the
-          machine's labels and units. It is a DISPLAY surface - it records
-          nothing, and says so - so every field below remains the record and is
-          untouched by it. No studio or practitioner id reaches this form, so
-          identity is derived on the SERVER by machine-setup-actions.ts, which
-          takes no studio or practitioner argument at all - so the client cannot
-          name an owner, and cannot name the wrong one. See
-          components/machines/machine-first-setup-connected.tsx.
-
-          The block id is passed only when one EXISTS: a new settings block has
-          no row yet, so there is nothing to record readings against and the
-          panel shows the field contract read-only instead of inviting a value
-          it would have to discard. */}
-      <DraftRegistryProvider api={draftRegistry.api} view={draftRegistry.view}>
-      <MachineFirstSetupConnected
-        blockId={block?.id ?? null}
-        clientId={clientId}
-        sessionId={sessionId}
-        // CREATE MODE ONLY. With no block there is nothing to record against,
-        // so the panel hands its draft here and THIS form's Save carries it:
-        // `create_block_with_initial_setup` writes the area and the settings
-        // in one transaction. On an EXISTING block the panel records directly
-        // and this is not supplied, so the two paths never both run.
-        onSettingDraft={block ? undefined : onSettingDraftChanged}
-        // THE MACHINE SETTINGS ARE PART OF THE SAME PAYLOAD. In create mode
-        // the panel's draft is carried into THIS form's save, so the digest
-        // covers it too and it has to freeze with everything else - the same
-        // flag, not a second rule that could disagree.
-        settingDraftFrozen={draftFrozen}
-        // THE PANEL'S REVISION SAVE REACHES THIS FORM through the registry above, so the Cancel button
-        // below can be frozen by it (Codex, #860 4302176844).
-        onIdentityWritePending={setIdentityWritePending}
-        // A studio-default frequency is prefilled, not typed: it does not count as entered work.
-        // A persisted frequency counts even when it equals the default (autoSelectHeld).
-        holdAutoSelect={autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
-        // THE SAVED CHOICE of this area (the record), not a preference.
-        savedIdentity={
-          block
-            ? {
-                profileId: block.machine_profile_id ?? null,
-                deviceId: block.studio_machine_id ?? null,
-                modeKey: block.machine_mode_key ?? null,
-              }
-            : null
-        }
-        onKindChange={onKindChange}
-        onIdentityDraft={block ? undefined : onIdentityDraft}
-        blockVersion={blockVersion}
-        legacyReadingsLocked={legacyDataLocked}
-        onBlockVersion={(token) => {
-          if (block) setHeldVersion(token);
-        }}
-      />
-      </DraftRegistryProvider>
-
-      {copyMessage && (
-        <p className="text-xs text-neutral-600 dark:text-neutral-400" role="status">
-          {copyMessage}
-        </p>
-      )}
-
-      {/* Multi-area (0128): areas treated with these settings, each with its
-          own laterality. Replaces the single-area picker; the server persists
-          canonical session_block_areas rows + a legacy primary_area/side. */}
-      <MultiAreaEditor
-        value={draft.areas}
-        onChange={(areas) => update("areas", areas)}
-        idPrefix={`area-${block?.id ?? "new"}-${sessionId}`}
-      />
+      {/* ORDER. Current view: machine panel, then the areas (as it always was). New view: Areas treated first, then the
+          machine panel under "Treatment settings", with numbered step headings. Both are KEYED siblings of one list, so
+          switching moves them without remounting: the machine panel's typed settings and the area picks stay as they
+          are. */}
+      {isNewView
+        ? [
+            <NewViewStep key="step-areas" n={1} title="Choose areas" />,
+            <NewViewHint key="hint-areas" testId="new-view-hint-areas">
+              One settings block can cover several areas.
+            </NewViewHint>,
+            areasSection,
+            <NewViewStep key="step-settings" n={2} title="Enter settings" />,
+            // Shown only when a machine really is selected (a saved native unit, or the unit the panel reports).
+            machineKind !== "none" ? (
+              <NewViewHint key="hint-machine" testId="new-view-hint-machine">
+                Your machine is already selected.
+              </NewViewHint>
+            ) : null,
+            machineSection,
+          ]
+        : [machineSection, areasSection]}
 
       {/* Machine settings come after the area, in Chloe's charting
-          order (PR #204): frequency (a property of the machine),
-          then probe, then mode and the mode-specific modality.
+          order: frequency, mode, modality, then probe and lot.
           Minutes performed moved to the end, after the readings. */}
       {showLegacyFields && (
       <div className="flex flex-col gap-2">
@@ -2023,6 +2310,7 @@ export function BlockSetupForm({
               <button
                 key={f}
                 type="button"
+                aria-pressed={selected}
                 onClick={() =>
                   update("machineFrequency", selected ? "" : (f as string))
                 }
@@ -2040,12 +2328,164 @@ export function BlockSetupForm({
       </div>
       )}
 
+      {showModeControl && (
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium">Mode</span>
+        <div className="flex flex-wrap gap-2">
+          {ELECTROLYSIS_MODES.map((m) => {
+            // Pressing Blend or Galvanic while MultiPlex is chosen SELECTS it (the parked Thermolysis readings go back first), never toggles it off.
+            // MULTIPLEX LIVES UNDER THERMOLYSIS (practitioner feedback): while it is chosen the Thermolysis pill stays pressed, and the Modality choice below
+            // names MultiPlex. Blend and Galvanic never show as pressed under it.
+            const selected = multiplexSelected ? m.value === "thermo" : draft.mode === m.value;
+            return (
+              <button
+                key={m.value}
+                type="button"
+                aria-pressed={selected}
+                disabled={multiplexSaved || draftFrozen || identityWritePending}
+                onClick={() => {
+                  // Thermolysis is already the mode while MultiPlex is chosen: pressing it again changes nothing. The way out is another modality
+                  // (below) or Blend/Galvanic.
+                  if (!(multiplexSelected && m.value === "thermo")) {
+                    // LEAVING MULTIPLEX BY CHOOSING A LEGACY MODE: the readings parked when they picked MultiPlex go back FIRST, under the mode they were typed
+                    // in; then the mode they clicked is selected. Restoring them AFTER the click (the leave-MultiPlex request does) would put the parked mode
+                    // back over their choice and save the wrong mode.
+                    let base: Draft = draft;
+                    if (multiplexSelected && parkedLegacyRef.current) {
+                      base = { ...draft, ...parkedLegacyRef.current };
+                      parkedLegacyRef.current = null;
+                    }
+                    if (base !== draft) setDraft({ ...base, mode: selected ? "" : m.value });
+                    else update("mode", selected ? "" : m.value);
+                    // Leaving MultiPlex returns the area to the existing xCell workflow.
+                    // ALWAYS a new token, even before MultiPlex is selected: a MultiPlex click whose load is pending is replaced here, so its late answer
+                    // matches nothing and can neither select MultiPlex over this mode nor refuse the Save.
+                    dispatchMultiplex({ t: "legacy" });
+                  }
+                }}
+                className={`rounded-full border px-4 py-2 text-sm transition ${
+                  selected
+                    ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
+                    : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300"
+                }`}
+              >
+                {m.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      )}
+
+      {((showLegacyFields && showModality) || multiplexSelected) && (
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium">Modality</span>
+          <select
+            data-testid="modality-select"
+            value={multiplexSelected ? MULTIPLEX_MODALITY : draft.apilusModality}
+            disabled={multiplexSaved || draftFrozen || identityWritePending}
+            onChange={(e) => {
+              const next = e.target.value;
+              // MULTIPLEX UNDER THERMOLYSIS: where the route is offered (a NEW area), choosing MultiPlex starts the native xCell Pur load. The stored
+              // modality label is NOT set; the native area carries no legacy modality. Where it is not offered (an existing legacy entry, no route)
+              // it stays the plain label it has always been. Offer is decided by route and identity, never by the label's text.
+              if (next === MULTIPLEX_MODALITY && multiplexOffered && !multiplexSelected) {
+                dispatchMultiplex({ t: "select" });
+              } else if (next === MULTIPLEX_MODALITY && convertible && !multiplexSelected) {
+                // A SAVED legacy area (the whole-session copy writes one): it cannot take a native identity while it holds legacy readings, and a label alone
+                // would show no MultiPlex fields. Ask first, by an explicit step; nothing changes until it is pressed.
+                setConvertDismissed(false);
+                setConvertOpen(true);
+              } else if (multiplexSelected) {
+                // LEAVING MULTIPLEX BY CHOOSING ANOTHER MODALITY: the parked readings come back first under the mode they were typed in (Thermolysis),
+                // then the modality they picked is applied over them. Choosing MultiPlex again changes nothing.
+                if (next !== MULTIPLEX_MODALITY) {
+                  const back = parkedLegacyRef.current;
+                  parkedLegacyRef.current = null;
+                  setDraft({ ...draft, ...(back ?? {}), mode: "thermo", apilusModality: next });
+                  dispatchMultiplex({ t: "legacy" });
+                }
+              } else {
+                // ANY OTHER MODALITY while MultiPlex is not selected or saved REPLACES the request, as a mode pill does: a new token, so a pending
+                // load's late answer matches nothing and a failed load's refusal is cleared.
+                dispatchMultiplex({ t: "legacy" });
+                setDraft((d) => ({
+                  ...d,
+                  apilusModality: next,
+                  // PR #279: OmniBlend has no thermolysis duration. Clear any value
+                  // typed under a different modality so a NEW OmniBlend record can't
+                  // persist a now-hidden reading. (Editing an existing OmniBlend
+                  // record seeds from the saved entry and fires no onChange, so its
+                  // history is preserved.) Galvanic intensity is retired everywhere,
+                  // so there is nothing to clear for it here.
+                  ...(next === "Omniblend"
+                    ? { thermolysisDurationSeconds: "" }
+                    : {}),
+                }));
+              }
+            }}
+            className="max-w-sm rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
+          >
+            <option value="">Select…</option>
+            {(multiplexSelected ? APILUS_MODALITIES_BY_MODE.thermo : modalityOptions).map((opt) => (
+              <option key={opt} value={opt}>
+                {apilusModalityLabel(opt)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {convertPanelShown && (
+        <MultiplexConvertPanel
+          carried={legacyCarriedRows(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
+          groups={legacyReadingGroups(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
+          passCount={legacyPassCount(allEntries ?? (firstEntry ? [firstEntry] : []))}
+          notice={convertNotice}
+          onContinue={() => { if (convertLanding) router.replace(fastChartUrl(clientId, sessionId, convertLanding), { scroll: false }); }}
+          photoCount={photoCount}
+          pending={convertPending}
+          error={convertError}
+          onConfirm={confirmConvert}
+          onCancel={() => {
+            setConvertOpen(false);
+            setConvertDismissed(true);
+            setConvertError(null);
+          }}
+        />
+      )}
+
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">Probe</span>
         <span className="text-xs text-neutral-500">
           Optional. Used for accurate electrolysis charting.
         </span>
+        {!isEdit && priorProbe && !draft.probeKey && !draft.probeLotNumber && (
+          <button
+            type="button"
+            disabled={pending || draftFrozen}
+            data-testid="confirm-last-visit-probe"
+            onClick={() => {
+              setDraft(d => ({
+                ...d,
+                probeKey: priorProbe.key,
+                probeLotNumber: priorProbe.lot,
+                probeInventoryItemId: priorProbe.inventoryId,
+                probeLotConfirmed: true,
+              }));
+              setLotOwnerProbeKey(priorProbe.key);
+              setLotStatus(priorProbe.inventoryId ? null : "manual");
+            }}
+            className="min-h-11 self-start rounded-md border border-neutral-300 px-3 py-2 text-left text-sm dark:border-neutral-700"
+          >
+            Confirm last visit’s probe for today · {priorProbe.label} · Lot {priorProbe.lot}
+            <span className="block text-xs text-neutral-500">
+              {priorProbe.inventoryId ? "Inventory linked" : "Manual entry"}
+            </span>
+          </button>
+        )}
         <ProbePicker
+          key={draft.probeKey}
           value={draft.probeKey}
           onChange={(key) => update("probeKey", key)}
         />
@@ -2147,71 +2587,14 @@ export function BlockSetupForm({
         )}
       </div>
 
-      {showLegacyFields && (
-      <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium">Mode</span>
-        <div className="flex flex-wrap gap-2">
-          {ELECTROLYSIS_MODES.map((m) => {
-            const selected = draft.mode === m.value;
-            return (
-              <button
-                key={m.value}
-                type="button"
-                onClick={() => update("mode", selected ? "" : m.value)}
-                className={`rounded-full border px-4 py-2 text-sm transition ${
-                  selected
-                    ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
-                    : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300"
-                }`}
-              >
-                {m.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      )}
-
-      {showLegacyFields && showModality && (
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">Modality</span>
-          <select
-            value={draft.apilusModality}
-            onChange={(e) => {
-              const next = e.target.value;
-              setDraft((d) => ({
-                ...d,
-                apilusModality: next,
-                // PR #279: OmniBlend has no thermolysis duration. Clear any value
-                // typed under a different modality so a NEW OmniBlend record can't
-                // persist a now-hidden reading. (Editing an existing OmniBlend
-                // record seeds from the saved entry and fires no onChange, so its
-                // history is preserved.) Galvanic intensity is retired everywhere,
-                // so there is nothing to clear for it here.
-                ...(next === "Omniblend"
-                  ? { thermolysisDurationSeconds: "" }
-                  : {}),
-              }));
-            }}
-            className="max-w-sm rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
-          >
-            <option value="">Select…</option>
-            {modalityOptions.map((opt) => (
-              <option key={opt} value={opt}>
-                {apilusModalityLabel(opt)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-
       {/* Treatment readings: the first pass, captured on this same page so
           there is no second form after saving. Mode-aware: thermolysis
           fields for thermolysis/blend, galvanic fields for galvanic/blend.
           All optional (pulse defaults to 1). Saved as the treatment area's
           first entry, keyed to the chosen area. */}
-      <div className="flex flex-col gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+      <section aria-label="Treatment readings" className="flex flex-col gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         <span className="text-sm font-medium">Treatment readings</span>
+        <div ref={setMultiplexReadingsHost} className="flex flex-col gap-3 empty:hidden" />
 
         {/* PR #279 (Chloe): energy level lives UNDER Treatment readings now (it
             used to sit near modality). Same energy_level column; UI move only. */}
@@ -2250,7 +2633,7 @@ export function BlockSetupForm({
             className={READING_INPUT_CLS}
           />
         </label>
-      </div>
+      </section>
 
       <label className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Minutes performed (optional)</span>
@@ -2268,6 +2651,8 @@ export function BlockSetupForm({
           Used for total treatment time if you track it.
         </span>
       </label>
+
+      {isNewView ? <NewViewStep n={3} title="Record response" optional /> : null}
 
       {/* PR #279 (migration 0095): numbing record: a factual note of whether
           the client used numbing before treatment. "Not recorded" (NULL) is the
@@ -2537,13 +2922,13 @@ export function BlockSetupForm({
         </p>
       )}
 
-      {error && (
+      {(error ?? multiplexNotice) && (
         <p className="text-sm text-red-600 dark:text-red-400" role="alert">
-          {error}
+          {error ?? multiplexNotice}
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+      <div ref={saveRootRef} className="flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         <button
           type="button"
           onClick={submit}
@@ -2574,12 +2959,14 @@ export function BlockSetupForm({
             // here: there, pressing Save again unchanged IS the recovery.
             revisionUnresolved ||
             // And while a saved area's machine choice is being written.
-            identityWritePending
+            identityWritePending ||
+            // And while the MultiPlex choice is still loading (a Save now would save the previous machine).
+            multiplexLoad === "loading"
           }
           data-testid="save-treatment-area"
           className="rounded-md bg-neutral-900 px-5 py-3 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
         >
-          {pending ? "Saving…" : "Save settings block"}
+          {pending ? "Saving…" : multiplexLoad === "loading" ? "Loading MultiPlex…" : "Save settings block"}
         </button>
         {/*
           CANCEL IS FROZEN WHILE THE SAVE'S OUTCOME IS UNKNOWN

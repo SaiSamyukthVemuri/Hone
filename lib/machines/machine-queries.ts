@@ -130,6 +130,8 @@ export type MachineOutcome<T> =
   | {
       ok: false;
       error: string;
+      /** The database's SQLSTATE, when the failing call reported one (set by registerStudioMachine). */
+      dbCode?: string;
       /**
        * The request's fate is UNKNOWN - it may have committed.
        *
@@ -211,6 +213,7 @@ type MachineRow = {
   display_name: string;
   installed_options: string[] | null;
   retired_at: string | null;
+  is_unspecified?: boolean;
 };
 
 /**
@@ -285,7 +288,7 @@ export async function listStudioMachines(
   const { data, error } = await db
     .from("studio_machines")
     .select(
-      "id, studio_id, machine_profile_id, machine_profile_version, display_name, installed_options, retired_at",
+      "id, studio_id, machine_profile_id, machine_profile_version, display_name, installed_options, retired_at, is_unspecified",
     )
     .eq("studio_id", studioId)
     .is("retired_at", null)
@@ -293,7 +296,8 @@ export async function listStudioMachines(
 
   if (error) return { ok: false, error: fail(error, "Could not read machines.") };
 
-  const rows = (data ?? []) as MachineRow[];
+  // the "Machine not specified" placeholder is never a registered unit: not in a picker, a Settings list, a count or a default.
+  const rows = ((data ?? []) as MachineRow[]).filter((r) => r.is_unspecified !== true);
   return {
     ok: true,
     value: rows.map((r) => ({
@@ -327,7 +331,7 @@ export async function registerStudioMachine(
     p_installed_options: input.installedOptions ?? [],
   });
   if (error) {
-    return { ok: false, error: fail(error, "Could not register the machine.") };
+    return { ok: false, error: fail(error, "Could not register the machine."), ...(error.code ? { dbCode: String(error.code) } : {}) };
   }
   return { ok: true, value: String(data) };
 }
@@ -716,7 +720,7 @@ export async function setupSubmissionExists(
     .select("id, session_blocks!inner(session_id)")
     .eq("session_block_id", blockId)
     .eq("session_blocks.session_id", sessionId)
-    .eq("idempotency_key", idempotencyKey.trim())
+    .eq("idempotency_key", idempotencyKey)
     .limit(1);
   if (error || !Array.isArray(data)) return null;
   return data.length > 0;

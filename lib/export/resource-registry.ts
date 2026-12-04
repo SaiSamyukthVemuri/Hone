@@ -1049,6 +1049,20 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "An owner's own tidy-up of the Dashboard Needs attention list (dismiss and restore events). View state, not studio content: it holds record identifiers (client, appointment, session ids) and, for unpaid reminders, the dismissed outstanding amount; no names, free text or clinical content. Every reminder it hides is recomputed from records that ARE exported.",
   },
 
+  // HON-130: transient autosaved note drafts. Author-private, never part of the clinical record, swept after retention.
+  client_note_draft_enabled_studios: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "The server-side allow-list that switches autosaved note drafts on for a studio. Operations configuration, not studio content: it holds studio ids and an enable time only, is writable by the service role alone, and is never shown to a studio.",
+  },
+  client_note_drafts: {
+    kind: "excluded",
+    category: "derived",
+    reason:
+      "Transient autosaved text on its way to a note or budget record. Author-private, expires after the retention period and is swept; the saved record is exported from its own table. A draft is never the record and is not exported, searched or shared.",
+  },
+
   // security
   calendar_connection_secrets: {
     kind: "excluded",
@@ -1099,6 +1113,18 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "platform",
     reason:
       "A single global row holding the calendar worker kill-switch. No studio_id, no studio meaning.",
+  },
+  platform_rollouts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone operator rollout switch (one row per platform feature: off, pilot or all). Hone's own release configuration; it holds no studio data.",
+  },
+  platform_rollout_studios: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone operator pilot list (which studios a platform feature is piloted for). Hone's own release configuration, keyed by studio id only; it holds no studio-authored content.",
   },
   admin_action_events: {
     kind: "excluded",
@@ -1400,6 +1426,38 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Provenance for imported_treatment_memories: what was imported, when, and from what.",
   },
+  visit_bills: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The one bill of a visit (migration 0393), versioned by superseding. Customer-owned financial truth with the fee-adjustment evidence staff entered. NOT included in this CSV export yet: field review first, together with visit_external_payments and payment_refunds, so the studio's payments and refunds are exported as one coherent set.",
+  },
+  visit_external_payments: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Cash, e-transfer and other transfer payments recorded against a visit (migration 0393), including transfers still pending confirmation and voided ones. Customer-owned financial truth with a free-text note. NOT included in this CSV export yet: field review first (the note field, and pending and voided rows).",
+  },
+  payment_refund_reviews: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "A refund Stripe reports on a card payment that Hone did not make (migration 0393): Stripe refund and event identifiers, amount, a closed reason and closed outcome code. No free text. NOT included in this CSV export yet: field review first, with payment_refunds and the same provider-identifier review.",
+  },
+  payment_refunds: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "One row per refund against a selected payment (migration 0393), card and external, with the Stripe refund identifiers and the Hone platform fee returned. Customer-owned money truth, but the row also carries provider identifiers and a staff reason. NOT included in this CSV export yet: field review first, with the same provider-identifier review as payment_charge_attempts.",
+  },
   appointment_settlements: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1693,6 +1751,20 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Private invitation history for the new-client waitlist, live since migration 0188. The lifecycle itself is studio-owned demand truth and belongs in the backlog alongside new_client_waitlist_entries, so this is PENDING rather than EXCLUDED. It is tier 2 and field-review-required because the row is not only that history: token_hash is security material and MUST NEVER be emitted, raw or otherwise, and the row also carries operational attribution and lifecycle stamps (issued_by_practitioner_id, redeemed_at, expired_at, released_at) whose export shape has not been reviewed. Excluding the whole resource on account of one column would hide legitimate studio-owned invitation history from the backlog; the field review decides the payload column by column, the way calendar_connections separates its non-secret half from secrets that stay permanently excluded.",
   },
+  waitlist_invitation_batches: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Over-invite batches the owner confirms for the new-client waitlist: the batch key, the live-count snapshot and who confirmed. Studio-owned operational history; export shape not yet reviewed, so PENDING.",
+  },
+  waitlist_invitation_batch_items: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "One row per waitlist entry in an over-invite batch with its send state (pending, claimed, issued, sent, failed, skipped). Holds no token, address or phone number. Studio-owned operational history; PENDING.",
+  },
   studio_sms_senders: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1852,12 +1924,72 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
   // -------------------------------------------------------------------------
   // STORAGE
   // -------------------------------------------------------------------------
+  "storage:client-identification-photos": {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The private bucket holding client identification photos (0375), apart from treatment photography. Consent-bound and deleted on withdrawal; an export of it needs its own consent and deletion decision. PENDING grants no export authority.",
+  },
   "storage:treatment-images": {
     kind: "pending",
     ticket: "TRUTH-01C",
     tier: 1,
     reason:
       "The private bucket holding every treatment photo a studio has taken. It is the single largest studio-owned asset the export does not carry, and it CANNOT ship on the current path: the exporter returns one base64 string from a server action, which is not a mechanism for an image corpus. A later export slice is the asynchronous, object-storage-backed export that makes binaries possible; deferring it here is a capability statement, not a decision that photos do not matter. Terms section 6 defines Your Data to include photos, so the settings page must say plainly that this export does not contain them.",
+  },
+
+  // 0375 client identification photo. Held, OFF by default; no export surface ships with it.
+  client_id_photos: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The client's optional identification photo (0375). Consent-bound and deleted on withdrawal, removal or client archive, so it must never travel in an export without its own decision about consent and deletion. PENDING grants no export authority.",
+  },
+  client_id_photo_consents: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    reason:
+      "Append-only consent evidence for the identification photo: who provided, who recorded, channel, time, wording version and hash. Studio-held evidence, decided with the photo itself. No export surface ships in 0375.",
+  },
+  client_id_photo_audit: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 2,
+    reason:
+      "Image-free audit facts for identification photos (actor, client reference, event, time). Operational history, decided with the consent evidence.",
+  },
+  studio_client_id_photo_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 2,
+    reason:
+      "The per-studio OFF-by-default switch for identification photos, operator-controlled. Configuration the studio does not author.",
+  },
+  studio_client_id_photo_switch_log: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Append-only log of operator changes to the identification-photo switch. Platform operations record, not studio content.",
+  },
+  client_id_photo_wording_versions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "The platform's versioned consent wording. The text a client agreed to is identified by version and hash on the consent rows.",
+  },
+  client_id_photo_pending_object_deletions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Transient queue of storage objects awaiting deletion through the Storage API. Holds only paths already removed from the record; never studio content.",
   },
 
   // Existing finite-prefix owner decisions; pending entries grant no export authority.
@@ -1905,7 +2037,11 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     ticket: "TRUTH-01B",
     tier: 1,
     reason:
-      "Introduced by migration 0223 (MPX-02, #829). The studio's own list of physical electrolysis machines: a display name, the catalogue profile and version it was registered against, the options physically fitted, and a retirement instant. It holds NO client or clinical data and no provider identifier. It is plainly studio-owned content and a studio export should probably carry it, but that is a product decision this lane was not asked to make, so nothing is claimed here. Whoever takes it should note that treatment_setup_readings references this table, so exporting the readings without the machines would leave an unresolvable identifier in the archive.",
+      "Introduced by migration 0223 (MPX-02, #829). The studio's own list of physical electrolysis machines: a display name, the catalogue profile and version it was registered against, the options physically fitted, and a retirement instant. It holds NO client or clinical data and no provider identifier. It is plainly studio-owned content and a studio export should probably carry it, but that is a product decision this lane was not asked to make, so nothing is claimed here. Whoever takes it should note that treatment_setup_readings references this table, so exporting the readings without the machines would leave an unresolvable identifier in the archive. Migration 0385 adds is_unspecified: an inert, internal placeholder row per studio and xCell Pur version, named 'Machine not specified', created by a practitioner's first MultiPlex save in a studio with no registered machine. It is not a machine the studio owns, so an export of this table must exclude rows where is_unspecified, and any file that emits studio_machine_id (treatment_setup_readings) must leave it blank for such a row.",
+  },
+  studio_portal_presentations: {
+    kind: "pending", ticket: "TRUTH-01B", tier: 2,
+    reason: "Studio-authored client portal wording, overview order and published state. These presentation settings contain no client records and are considered alongside other studio settings for export.",
   },
   studio_cancellation_fee_rule_changes: {
     kind: "pending",
@@ -1997,11 +2133,17 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Introduced by migration 0223 (MPX-03, #829) when per-field revisions were replaced by atomic captures. One row per act of recording a settings group against a treatment block: which unit, which catalogue profile version, which mode, which channels, by whom, when, and which revision of that group it is. It is CLINICAL and studio-owned - the readings in treatment_setup_readings hang off it, and exporting readings without their captures would leave each reading unable to say what it was recorded under or in what order. Its disposition should therefore follow whatever treatment_setup_readings is given, and this lane was not asked to make that product decision. Note it carries recorded_by_practitioner_id, so it names a practitioner but no client directly.",
   },
   treatment_setup_readings: {
-    kind: "pending",
-    ticket: "TRUTH-01B",
-    tier: 1,
-    reason:
-      "Introduced by migration 0223 (MPX-02, #829). What a machine actually showed for one treatment block: one row per settings group, stage and field, each carrying its own native unit, the machine's decimal precision, the profile version it was captured under, and who or what observed it. Append-only - UPDATE is refused by trigger. This is clinical treatment content of the same class as electrolysis_entries and laser_entries, both of which ARE exported, so the likely answer is that it should be too. It is left pending rather than assumed for two reasons: the field set is model-specific, so a CSV header list cannot be written until at least one machine profile passes its evidence review; and #828's HIPAA gate governs what may leave the system in a patient-identifiable archive. No finding is made here about either.",
+    kind: "exported",
+    file: "treatment_setup_readings.csv",
+    csvHeaders: ["id","session_block_id","studio_machine_id","machine_profile_id","machine_profile_version","mode_key","group_key","channels","stage_key","field_key","value_numeric","value_text","absence_reason","native_unit","decimals","observation_source","revision","recorded_by_practitioner_id","recorded_at","capture_id"],
+    includedColumns: ["id","session_block_id","studio_machine_id","machine_profile_id","machine_profile_version","mode_key","group_key","channels","stage_key","field_key","value_numeric","value_text","absence_reason","native_unit","decimals","observation_source","revision","recorded_by_practitioner_id","recorded_at","capture_id"],
+    excludedColumns: [
+      { column: "studio_id", reason: "tenant_key" },
+    ],
+    sourceCountCheck: { kind: "studio_scoped" },
+    rowScope: "Every machine-native reading (for example xCell Pur MultiPlex) this studio has recorded, one row per field per capture, including readings under a removed area. A field left blank at the machine has NO row: a blank is never exported as 0.",
+    description:
+      "What a machine actually showed for a treatment area: mode, group, stage, field, value with the machine's own unit and decimals, and who recorded it and when. value_numeric is written to the contract's decimals (1.80 stays 1.80). Join to electrolysis_entries.csv by session_block_id = block_id. A native area's legacy pulse_count is blank in electrolysis_entries.csv: its pulse count is the snap_count row here.",
   },
   treatment_setup_submissions: {
     kind: "pending",

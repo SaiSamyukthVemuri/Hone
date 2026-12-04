@@ -20,6 +20,12 @@ export type ServiceRoleAllowlistEntry = {
 
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "lib/portal/presentation-server.ts",
+    purpose: "Render only published client portal copy for an enrolled studio.",
+    why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only its published copy.",
+    scopeGuard: "portalRedesignEnrolled(studioId)",
+  },
+  {
     path: "lib/audit/governed-writes.ts",
     purpose: "SEC-003: only the existing archive/unarchive and owner-export audit emissions after direct member INSERT closure.",
     why: "Internal server-only existing archive/unarchive and owner-export writers. Session getUser and exact active actor/user/studio checks precede service-client construction; archive additionally checks exact client via RLS and export requires owner plus bounded registry metadata. Final membership FOR UPDATE and hardcoded audit insertion are in two explicit narrow service-only 0242 commands under their same existing trusted non-runtime owner. Owner/context/ACL and runtime MEMBER/SET assumptions are checked fail-closed;0178 keeps service_role SELECT-only on practitioner identity, with no new UPDATE grant. There is no separate app-read/direct-INSERT authority decision. Missing/refused/malformed commands fail closed, no old API/table fallback. New command EXECUTE capability needs explicit source/ACL approval; no user/table grants. No generic caller-supplied action/entity/actor metadata. Export refuses bytes on failure; archive failures, including thrown audit reads/transport, return the curated best-effort refusal so committed state/revalidation/redirect survive.",
@@ -31,6 +37,31 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "WAIT-04A owner surface — the sole caller of set_waitlist_entry_availability, create_practitioner_waitlist_entry and import_legacy_waitlist_entry (all migration 0193).",
     why: "All three commands are `security definer` and EXECUTE on each is granted to service_role ALONE — revoked by name from public, anon, authenticated AND service_role first, so no browser role can reach them and this module is the only application path. The action resolves the studio and the acting practitioner server-side via getCurrentPractitionerWithStudio() and passes the server-derived studio.id + practitioner.user_id; the browser supplies a preference, a name, an email, a phone, a provenance and a date, and never a studio_id, user_id or role. Each command independently re-derives membership AND owner role from (studio_id, user_id) through new_client_waitlist_resolve_owner, and set_waitlist_entry_availability additionally scopes the entry by BOTH id and studio_id so a cross-studio id is simply not found. `authenticated` holds SELECT and nothing else on new_client_waitlist_entries (0185) and column-SELECT only on new_client_waitlist_entry_preferences (0193), so there is no direct-DML alternative to any of this. This file performs no waitlist DML of its own and reads no table through the admin client.",
     scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
+    path: "app/(app)/settings/waitlist/over-invite/actions.ts",
+    purpose:
+      "Owner-confirmed invite beyond the estimate: creates the owner's one batch, runs only THAT batch's first rounds, stops it, and runs the owner's separately confirmed retries.",
+    why: "The batch commands (create, preview, claim, settle, replace, stop) are `security definer` with EXECUTE granted to service_role ALONE, so no browser role reaches them and this module is the only application path. Every action resolves the studio and the acting practitioner server-side via getCurrentPractitionerWithStudio() and refuses a non-owner before anything runs; the form supplies a selection, a service and a window, never a studio, user or role id. The confirm action's rounds are claimed in `scoped` mode (its own batch AND its own owner, checked in the database against the batch's studio), never the unscoped claim, which only the background route may use. The retry targets are read through the OWNER's session (RLS) from the batches shown, never posted. This file performs no waitlist DML of its own.",
+    scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
+    path: "app/(app)/settings/waitlist/over-invite/page.tsx",
+    purpose: "Owner-only page for the over-invite flow: the consultation-fit estimate and a read-only preview of the selection (no recipient, no write).",
+    why: "computeConsultationFit and the preview command are read-only helpers that need the service client. The page resolves the studio and the practitioner server-side via requirePractitionerWithStudio() and renders only an owner notice for a non-owner; every call is scoped to that studio and that owner. Persisted progress is read through the owner's own session (RLS), not this client, and the chooser receives names only.",
+    scopeGuard: "requirePractitionerWithStudio",
+  },
+  {
+    path: "lib/waitlist/over-invite-deliver.ts",
+    purpose: "Delivery of one invitation email for a batch item: the studio's sender details and the observed-delivery record.",
+    why: "Internal server-only helper used by the worker and the owner's retry after the claim or replace has authorised the item. The service client reads only the studio's own sender row, by the studio id the item itself names. It does NOT read the waitlist entries: service_role has no table privilege there, so the recipient address comes from the admit command's own answer, or, on a retry, from the owner's own session reader (RLS) passed in by the caller. Nothing here returns an address, a name or a token to a caller. It sends only the existing invitation email, with no SMS path.",
+    scopeGuard: '.eq("id", studioId)',
+  },
+  {
+    path: "lib/waitlist/over-invite-run.ts",
+    purpose: "Server-side runner for the over-invite batch: claims rounds (scoped to one batch and owner, or the background round-robin), and settles each item.",
+    why: "The claim, admit, settle and replace commands are `security definer` with EXECUTE granted to service_role ALONE. Callers are exactly two: the owner's confirm action (scoped mode, its own batch and owner) and the background route behind its CRON_SECRET check (background mode). The claim modes are a closed pair and any other shape claims nothing before reaching the database; every settle names the item's own studio and entry, and the database refuses a mismatch.",
+    scopeGuard: "ClaimMode",
   },
   {
     path: "app/(app)/settings/waitlist/consent-actions.ts",
@@ -101,6 +132,15 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client, then calls " +
       "dispatchDeclineOwnerEmail, which is inert while the flag is off, and runRetentionForCron (0326), which runs the scheduled erase " +
       "of overdue waitlist answers whatever the flag says. It returns counts only.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "app/api/cron/sweep-note-drafts/route.ts",
+    purpose: "HON-130: scheduled retention sweep of autosaved note drafts (expired drafts and cleared rows).",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest, a constant-time compare) before building a client, then calls the " +
+      "service_role-only sweep_client_note_drafts() command, which deletes by updated_at in small skip-locked batches and returns a COUNT. It never reads " +
+      "or returns draft text and never touches the clinical or budget tables.",
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
@@ -279,10 +319,28 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
-    path: "app/(app)/clients/[id]/sessions/new/actions.ts",
-    purpose: "Authenticated practitioner server action/query.",
-    why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
+    path: "app/(app)/visit-payment-actions.ts",
+    purpose: "Authenticated OWNER server action (split payments, HON-123).",
+    why: "Service-role reads the visit's card attempts and writes the prepared attempt row (the card wall in 0394 caps its amount under the visit lock); the studio comes from getCurrentPractitionerWithStudio() and every query is scoped to that studio.id.",
     scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
+    path: "lib/billing/visit-payments.ts",
+    purpose: "Split-payments read helper (HON-123).",
+    why: "Service-role reads the rollout switch and the visit's card attempts, which the owner session cannot read through RLS; invoked only by owner actions and always scoped to the caller-supplied studio_id and appointment_id.",
+    scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "lib/billing/payment-partial-refund.ts",
+    purpose: "Partial card refund runner (HON-122).",
+    why: "Service-role reads the refunded attempt and records Stripe's outcome through finish_payment_refund (service_role only); the refund row is read by the owner action under RLS first and every query is scoped to that row's studio_id.",
+    scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "lib/billing/refund-review-flag.ts",
+    purpose: "Webhook refund-review flag for a split-payment card payment (HON-122).",
+    why: "Service-role calls flag_payment_refund_review (service_role only), called from the signed Stripe webhook after the event is bound to its attempt; the database derives the studio and currency from the ATTEMPT (never the caller) and decides under the visit lock.",
+    scopeGuard: "p_attempt_id",
   },
   {
     path: "app/(app)/settings/availability/actions.ts",
@@ -300,6 +358,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/(app)/settings/team/actions.ts",
     purpose: "Owner team management — practitioner deactivation via the locked set_practitioner_active_locked command (Part 4 Item 2).",
     why: "removePractitionerAction resolves the owner + studio server-side (assertOwner → getCurrentPractitionerWithStudio) then calls the service-role-only locked RPC with the server-derived studio + actor ids; the RPC re-validates active-owner and same-studio target.",
+    scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
+    path: "app/(app)/settings/team/receptionist-actions.ts",
+    purpose: "Owner team management: deactivate or reactivate a front-desk receptionist through the set_studio_receptionist_active command.",
+    why: "setReceptionistActiveAction resolves the signed-in practitioner and studio on the server (getCurrentPractitionerWithStudio), refuses anyone who is not the owner BEFORE any database call, then calls the service-role-only command with the server-derived studio id and owner id (only the receptionist id and the wanted state come from the form). The command re-verifies the active owner in the database and answers not_found for a receptionist of another studio, so a forged id cannot reach across studios. It writes the one row's active flag; it reads no client data.",
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
@@ -337,6 +401,24 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Operator-only admin console surface.",
     why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
     scopeGuard: "isAdmin",
+  },
+  {
+    path: "app/admin/rollouts/page.tsx",
+    purpose: "Operator-only rollout control page: reads the platform rollout mode and pilot studio NAMES, and operator display labels.",
+    why: "No practitioner session; the platform tables have no client grant at all, and pilot studios are cross-studio by nature. Gated by the platform-admin check on the page (and the layout); it shows names only, never an id, owner email or clinical data.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/rollouts/admin-commands.ts",
+    purpose: "Operator-only platform rollout commands (set mode, add or remove a pilot studio, log a blocked attempt).",
+    why: "The commands are service-role-only database functions that audit every change in the same transaction. The only callers are the admin server actions, which re-check isAdmin and pass the actor taken from the authenticated session.",
+    scopeGuard: "p_actor_user_id",
+  },
+  {
+    path: "lib/rollouts/charting-rollout.ts",
+    purpose: "The server's per-request read of whether a studio is enabled for xCell MultiPlex and New view.",
+    why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the CALLER derived from its own authenticated scope. It is read-only, never cached, and fails closed.",
+    scopeGuard: "platform_rollout_enabled_for",
   },
   {
     path: "app/admin/ops-alerts/page.tsx",
@@ -417,6 +499,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
+    path: "lib/stripe/studio-platform.ts",
+    purpose: "HON-90: resolves which Stripe platform account owns a studio: the platform RECORDED on its connected account (0402), else its jurisdiction row.",
+    why: "Server-only helper called by trusted server code with a studio id the caller already resolved (a session studio, an attempt row, a verified event binding); never a request value. It reads the account binding (id presence and the recorded platform) of one studio's settings and returns a verdict, never an id, and it reads the studio's jurisdiction through the one existing reader.",
+    scopeGuard: "readAccountBinding",
+  },
+  {
     path: "app/api/stripe/webhook/route.ts",
     purpose: "Stripe webhook handler.",
     why: "No user session; authenticated by Stripe signature verification (constructEvent). Rows are resolved by the verified event's ids.",
@@ -439,6 +527,27 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Public, unauthenticated token-scoped route/query.",
     why: "No session; the bearer signed/hashed token is verified (verifyCancellationToken) and resolves the exact appointment/intake/portal row. Scope comes from the verified token, so service-role is required.",
     scopeGuard: "verifyCancellationToken",
+  },
+  {
+    path: "app/actions/demo.ts",
+    purpose:
+      "LEAD-ALERT-01 (#826) public /demo request: the sole caller of record_platform_demo_request (0213), which saves the demo request and its operator alert intent in one transaction; then schedules deliverPlatformLeadAlert after the response.",
+    why: "Unauthenticated public surface with no session. The command is service_role-only (EXECUTE revoked from public/anon/authenticated) so that a client cannot create alert intents directly and bypass the form's rate limit. The action validates name and email, runs the shared limiter BEFORE the call, and passes exactly the columns the form always saved; the browser supplies only those bounded fields and never a recipient, status or id.",
+    scopeGuard: "record_platform_demo_request",
+  },
+  {
+    path: "app/actions/waitlist.ts",
+    purpose:
+      "LEAD-ALERT-01 (#826) public early-access signup: the sole caller of record_platform_early_access_signup (0213), which saves the address and its operator alert intent together, or reports a duplicate and creates nothing; then schedules deliverPlatformLeadAlert after the response.",
+    why: "Unauthenticated public surface with no session. The command is service_role-only so a client cannot create alert intents directly; the action normalizes and validates the address and rate-limits BEFORE the call. A duplicate still reads as success, so the answer is no membership oracle. The browser supplies one address and nothing else.",
+    scopeGuard: "record_platform_early_access_signup",
+  },
+  {
+    path: "lib/platform-leads/alert-delivery.ts",
+    purpose:
+      "LEAD-ALERT-01 (#826) operator lead-alert worker: claims, settles, expires, records configuration blockers on and requeues platform_lead_alerts through the 0213 service_role-only commands, after the saving action's response and from the CRON_SECRET-gated sweep.",
+    why: "platform_lead_alerts grants nothing to anon/authenticated and only SELECT to service_role; every write is a 0213 definer command granted to service_role alone. The worker runs with no user session (after() and cron), never writes a lead, takes the recipient only from server env allowlisted against ADMIN_EMAILS, and logs ids and codes only.",
+    scopeGuard: "claim_platform_lead_alert",
   },
   {
     path: "app/book/[slug]/waitlist-actions.ts",
@@ -545,14 +654,14 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "app/portal/verify/[token]/actions.ts",
-    purpose: "Public, unauthenticated token-scoped route/query.",
-    why: "No session; the bearer signed/hashed token is verified (hashToken) and resolves the exact appointment/intake/portal row. Scope comes from the verified token, so service-role is required.",
+    purpose: "Consume a fresh client sign-in proof or request a replacement email.",
+    why: "A hashed bearer token identifies a studio/client pair. Sign-in also requires the current normalized email, active client and studio, an unexpired link and a successful atomic single-use claim. Recovery only sends to the registered mailbox on that same active studio/client record. Both public login rate limits apply and the browser cannot choose a recipient.",
     scopeGuard: "hashToken",
   },
   {
     path: "app/portal/verify/[token]/page.tsx",
-    purpose: "Public, unauthenticated token-scoped route/query.",
-    why: "No session; the bearer signed/hashed token is verified (hashToken) and resolves the exact appointment/intake/portal row. Scope comes from the verified token, so service-role is required.",
+    purpose: "Read-only check of a client portal email link.",
+    why: "The hash identifies the linked studio/client pair server-side. Direct entry requires a matching active session and active client. Otherwise only a valid sign-in POST form or a generic recovery surface is rendered.",
     scopeGuard: "hashToken",
   },
   {
@@ -699,6 +808,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "lib/billing/close-declined-fee-attempt.ts",
     purpose: "Payment ledger helper (owner-only Close declined attempt).",
     why: "Invoked only by the owner-authenticated closeDeclinedFeeAttemptAction; uses service-role to read and update the one payment_charge_attempts row. Scoped by studio_id and attempt id; it cancels only the PaymentIntent already stored on that row (never creates one) through the single cancelPaymentIntentConfirmed call site.",
+    scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "lib/billing/cancel-declined-session-intent.ts",
+    purpose: "Payment ledger helper (close the original Stripe attempt of a failed, declined session payment).",
+    why: "Invoked only by the signature-verified payment_intent.payment_failed handler after the attempt is recorded failed; uses service-role to read the one payment_charge_attempts row and record stripe_status canceled on it. Scoped by studio_id and attempt id; it cancels only the intent stored on that row after verifying identity, never another attempt, and never writes the failed status.",
     scopeGuard: '.eq("studio_id"',
   },
   {

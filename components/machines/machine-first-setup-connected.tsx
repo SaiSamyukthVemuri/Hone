@@ -1,11 +1,15 @@
 "use client";
 
+import { isUnspecifiedDeviceId } from "@/lib/machines/unspecified-machine";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { SectionLabel } from "@/components/ui/section-label";
 import { MachineFirstSetupPanel } from "./machine-first-setup-panel";
 import { NO_PERSISTENCE } from "@/lib/machines/selection-store";
+import { selectableDevices } from "@/lib/machines/selection";
+import { preselectOnlyChoice } from "@/lib/machines/preselect";
+import { useChartingView } from "@/components/charting-view-context";
 import type { MachineSetupContext } from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
 
 // MPX-03 — the panel with its identity resolved on the server, ON DEMAND.
@@ -55,6 +59,18 @@ export const LEGACY_AREA_NATIVE_MACHINE_REFUSED =
   "This area already has xCell Pur readings. Add a new area to chart another machine.";
 
 export type MachineFirstSetupConnectedProps = {
+  /** MultiPlex as a mode of the ONE xCell choice: the host form's Mode control asks here, and learns whether it may offer it. */
+  multiplexReadingsHost?: HTMLDivElement | null;
+  multiplexRequest?: { seq: number; want: boolean } | null;
+  onMultiplexRoute?: (route: { deviceId: string } | null) => void;
+  /** THE HOST'S LOADING TOKEN (lib/machines/multiplex-load.ts), or null. While it is set the panel makes sure a context WITH a MultiPlex route is loaded. */
+  multiplexLoadToken?: number | null;
+  /** The answer of the load that serves the host's CURRENT token (a joiner is answered under the token it joined with, read when the load settles). */
+  onMultiplexSettled?: (token: number, result: "ok" | "no_route" | "error") => void;
+  /** Exactly one of these per request the panel was asked to apply: the choice is applied, or it is refused (frozen, gated, not routable). */
+  onMultiplexOutcome?: (token: number, outcome: "applied" | "not_applied") => void;
+  /** Mounted / unmounted, so the host can end a load nobody is left to answer. */
+  onPanelPresence?: (present: boolean) => void;
   /** The treatment block being charted, from the host form. */
   blockId?: string | null;
   /**
@@ -119,6 +135,8 @@ export type MachineFirstSetupConnectedProps = {
     modeKey: string | null;
   } | null;
   /** Forwarded to the panel: which kind of machine is in force. */
+  /** The saved machine after a successful identity write, so the host's MultiPlex state follows the record rather than the first prop. */
+  onSavedDeviceChange?: (deviceId: string | null) => void;
   onKindChange?: NonNullable<
     Parameters<typeof MachineFirstSetupPanel>[0]["onKindChange"]
   >;
@@ -131,6 +149,8 @@ export type MachineFirstSetupConnectedProps = {
     /** True for a pick the practitioner made; false for one the panel resolved. */
     explicit: boolean,
   ) => void;
+  /** Forwarded to the panel: the model of the unit now chosen, for the New view's "This visit" card. Display only. */
+  onChosenModel?: (model: string | null) => void;
 };
 
 type MachineFirstSetupPanelRecord = NonNullable<
@@ -213,10 +233,19 @@ export function MachineFirstSetupConnected({
   holdAutoSelect = false,
   savedIdentity: savedIdentityProp = null,
   onKindChange,
+  onSavedDeviceChange,
   onIdentityDraft,
+  onChosenModel,
   blockVersion,
   onBlockVersion,
   legacyReadingsLocked = false,
+  multiplexReadingsHost,
+  multiplexRequest = null,
+  onMultiplexRoute,
+  multiplexLoadToken = null,
+  onMultiplexSettled,
+  onMultiplexOutcome,
+  onPanelPresence,
 }: MachineFirstSetupConnectedProps) {
   // WHAT THIS AREA HAS PERSISTED, tracked from this panel's own successful
   // identity writes. The prop is the identity the page
@@ -232,26 +261,69 @@ export function MachineFirstSetupConnected({
   const [refreshFailedAfterSave, setRefreshFailedAfterSave] = useState(false);
   const [refusedAfterSave, setRefusedAfterSave] = useState<"access" | "unavailable" | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
+  // A hook: called here, before any early return, never conditionally. Read by the one-choice preselect below.
+  const isNewView = useChartingView() === "new";
 
-  const open = useCallback(async () => {
+  // ONE LOAD IN FLIGHT. "Choose machine", a saved identity and a MultiPlex request all join it, so there is never a second load racing the first.
+  // It reports nothing to the host by itself: the token effect below does, under the token current WHEN IT SETTLES.
+  type LoadResult = "ok" | "no_route" | "error";
+  const inflightRef = useRef<Promise<LoadResult> | null>(null);
+  const ensureContext = useCallback((): Promise<LoadResult> => {
+    if (inflightRef.current) return inflightRef.current;
     setState("loading");
-    try {
-      const loader =
-        load ??
-        (async () => {
-          const mod = await import(
-            "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions"
-          );
-          return mod.loadMachineSetupContext({ clientId, sessionId, blockId });
-        });
-      setCtx(await loader());
-      setState("idle");
-    } catch {
-      // Charting below is unaffected by a failed identity read, so this is
-      // reported in place rather than escalated.
-      setState("failed");
-    }
+    const p = (async (): Promise<LoadResult> => {
+      try {
+        const loader =
+          load ??
+          (async () => {
+            const mod = await import(
+              "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions"
+            );
+            return mod.loadMachineSetupContext({ clientId, sessionId, blockId });
+          });
+        const loaded = await loader();
+        setCtx(loaded);
+        // The host form's Mode control learns under which unit a saved area is recognised. A route-less answer is NEVER reported as "no route":
+        // the pill the server offered stays, so a load that comes back route-less can be retried.
+        if (loaded.multiplexRoute) onMultiplexRoute?.({ deviceId: loaded.multiplexRoute.deviceId });
+        setState("idle");
+        return loaded.multiplexRoute ? "ok" : "no_route";
+      } catch {
+        // Charting below is unaffected by a failed identity read, so this is
+        // reported in place rather than escalated.
+        setState("failed");
+        return "error";
+      } finally {
+        inflightRef.current = null;
+      }
+    })();
+    inflightRef.current = p;
+    return p;
   }, [load, clientId, sessionId, blockId]);
+  const open = useCallback(async (): Promise<boolean> => (await ensureContext()) !== "error", [ensureContext]);
+
+  // THE HOST'S TOKEN IS THE ONLY THING THAT STARTS A MULTIPLEX LOAD. A good cached context (one WITH a route) is reused: the panel below then applies
+  // the request and reports. Otherwise the load runs (or is joined) and its answer goes to the host under the token current at that moment, so a load
+  // started for one token answers the next when the first was replaced while it ran; the host ignores any answer that is not its current token.
+  const loadTokenRef = useRef(multiplexLoadToken);
+  loadTokenRef.current = multiplexLoadToken;
+  const settledRef = useRef(onMultiplexSettled);
+  settledRef.current = onMultiplexSettled;
+  useEffect(() => {
+    if (multiplexLoadToken === null) return;
+    if (ctx !== null && ctx.multiplexRoute) return;
+    void ensureContext().then((result) => {
+      const token = loadTokenRef.current;
+      if (token !== null) settledRef.current?.(token, result);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [multiplexLoadToken]);
+  const presenceRef = useRef(onPanelPresence);
+  presenceRef.current = onPanelPresence;
+  useEffect(() => {
+    presenceRef.current?.(true);
+    return () => presenceRef.current?.(false);
+  }, []);
 
   // A SAVED CHOICE OPENS THE PANEL AT ONCE. Only an area that already carries
   // an identity does this, so the on-mount server action stays out of every
@@ -267,7 +339,6 @@ export function MachineFirstSetupConnected({
     if (hasSavedIdentity && state === "idle" && ctx === null) void open();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasSavedIdentity]);
-
   if (!ctx) {
     return (
       <section
@@ -499,6 +570,7 @@ export function MachineFirstSetupConnected({
       const adopt = (out: Extract<IdentityWriteOutcome, { ok: true }>, fallback: IdentityChoice) => {
         const stored = out.identity ?? fallback;
         setWritten({ profileId: stored.profileId, deviceId: stored.deviceId, modeKey: stored.modeKey });
+        onSavedDeviceChange?.(stored.deviceId ?? null);
         adopted = { profileId: stored.profileId, deviceId: stored.deviceId, modeKey: stored.modeKey };
         if (out.updatedAt) {
           version = out.updatedAt;
@@ -555,7 +627,11 @@ export function MachineFirstSetupConnected({
     // THE PREFERENCE (a suggestion for the next visit) is written only for a
     // native unit; choosing the existing workflow leaves it alone.
     let pref: { ok: boolean; error?: string } = { ok: true };
-    if (!choice.legacy) {
+    // the "Machine not specified" placeholder is never a remembered preference (and picking it leaves the remembered unit alone).
+    const choseUnspecified =
+      choice.deviceId !== null &&
+      (isUnspecifiedDeviceId(choice.deviceId) || ctx.devices.some((d) => d.deviceId === choice.deviceId && d.isUnspecified === true));
+    if (!choice.legacy && !choseUnspecified) {
       // A THROW IS NOT A REVERT. For a saved area the record was committed above; a preference request that
       // throws (a transport error) says nothing about it, so the committed choice stays and only a quiet note is shown.
       try {
@@ -607,6 +683,13 @@ export function MachineFirstSetupConnected({
   const hold = holdAutoSelect;
   const newAreaLast = !hasSaved && !blockId && !hold ? (ctx.clientLastMachine ?? null) : null;
   const autoRemembered = hold ? null : (ctx.remembered ?? null);
+  // THE ONE-CHOICE PRESELECT: New view only, a NEW area only, and only when nothing else would choose (no saved unit, no client-last, no
+  // remembered machine, nothing held; the panel also ignores it when a restored or remembered-unavailable selection exists). Read once at mount by the panel's initial state, so a
+  // later view switch or re-render never changes a selection. A display default: it saves nothing.
+  const onlyChoice =
+    isNewView && !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered && ctx.scope
+      ? preselectOnlyChoice(selectableDevices(ctx.scope, ctx.devices, ctx.catalogue.length > 0 ? ctx.catalogue : undefined), ctx.legacyMachine !== null, ctx.multiplexRoute !== null && ctx.legacyMachine !== null)
+      : null;
 
   if (refusedAfterSave) {
     return (
@@ -622,6 +705,7 @@ export function MachineFirstSetupConnected({
       scope={ctx.scope}
       devices={ctx.devices}
       initialDeviceId={newAreaLast ? newAreaLast.deviceId : (autoRemembered?.deviceId ?? null)}
+      onlyChoice={onlyChoice}
       // The remembered MODE, which the loader has always resolved and which
       // nothing forwarded - so the panel silently used each profile's first
       // active mode and recorded against the wrong field contract.
@@ -656,6 +740,13 @@ export function MachineFirstSetupConnected({
       // The existing workflow as a choice in THE selector, and whether this
       // area was saved as it.
       legacyMachine={ctx.legacyMachine}
+      multiplexRoute={ctx.multiplexRoute}
+      // THE PANEL ACTS ON A REQUEST ONLY ONCE THE CONTEXT CARRIES A ROUTE. A route-less context (a failed read of the contract) is not a reason to refuse
+      // the request: the host retries the load and the request is applied when the context that has a route arrives, under the same token.
+      multiplexRequest={ctx.multiplexRoute ? multiplexRequest : null}
+      applyRequestOnMount={multiplexLoadToken !== null && multiplexLoadToken === multiplexRequest?.seq}
+      onMultiplexOutcome={onMultiplexOutcome}
+      multiplexReadingsHost={multiplexReadingsHost}
       nativeLocked={Boolean(blockId) && legacyReadingsLocked}
       // THE SAVED UNIT, from the area's own record: not from the panel's current pick, which can be a remembered
       // preference on an area that never saved an identity.
@@ -684,6 +775,8 @@ export function MachineFirstSetupConnected({
               )
       }
       inventoryReason={ctx.inventoryReason}
+      rolloutNotice={ctx.rolloutNotice}
+      onChosenModel={onChosenModel}
       persistence={ctx.persistence ?? NO_PERSISTENCE}
       // The catalogue is whatever the SERVER resolved, so the synthetic demo
       // profile reaches the client only when the server's gate allowed it.

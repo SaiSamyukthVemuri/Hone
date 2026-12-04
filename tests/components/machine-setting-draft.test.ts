@@ -211,7 +211,7 @@ describe("the handoff's shape, pinned on source", () => {
     // refused by the command after a round trip.
     const src = read(FORM);
     expect(src).toMatch(/if \(machineDraft\?\.blocking\)/);
-    expect(src).toMatch(/setError\(machineDraft\.blocking\)/);
+    expect(src).toMatch(/fail\(machineDraft\.blocking\)/);
   });
 
   it("the FORM OFFERS the retry, and keeps its key alive to make it safe", () => {
@@ -333,7 +333,7 @@ describe("switching machine or mode clears the collected draft", () => {
   it("the collector reports an EMPTY draft on mount", () => {
     const src = read(DRAFT_SRC);
     expect(src).toMatch(
-      /useEffect\(\(\) => \{\s*onDraftChange\(\{ groups: \[\], blocking: null \}\);/,
+      /useEffect\(\(\) => \{[^]*?else onDraftChange\(\{ groups: \[\], blocking: null \}\);/,
     );
   });
 
@@ -1189,6 +1189,9 @@ describe("switching machine or mode clears the collected draft", () => {
     // A saved area's machine write in flight. Not a create-mode flag: it is released in a
     // `finally` the moment the write settles, success or refusal, so it can never strand Save.
     "identityWritePending",
+    // The load a MultiPlex click starts. Not a create-mode flag: `open()` catches its own failure and always settles, and a failed load
+    // enables Save again (it then refuses with a message), so it cannot strand the button.
+    "multiplexLoad",
   ];
   const saveDisabledIdentifiers = (expr: string) =>
     [
@@ -1791,11 +1794,11 @@ describe("switching machine or mode clears the collected draft", () => {
     //
     // A PREDICATE IS NOT REACHABILITY, and only position can tell them apart,
     // so position is what this reads. The panel's branch opens at
-    // `{selectable.length === 0 ? (`; the reset must come BEFORE it, like the
+    // `{selectable.length === 0 && !chosen ? (`; the reset must come BEFORE it, like the
     // selection note that was moved above the same branch for the same reason.
     const src = read(PANEL_SRC);
     const reset = src.indexOf("<MachineSettingDraftReset");
-    const branch = src.indexOf("{selectable.length === 0 ? (");
+    const branch = src.indexOf("{selectable.length === 0 && !chosen ? (");
     const chosenArm = src.indexOf('data-testid="machine-chosen"');
 
     expect(reset, "the reset must exist").toBeGreaterThan(-1);
@@ -1940,7 +1943,7 @@ describe("a lost create answer keeps its key AND its identity", () => {
     expect(src).toMatch(/if \(createAttemptRef\.current !== null\) return;\s*identityDraftRef\.current = choice;/);
   });
   it("a refusal after a lost answer keeps the key, freezes the form and says reload; only a first-attempt refusal drops it", () => {
-    const m = src.match(/if \("unresolved" in res && res\.unresolved\) \{[\s\S]*?return;\n      \}/)!;
+    const m = src.match(/if \("unresolved" in res && res\.unresolved\) \{[\s\S]*?\n        \}\n      \}/)!;
     expect(m).not.toBeNull();
     const body = m[0];
     expect(body).toMatch(/else if \(createAttemptRef\.current\.unresolved\) \{[\s\S]*?CREATE_REFUSED_AFTER_LOST_ANSWER[\s\S]*?setSaveUnresolved\(true\)/);

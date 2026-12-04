@@ -275,9 +275,9 @@ describe("buildNeedsAttention truncation warning (Codex P2)", () => {
     ).toBe(0);
   });
 
-  it("the stack passes the attention shortfall (more than the cap = warning)", () => {
+  it("the dashboard excludes the retired reaction scan from its shortfall", () => {
     const src = require("node:fs").readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8") as string;
-    expect(src).toContain("clientsNeedingAttention.totalClients - clientsNeedingAttention.clients.length");
+    expect(src).not.toContain("clientsNeedingAttention.totalClients - clientsNeedingAttention.clients.length");
   });
 });
 
@@ -360,5 +360,24 @@ describe("buildNeedsAttention one card per client id", () => {
     expect(out.studioItems.map((i) => i.id)).toEqual(["supply_expiry:x"]);
     expect(out.clients.map((c) => c.clientId).sort()).toEqual(["c1", "c9"]);
     expect(out.itemCount).toBe(out.issueCount + out.others.length);
+  });
+});
+
+describe("buildNeedsAttention: unfinished visits (HON-45)", () => {
+  it("a past confirmed appointment with a chart appears as ONE documentation entry badged 'unfinished'", () => {
+    const assistant = buildMissingRecordsAssistant({
+      unchartedAppointments: [],
+      incompleteIntakes: [],
+      sessions: [],
+      unfinishedAppointments: [
+        { appointmentId: "ap1", sessionId: "s1", clientId: "c1", clientName: "Client One", startedAt: "2026-10-10T15:00:00.000Z" },
+      ],
+    });
+    const out = buildNeedsAttention({ assistant, intakesAwaitingReview: [], todo: NO_TODO });
+    expect(out.entries).toHaveLength(1);
+    expect(out.entries[0]).toMatchObject({ id: "appointment:c1:ap1", scope: "appointment", tier: "documentation" });
+    expect(out.entries[0].issues).toEqual([
+      { kind: "unfinished", label: "Not finished", href: "/clients/c1/sessions/s1", actionLabel: "Finish visit" },
+    ]);
   });
 });

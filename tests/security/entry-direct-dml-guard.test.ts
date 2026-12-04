@@ -485,8 +485,8 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
         // (linked session, payment, manual fee, postcare, reschedule
         // successor). It reads only; it is not a session_block/entry command,
         // touches none of this guard's six command-bound tables, and is
-        // reviewed by tests/migrations/0173-appointment-repair-commands.test.ts
-        // plus tests/db/appointment-repair-commands.db.test.ts. Excluded by
+        // exercised by tests/db/appointment-repair-commands.db.test.ts and
+        // tests/db/appointment-repair-postcare-in-flight.db.test.ts. Excluded by
         // exact name so any OTHER new block-ish command still trips this guard.
         c !== "appointment_has_blocking_dependents" &&
         // MPX-03 (0223). `create_block_with_initial_setup` writes a treatment
@@ -499,15 +499,10 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
         // DELEGATES: it calls `create_block_with_entry` (0166) rather than
         // writing `session_blocks` itself, so this guard's six
         // command-bound tables keep exactly the write paths they already
-        // had. That delegation is asserted - declaration, order, types and
-        // by-name forwarding, all re-derived from 0166's own declaration - in
-        // tests/migrations/0223-machine-inventory-and-setup-readings.test.ts.
-        //
-        // ITS BEHAVIOUR IS NOT YET PROVEN. 0223 is PENDING and no database
-        // has run it; the behavioural specification is
-        // tests/db/machine-setup-submission.db.test.ts, which HAS NOT RUN.
+        // had. That delegation is in the applied, frozen 0223 body; its
+        // behaviour is specified by tests/db/machine-setup-submission.db.test.ts.
         // This entry says the command is REVIEWED, which is what this guard
-        // asks, and must not be read as saying it works.
+        // asks.
         //
         // Excluded by exact name, like the entry above, so any OTHER new
         // block-ish command still trips this guard.
@@ -530,17 +525,15 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
         // reviewing: the block-in-session lineage is a JOIN PREDICATE rather
         // than a precheck, and it is SECURITY INVOKER so the studio-member
         // policies remain the second, independent limb. Reviewed in
-        // tests/lib/machines/readings-complete-read.test.ts and
-        // tests/migrations/0223-machine-inventory-and-setup-readings.test.ts.
+        // tests/lib/machines/readings-complete-read.test.ts.
         //
         // Excluded by exact name, so any OTHER new block-ish command still
         // trips this guard.
         c !== "setup_readings_for_block" &&
         // HON-8 (0301). Two commands that record WHICH machine an area was
-        // charted on, as three nullable columns on session_blocks. Reviewed in
-        // tests/migrations/0301-session-block-machine-identity.test.ts (source
-        // contract: authenticated-only grants, studio and session lineage,
-        // retired-unit refusal, no backfill) and proven behaviourally in
+        // charted on, as three nullable columns on session_blocks. Proven
+        // behaviourally (authenticated-only grants, studio and session lineage,
+        // retired-unit refusal) in
         // tests/db/session-block-machine-identity.db.test.ts. The create
         // variant WRAPS the frozen 0223 command rather than reimplementing it.
         //
@@ -845,11 +838,32 @@ describe("append-only clinical notes — exactly one reviewed INSERT writer", ()
   const siteKey = (s: { file: string; fn: string; op: string }) =>
     `${s.file}#${s.fn}.${s.op}`;
 
-  it("H1. exactly ONE runtime write site exists, at the reviewed identity", () => {
+  // HON-130 (D2): the one INSERT now goes through the SECURITY INVOKER command `add_client_clinical_note`, which performs the SAME insert under the
+  // caller's own RLS. So the direct table write is GONE from the app, and the reviewed writer is the command call below. Re-introducing any direct
+  // table write (a second path that would skip the draft-clearing transaction) fails here.
+  const COMMAND = "add_client_clinical_note";
+  const commandCalls = () => {
+    const out: string[] = [];
+    for (const dir of ["app", "lib", "components"]) {
+      const stack = [join(process.cwd(), dir)];
+      while (stack.length) {
+        const d = stack.pop()!;
+        for (const e of readdirSync(d, { withFileTypes: true })) {
+          const p = join(d, e.name);
+          if (e.isDirectory()) stack.push(p);
+          else if (/\.(ts|tsx)$/.test(e.name) && readFileSync(p, "utf8").includes(`rpc("${COMMAND}"`)) out.push(p.replace(process.cwd() + "/", ""));
+        }
+      }
+    }
+    return out.sort();
+  };
+
+  it("H1. NO direct runtime write site remains; the one reviewed writer is the invoker command call", () => {
     expect(
       sites.map(siteKey).sort(),
-      `client_clinical_notes writers changed:\n${sites.map(siteKey).join("\n")}`,
-    ).toEqual([siteKey(APPEND_ONLY_WRITER)]);
+      `client_clinical_notes direct writers appeared:\n${sites.map(siteKey).join("\n")}`,
+    ).toEqual([]);
+    expect(commandCalls()).toEqual([APPEND_ONLY_WRITER.file]);
   });
 
   it("H2. that writer is an INSERT — never update, delete or upsert", () => {
@@ -891,35 +905,19 @@ describe("append-only clinical notes — exactly one reviewed INSERT writer", ()
     ).toEqual([]);
   });
 
-  it("H3c. the INSERT receiver is the value that factory produced, unreassigned", () => {
-    const flow = insertReceiverProof(
-      APPEND_ONLY_WRITER.file,
-      APPEND_ONLY_TABLE,
-    );
-    expect(flow.receiver, JSON.stringify(flow, null, 2)).toBe("supabase");
-    // Its initializer is `await createClient()` — the authenticated factory.
-    expect(flow.initializerCallee).toBe("createClient");
-    // Nothing rebinds it between creation and the INSERT.
-    expect(flow.reassigned).toBe(false);
-    // And there is exactly ONE Supabase client in the module, so the write
-    // cannot be hanging off a second one.
-    expect(flow.distinctClientFactories).toEqual(["createClient"]);
+  it("H3c. the command call is made on the client the AUTHENTICATED factory produced, unreassigned", () => {
+    const src = readFileSync(join(process.cwd(), APPEND_ONLY_WRITER.file), "utf8");
+    expect(src.match(/const supabase = await createClient\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(src).not.toMatch(/^\s*supabase\s*=[^=]/m); // never reassigned (the declaration is `const supabase = ...`)
+    expect(src).toMatch(/supabase\.rpc\(\s*"add_client_clinical_note"/);
   });
 
-  it("H4. no OTHER file writes the table, and reads elsewhere stay reads", () => {
-    const writers = new Set(sites.map((s) => s.file));
-    expect([...writers]).toEqual([APPEND_ONLY_WRITER.file]);
+  it("H4. no OTHER file writes the table (reads elsewhere stay reads)", () => {
+    expect(new Set(sites.map((s) => s.file))).toEqual(new Set());
   });
 
-  it("H5. the table is not silently absent — the census can actually see it", () => {
-    // ANTI-VACUITY. If the scanner stopped matching (a refactor to a variable
-    // table expression, a chained factory, a renamed helper), H1-H4 would all
-    // pass on an empty set and prove nothing. At least one site must be found.
-    expect(
-      sites.length,
-      "the append-only census found ZERO sites — the scanner has gone blind, " +
-        "not the writer away. Check for a variable/computed .from() shape.",
-    ).toBeGreaterThan(0);
+  it("H5. anti-vacuity: the command call IS found, so an empty direct-write set means the writer moved, not that the scanner went blind", () => {
+    expect(commandCalls().length).toBeGreaterThan(0);
   });
 
   it("H6. no unanalyzable DML shape hides a writer in the notes module", () => {

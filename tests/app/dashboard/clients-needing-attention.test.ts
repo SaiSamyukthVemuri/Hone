@@ -228,14 +228,8 @@ describe("buildClientsNeedingAttention", () => {
 
 describe("placement + UI", () => {
   // Dashboard V2 Part 2B: "Clients needing attention" is no longer its own card
-  // inside the Practice Snapshot. Its clients now flow through the ONE
-  // normalized To-do model as `treatment_memory` rows and render in the single
-  // To-do list. The inclusion rules and the loader are unchanged; these pins
-  // follow the rendering to where it actually lives.
-  it("attention clients reach the unified To-do list as treatment_memory rows", () => {
-    expect(MODEL).toMatch(/input\.attention\.clients/);
-    expect(MODEL).toMatch(/treatment_memory:\$\{c\.clientId\}/);
-    expect(PAGE).toMatch(/attention: clientsNeedingAttention/);
+  it("the dashboard panel omits clinical watch reminders", () => {
+    expect(PAGE).not.toContain("getClientsNeedingAttention(");
     expect(PAGE).toMatch(/<NeedsAttentionPanel\s+needs=\{v\.shown\}/);
   });
 
@@ -283,7 +277,7 @@ describe("data/performance + safety", () => {
     expect(HELPER).toMatch(/const SCAN_CAP = 200;/);
     expect(HELPER.match(/\.from\(/g)?.length).toBe(2);
     expect(HELPER).not.toMatch(/\.insert\(|\.update\(|\.delete\(/);
-    expect(PAGE).toMatch(/getClientsNeedingAttention\(studio\.id\)/);
+    expect(PAGE).not.toMatch(/getClientsNeedingAttention\(studio\.id\)/);
   });
 
   it("no unsafe wording", () => {

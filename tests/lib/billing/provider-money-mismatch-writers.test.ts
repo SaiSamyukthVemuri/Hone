@@ -22,6 +22,10 @@ class Tripwire extends Error {}
 
 const h = vi.hoisted(() => ({
   livemode: false,
+  /** The (studioId, purpose, payment identity) every getSessionPaymentStripe call received. */
+  seamArgs: [] as unknown[][],
+  /** When set, the seam refuses like the resolver does for a payment whose account or mode is not the studio's current one. */
+  seamBoundAccount: null as null | string,
   rows: {} as Record<string, unknown>,
   updates: [] as Array<{ table: string; payload: Record<string, unknown> }>,
   rpcCalls: [] as string[],
@@ -77,7 +81,13 @@ vi.mock("@/lib/stripe/server", () => ({
   getStripe: () => fakeStripe,
 }));
 vi.mock("@/lib/stripe/session-payment-stripe", () => ({
-  getSessionPaymentStripe: () => fakeStripe,
+  getSessionPaymentStripe: (...args: unknown[]) => {
+    h.seamArgs.push(args);
+    const payment = args[2] as { accountId: string | null; livemode: boolean } | undefined;
+    // Mirrors resolveStudioPlatform's C2 rule: the payment's account and mode must be the (studio, deployment mode) row's.
+    if (h.seamBoundAccount !== null && args[1] === "existing_account" && (!payment || payment.livemode !== h.livemode || payment.accountId !== h.seamBoundAccount)) throw new Error("account_mismatch");
+    return fakeStripe;
+  },
 }));
 vi.mock("@/lib/ops/alerts", () => {
   const record = async (a: {
@@ -228,6 +238,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       if (name === "reconcile_card_payment_succeeded") {
         return { data: [{ result: "reconciled", status_before: "pending_stripe" }], error: null };
       }
+      // A legacy visit: the billed-payment review flag answers not_billed and the older path runs unchanged.
+      if (name === "flag_payment_refund_review") return { data: [{ result: "not_billed" }], error: null };
       throw new Tripwire(`unexpected rpc ${name}`);
     },
   }),
@@ -320,7 +332,7 @@ function seedLineage(currency: "cad" | "usd") {
       stripe_payment_method_id: "pm_test",
       card_authorization_signature_id: "sig-1",
     },
-    studio_payment_settings: { stripe_account_id: "acct_test", stripe_livemode: false, stripe_account_country: currency === "usd" ? "US" : "CA", stripe_account_country_conflict: null },
+    studio_payment_settings: { stripe_account_status: "enabled", stripe_charges_enabled: true, stripe_account_id: "acct_test", stripe_livemode: false, stripe_account_country: currency === "usd" ? "US" : "CA", stripe_account_country_conflict: null },
     studio_payment_jurisdictions: { payment_country: currency === "usd" ? "US" : "CA", payment_currency: currency },
     client_stripe_customers: { stripe_customer_id: "cus_test" },
     practitioners: { role: "owner" },
@@ -339,6 +351,8 @@ const critical = (event: string) =>
 
 beforeEach(() => {
   h.livemode = false;
+  h.seamArgs = [];
+  h.seamBoundAccount = null;
   h.rows = {};
   h.updates = [];
   h.rpcCalls = [];
@@ -812,6 +826,23 @@ describe("PAY-004 nonterminal PaymentIntents", () => {
     expect(h.stripeCalls).toEqual(["pi_create", "pi_retrieve"]);
     expect(h.updates.filter((write) => write.payload.status === "failed")).toEqual([]);
   });
+  it("HON-90 C2: the reconcile call passes the attempt row's OWN account and mode to the Stripe seam (never the deployment's)", async () => {
+    seedLineage("cad");
+    h.claim = claimFor("cad", { result: "already_pending", stripe_payment_intent_id: PI_ID });
+    h.pi = { id: PI_ID, status: "processing", amount: AMOUNT, currency: "cad" };
+    await charge();
+    const reconcile = h.seamArgs.find((a) => a[1] === "existing_account");
+    expect(reconcile).toEqual([STUDIO, "existing_account", { accountId: "acct_test", livemode: false }]);
+  });
+  it("HON-90 C2: a reconcile whose attempt is not the studio's current account is refused closed: no retrieve, no write, manual review", async () => {
+    seedLineage("cad");
+    h.claim = claimFor("cad", { result: "already_pending", stripe_payment_intent_id: PI_ID });
+    h.pi = { id: PI_ID, status: "succeeded", amount: AMOUNT, currency: "cad" };
+    h.seamBoundAccount = "acct_reconnected"; // the studio has since reconnected: its current account is not the attempt's
+    expect(await charge()).toMatchObject({ ok: false, outcome: "needs_manual_review", attemptId: ATTEMPT });
+    expect(h.stripeCalls).not.toContain("pi_retrieve");
+    expect(h.updates.filter((u) => u.table === "payment_charge_attempts" && (u.payload.status === "succeeded" || u.payload.status === "failed"))).toEqual([]);
+  });
   it("does not cancel when the pending identity write was refused", async () => {
     seedLineage("cad");
     h.claim = claimFor("cad");
@@ -1173,13 +1204,43 @@ describe("bound PI active-or-unknown failed-event retirement", () => {
   });
   it("ordinary authenticated card decline finishes the failed attempt without a false manual alert", async () => {
     h.rows = { payment_charge_attempts: attemptRow("cad", { status: "pending_stripe", stripe_payment_intent_id: PI_ID }) };
+    // What Stripe returns when the cleanup reads the intent back: this attempt's own, awaiting a payment method, nothing received.
+    h.pi = { id: PI_ID, status: "requires_payment_method", amount: AMOUNT, currency: "cad", livemode: h.livemode, amount_received: 0, metadata: META };
     await handlePaymentIntentPaymentFailed(event("payment_intent.payment_failed", {
       id: PI_ID, status: "requires_payment_method", amount: AMOUNT, currency: "cad", metadata: META,
       last_payment_error: { type: "card_error", code: "card_declined", message: "synthetic refusal" },
     }), CTX);
     expect(h.rows.payment_charge_attempts).toMatchObject({ status: "failed", stripe_payment_intent_id: PI_ID });
     expect(critical("session_payment_needs_manual_review")).toEqual([]);
-    expect(h.stripeCalls).toEqual([]);
+    // The original Stripe attempt is then closed: this attempt's own intent is read back and cancelled, nothing else.
+    expect(h.stripeCalls).toEqual(["pi_retrieve", "pi_cancel"]);
+  });
+  it("a cleanup that cannot confirm the cancel fails the event for redelivery AFTER the failed write, and the redelivery runs only the cancel", async () => {
+    h.rows = { payment_charge_attempts: attemptRow("cad", { status: "pending_stripe", stripe_payment_intent_id: PI_ID }) };
+    h.pi = { id: PI_ID, status: "requires_payment_method", amount: AMOUNT, currency: "cad", livemode: h.livemode, amount_received: 0, metadata: META };
+    // A fresh event: the cleanup retry window is measured from the event's creation (an old one gives up, see the helper suite).
+    const ev = () => ({ ...event("payment_intent.payment_failed", {
+      id: PI_ID, status: "requires_payment_method", amount: AMOUNT, currency: "cad", metadata: META,
+      last_payment_error: { type: "card_error", code: "card_declined", message: "synthetic refusal" },
+    }), created: Math.floor(Date.now() / 1000) }) as Stripe.Event;
+    h.cancelStatus = "requires_payment_method"; // Stripe does not confirm the cancel
+    const { PaymentDeclineCleanupRetryError } = await import("@/lib/billing/payment-webhook-reconciliation");
+    await expect(handlePaymentIntentPaymentFailed(ev(), CTX)).rejects.toBeInstanceOf(PaymentDeclineCleanupRetryError);
+    expect(h.rows.payment_charge_attempts).toMatchObject({ status: "failed", stripe_payment_intent_id: PI_ID });
+    expect(h.stripeCalls).toEqual(["pi_retrieve", "pi_cancel"]);
+    const failedWrites = h.updates.length;
+    h.stripeCalls = [];
+    h.cancelStatus = "canceled";
+    const second = await handlePaymentIntentPaymentFailed(ev(), CTX);
+    expect(second).toMatchObject({ alreadyFailed: true, declinedIntentCleanup: "canceled" });
+    expect(h.stripeCalls).toEqual(["pi_retrieve", "pi_cancel"]);
+    // the failed write was not repeated; only the stored cancel fact was added
+    expect(h.updates.length - failedWrites).toBeLessThanOrEqual(1);
+    expect(h.rows.payment_charge_attempts).toMatchObject({ status: "failed" });
+    // a duplicate after that is a no-op
+    h.stripeCalls = [];
+    const third = await handlePaymentIntentPaymentFailed(ev(), CTX);
+    expect(third).toMatchObject({ alreadyFailed: true });
   });
   it.each([null, { type: "api_error", code: "api_error" }])("requires_payment_method without card-decline evidence (%j) stays unresolved", async (error) => {
     h.rows = { payment_charge_attempts: attemptRow("cad", { status: "pending_stripe", stripe_payment_intent_id: PI_ID }) };
