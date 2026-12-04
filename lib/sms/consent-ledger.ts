@@ -49,6 +49,13 @@ export type SenderKeywordFacts = {
   sender: string | null;
   lastStopAt: string | null;
   lastStartAt: string | null;
+  /**
+   * From SQL (0410 sms_send_permission_facts): the pair's latest STOP has no later START, ordered by SEQUENCE, never by time. Always set
+   * on facts read from the database; when absent (a hand-built fixture) the times decide, a tie failing closed.
+   */
+  stopStands?: boolean;
+  /** From SQL: a START on this sender later than the row stamp passed with the read (microseconds; a tie is not later). */
+  startAfterRowStamp?: boolean;
 };
 
 export type SmsPermissionFacts = {
@@ -59,6 +66,10 @@ export type SmsPermissionFacts = {
   consentAt?: Partial<Record<SmsConsentPurpose, string>>;
   /** The latest worded consent per purpose that carries proof the client controls the phone (phone_verified_at). */
   verifiedConsentAt?: Partial<Record<SmsConsentPurpose, string>>;
+  /** From SQL, per purpose: a verified consent later than the latest unknown-sender STOP (microseconds; a tie is not later). */
+  verifiedAfterUnknownStop?: Partial<Record<SmsConsentPurpose, boolean>>;
+  /** From SQL, per purpose: a verified consent later than the row stamp passed with the read. */
+  verifiedAfterRowStamp?: Partial<Record<SmsConsentPurpose, boolean>>;
   /** A client of the studio at this number holds a consent only on its row (no phone, wording or version recorded with it). */
   unwordedConsent: boolean;
   keywords: ReadonlyArray<SenderKeywordFacts>;
@@ -75,6 +86,7 @@ function ms(iso: string | null): number | null {
 
 /** True when this sender's own STOP has not been lifted by a later START to the same sender. */
 function senderStopStands(k: SenderKeywordFacts): boolean {
+  if (k.stopStands !== undefined) return k.stopStands;
   const stop = ms(k.lastStopAt);
   if (k.lastStopAt !== null && stop === null) return true; // an unreadable time fails closed
   if (stop === null) return false;
@@ -92,11 +104,16 @@ function senderStopStands(k: SenderKeywordFacts): boolean {
 export function stopBlocks(
   keywords: ReadonlyArray<SenderKeywordFacts>,
   sender: string | null,
-  freshConsentAt: number | null = null,
+  freshConsentAt: number | boolean | null = null,
 ): boolean {
   for (const k of keywords) {
     if (!senderStopStands(k)) continue;
     if (k.sender === null) {
+      // A boolean is SQL's answer (microseconds); a number is a hand-built fixture's time.
+      if (typeof freshConsentAt === "boolean") {
+        if (freshConsentAt) continue;
+        return true;
+      }
       const stop = ms(k.lastStopAt);
       if (stop !== null && freshConsentAt !== null && freshConsentAt > stop) continue;
       return true;
@@ -117,16 +134,20 @@ export function rowStopStands(
   keywords: ReadonlyArray<SenderKeywordFacts>,
   sender: string | null,
   rowStopAt: string | null,
-  freshConsentAt: number | null = null,
+  freshConsentAt: number | boolean | null = null,
 ): boolean {
   if (rowStopAt === null) return false;
-  const stamped = ms(rowStopAt);
-  if (stamped === null) return true;
   // The stamp's sender is unknown, so (as for any unknown-sender STOP) a later VERIFIED worded consent to this studio also lifts it here.
-  if (freshConsentAt !== null && freshConsentAt > stamped) return false;
+  if (freshConsentAt === true) return false;
+  const stamped = ms(rowStopAt);
+  if (typeof freshConsentAt === "number" && stamped !== null && freshConsentAt > stamped) return false;
   return !keywords.some((k) => {
+    if (!(sender === null || k.sender === sender)) return false;
+    // SQL's answer when the facts were read with this stamp; otherwise (a fixture) the times, a tie failing closed.
+    if (k.startAfterRowStamp !== undefined) return k.startAfterRowStamp;
+    if (stamped === null) return false;
     const start = ms(k.lastStartAt);
-    return start !== null && start > stamped && (sender === null || k.sender === sender);
+    return start !== null && start > stamped;
   });
 }
 
@@ -136,10 +157,13 @@ export function smsSendVerdict(
   input: { purpose: SmsConsentPurpose; sender: string | null; rowStopAt?: string | null },
 ): SmsVerdict {
   if (!facts.phone) return { ok: false, reason: "invalid_phone" };
-  // Only a VERIFIED consent can lift an unknown-sender STOP or a row-only stamp.
+  // Only a VERIFIED consent can lift an unknown-sender STOP or a row-only stamp. SQL's booleans when the facts came from the database
+  // (no ordering decision on JavaScript milliseconds); a fixture's times otherwise.
   const consentAt = ms(facts.verifiedConsentAt?.[input.purpose] ?? null);
-  if (stopBlocks(facts.keywords, input.sender, consentAt)) return { ok: false, reason: "stopped" };
-  if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, consentAt)) return { ok: false, reason: "stopped" };
+  const liftsUnknown = facts.verifiedAfterUnknownStop ? (facts.verifiedAfterUnknownStop[input.purpose] ?? false) : consentAt;
+  const liftsStamp = facts.verifiedAfterRowStamp ? (facts.verifiedAfterRowStamp[input.purpose] ?? false) : consentAt;
+  if (stopBlocks(facts.keywords, input.sender, liftsUnknown)) return { ok: false, reason: "stopped" };
+  if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, liftsStamp)) return { ok: false, reason: "stopped" };
   if (facts.purposes.includes(input.purpose)) return { ok: true };
   // No worded consent for this purpose. An old row-only consent means "ask again", not "never agreed".
   if (facts.purposes.length === 0 && facts.unwordedConsent) return { ok: false, reason: "needs_fresh_consent" };
@@ -172,6 +196,8 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
   }
   const consentAt: Partial<Record<SmsConsentPurpose, string>> = {};
   const verifiedConsentAt: Partial<Record<SmsConsentPurpose, string>> = {};
+  let verifiedAfterUnknownStop: Partial<Record<SmsConsentPurpose, boolean>> | undefined;
+  let verifiedAfterRowStamp: Partial<Record<SmsConsentPurpose, boolean>> | undefined;
   if (r.consents !== undefined) {
     if (!Array.isArray(r.consents)) return null;
     for (const c of r.consents) {
@@ -182,6 +208,12 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
       if ((SMS_CONSENT_PURPOSES as ReadonlyArray<unknown>).includes(e.purpose)) {
         consentAt[e.purpose as SmsConsentPurpose] = e.last_at;
         if (typeof e.last_verified_at === "string") verifiedConsentAt[e.purpose as SmsConsentPurpose] = e.last_verified_at;
+        if (typeof e.verified_after_unknown_stop === "boolean") {
+          (verifiedAfterUnknownStop ??= {})[e.purpose as SmsConsentPurpose] = e.verified_after_unknown_stop;
+        }
+        if (typeof e.verified_after_row_stamp === "boolean") {
+          (verifiedAfterRowStamp ??= {})[e.purpose as SmsConsentPurpose] = e.verified_after_row_stamp;
+        }
       }
     }
   }
@@ -191,13 +223,26 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
     const e = k as Record<string, unknown>;
     const okStr = (v: unknown) => v === null || typeof v === "string";
     if (!okStr(e.sender) || !okStr(e.last_stop_at) || !okStr(e.last_start_at)) return null;
+    if (e.stop_stands !== undefined && typeof e.stop_stands !== "boolean") return null;
+    if (e.start_after_row_stamp !== undefined && typeof e.start_after_row_stamp !== "boolean") return null;
     keywords.push({
       sender: e.sender as string | null,
       lastStopAt: e.last_stop_at as string | null,
       lastStartAt: e.last_start_at as string | null,
+      ...(typeof e.stop_stands === "boolean" ? { stopStands: e.stop_stands } : {}),
+      ...(typeof e.start_after_row_stamp === "boolean" ? { startAfterRowStamp: e.start_after_row_stamp } : {}),
     });
   }
-  return { phone: phone as string | null, purposes, consentAt, verifiedConsentAt, unwordedConsent: r.unworded_consent, keywords };
+  return {
+    phone: phone as string | null,
+    purposes,
+    consentAt,
+    verifiedConsentAt,
+    ...(verifiedAfterUnknownStop ? { verifiedAfterUnknownStop } : {}),
+    ...(verifiedAfterRowStamp ? { verifiedAfterRowStamp } : {}),
+    unwordedConsent: r.unworded_consent,
+    keywords,
+  };
 }
 
 // ---------------------------------------------------------------------------

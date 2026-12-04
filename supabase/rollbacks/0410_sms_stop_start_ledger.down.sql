@@ -5,7 +5,7 @@
 begin;
 set local lock_timeout = '5s';
 
-drop function if exists public.sms_send_permission_facts(uuid, text);
+drop function if exists public.sms_send_permission_facts(uuid, text, timestamptz);
 drop function if exists public.sms_stop_event_state(text);
 drop function if exists public.record_sms_provider_stop(text, text);
 drop function if exists public.record_sms_keyword(text, text, text, text);

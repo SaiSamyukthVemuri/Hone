@@ -3,7 +3,7 @@
   "migrations": {
     "count": 303,
     "last": "0410_sms_stop_start_ledger.sql",
-    "sha256": "445fbe83464d296fc27454b61cd63f2563038baf319d1dcde1e326cadfd1dbd4"
+    "sha256": "c6d1971697532a8b47627a97a1bb959e6713e27527939584868cb72816e77501"
   },
   "public": {
     "tables": [

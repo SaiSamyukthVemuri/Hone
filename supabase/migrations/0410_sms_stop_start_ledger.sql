@@ -55,7 +55,11 @@ create table if not exists public.sms_keyword_events (
   kind        text not null check (kind in ('stop', 'start')),
   source      text not null check (source in ('twilio_inbound', 'legacy_row_opt_out', 'provider_21610')),
   message_sid text unique check (message_sid is null or message_sid ~ '^[A-Za-z0-9]{2,64}$'),
-  -- clock_timestamp, not now(): two keywords recorded in one transaction must still be ordered.
+  -- ORDER IS THE SEQUENCE, never the clock. Two keywords can carry the same instant (one transaction, or two webhooks in the same
+  -- microsecond, and certainly the same JavaScript millisecond): "a later START" means a higher seq within the (sender, phone) pair.
+  seq         bigint generated always as identity unique,
+  -- For display and for comparisons with OTHER tables (a consent after a STOP), decided in SQL at microsecond precision; a tie is not
+  -- later (fail closed). clock_timestamp, not now(), so two keywords in one transaction still differ.
   occurred_at timestamptz not null default pg_catalog.clock_timestamp(),
   -- A START always names the sender it restores; only a STOP may have an unknown sender.
   constraint sms_keyword_events_start_sender_check check (kind = 'stop' or sender_e164 is not null),
@@ -133,8 +137,8 @@ declare
   v_phone  text := public.sms_normalized_phone(coalesce(p_phone, ''));
   v_sender text := public.sms_normalized_phone(coalesce(p_sender, ''));
   v_sid    text := nullif(p_message_sid, '');
-  v_stop   timestamptz;
-  v_start  timestamptz;
+  v_stop_seq  bigint;
+  v_start_seq bigint;
   v_rows   integer;
 begin
   if p_kind is null or p_kind not in ('stop', 'start') then
@@ -161,11 +165,11 @@ begin
       return 'noop';
     end if;
     perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_sender || ':' || v_phone, 0));
-    select max(k.occurred_at) filter (where k.kind = 'stop'), max(k.occurred_at) filter (where k.kind = 'start')
-      into v_stop, v_start
+    select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start')
+      into v_stop_seq, v_start_seq
       from public.sms_keyword_events k
      where k.phone_e164 = v_phone and k.sender_e164 = v_sender;
-    if v_stop is null or (v_start is not null and v_start > v_stop) then
+    if v_stop_seq is null or (v_start_seq is not null and v_start_seq > v_stop_seq) then
       return 'noop';
     end if;
   elsif v_sender is not null then
@@ -191,15 +195,21 @@ $$;
 --   "keywords": [ { "sender": "+1..." | null, "last_stop_at": ts | null, "last_start_at": ts | null }, ... ] }
 -- "phone" is null when the input is not addressable (then both lists are empty).
 create or replace function public.sms_send_permission_facts(
-  p_studio_id uuid,
-  p_phone     text
+  p_studio_id   uuid,
+  p_phone       text,
+  -- The client row's Twilio-STOP stamp, when the caller has one: compared HERE, at microsecond precision, so no ordering decision is
+  -- made on JavaScript millisecond timestamps.
+  p_row_stop_at timestamptz default null
 ) returns jsonb
 language sql
 stable
 security definer
 set search_path = pg_catalog, pg_temp
 as $$
-  with v as (select public.sms_normalized_phone(coalesce(p_phone, '')) as phone)
+  with v as (select public.sms_normalized_phone(coalesce(p_phone, '')) as phone),
+       u as (select max(s.occurred_at) as unknown_stop_at
+               from public.sms_keyword_events s, v
+              where v.phone is not null and s.phone_e164 = v.phone and s.sender_e164 is null and s.kind = 'stop')
   select jsonb_build_object(
     'phone', v.phone,
     'purposes', coalesce((
@@ -208,7 +218,12 @@ as $$
        where v.phone is not null and e.studio_id = p_studio_id and e.phone_e164 = v.phone
     ), '[]'::jsonb),
     'consents', coalesce((
-      select jsonb_agg(jsonb_build_object('purpose', c.purpose, 'last_at', c.last_at, 'last_verified_at', c.last_verified_at))
+      select jsonb_agg(jsonb_build_object(
+               'purpose', c.purpose, 'last_at', c.last_at, 'last_verified_at', c.last_verified_at,
+               -- a verified consent later than the latest unknown-sender STOP (microseconds; a tie is not later)
+               'verified_after_unknown_stop', coalesce(c.last_verified_at > (select u.unknown_stop_at from u), false),
+               -- a verified consent later than the client row's Twilio-STOP stamp
+               'verified_after_row_stamp', coalesce(c.last_verified_at > p_row_stop_at, false)))
         from (
           select e.purpose::text as purpose, max(e.created_at) as last_at,
                  max(e.created_at) filter (where e.phone_verified_at is not null) as last_verified_at
@@ -223,9 +238,16 @@ as $$
          and public.sms_normalized_phone(c.phone) = v.phone
     ),
     'keywords', coalesce((
-      select jsonb_agg(jsonb_build_object('sender', k.sender_e164, 'last_stop_at', k.last_stop_at, 'last_start_at', k.last_start_at))
+      select jsonb_agg(jsonb_build_object(
+               'sender', k.sender_e164, 'last_stop_at', k.last_stop_at, 'last_start_at', k.last_start_at,
+               -- the pair's latest STOP has no later START, by SEQUENCE
+               'stop_stands', k.stop_seq is not null and (k.start_seq is null or k.start_seq < k.stop_seq),
+               -- a START on this sender later than the client row's stamp (microseconds; a tie is not later)
+               'start_after_row_stamp', coalesce(k.last_start_at > p_row_stop_at, false)))
         from (
           select s.sender_e164,
+                 max(s.seq) filter (where s.kind = 'stop')          as stop_seq,
+                 max(s.seq) filter (where s.kind = 'start')         as start_seq,
                  max(s.occurred_at) filter (where s.kind = 'stop')  as last_stop_at,
                  max(s.occurred_at) filter (where s.kind = 'start') as last_start_at
             from public.sms_keyword_events s
@@ -255,21 +277,25 @@ as $$
 declare
   v_phone  text := public.sms_normalized_phone(coalesce(p_phone, ''));
   v_sender text := public.sms_normalized_phone(coalesce(p_sender, ''));
-  v_stop    timestamptz;
-  v_start   timestamptz;
-  v_consent timestamptz;
+  v_stop      timestamptz;
+  v_stop_seq  bigint;
+  v_start_seq bigint;
+  v_consent   timestamptz;
 begin
   if v_phone is null then
     return 'nothing_to_stop';
   end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || coalesce(v_sender, '-') || ':' || v_phone, 0));
-  select max(k.occurred_at) filter (where k.kind = 'stop'), max(k.occurred_at) filter (where k.kind = 'start')
-    into v_stop, v_start
+  select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start'),
+         max(k.occurred_at) filter (where k.kind = 'stop')
+    into v_stop_seq, v_start_seq, v_stop
     from public.sms_keyword_events k
    where k.phone_e164 = v_phone and k.sender_e164 is not distinct from v_sender;
   -- Only a VERIFIED consent lifts an unknown-sender STOP, so only one can make a standing provider STOP stale.
   select max(e.created_at) into v_consent from public.sms_consent_events e where e.phone_e164 = v_phone and e.phone_verified_at is not null;
-  if v_stop is not null and (v_start is null or v_start <= v_stop) and (v_consent is null or v_consent <= v_stop) then
+  -- Standing: by sequence within the pair. Stale: a verified consent later than the STOP (a cross-table comparison, microseconds, a tie is
+  -- not later).
+  if v_stop_seq is not null and (v_start_seq is null or v_start_seq < v_stop_seq) and (v_consent is null or v_consent <= v_stop) then
     return 'already_stopped';
   end if;
   insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid)
@@ -293,7 +319,7 @@ as $$
            'lifted', s.sender_e164 is not null and exists (
              select 1 from public.sms_keyword_events k
               where k.kind = 'start' and k.phone_e164 = s.phone_e164 and k.sender_e164 = s.sender_e164
-                and k.occurred_at > s.occurred_at))
+                and k.seq > s.seq))
     from public.sms_keyword_events s
    where s.message_sid = p_message_sid and s.kind = 'stop';
 $$;
@@ -309,13 +335,13 @@ comment on function public.record_sms_provider_stop(text, text) is
   'Records the provider''s own block (Twilio 21610) as a STOP for (sender, phone), idempotently. Server path (service_role) only.';
 
 revoke all privileges on function public.record_sms_keyword(text, text, text, text) from public, anon, authenticated, service_role;
-revoke all privileges on function public.sms_send_permission_facts(uuid, text) from public, anon, authenticated, service_role;
+revoke all privileges on function public.sms_send_permission_facts(uuid, text, timestamptz) from public, anon, authenticated, service_role;
 grant execute on function public.record_sms_keyword(text, text, text, text) to service_role;
-grant execute on function public.sms_send_permission_facts(uuid, text) to service_role;
+grant execute on function public.sms_send_permission_facts(uuid, text, timestamptz) to service_role;
 
 comment on function public.record_sms_keyword(text, text, text, text) is
   'Records one inbound STOP or START for (sender, phone), idempotent on MessageSid. A STOP with no usable sender is kept with sender NULL; a START is written only when it lifts a standing STOP on that same sender. Never touches consent or any client or waitlist row. Server path (service_role) only.';
-comment on function public.sms_send_permission_facts(uuid, text) is
+comment on function public.sms_send_permission_facts(uuid, text, timestamptz) is
   'The send-time facts for ONE studio and ONE phone: the consented purposes (0409) and, per sender, the latest STOP and START. The verdict is lib/sms/consent-ledger.ts. Server path (service_role) only; there is no listing function.';
 
 -- ---------------------------------------------------------------------------
@@ -460,7 +486,7 @@ declare
   v_role text;
   v_expected bigint;
 begin
-  foreach v_fn in array array['public.record_sms_keyword(text, text, text, text)', 'public.sms_send_permission_facts(uuid, text)',
+  foreach v_fn in array array['public.record_sms_keyword(text, text, text, text)', 'public.sms_send_permission_facts(uuid, text, timestamptz)',
                                'public.record_sms_provider_stop(text, text)', 'public.sms_stop_event_state(text)'] loop
     foreach v_role in array array['anon', 'authenticated'] loop
       if has_function_privilege(v_role, v_fn, 'execute') then

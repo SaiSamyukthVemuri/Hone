@@ -26,9 +26,15 @@ export async function readSmsPermissionFacts(
   admin: SupabaseClient,
   studioId: string | null,
   phone: string,
+  /** The client row's Twilio-STOP stamp, when there is one: SQL compares it to STARTs and consents at microsecond precision. */
+  rowStopAt: string | null = null,
 ): Promise<FactsRead> {
   try {
-    const { data, error } = await admin.rpc("sms_send_permission_facts", { p_studio_id: studioId, p_phone: phone });
+    const { data, error } = await admin.rpc("sms_send_permission_facts", {
+      p_studio_id: studioId,
+      p_phone: phone,
+      ...(rowStopAt ? { p_row_stop_at: rowStopAt } : {}),
+    });
     if (error) return { ok: false };
     const facts = parseSmsPermissionFacts(data);
     return facts ? { ok: true, facts } : { ok: false };
@@ -51,7 +57,7 @@ export async function checkAppointmentSmsPermission(
     rowStopAt?: string | null;
   },
 ): Promise<AppointmentSmsPermission> {
-  const read = await readSmsPermissionFacts(admin, input.studioId, input.phone);
+  const read = await readSmsPermissionFacts(admin, input.studioId, input.phone, input.rowStopAt ?? null);
   if (!read.ok) return { ok: false, reason: "permission_read_failed" };
   return smsSendVerdict(read.facts, {
     purpose: purposeForSmsType(input.smsType),
@@ -196,7 +202,7 @@ export async function readTextingResumes(
       if (row.archived_at || !row.sms_consent_at) continue;
       if (row.sms_opted_out_at && row.sms_opt_out_source !== "twilio_stop") continue; // a practitioner's withdrawal
       const rowStopAt = row.sms_opt_out_source === "twilio_stop" ? row.sms_opted_out_at : null;
-      const facts = await readSmsPermissionFacts(admin, row.studio_id, e164);
+      const facts = await readSmsPermissionFacts(admin, row.studio_id, e164, rowStopAt);
       if (!facts.ok) return { ok: false };
       if (rowStopStands(facts.facts.keywords, sender, rowStopAt)) rowStampStands = true;
       for (const purpose of SMS_CONSENT_PURPOSES) {

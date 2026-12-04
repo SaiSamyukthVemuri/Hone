@@ -369,3 +369,43 @@ describe("what Hone may say (Sam, 4 Dec 2026): never more than is true", () => {
     expect(chooseFreeTextStopReply({ stopOnKnownSender: true, unknownSenderStopStands: null })).toBe("email");
   });
 });
+
+describe("ordering comes from SQL, never from JavaScript milliseconds (CI flake on #1941)", () => {
+  const SAME = "2026-12-05T10:00:00.123456+00:00"; // two keywords in the same instant: Date.parse cannot tell them apart
+
+  it("the parser carries SQL's stop_stands / start_after_row_stamp / verified_after_* and they decide, not the times", () => {
+    const parsed = parseSmsPermissionFacts({
+      phone: P,
+      purposes: ["appointment_reminders"],
+      consents: [
+        { purpose: "appointment_reminders", last_at: SAME, last_verified_at: SAME, verified_after_unknown_stop: true, verified_after_row_stamp: true },
+      ],
+      unworded_consent: false,
+      keywords: [{ sender: A, last_stop_at: SAME, last_start_at: SAME, stop_stands: false, start_after_row_stamp: true }],
+    })!;
+    expect(parsed.keywords[0]).toMatchObject({ stopStands: false, startAfterRowStamp: true });
+    expect(parsed.verifiedAfterUnknownStop).toEqual({ appointment_reminders: true });
+    // Identical times would fail closed if the times decided; SQL's sequence says the START is later.
+    expect(smsSendVerdict(parsed, { purpose: "appointment_reminders", sender: A })).toEqual({ ok: true });
+    expect(smsSendVerdict(parsed, { purpose: "appointment_reminders", sender: A, rowStopAt: SAME })).toEqual({ ok: true });
+    // A legacy STOP at the same instant as a verified consent: SQL says the consent is later (microseconds), so it is lifted.
+    const legacy = parseSmsPermissionFacts({
+      phone: P,
+      purposes: ["appointment_reminders"],
+      consents: [{ purpose: "appointment_reminders", last_at: SAME, last_verified_at: SAME, verified_after_unknown_stop: true, verified_after_row_stamp: false }],
+      unworded_consent: false,
+      keywords: [{ sender: null, last_stop_at: SAME, last_start_at: null, stop_stands: true, start_after_row_stamp: false }],
+    })!;
+    expect(smsSendVerdict(legacy, { purpose: "appointment_reminders", sender: A })).toEqual({ ok: true });
+  });
+
+  it("SQL saying the STOP stands wins over times that would suggest a later START", () => {
+    const parsed = parseSmsPermissionFacts({
+      phone: P,
+      purposes: ["appointment_reminders"],
+      unworded_consent: false,
+      keywords: [{ sender: A, last_stop_at: T0, last_start_at: T2, stop_stands: true, start_after_row_stamp: false }],
+    })!;
+    expect(smsSendVerdict(parsed, { purpose: "appointment_reminders", sender: A })).toEqual({ ok: false, reason: "stopped" });
+  });
+});

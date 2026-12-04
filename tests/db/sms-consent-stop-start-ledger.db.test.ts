@@ -17,7 +17,7 @@ const B_NUM = "+16045550200";
 const FNS = [
   "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)",
   "public.record_sms_keyword(text, text, text, text)",
-  "public.sms_send_permission_facts(uuid, text)",
+  "public.sms_send_permission_facts(uuid, text, timestamptz)",
   "public.record_sms_provider_stop(text, text)",
   "public.sms_stop_event_state(text)",
 ];
@@ -422,6 +422,30 @@ describe("Sam's rulings of 4 Dec 2026 (second round)", () => {
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: true });
     expect(await verdict(S, c.e164, "appointment_confirmations", A_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await verdict(T, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
+  });
+
+  it("ORDER IS THE SEQUENCE: a STOP and a later START with IDENTICAL occurred_at still restore (START wins by seq)", async () => {
+    const c = await client(S);
+    await consent(S, c.id);
+    const at = "2026-12-05T10:00:00.123456+00";
+    await adminQuery(
+      `insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, occurred_at) values ($1, $2, 'stop', 'twilio_inbound', $3)`,
+      [A_NUM, c.e164, at],
+    );
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
+    await adminQuery(
+      `insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, occurred_at) values ($1, $2, 'start', 'twilio_inbound', $3)`,
+      [A_NUM, c.e164, at],
+    );
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: true });
+    // And the reverse order at the same instant: the STOP (higher seq) stands.
+    await adminQuery(
+      `insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, occurred_at) values ($1, $2, 'stop', 'twilio_inbound', $3)`,
+      [A_NUM, c.e164, at],
+    );
+    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
+    // record_sms_keyword and sms_stop_event_state order by seq too: a START now restores.
+    expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
   });
 
   it("two keywords in ONE transaction are ordered (clock_timestamp): STOP then START restores", async () => {
