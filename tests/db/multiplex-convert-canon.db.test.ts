@@ -33,6 +33,13 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", a
   race.real = m.recordSetupSubmissionAction as never;
   return { ...m, recordSetupSubmissionAction: async (i: unknown) => { const h = race.before; race.before = null; if (h) await h(); return (m.recordSetupSubmissionAction as (x: unknown) => Promise<unknown>)(i); } };
 });
+// The same kind of pass-through for the retry's area update: a hook runs just before it (after the retry's own read), and the real action stays reachable for a second tab.
+const upd = vi.hoisted(() => ({ before: null as null | (() => Promise<void>), real: null as null | ((i: unknown) => Promise<unknown>) }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", async (orig) => {
+  const m = await orig<Record<string, unknown>>();
+  upd.real = m.updateTreatmentAreaWithEntryAction as never;
+  return { ...m, updateTreatmentAreaWithEntryAction: async (i: unknown) => { const h = upd.before; upd.before = null; if (h) await h(); return (m.updateTreatmentAreaWithEntryAction as (x: unknown) => Promise<unknown>)(i); } };
+});
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined, revalidateTag: () => undefined }));
 vi.mock("@/lib/supabase/server", async () => {
   const { createServerClient: make } = await import("@supabase/ssr");
@@ -283,6 +290,142 @@ describe("a retry's capture is refused when another tab recorded readings after 
       expect(after.values.snap_intensity, "the other tab's reading is still the latest stored value").toBe(70);
     } finally {
       await release();
+    }
+  }, 60_000);
+});
+
+// RESIDUAL 2 (OPS, 4 Dec): the retry's area update writes the first entry too. Another tab's entry edit (through the REAL edit path) between the retry's read and its update must be refused, and survive.
+describe("a retry's area update never replaces another tab's first-entry edit", () => {
+  const tab2Shared = { hairsTreated: 99, comments: "tab2 comment", observationChips: ["Fine hair", "Coarse hair"] };
+  it.each([
+    ["hairs treated", { hairsTreated: 99, comments: "note", observationChips: ["Fine hair"] }],
+    ["comments", { hairsTreated: 12, comments: "tab2 comment", observationChips: ["Fine hair"] }],
+    ["chips", { hairsTreated: 12, comments: "note", observationChips: ["Fine hair", "Coarse hair"] }],
+    ["all three", tab2Shared],
+  ])("%s", async (_name, entryEdit) => {
+    await signIn();
+    const { convertAreaToMultiplexAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
+    const oldId = await legacyArea();
+    const release = await holdRetire(oldId);
+    try {
+      const { rows: [{ updated_at }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
+      const press = (form: Form, token?: string) =>
+        convertAreaToMultiplexAction({
+          clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, ...(token ? { replacementToken: token } : {}),
+          shared: form.shared as never,
+          initialSetup: { machineId: SENTINEL, modeKey: "multiplex", idempotencyKey: `canon-${randomUUID()}`.slice(0, 40), groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: form.readings.map((r) => ({ ...r, observationSource: "practitioner-entered" })) }] } as never,
+        });
+      const first = await press(base());
+      const token = (first as { replacementToken?: string }).replacementToken!;
+      expect(token).toMatch(/^v2:/);
+      const { rows: [{ block_id: areaId }] } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
+      const entryOf = async () => (await adminQuery(`select id, hairs_treated, comments, observation_chips from public.electrolysis_entries where block_id=$1 and deleted_at is null order by created_at limit 1`, [areaId])).rows[0];
+      const entry = await entryOf();
+
+      // TAB 2 edits the replacement's first entry through the real edit path, after the retry has read the replacement and before its update.
+      upd.before = async () => {
+        const { rows: [b] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [areaId]);
+        const res = await upd.real!({
+          clientId: studio.clientId, sessionId, blockId: areaId, firstEntryId: entry.id, expectedUpdatedAt: b.updated_at, mode: null, apilusModality: null, energyLevel: null, machineFrequency: null,
+          minutesPerformed: 20, probeOptionKey: PROBE, probeLotNumber: "LOT-CANON-1", probeLotConfirmed: true, probeInventoryItemId: null, areas: [{ area: "Chin", laterality: "left" }],
+          readings: entryEdit, toleranceRating: 3, reactionType: null, reactionNotes: null, cautionForNextSession: false, cautionNote: null, numbingStatus: null, numbingNotes: null,
+        }) as { ok: boolean; error?: string };
+        expect(res.ok, `the other tab's entry edit lands: ${JSON.stringify(res)}`).toBe(true);
+      };
+      // The retry's form differs in a shared field, so it applies an update (with the token it was handed).
+      const retry = await press({ ...base(), shared: { ...base().shared, minutesPerformed: 25 } }, token);
+      expect(retry, "the stale update is refused as changed elsewhere").toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
+      const after = await entryOf();
+      expect({ hairs: after.hairs_treated, comments: after.comments, chips: after.observation_chips }, "the other tab's entry edit is still what is stored").toEqual({ hairs: (entryEdit as typeof tab2Shared).hairsTreated, comments: (entryEdit as typeof tab2Shared).comments, chips: (entryEdit as typeof tab2Shared).observationChips });
+    } finally {
+      await release();
+    }
+  }, 60_000);
+});
+
+// RESIDUAL 5: the retire (retry or Finish) of the LEGACY area after another tab edited it must be refused, leaving the edit live (never soft-deleted).
+describe("the retire never voids a legacy-area edit made in another tab", () => {
+  const editLegacy = async (oldId: string) => {
+    const { rows: [b] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
+    // After a partial switch the earlier area's passes are already voided (the retire voids them before it retires the block), so the other tab edits the block, and a pass if one is still live.
+    const { rows: [e] } = await adminQuery(`select id from public.electrolysis_entries where block_id=$1 and deleted_at is null order by created_at limit 1`, [oldId]);
+    const res = await upd.real!({
+      clientId: studio.clientId, sessionId, blockId: oldId, firstEntryId: e?.id ?? null, expectedUpdatedAt: b.updated_at, mode: "thermo", apilusModality: "Picoflash", energyLevel: 10, machineFrequency: "13.56 MHz",
+      minutesPerformed: 33, probeOptionKey: PROBE, areas: [{ area: "Chin", laterality: "left" }], readings: { hairsTreated: 77, comments: "legacy edit in tab 2", observationChips: [] },
+    }) as { ok: boolean; error?: string };
+    expect(res.ok, `the other tab's legacy edit lands: ${JSON.stringify(res)}`).toBe(true);
+  };
+  const legacyState = async (oldId: string) => {
+    const { rows: [b] } = await adminQuery(`select deleted_at, minutes_performed from public.session_blocks where id=$1`, [oldId]);
+    const { rows: en } = await adminQuery(`select deleted_at, hairs_treated, comments from public.electrolysis_entries where block_id=$1`, [oldId]);
+    return { blockDeleted: b.deleted_at !== null, minutes: b.minutes_performed, entries: en.map((r) => ({ deleted: r.deleted_at !== null, hairs: r.hairs_treated, comments: r.comments })).sort((a, b2) => JSON.stringify(a).localeCompare(JSON.stringify(b2))) };
+  };
+  const setup = async () => {
+    await signIn();
+    const m = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
+    const oldId = await legacyArea();
+    const release = await holdRetire(oldId);
+    const { rows: [{ updated_at }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
+    const press = (form: Form, token?: string) =>
+      m.convertAreaToMultiplexAction({
+        clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, ...(token ? { replacementToken: token } : {}),
+        shared: form.shared as never,
+        initialSetup: { machineId: SENTINEL, modeKey: "multiplex", idempotencyKey: `canon-${randomUUID()}`.slice(0, 40), groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: form.readings.map((r) => ({ ...r, observationSource: "practitioner-entered" })) }] } as never,
+      });
+    return { m, oldId, release, press, formVersion: updated_at as string };
+  };
+
+  it("Finish (the pending banner) after a legacy edit: refused, the edit stays live", async () => {
+    const { m, oldId, release, press, formVersion } = await setup();
+    try {
+      await press(base());
+      const { rows: [{ block_id: twinId }] } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
+      await editLegacy(oldId);
+      const edited = await legacyState(oldId);
+      expect(edited.blockDeleted).toBe(false);
+      expect(edited.minutes).toBe(33);
+      await release();
+      // The banner rendered before the edit, so it carries the version it saw.
+      const res = await m.finishMultiplexSwitchAction({ clientId: studio.clientId, sessionId, legacyBlockId: oldId, twinBlockId: twinId, legacyUpdatedAt: formVersion } as never);
+      expect(res, "refused as changed elsewhere").toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
+      expect(await legacyState(oldId), "the legacy edit is live and nothing was voided").toEqual(edited);
+    } finally {
+      await release().catch(() => undefined);
+    }
+  }, 60_000);
+
+  it("a retry after a legacy edit: refused, the edit stays live", async () => {
+    const { oldId, release, press } = await setup();
+    try {
+      const first = await press(base());
+      const token = (first as { replacementToken?: string }).replacementToken;
+      await editLegacy(oldId);
+      const edited = await legacyState(oldId);
+      expect(edited.blockDeleted).toBe(false);
+      await release();
+      const retry = await press(base(), token);
+      expect(retry, "refused (stale form version or changed elsewhere)").toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
+      expect(await legacyState(oldId)).toEqual(edited);
+    } finally {
+      await release().catch(() => undefined);
+    }
+  }, 60_000);
+
+  it("a legacy edit landing inside the retry press (after its version check, before the retire): refused, the edit stays live", async () => {
+    const { oldId, release, press } = await setup();
+    try {
+      const first = await press(base());
+      const token = (first as { replacementToken?: string }).replacementToken;
+      await release();
+      // A changed reading makes the retry capture, and the hook before that capture is inside the press, after its start-of-press version check.
+      let edited: Awaited<ReturnType<typeof legacyState>> | null = null;
+      race.before = async () => { await editLegacy(oldId); edited = await legacyState(oldId); };
+      const retry = await press({ ...base(), readings: [...REQUIRED.filter((r) => r.fieldKey !== "snap_intensity"), num("snap", "snap_intensity", 58)].map((r) => ({ ...r, observationSource: "practitioner-entered" })) as never }, token);
+      expect(retry, "refused as changed elsewhere").toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
+      expect(edited, "the other tab's edit landed inside the press").not.toBeNull();
+      expect(await legacyState(oldId)).toEqual(edited);
+    } finally {
+      await release().catch(() => undefined);
     }
   }, 60_000);
 });
