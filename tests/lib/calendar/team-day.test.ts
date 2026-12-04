@@ -369,3 +369,109 @@ describe("buildTeamDay: capacity OFF draws studio-wide blocks and breaks only (p
     expect(scoped.slice(0, 600)).toMatch(/if public\.studio_capacity_enabled\(p_studio_id\) then/);
   });
 });
+
+// HON-48 (Sam, 4 Dec 2026): "Each Day column should show that practitioner's own working
+// hours and availability", capacity on or off. A capacity-OFF studio can only hold personal
+// rows retained from when capacity was on (0135/0138 refuse new ones while it is off), and
+// booking still reads the studio-wide rows (slots.ts OFF branch). So each column carries two
+// things: `hours`, the practitioner's own window (their personal row, else the studio's,
+// labelled as the studio's), which drives the header and the colour band; and `availability`,
+// the window booking uses, which drives the neutral tint. Their own blocks and breaks, which
+// booking does not apply while capacity is off, are drawn apart as `unenforced*` rows.
+describe("buildTeamDay: each column shows the practitioner's own hours, capacity on or off", () => {
+  const ROSTER = PRACTITIONERS.slice(0, 4);
+  const STUDIO = { isOpen: true, openTime: "09:00", closeTime: "17:00" };
+  const rows = {
+    defaults: [
+      def(null, TUE, true, "09:00:00", "17:00:00"),
+      def(P[1], TUE, true, "12:00:00", "20:00:00"),
+      def(P[3], TUE, false, null, null),
+    ],
+    overrides: [ovr(P[2], DATE, true, "07:00:00", "13:00:00")],
+  };
+  // 14:00-15:00 PST on DATE, Bo only.
+  const boBlock = block(P[1], "2026-11-17T22:00:00Z", "2026-11-17T23:00:00Z");
+  const boBreak = brk(P[1], "2026-11-17T20:00:00Z", "2026-11-17T20:30:00Z", "Bo lunch");
+  const wideBlock = block(null, "2026-11-17T18:00:00Z", "2026-11-17T18:15:00Z");
+  const run = (capacityEnabled: boolean, over: Partial<Parameters<typeof buildTeamDay>[0]> = {}) =>
+    buildTeamDay({
+      date: DATE, dayOfWeek: TUE, tz: TZ, practitioners: ROSTER,
+      appointments: [], timedBlocks: [boBlock, wideBlock], recurringBreaks: [boBreak], ...rows, capacityEnabled, ...over,
+    });
+
+  it("capacity OFF: each column's hours are that practitioner's own, different per column", () => {
+    const day = run(false);
+    expect(col(day, P[0]).hours).toEqual({ window: STUDIO, source: "studio" });
+    expect(col(day, P[1]).hours).toEqual({ window: { isOpen: true, openTime: "12:00", closeTime: "20:00" }, source: "own" });
+    expect(col(day, P[2]).hours).toEqual({ window: { isOpen: true, openTime: "07:00", closeTime: "13:00" }, source: "own" });
+    expect(col(day, P[3]).hours).toEqual({ window: { isOpen: false, openTime: null, closeTime: null }, source: "own" });
+  });
+
+  it("capacity OFF: the tint stays the window booking uses, and the column says so where they differ", () => {
+    const day = run(false);
+    for (const id of [P[0], P[1], P[2], P[3]]) {
+      expect(col(day, id).availability).toEqual(STUDIO);
+      expect(col(day, id).closedDay).toBe(false);
+    }
+    expect(col(day, P[0]).bookingFollowsStudioHours).toBe(false);
+    for (const id of [P[1], P[2], P[3]]) expect(col(day, id).bookingFollowsStudioHours).toBe(true);
+  });
+
+  it("capacity OFF: someone off by their own row but bookable by the studio's keeps a column", () => {
+    const day = run(false);
+    expect(day.columns.map((c) => c.practitionerId)).toEqual([P[0], P[1], P[2], P[3]]);
+    expect(day.notWorking).toEqual([]);
+  });
+
+  it("capacity OFF: someone working by their own row on a studio-closed day keeps a column, tinted closed", () => {
+    const day = run(false, {
+      defaults: [def(null, TUE, false, null, null), def(P[1], TUE, true, "12:00:00", "20:00:00")],
+      overrides: [],
+    });
+    expect(day.columns.map((c) => c.practitionerId)).toEqual([P[1]]);
+    expect(col(day, P[1]).hours.window).toEqual({ isOpen: true, openTime: "12:00", closeTime: "20:00" });
+    expect(col(day, P[1]).availability).toEqual({ isOpen: false, openTime: null, closeTime: null });
+    expect(col(day, P[1]).bookingFollowsStudioHours).toBe(true);
+  });
+
+  it("capacity OFF: their own block and break are drawn in their column only, apart from the ones booking applies", () => {
+    const day = run(false);
+    expect(col(day, P[1]).timedBlocks.map((b) => b.id)).toEqual([wideBlock.id]);
+    expect(col(day, P[1]).recurringBreaks).toEqual([]);
+    expect(col(day, P[1]).unenforcedTimedBlocks.map((b) => b.id)).toEqual([boBlock.id]);
+    expect(col(day, P[1]).unenforcedRecurringBreaks.map((b) => b.id)).toEqual([boBreak.id]);
+    for (const id of [P[0], P[2], P[3]]) {
+      expect(col(day, id).unenforcedTimedBlocks).toEqual([]);
+      expect(col(day, id).unenforcedRecurringBreaks).toEqual([]);
+    }
+  });
+
+  it("capacity ON: hours and the booking window are the same, nothing is unenforced", () => {
+    const day = run(true);
+    for (const c of day.columns) {
+      expect(c.hours.window).toEqual(c.availability);
+      expect(c.bookingFollowsStudioHours).toBe(false);
+      expect(c.unenforcedTimedBlocks).toEqual([]);
+      expect(c.unenforcedRecurringBreaks).toEqual([]);
+    }
+    expect(col(day, P[0]).hours.source).toBe("studio");
+    expect(col(day, P[1]).hours.source).toBe("own");
+    expect(col(day, P[1]).timedBlocks.map((b) => b.id)).toEqual([boBlock.id, wideBlock.id]);
+    // Capacity ON booking honours the personal closure, so Di is not working.
+    expect(day.notWorking.map((n) => n.practitionerId)).toEqual([P[3]]);
+  });
+
+  it("a studio date override beats a personal weekday row, and is labelled the studio's", () => {
+    const day = run(false, { overrides: [ovr(null, DATE, true, "10:00:00", "16:00:00")] });
+    expect(col(day, P[1]).hours).toEqual({ window: { isOpen: true, openTime: "10:00", closeTime: "16:00" }, source: "studio" });
+    expect(col(day, P[1]).bookingFollowsStudioHours).toBe(false);
+  });
+
+  it("no row at all: hours unknown, and nothing is claimed about booking", () => {
+    const day = run(false, { defaults: [], overrides: [] });
+    for (const c of day.columns) {
+      expect(c.hours.window).toBeNull();
+      expect(c.bookingFollowsStudioHours).toBe(false);
+    }
+  });
+});
