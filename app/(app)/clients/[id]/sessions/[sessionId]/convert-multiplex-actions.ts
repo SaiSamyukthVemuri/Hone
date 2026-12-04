@@ -38,7 +38,7 @@ import {
   multiplexConvertKey,
 } from "@/lib/machines/multiplex-convert";
 import { buildLegacyCarry } from "@/lib/machines/legacy-area-shape";
-import { canonNormalize, canonToken, planRetry, readingsEqual, type CanonInput, type CanonReadingInput, type CanonReadingValue, type CanonReplacement } from "@/lib/machines/multiplex-convert-canon";
+import { canonEqual, canonNormalize, canonToken, planRetry, readingsEqual, type CanonInput, type CanonReadingInput, type CanonReadingValue, type CanonReplacement } from "@/lib/machines/multiplex-convert-canon";
 import { createTreatmentAreaWithEntryAction, softDeleteSessionBlockAction, updateTreatmentAreaWithEntryAction } from "./block-actions";
 import { readingsForBlockAction, recordSetupSubmissionAction } from "./machine-setup-actions";
 import { createHash } from "node:crypto";
@@ -347,9 +347,12 @@ export async function convertAreaToMultiplexAction(input: {
   // EVERY press runs the idempotent retire, even when the block is already retired: a pass added late whose cleanup failed after the block was retired is finished by the retry.
   const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: old.id });
   if (!retired.ok) {
-    // The replacement exists: hand the form a VERSION of it, so an edit made before the next press is applied, not refused.
-    const st = await readReplacement(supabase, studio.id, input, newBlockId);
-    return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true, ...(st.kind === "ok" ? { replacementToken: st.value.token } : {}) };
+    // The replacement exists: hand the form a VERSION of it so an edit made before the next press is applied, not refused, but only a version of what THIS press wrote. An edit by another
+    // tab while the retire ran is not covered: no version, and the refusal says so.
+    const mine = canonNormalize(toCanonInput(payload, withSetup ? (input.initialSetup!.groups.flatMap((g) => g.readings) as CanonReadingInput[]) : []));
+    const v = await versionOfConfirmed(supabase, studio.id, input, newBlockId, [mine]);
+    if (v.kind === "changed") return { ok: false, error: CHANGED_ELSEWHERE };
+    return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true, ...(v.kind === "confirmed" ? { replacementToken: v.token } : {}) };
   }
   if (retired.latePass) return { ok: true, newBlockId, notice: MULTIPLEX_CONVERT_LATE_PASS };
   return { ok: true, newBlockId };
@@ -414,6 +417,24 @@ async function readReplacement(supabase: Awaited<ReturnType<typeof createClient>
   return { kind: "ok", value: { target, firstEntryId: (tEntries ?? [])[0]?.id ? String((tEntries ?? [])[0]!.id) : null, groupKey: groupKeys[0] ?? null, top, canon, token: canonToken(canon) } };
 }
 
+/**
+ * THE ONLY WAY A VERSION IS HANDED OUT after a partial: re-read the replacement and return the digest of a canon THIS attempt wrote or confirmed, and only when the replacement still holds
+ * exactly that. If anything else changed it (another tab, while the retire ran), the answer is the refusal and NO version, so the form never stores a version that covers an edit it has not
+ * seen. There is deliberately no helper that returns the digest of whatever the replacement currently holds.
+ */
+async function versionOfConfirmed(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  studioId: string,
+  input: ConvertInputShape,
+  targetId: string,
+  confirmed: CanonReplacement[],
+): Promise<{ kind: "confirmed"; token: string } | { kind: "changed" } | { kind: "unknown" }> {
+  const again = await readReplacement(supabase, studioId, input, targetId);
+  if (again.kind !== "ok") return { kind: "unknown" };
+  const match = confirmed.find((c) => canonEqual(again.value.canon, c));
+  return match ? { kind: "confirmed", token: canonToken(match) } : { kind: "changed" };
+}
+
 const TOKENLESS_DIFFERS = "The new MultiPlex area was already made and differs from this form. Reload to see it, then make changes there.";
 const READINGS_REMOVED = "The new MultiPlex area already holds readings that this form no longer has. Put the readings back to finish, or remove them in the new MultiPlex area.";
 const CHANGED_ELSEWHERE = "This area changed elsewhere. Reload, then make changes in the new MultiPlex area.";
@@ -446,13 +467,18 @@ async function adoptExistingReplacement(ctx: {
   if (!t.studio_machine_id || !t.machine_mode_key || t.machine_profile_id !== XCELL_PUR_PROFILE_ID) return { ok: false, error: NO_MACHINE };
   const sent = ctx.withSetup ? input.initialSetup!.groups : [];
   const canonForm = canonNormalize(toCanonInput(payload, sent.flatMap((g) => g.readings as CanonReadingInput[])));
-  const freshToken = async (): Promise<string | undefined> => {
-    const again = await readReplacement(supabase, ctx.studioId, input, targetId);
-    return again.kind === "ok" ? again.value.token : undefined;
+  // THE STATES THIS ATTEMPT CAN HAVE LEFT THE REPLACEMENT IN: untouched (T), fully the form (canonForm), or the form's shared fields with T's readings (the update landed, the capture did not).
+  const midway: CanonReplacement = { ...canonForm, readings: T.canon.readings };
+  const confirmedStates = [T.canon, canonForm, midway];
+  /** A partial result for this attempt: carries a version only for a state this attempt confirmed; another tab's edit is a refusal with no version. */
+  const partialWithVersion = async (error: string, extra: { unresolved?: boolean } = {}): Promise<ConvertToMultiplexResult> => {
+    const v = await versionOfConfirmed(supabase, ctx.studioId, input, targetId, confirmedStates);
+    if (v.kind === "changed") return { ok: false, error: CHANGED_ELSEWHERE };
+    return { ok: false, error, partial: true, ...extra, ...(v.kind === "confirmed" ? { replacementToken: v.token } : {}) };
   };
   const retire = async (): Promise<ConvertToMultiplexResult> => {
     const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: ctx.oldId });
-    if (!retired.ok) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true, replacementToken: (await freshToken()) ?? T.token };
+    if (!retired.ok) return partialWithVersion(MULTIPLEX_CONVERT_PARTIAL);
     return { ok: true, newBlockId: targetId, ...(retired.latePass ? { notice: MULTIPLEX_CONVERT_LATE_PASS } : {}) };
   };
 
@@ -492,7 +518,7 @@ async function adoptExistingReplacement(ctx: {
       numbingNotes: payload.numbingNotes,
     } as never).catch(() => ({ ok: false as const, error: MULTIPLEX_CONVERT_PARTIAL, unresolved: true }));
     if (!res.ok) {
-      if (res.unresolved) return { ok: false, error: res.error, partial: true, unresolved: true, replacementToken: (await freshToken()) ?? T.token };
+      if (res.unresolved) return partialWithVersion(res.error ?? MULTIPLEX_CONVERT_PARTIAL, { unresolved: true });
       // A STALE version (another tab saved the replacement between the read and this write) is "changed elsewhere" and hands back no version; any other definitive refusal is its own message
       // and keeps the version (nothing was written, the form stays editable).
       return /changed elsewhere|stale/i.test(res.error ?? "") ? { ok: false, error: CHANGED_ELSEWHERE } : { ok: false, error: res.error, replacementToken: T.token };
@@ -515,8 +541,10 @@ async function adoptExistingReplacement(ctx: {
       sessionId: input.sessionId,
     });
     if (!rec.ok) {
-      const token = (await freshToken()) ?? T.token;
-      return rec.code === "unknown" ? { ok: false, error: rec.error ?? MULTIPLEX_CONVERT_PARTIAL, partial: true, unresolved: true, replacementToken: token } : { ok: false, error: rec.error ?? MULTIPLEX_CONVERT_PARTIAL, replacementToken: token };
+      const v = await versionOfConfirmed(supabase, ctx.studioId, input, targetId, confirmedStates);
+      if (v.kind === "changed") return { ok: false, error: CHANGED_ELSEWHERE };
+      const token = v.kind === "confirmed" ? { replacementToken: v.token } : {};
+      return rec.code === "unknown" ? { ok: false, error: rec.error ?? MULTIPLEX_CONVERT_PARTIAL, partial: true, unresolved: true, ...token } : { ok: false, error: rec.error ?? MULTIPLEX_CONVERT_PARTIAL, ...token };
     }
   }
   return retire();

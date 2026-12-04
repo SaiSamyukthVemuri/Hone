@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // HON-8: convertAreaToMultiplexAction composes EXISTING commands (the identity-carrying create, then a PHOTO-SAFE retire). The safety properties are about ORDER and
@@ -702,6 +703,85 @@ describe("recovery after an interrupted Save: the replacement's version token", 
   it("FIRST PRESS fixture: the create is called with exactly this input (a canon refactor must not change what the first press sends)", async () => {
     await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: " LOT-SYN-77 ", numbingStatus: "used", numbingNotes: "cream" }, initialSetup: SETUP(12) as never });
     expect(JSON.parse(JSON.stringify(h.create.mock.calls[0]![0]))).toMatchSnapshot();
+  });
+  // A TOKEN MAY ONLY BE HANDED OUT FOR STATE THIS ATTEMPT CONFIRMED (Codex 4796470050): another tab's edit that lands while the retire runs must not be covered by the token a failed retire returns.
+  const retireFailsAfterOtherTabEdit = () => h.retireBlock.mockImplementationOnce(async () => { h.blocks["new-1"]!.probe_lot_number = "LOT-OTHER-TAB"; return { ok: false, error: "nope" }; });
+  it("FIRST press: another tab edits the replacement while the retire runs and the retire fails: NO token, changed elsewhere; the next Save is refused and overwrites nothing", async () => {
+    retireFailsAfterOtherTabEdit();
+    const first = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    expect(first).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    h.update.mockClear();
+    const next = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    expect(next).toMatchObject({ ok: false, error: expect.stringMatching(/already made and differs/) });
+    expect(tokenOf(next)).toBeUndefined();
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.blocks["new-1"]!.probe_lot_number, "the other tab's edit survives").toBe("LOT-OTHER-TAB");
+  });
+  it("RETRY (finish path): another tab edits while the retire runs and the retire fails: NO token; pressing with the version the form already held is refused as stale", async () => {
+    failRetire();
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
+    retireFailsAfterOtherTabEdit();
+    const r = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never, replacementToken: t1 });
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    h.update.mockClear();
+    const next = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never, replacementToken: t1 });
+    expect(next).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.blocks["new-1"]!.probe_lot_number).toBe("LOT-OTHER-TAB");
+  });
+  it("RETRY (apply path): the form's edit is applied, another tab edits during the retire, the retire fails: NO token (the other edit is not covered)", async () => {
+    failRetire();
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
+    retireFailsAfterOtherTabEdit();
+    const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 31 }, initialSetup: SETUP(12) as never, replacementToken: t1 });
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) });
+  });
+  it("NO other edit and the retire fails: the token is the digest of the state this attempt confirmed, and the next Save finishes with no write", async () => {
+    failRetire(2);
+    const first = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    const t1 = tokenOf(first);
+    expect(first).toMatchObject({ ok: false, partial: true });
+    expect(t1).toMatch(/^v2:/);
+    const applied = await convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 31 }, initialSetup: SETUP(12) as never, replacementToken: t1 });
+    expect(applied).toMatchObject({ ok: false, partial: true });
+    const t2 = tokenOf(applied);
+    expect(t2, "the edit changed the confirmed state, so the version moved").toMatch(/^v2:/);
+    expect(t2).not.toBe(t1);
+    h.update.mockClear();
+    h.record.mockClear();
+    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 31 }, initialSetup: SETUP(12) as never, replacementToken: t2 })).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+  });
+  const propertyScenarios: Array<[string, object, () => Promise<unknown>]> = [
+    ["first press, retire fails", { initialSetup: SETUP(12) }, async () => { failRetire(); return convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }); }],
+    ["retry with an edit, retire fails again", { shared: { minutesPerformed: 41 }, initialSetup: SETUP(12) }, async () => {
+      failRetire(2);
+      const t = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
+      return convertAreaToMultiplexAction({ ...INPUT, shared: { minutesPerformed: 41 }, initialSetup: SETUP(12) as never, replacementToken: t });
+    }],
+    ["retry with corrected readings, retire fails again", { initialSetup: SETUP(14) }, async () => {
+      failRetire(2);
+      const t = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
+      return convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(14) as never, replacementToken: t });
+    }],
+  ];
+  it.each(propertyScenarios)("PROPERTY: %s: the version handed back is the digest of confirmed state, so pressing with it (same form) is never refused as stale and writes nothing", async (name, form, run) => {
+    const r = await run();
+    const t = tokenOf(r);
+    expect(t, name).toMatch(/^v2:/);
+    h.update.mockClear();
+    h.record.mockClear();
+    await expect(convertAreaToMultiplexAction({ ...INPUT, ...(form as object), replacementToken: t } as never), name).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.update, name).not.toHaveBeenCalled();
+    expect(h.record, name).not.toHaveBeenCalled();
+  });
+  it("UNREPRESENTABLE: no helper returns the version of whatever the replacement currently holds (the only source of a handed-out version is a confirmed canon)", () => {
+    const src = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions.ts", "utf8");
+    expect(src).not.toMatch(/freshToken/);
+    expect(src).not.toMatch(/\.value\.token/);
+    expect((src.match(/replacementToken: /g) ?? []).length, "every handed-out version names a confirmed digest").toBeGreaterThan(0);
+    expect(src).toMatch(/versionOfConfirmed/);
   });
   it("(d) a token that is no longer the replacement's version is refused as changed elsewhere, and nothing is written", async () => {
     failRetire();
