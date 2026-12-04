@@ -122,12 +122,12 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     });
   });
 
-  it("a Twilio-STOP row stamp with no ledger event blocks the confirmation (deploy window); a later START lifts it", async () => {
+  it("a row-only Twilio-STOP stamp blocks the confirmation (deploy window); a stamp beside a ledger STOP is lifted by a later START", async () => {
     const stamp = { sms_opted_out_at: "2026-10-02T00:00:00Z", sms_opt_out_source: "twilio_stop" };
     const none = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
     expect(await sendBookingConfirmationSmsToClient(input(none.client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
     expect(none.rpcs).toEqual(["sms_send_permission_facts"]);
-    const later = admin({ purposes: BOTH, unworded_consent: false, keywords: [{ sender: SENDER, last_stop_at: null, last_start_at: "2026-10-03T00:00:00Z" }] });
+    const later = admin({ purposes: BOTH, unworded_consent: false, keywords: [{ sender: SENDER, last_stop_at: "2026-10-01T23:59:00Z", last_start_at: "2026-10-03T00:00:00Z" }] });
     expect(await sendBookingConfirmationSmsToClient(input(later.client, stamp))).toEqual({ ok: true, messageSid: SID });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

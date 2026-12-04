@@ -426,6 +426,8 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
       },
     ]);
     expect(String(consentLedgerCalls[0]!.p_wording_text)).toContain("Text me appointment confirmations and reminders");
+    // Sam (4 Dec 2026): the booking path can never claim the phone is verified.
+    expect(Object.keys(consentLedgerCalls[0]!).join(",")).not.toMatch(/verif/i);
     expect(smsCalls.length).toBe(1);
   });
 

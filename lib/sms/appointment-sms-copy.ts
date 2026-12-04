@@ -82,6 +82,12 @@ export function appointmentSmsConsentWording(studioName: string): string {
   return [appointmentSmsConsentLabel(studioName), ...APPOINTMENT_SMS_CONSENT_DISCLOSURE].join("\n");
 }
 
+/**
+ * Reply to a free-text opt-out ("stop texting me"). Twilio and the carriers confirm a STOP keyword themselves but send nothing for free
+ * text, so Hone confirms it. One GSM-7 segment.
+ */
+export const FREE_TEXT_STOP_REPLY = "You won't get more texts from this number. Reply START to resubscribe.";
+
 /** Reply to HELP and INFO. One GSM-7 segment (checked by a test). */
 export const APPOINTMENT_SMS_HELP_REPLY =
   `${APPOINTMENT_SMS_PROGRAM_NAME}: sent by Hone on behalf of your studio. ` +

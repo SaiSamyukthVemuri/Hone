@@ -3,7 +3,7 @@
   "migrations": {
     "count": 303,
     "last": "0410_sms_stop_start_ledger.sql",
-    "sha256": "43d643fbb8ebbabfd2fda29b7cd1ce16109c975492ac06b362bfe601a73c9c2a"
+    "sha256": "ed84a735435810a9c281fa4c0747451639a0fae83f2f053cfb7d1a022b3f1e97"
   },
   "public": {
     "tables": [
@@ -664,6 +664,7 @@
       "sms_outbound_messages_open_incident",
       "sms_outbound_messages_server_timestamps",
       "sms_send_permission_facts",
+      "sms_stop_event_state",
       "sms_trimmable_whitespace",
       "snapshot_appointment_buffer",
       "soft_delete_session",

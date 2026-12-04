@@ -85,7 +85,10 @@ describe("one source: the form, the route and the evidence page use it", () => {
   it("the route sends the shared HELP and STOP replies", () => {
     const route = read("app/api/twilio/inbound-sms/route.ts");
     expect(route).toContain("APPOINTMENT_SMS_HELP_REPLY");
-    expect(route).not.toContain("STOP_REPLY");
+    // A STOP keyword gets no Hone reply (the carrier / Twilio confirms it); only a free-text opt-out, which Twilio does not act on, gets
+    // Hone's one-line confirmation (Sam / Willow, 4 Dec 2026).
+    expect(route).not.toMatch(/APPOINTMENT_SMS_STOP_REPLY/);
+    expect(route).toContain("isOptOutKeyword(body) ? EMPTY_TWIML : messageTwiml(FREE_TEXT_STOP_REPLY)");
   });
   it("the page builds its samples with the real template functions and renders the real component", () => {
     const page = read("app/sms-consent/page.tsx");

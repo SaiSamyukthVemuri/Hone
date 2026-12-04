@@ -28,8 +28,10 @@
 --   a STOP to sender X blocks every text from X to that phone, queued reminders included, and has NO effect on another sender's number.
 --   Only a later START from the same phone to X lifts it. A START to a different sender lifts nothing. A STOP whose sender is unknown
 --   (the legacy shared-number STOPs backfilled here, an unusable To, a 21610 through a Messaging Service) blocks every sender; a START
---   never lifts it, and it is lifted for ONE studio only by that client's fresh worded consent to that studio (a 0409 event) recorded
---   after the STOP. Today every text goes from the one Hone-wide sender.
+--   never lifts it. It is lifted for ONE studio and purpose only by that client's fresh worded consent to that studio (a 0409 event)
+--   recorded after the STOP AND carrying proof they control the phone (phone_verified_at). No PR1 path writes a verified consent, so today
+--   these STOPs keep SMS suppressed (email is unaffected). A row-only Twilio-STOP stamp from the old route counts as one of these. Today
+--   every text goes from the one Hone-wide sender.
 --   5. An owner-recorded waitlist attestation (0208, source 'practitioner') carries no wording and no version, so (Sam) it is no longer
 --      sendable: claim_waitlist_invitation_sms reports its consent as absent. The rows are not changed.
 --
@@ -157,7 +159,8 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 3. The one reader: the facts for ONE (studio, phone). Never a list of numbers.
 -- ---------------------------------------------------------------------------
--- { "phone": "+1...", "purposes": ["appointment_reminders", ...], "consents": [ { "purpose": ..., "last_at": ts } ],
+-- { "phone": "+1...", "purposes": ["appointment_reminders", ...],
+--   "consents": [ { "purpose": ..., "last_at": ts, "last_verified_at": ts | null } ],
 --   "unworded_consent": true | false,
 --   "keywords": [ { "sender": "+1..." | null, "last_stop_at": ts | null, "last_start_at": ts | null }, ... ] }
 -- "phone" is null when the input is not addressable (then both lists are empty).
@@ -179,9 +182,10 @@ as $$
        where v.phone is not null and e.studio_id = p_studio_id and e.phone_e164 = v.phone
     ), '[]'::jsonb),
     'consents', coalesce((
-      select jsonb_agg(jsonb_build_object('purpose', c.purpose, 'last_at', c.last_at))
+      select jsonb_agg(jsonb_build_object('purpose', c.purpose, 'last_at', c.last_at, 'last_verified_at', c.last_verified_at))
         from (
-          select e.purpose::text as purpose, max(e.created_at) as last_at
+          select e.purpose::text as purpose, max(e.created_at) as last_at,
+                 max(e.created_at) filter (where e.phone_verified_at is not null) as last_verified_at
             from public.sms_consent_events e
            where v.phone is not null and e.studio_id = p_studio_id and e.phone_e164 = v.phone
            group by e.purpose
@@ -208,8 +212,11 @@ as $$
 $$;
 
 -- The provider's own block (Twilio error 21610, an unsubscribed recipient): the carrier or Twilio already blocks this (sender, phone), so
--- Hone records it as a STOP on that sender, which only a START from that phone to that sender lifts. Idempotent: nothing is written while
--- a STOP already stands on the pair. A NULL sender (a Messaging Service whose number is unknown) is kept as an unknown-sender STOP.
+-- Hone records it as a STOP on that sender, which only a START from that phone to that sender lifts. Idempotent while it stands: nothing
+-- is written while the pair's latest STOP is newer than its latest START AND newer than the phone's latest worded consent. A 21610 that
+-- arrives AFTER a fresh VERIFIED consent (which lifts an unknown-sender STOP for that studio) or after a START is a fresh fact and writes a new STOP,
+-- so the verdict blocks again instead of every later reminder failing at the provider. A NULL sender (a Messaging Service whose number
+-- is unknown) is kept as an unknown-sender STOP.
 -- Returns 'recorded' | 'already_stopped' | 'nothing_to_stop' (no usable phone).
 create or replace function public.record_sms_provider_stop(
   p_sender text,
@@ -222,8 +229,9 @@ as $$
 declare
   v_phone  text := public.sms_normalized_phone(coalesce(p_phone, ''));
   v_sender text := public.sms_normalized_phone(coalesce(p_sender, ''));
-  v_stop   timestamptz;
-  v_start  timestamptz;
+  v_stop    timestamptz;
+  v_start   timestamptz;
+  v_consent timestamptz;
 begin
   if v_phone is null then
     return 'nothing_to_stop';
@@ -233,7 +241,9 @@ begin
     into v_stop, v_start
     from public.sms_keyword_events k
    where k.phone_e164 = v_phone and k.sender_e164 is not distinct from v_sender;
-  if v_stop is not null and (v_start is null or v_start <= v_stop) then
+  -- Only a VERIFIED consent lifts an unknown-sender STOP, so only one can make a standing provider STOP stale.
+  select max(e.created_at) into v_consent from public.sms_consent_events e where e.phone_e164 = v_phone and e.phone_verified_at is not null;
+  if v_stop is not null and (v_start is null or v_start <= v_stop) and (v_consent is null or v_consent <= v_stop) then
     return 'already_stopped';
   end if;
   insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid)
@@ -241,6 +251,31 @@ begin
   return 'recorded';
 end;
 $$;
+
+-- The inbound route stamps client and waitlist rows with the ledger STOP's OWN time (not a new time per Twilio retry), and skips the
+-- stamps when that STOP has already been lifted by a later START on the same sender (a retry arriving after the person's START must not
+-- leave a stamp newer than it). Returns { occurred_at, lifted } for the STOP with this MessageSid, or NULL when there is none.
+create or replace function public.sms_stop_event_state(p_message_sid text)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select jsonb_build_object(
+           'occurred_at', s.occurred_at,
+           'lifted', s.sender_e164 is not null and exists (
+             select 1 from public.sms_keyword_events k
+              where k.kind = 'start' and k.phone_e164 = s.phone_e164 and k.sender_e164 = s.sender_e164
+                and k.occurred_at > s.occurred_at))
+    from public.sms_keyword_events s
+   where s.message_sid = p_message_sid and s.kind = 'stop';
+$$;
+
+revoke all privileges on function public.sms_stop_event_state(text) from public, anon, authenticated, service_role;
+grant execute on function public.sms_stop_event_state(text) to service_role;
+comment on function public.sms_stop_event_state(text) is
+  'For the STOP with this MessageSid: its time and whether a later START on the same sender lifted it. The inbound route stamps rows with that time, or not at all when lifted. Server path (service_role) only.';
 
 revoke all privileges on function public.record_sms_provider_stop(text, text) from public, anon, authenticated, service_role;
 grant execute on function public.record_sms_provider_stop(text, text) to service_role;
@@ -400,7 +435,7 @@ declare
   v_expected bigint;
 begin
   foreach v_fn in array array['public.record_sms_keyword(text, text, text, text)', 'public.sms_send_permission_facts(uuid, text)',
-                               'public.record_sms_provider_stop(text, text)'] loop
+                               'public.record_sms_provider_stop(text, text)', 'public.sms_stop_event_state(text)'] loop
     foreach v_role in array array['anon', 'authenticated'] loop
       if has_function_privilege(v_role, v_fn, 'execute') then
         raise exception '0410 self-check: % can execute %', v_role, v_fn using errcode = 'check_violation';

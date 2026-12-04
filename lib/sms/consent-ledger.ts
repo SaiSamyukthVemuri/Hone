@@ -57,6 +57,8 @@ export type SmsPermissionFacts = {
   purposes: ReadonlyArray<SmsConsentPurpose>;
   /** The latest worded consent time per purpose at this studio and phone (absent when the facts carry none). */
   consentAt?: Partial<Record<SmsConsentPurpose, string>>;
+  /** The latest worded consent per purpose that carries proof the client controls the phone (phone_verified_at). */
+  verifiedConsentAt?: Partial<Record<SmsConsentPurpose, string>>;
   /** A client of the studio at this number holds a consent only on its row (no phone, wording or version recorded with it). */
   unwordedConsent: boolean;
   keywords: ReadonlyArray<SenderKeywordFacts>;
@@ -82,9 +84,10 @@ function senderStopStands(k: SenderKeywordFacts): boolean {
 
 /**
  * Whether a STOP blocks texting this phone from `sender` (E.164, or null when the outbound sender cannot be named). Pure.
- * `freshConsentAt`: the time of this studio's latest worded consent for the purpose being sent (ms), or null. Under Sam's ruling
- * (4 Dec 2026, option A) it is the ONLY thing that lifts an unknown-sender STOP (the legacy shared-number STOPs), and only for that studio
- * and only when it is later than the STOP; a START never does.
+ * `freshConsentAt`: the time of this studio's latest VERIFIED worded consent for the purpose being sent (ms), or null. Under Sam's
+ * rulings (4 Dec 2026, option A + verified phone) it is the ONLY thing that lifts an unknown-sender STOP (the legacy shared-number STOPs,
+ * and a row-only stamp), and only for that studio and purpose and only when it is later than the STOP; a START never does, and an
+ * unverified consent never does. No PR1 path writes a verified consent ("verified re-consent" is a follow-up PR).
  */
 export function stopBlocks(
   keywords: ReadonlyArray<SenderKeywordFacts>,
@@ -119,7 +122,7 @@ export function rowStopStands(
   if (rowStopAt === null) return false;
   const stamped = ms(rowStopAt);
   if (stamped === null) return true;
-  // The stamp's sender is unknown, so (as for any unknown-sender STOP) a later worded consent to this studio also lifts it here.
+  // The stamp's sender is unknown, so (as for any unknown-sender STOP) a later VERIFIED worded consent to this studio also lifts it here.
   if (freshConsentAt !== null && freshConsentAt > stamped) return false;
   return !keywords.some((k) => {
     const start = ms(k.lastStartAt);
@@ -133,7 +136,8 @@ export function smsSendVerdict(
   input: { purpose: SmsConsentPurpose; sender: string | null; rowStopAt?: string | null },
 ): SmsVerdict {
   if (!facts.phone) return { ok: false, reason: "invalid_phone" };
-  const consentAt = ms(facts.consentAt?.[input.purpose] ?? null);
+  // Only a VERIFIED consent can lift an unknown-sender STOP or a row-only stamp.
+  const consentAt = ms(facts.verifiedConsentAt?.[input.purpose] ?? null);
   if (stopBlocks(facts.keywords, input.sender, consentAt)) return { ok: false, reason: "stopped" };
   if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, consentAt)) return { ok: false, reason: "stopped" };
   if (facts.purposes.includes(input.purpose)) return { ok: true };
@@ -167,13 +171,18 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
     if ((SMS_CONSENT_PURPOSES as ReadonlyArray<unknown>).includes(p)) purposes.push(p as SmsConsentPurpose);
   }
   const consentAt: Partial<Record<SmsConsentPurpose, string>> = {};
+  const verifiedConsentAt: Partial<Record<SmsConsentPurpose, string>> = {};
   if (r.consents !== undefined) {
     if (!Array.isArray(r.consents)) return null;
     for (const c of r.consents) {
       if (!c || typeof c !== "object") return null;
       const e = c as Record<string, unknown>;
       if (typeof e.last_at !== "string") return null;
-      if ((SMS_CONSENT_PURPOSES as ReadonlyArray<unknown>).includes(e.purpose)) consentAt[e.purpose as SmsConsentPurpose] = e.last_at;
+      if (e.last_verified_at !== undefined && e.last_verified_at !== null && typeof e.last_verified_at !== "string") return null;
+      if ((SMS_CONSENT_PURPOSES as ReadonlyArray<unknown>).includes(e.purpose)) {
+        consentAt[e.purpose as SmsConsentPurpose] = e.last_at;
+        if (typeof e.last_verified_at === "string") verifiedConsentAt[e.purpose as SmsConsentPurpose] = e.last_verified_at;
+      }
     }
   }
   const keywords: SenderKeywordFacts[] = [];
@@ -188,7 +197,7 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
       lastStartAt: e.last_start_at as string | null,
     });
   }
-  return { phone: phone as string | null, purposes, consentAt, unwordedConsent: r.unworded_consent, keywords };
+  return { phone: phone as string | null, purposes, consentAt, verifiedConsentAt, unwordedConsent: r.unworded_consent, keywords };
 }
 
 // ---------------------------------------------------------------------------

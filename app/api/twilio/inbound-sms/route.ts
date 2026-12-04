@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
   isHelpKeyword,
+  isOptOutKeyword,
   isStartKeyword,
   isStopKeyword,
   maskedPhone,
@@ -17,8 +18,8 @@ import {
   readProspectSuppressionCandidates,
 } from "@/lib/sms/suppression-candidates";
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
-import { APPOINTMENT_SMS_HELP_REPLY } from "@/lib/sms/appointment-sms-copy";
-import { recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
+import { APPOINTMENT_SMS_HELP_REPLY, FREE_TEXT_STOP_REPLY } from "@/lib/sms/appointment-sms-copy";
+import { readStopEventState, recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 
 // Twilio inbound SMS webhook (PR Twilio v1).
@@ -202,14 +203,19 @@ export async function POST(req: Request): Promise<Response> {
       // 200, NOT 500, on purpose: a Twilio retry could arrive after a newer STOP and lift it (events are ordered by receipt; Twilio sends
       // no message time). A START that is not recorded fails closed: the person stays stopped and can send START again.
       logError("twilio_inbound_start_record_failed", { messageSid });
-      // Seen, not just logged: the person asked to resume and is still stopped. No number, no body (MSG-007).
-      await recordOpsAlert({
-        severity: "warning",
-        event: "twilio_inbound_start_record_failed",
-        message: "An inbound START could not be recorded; the sender stays stopped until they send START again.",
-        route: "/api/twilio/inbound-sms",
-        safeDetails: { twilio_message_sid: messageSid },
-      });
+      // Seen, not just logged: the person asked to resume and is still stopped. No number, no body (MSG-007). Contained: an alert that
+      // throws must not change the answer.
+      try {
+        await recordOpsAlert({
+          severity: "warning",
+          event: "twilio_inbound_start_record_failed",
+          message: "An inbound START could not be recorded; the sender stays stopped until they send START again.",
+          route: "/api/twilio/inbound-sms",
+          safeDetails: { twilio_message_sid: messageSid },
+        });
+      } catch {
+        logError("twilio_inbound_start_alert_failed", { messageSid });
+      }
       return twimlResponse(EMPTY_TWIML);
     }
     logEvent("twilio_inbound_start", { messageSid, outcome: recorded });
@@ -222,6 +228,9 @@ export async function POST(req: Request): Promise<Response> {
     logEvent("twilio_inbound_non_stop", { messageSid });
     return twimlResponse(EMPTY_TWIML);
   }
+  // A free-text opt-out ("stop texting me") gets Hone's own one-line confirmation: Twilio sends none for free text. A STOP keyword is
+  // confirmed by the carrier / Twilio, so it keeps the empty response.
+  const STOP_DONE_TWIML = isOptOutKeyword(body) ? EMPTY_TWIML : messageTwiml(FREE_TEXT_STOP_REPLY);
 
   const fromDigits = normalizePhoneForMatch(from);
   if (fromDigits.length === 0) {
@@ -295,7 +304,22 @@ export async function POST(req: Request): Promise<Response> {
     });
   }
 
-  const optedAt = new Date().toISOString();
+  // 0410: the row stamps carry the ledger STOP's OWN time, so a Twilio retry never moves them later; and when that STOP has already been
+  // lifted by a later START on its sender (a retry arriving after the person's START), no row is stamped at all. A STOP with no ledger
+  // event (no usable number, no MessageSid) keeps the request time.
+  let optedAt = new Date().toISOString();
+  if (messageSid && (stopRecorded === "recorded" || stopRecorded === "duplicate")) {
+    const event = await readStopEventState(admin, messageSid);
+    if (!event.ok) {
+      logError("twilio_inbound_stop_state_read_failed", { messageSid });
+      return NextResponse.json({ ok: false }, { status: 500 });
+    }
+    if (event.state?.lifted) {
+      logEvent("twilio_inbound_stop_already_lifted", { messageSid });
+      return twimlResponse(EMPTY_TWIML);
+    }
+    if (event.state) optedAt = new Date(event.state.occurredAt).toISOString();
+  }
 
   // Stamp opt-out on every newly-matched client. Tracking successful
   // rows separately from failed ones is the heart of the P1 fix: a
@@ -530,5 +554,5 @@ export async function POST(req: Request): Promise<Response> {
     messageSid,
   });
 
-  return twimlResponse(EMPTY_TWIML);
+  return twimlResponse(STOP_DONE_TWIML);
 }

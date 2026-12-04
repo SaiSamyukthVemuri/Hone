@@ -64,6 +64,8 @@ const h = vi.hoisted(() => {
     rpcs: [] as string[],
     /** 0410 keyword facts for the client's phone, when a test sets them (null = the helper's sendable default). */
     keywords: null as null | Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null }>,
+    /** 0410 per-purpose consent times for the facts, when a test sets them. */
+    consents: null as null | Array<{ purpose: string; last_at: string; last_verified_at: string | null }>,
     freshClient,
   };
   const APPT = {
@@ -204,9 +206,12 @@ const h = vi.hoisted(() => {
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args?: Record<string, unknown>) => {
-      if (fn === "sms_send_permission_facts" && state.keywords) {
+      if (fn === "sms_send_permission_facts" && (state.keywords || state.consents)) {
         const base = permissionRpc(fn, args)!.data as Record<string, unknown>;
-        return Promise.resolve({ data: { ...base, keywords: state.keywords }, error: null }) as never;
+        return Promise.resolve({
+          data: { ...base, keywords: state.keywords ?? [], ...(state.consents ? { consents: state.consents } : {}) },
+          error: null,
+        }) as never;
       }
       const permission = permissionRpc(fn, args);
       if (permission) return Promise.resolve(permission) as never;
@@ -290,6 +295,7 @@ beforeEach(() => {
   const s = h.state;
   s.client = s.freshClient();
   s.keywords = null;
+  s.consents = null;
   s.archiveAfterDiscovery = false;
   s.stopAfterDiscovery = false;
   s.archiveAfterClaim = false;
@@ -475,6 +481,37 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     h.state.keywords!.push({ sender: "+15550002222", last_stop_at: null, last_start_at: "2026-09-21T00:00:00Z" });
     await run();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // Sam (4 Dec 2026): a legacy shared-number STOP is lifted only by a VERIFIED fresh consent to that studio, for that purpose.
+  const legacyStop = () => {
+    h.state.client.sms_opted_out_at = "2026-09-20T00:00:00Z";
+    h.state.client.sms_opt_out_source = "twilio_stop";
+    h.state.keywords = [{ sender: null, last_stop_at: "2026-09-20T00:00:00Z", last_start_at: null }];
+  };
+
+  it("legacy STOP + a LATER but UNVERIFIED booking-form consent: SMS stays suppressed, the email reminder is sent", async () => {
+    legacyStop();
+    h.state.consents = [{ purpose: "appointment_reminders", last_at: "2026-10-01T00:00:00Z", last_verified_at: null }];
+    const body = await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(body.reminder_24h).toMatchObject({ succeeded: 1 });
+  });
+
+  it("legacy STOP + a later VERIFIED consent for reminders lifts it: the reminder SMS goes", async () => {
+    legacyStop();
+    h.state.consents = [{ purpose: "appointment_reminders", last_at: "2026-10-01T00:00:00Z", last_verified_at: "2026-10-01T00:00:00Z" }];
+    await run();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("legacy STOP + a VERIFIED consent for ANOTHER purpose (confirmations) lifts nothing for reminders", async () => {
+    legacyStop();
+    h.state.consents = [{ purpose: "appointment_confirmations", last_at: "2026-10-01T00:00:00Z", last_verified_at: "2026-10-01T00:00:00Z" }];
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
 
   it("a practitioner's withdrawal is never lifted by the ledger", async () => {

@@ -115,6 +115,23 @@ export async function recordSmsConsent(
   }
 }
 
+/** The STOP with this MessageSid: its ledger time and whether a later START on its sender lifted it (0410 sms_stop_event_state). */
+export async function readStopEventState(
+  admin: SupabaseClient,
+  messageSid: string,
+): Promise<{ ok: true; state: { occurredAt: string; lifted: boolean } | null } | { ok: false }> {
+  try {
+    const { data, error } = await admin.rpc("sms_stop_event_state", { p_message_sid: messageSid });
+    if (error) return { ok: false };
+    if (data === null || data === undefined) return { ok: true, state: null };
+    const d = data as Record<string, unknown>;
+    if (typeof d.occurred_at !== "string" || typeof d.lifted !== "boolean") return { ok: false };
+    return { ok: true, state: { occurredAt: d.occurred_at, lifted: d.lifted } };
+  } catch {
+    return { ok: false };
+  }
+}
+
 /** Twilio's "attempt to send to unsubscribed recipient": the carrier or Twilio already blocks this (sender, phone). */
 export const PROVIDER_UNSUBSCRIBED_ERROR = 21610;
 
