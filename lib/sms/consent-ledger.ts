@@ -242,3 +242,41 @@ export function decideStart(
   const restored = SMS_CONSENT_PURPOSES.filter((p) => input.agreedPurposes.includes(p));
   return { outcome: "restored", restoredPurposes: restored };
 }
+
+// ---------------------------------------------------------------------------
+// What Hone may TELL the person after START or a free-text opt-out (Sam, 4 Dec 2026): never more than is true.
+// ---------------------------------------------------------------------------
+
+export type StartReply = "resumed" | "still_blocked" | "none";
+
+/**
+ * The reply to START.
+ *   resumed        the START lifted the STOP on this number AND, read back afterwards, at least one previously agreed purpose at some
+ *                  studio now passes the full send verdict (no unknown-sender STOP, no row-only stamp, no 21610 block left).
+ *   still_blocked  the START lifted nothing that lets texts flow, or nothing at all, while a block still stands for this phone (a legacy
+ *                  or unknown-sender STOP, a row-only stamp): say texts can't be turned back on and reminders come by email.
+ *   none           nothing was stopped (or this is a retry of a START already answered, or the read-back failed): Hone says nothing
+ *                  rather than guess. Twilio's own opt-in auto-reply, if the Messaging Service sends one, is the only reply.
+ */
+export function chooseStartReply(input: {
+  outcome: "restored" | "noop" | "duplicate";
+  readBack: { resumes: boolean; stillBlocked: boolean } | null;
+}): StartReply {
+  if (input.outcome === "duplicate" || input.readBack === null) return "none";
+  if (input.outcome === "restored") return input.readBack.resumes ? "resumed" : "still_blocked";
+  return input.readBack.stillBlocked ? "still_blocked" : "none";
+}
+
+/**
+ * The reply to a free-text opt-out. It may say "Reply START to resubscribe" ONLY when a START to this same number could actually lift the
+ * block: the STOP was recorded on a known sender and no unknown-sender STOP stands for the phone. Otherwise (unknown or unusable sender,
+ * no ledger event, a legacy STOP, or the read failed) it says reminders will come by email.
+ */
+export function chooseFreeTextStopReply(input: { stopOnKnownSender: boolean; unknownSenderStopStands: boolean | null }): "start_can_lift" | "email" {
+  return input.stopOnKnownSender && input.unknownSenderStopStands === false ? "start_can_lift" : "email";
+}
+
+/** Whether an unknown-sender STOP stands for this phone (no consent considered: it is studio-independent). */
+export function unknownSenderStopStands(keywords: ReadonlyArray<SenderKeywordFacts>): boolean {
+  return keywords.some((k) => k.sender === null && senderStopStands(k));
+}

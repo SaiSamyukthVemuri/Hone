@@ -146,3 +146,15 @@ export function buildBookingConfirmationCopy(input: {
     urgesSavingLink: selfService.manageLink,
   };
 }
+
+/**
+ * 0409 (Sam, 4 Dec 2026). The line the confirmation shows when the client ticked the SMS box but their consent could not be saved (a stale
+ * page, a write failure). The booking itself is fine; this says plainly that texts are NOT on and reminders come by email. Null otherwise:
+ * the confirmation never claims texts are on.
+ */
+export const SMS_CONSENT_NOT_SAVED_LINE =
+  "We couldn\u2019t turn on text reminders, so your appointment reminders will come by email.";
+
+export function smsConsentConfirmationLine(smsConsentNotSaved: boolean): string | null {
+  return smsConsentNotSaved ? SMS_CONSENT_NOT_SAVED_LINE : null;
+}

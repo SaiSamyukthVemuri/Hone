@@ -45,6 +45,7 @@ const scenario = {
   clientSmsConsentAt: null as string | null,
   rpcResult: "created" as string,
   commandClientPhone: null as string | null,
+  consentWriteFails: false,
 };
 const eqCalls: Array<[string, unknown]> = [];
 
@@ -120,7 +121,7 @@ const admin = {
     rpcCalls.push(fn);
     if (fn === "record_sms_consent") {
       consentLedgerCalls.push({ ...args, smsSentBefore: smsCalls.length });
-      return { data: 2, error: null };
+      return scenario.consentWriteFails ? { data: null, error: { code: "57014" } } : { data: 2, error: null };
     }
     return {
       data: scenario.rpcResult !== "created" ? [{ result: scenario.rpcResult }] : [{ result: "created", client_id: CLIENT_ID, appointment_id: APPT_ID, created_at: new Date().toISOString(), ...(scenario.commandClientPhone ? { client_phone: scenario.commandClientPhone } : {}) }],
@@ -284,6 +285,7 @@ beforeEach(() => {
   scenario.clientSmsConsentAt = null;
   scenario.rpcResult = "created";
   scenario.commandClientPhone = null;
+  scenario.consentWriteFails = false;
   admissionOverride = null;
   authorizeCalls.length = 0;
   authorizeResult = "authorized";
@@ -406,6 +408,8 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     consentLedgerCalls.length = 0;
     const r = await publicBookAppointmentAction(form({ email: "fresh@example.test" }));
     expect(r.ok).toBe(true);
+    // The box was not ticked: nothing to report about texts.
+    expect(r.ok && r.smsConsentNotSaved).toBe(false);
     expect(rpcCalls).not.toContain("record_sms_consent");
     expect(consentLedgerCalls).toEqual([]);
   });
@@ -429,6 +433,7 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     // Sam (4 Dec 2026): the booking path can never claim the phone is verified.
     expect(Object.keys(consentLedgerCalls[0]!).join(",")).not.toMatch(/verif/i);
     expect(smsCalls.length).toBe(1);
+    expect(r.ok && r.smsConsentNotSaved).toBe(false);
   });
 
   it("SMS box ticked with a different phone than the client on file: no consent is recorded", async () => {
@@ -448,7 +453,21 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
       const r = await publicBookAppointmentAction(form({ email: "fresh@example.test", sms_consent: "true", ...extra }));
       expect(r.ok).toBe(true);
       expect(consentLedgerCalls).toEqual([]);
+      // The confirmation says texts could NOT be turned on (reminders by email).
+      expect(r.ok && r.smsConsentNotSaved).toBe(true);
     }
+  });
+
+  it("SMS box ticked but the consent write FAILS: the visit still books, and the confirmation says texts are not on", async () => {
+    admissionOverride = { ok: true, mode: "open", source: "persisted" };
+    scenario.consentWriteFails = true;
+    consentLedgerCalls.length = 0;
+    const r = await publicBookAppointmentAction(
+      form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: APPOINTMENT_SMS_CONSENT_VERSION }),
+    );
+    expect(r.ok).toBe(true);
+    expect(consentLedgerCalls).toHaveLength(1);
+    expect(r.ok && r.smsConsentNotSaved).toBe(true);
   });
 
   it("EXCEPTION: an AUTHORIZED invitation proves the address, so it is not refused as unconfirmed", async () => {

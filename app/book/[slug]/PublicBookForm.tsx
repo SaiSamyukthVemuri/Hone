@@ -26,6 +26,7 @@ import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD 
 import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
 import {
   buildBookingConfirmationCopy,
+  smsConsentConfirmationLine,
   type ConfirmationEmailStatus,
 } from "@/lib/booking/confirmation-presentation";
 import {
@@ -105,6 +106,8 @@ type Confirmation = {
   emailStatus: ConfirmationEmailStatus;
   // HON-47. What the studio offers online; the copy never promises more.
   selfService: { cancellation: boolean; reschedule: boolean };
+  // 0409: the SMS box was ticked but the consent could not be saved; the card says reminders come by email.
+  smsConsentNotSaved: boolean;
 };
 
 // Render a local YYYY-MM-DD as "Tuesday, May 26" (or, with year, "Tuesday, May 26, 2026"
@@ -531,6 +534,7 @@ export function PublicBookForm({
         manageUrl: r.manageUrl,
         emailStatus: r.confirmationEmailStatus,
         selfService: r.selfService,
+        smsConsentNotSaved: r.smsConsentNotSaved,
       });
     });
   }
@@ -1437,6 +1441,9 @@ function ConfirmationView({
           {copy.steps.map((step) => (
             <li key={step}>{emphasiseEmail(step, confirmation.email)}</li>
           ))}
+          {smsConsentConfirmationLine(confirmation.smsConsentNotSaved) && (
+            <li data-testid="sms-consent-not-saved">{smsConsentConfirmationLine(confirmation.smsConsentNotSaved)}</li>
+          )}
         </ul>
       </div>
 

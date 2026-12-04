@@ -461,6 +461,10 @@ export type PublicBookResult =
       // portal online, so the card never links into a refusal.
       manageUrl: string | null;
       confirmationEmailStatus: ConfirmationEmailStatus;
+      // 0409 (Sam, 4 Dec 2026). True when the client ticked the SMS box but their consent could not be saved (a stale page that rendered
+      // another wording version, no version, a consent that could not be bound to their number, or a write failure). The booking still
+      // completes; the confirmation then says texts couldn't be turned on and reminders come by email. Never claims texts are on.
+      smsConsentNotSaved: boolean;
       // HON-47. Which email links and card actions the studio offers, so the
       // confirmation copy never promises one it withdrew. Required: no caller
       // may leave the studio's policy to a permissive default.
@@ -2096,6 +2100,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   // unticked box records nothing and the booking is unaffected. Soft-fail: a ledger error never undoes the booking (the SMS then skips).
   // The version the form rendered must be the version whose text this server stores; a stale page (an earlier release) records nothing.
   const renderedVersion = formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD);
+  let smsConsentSaved = false;
   if (smsConsent && renderedVersion !== APPOINTMENT_SMS_CONSENT_VERSION) {
     logInternalBookingError("public_booking_sms_consent_version_mismatch", { studioId: studio.id });
   }
@@ -2108,7 +2113,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     normalizePhoneForMatch(phone) === normalizePhoneForMatch(clientPhone)
   ) {
     const consentClientId = committedClientId;
-    await postCommit("public_booking_sms_consent_ledger_threw", undefined, async () => {
+    smsConsentSaved = await postCommit("public_booking_sms_consent_ledger_threw", false, async () => {
       const recorded = await recordSmsConsent(admin, {
         studioId: studio.id,
         clientId: consentClientId,
@@ -2122,7 +2127,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
           studioId: studio.id,
           emailFingerprint: hashFingerprint(normalizedEmail),
         });
+        return false;
       }
+      return recorded.rows > 0;
     });
   }
   await postCommit("public_booking_confirmation_sms_threw", undefined, () =>
@@ -2206,6 +2213,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     appointmentId: createdId,
     manageUrl: clientManagePageAllowed(clientSelfService) ? manageUrl : null,
     confirmationEmailStatus,
+    smsConsentNotSaved: smsConsent && !smsConsentSaved,
     selfService: {
       cancellation: clientSelfService.cancellation,
       reschedule: clientSelfService.reschedule,

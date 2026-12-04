@@ -88,6 +88,15 @@ export function appointmentSmsConsentWording(studioName: string): string {
  */
 export const FREE_TEXT_STOP_REPLY = "You won't get more texts from this number. Reply START to resubscribe.";
 
+/** The free-text opt-out reply when a START to this number could NOT lift the block (an unknown-sender or legacy STOP). */
+export const FREE_TEXT_STOP_EMAIL_REPLY = "You won't get more texts from this number. Appointment reminders will come by email.";
+
+/** START reply when texting really is back on: sent only after the send verdict reads ok again (lib/sms/consent-ledger.ts). */
+export const START_RESUMED_REPLY = "Texting is back on for appointment messages from this number.";
+
+/** START reply when a block still stands after it (a legacy shared-number STOP, a row-only stamp, a provider block). */
+export const START_STILL_BLOCKED_REPLY = "We can't turn texts back on from here yet. You'll keep getting appointment reminders by email.";
+
 /** Reply to HELP and INFO. One GSM-7 segment (checked by a test). */
 export const APPOINTMENT_SMS_HELP_REPLY =
   `${APPOINTMENT_SMS_PROGRAM_NAME}: sent by Hone on behalf of your studio. ` +

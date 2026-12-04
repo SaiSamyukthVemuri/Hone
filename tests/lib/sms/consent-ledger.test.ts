@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  chooseFreeTextStopReply,
+  chooseStartReply,
   currentSmsSender,
   decideStart,
   decideStop,
@@ -344,5 +346,24 @@ describe("parse and sender", () => {
     expect(currentSmsSender({ TWILIO_MESSAGING_SERVICE_SID: "MG123" })).toBeNull();
     // Both set: sendSmsSafely uses the Messaging Service, whose number is not known here, so the sender is unknown (fail closed).
     expect(currentSmsSender({ TWILIO_MESSAGING_SERVICE_SID: "MG123", TWILIO_FROM_NUMBER: "+16045550100" })).toBeNull();
+  });
+});
+
+describe("what Hone may say (Sam, 4 Dec 2026): never more than is true", () => {
+  it("START: 'resumed' only when restored AND the read-back verdict is ok", () => {
+    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: true, stillBlocked: false } })).toBe("resumed");
+    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: false, stillBlocked: true } })).toBe("still_blocked");
+    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: false, stillBlocked: false } })).toBe("still_blocked");
+    expect(chooseStartReply({ outcome: "noop", readBack: { resumes: false, stillBlocked: true } })).toBe("still_blocked");
+    expect(chooseStartReply({ outcome: "noop", readBack: { resumes: true, stillBlocked: false } })).toBe("none");
+    expect(chooseStartReply({ outcome: "duplicate", readBack: { resumes: true, stillBlocked: false } })).toBe("none");
+    expect(chooseStartReply({ outcome: "restored", readBack: null })).toBe("none");
+  });
+
+  it("free-text STOP: 'Reply START' only when a START to this number could lift it", () => {
+    expect(chooseFreeTextStopReply({ stopOnKnownSender: true, unknownSenderStopStands: false })).toBe("start_can_lift");
+    expect(chooseFreeTextStopReply({ stopOnKnownSender: true, unknownSenderStopStands: true })).toBe("email");
+    expect(chooseFreeTextStopReply({ stopOnKnownSender: false, unknownSenderStopStands: false })).toBe("email");
+    expect(chooseFreeTextStopReply({ stopOnKnownSender: true, unknownSenderStopStands: null })).toBe("email");
   });
 });

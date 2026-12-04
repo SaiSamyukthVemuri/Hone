@@ -1,7 +1,11 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SmsType } from "@/lib/types/database";
+import { normalizePhoneForSms } from "./phone";
 import {
+  SMS_CONSENT_PURPOSES,
+  rowStopStands,
+  unknownSenderStopStands,
   currentSmsSender,
   parseSmsPermissionFacts,
   purposeForSmsType,
@@ -151,5 +155,53 @@ export async function noteProviderOptOut(
     await admin.rpc("record_sms_provider_stop", { p_sender: currentSmsSender(), p_phone: to });
   } catch {
     // best effort: Twilio itself still blocks the pair
+  }
+}
+
+/**
+ * The read-back behind Hone's START reply. For this phone and today's outbound sender: does at least one previously agreed purpose, at
+ * any studio holding the number, now pass the full send verdict (`resumes`)? And does a block still stand (`stillBlocked`: an
+ * unknown-sender STOP, or a Twilio-STOP row stamp the ledger has not lifted)? `{ ok: false }` when anything could not be read: the caller
+ * then says nothing rather than guess.
+ */
+export async function readTextingResumes(
+  admin: SupabaseClient,
+  phone: string,
+): Promise<{ ok: true; resumes: boolean; stillBlocked: boolean } | { ok: false }> {
+  const e164 = normalizePhoneForSms(phone);
+  if (!e164) return { ok: true, resumes: false, stillBlocked: false };
+  const sender = currentSmsSender();
+  try {
+    const base = await readSmsPermissionFacts(admin, null, e164);
+    if (!base.ok) return { ok: false };
+    const { data, error } = await admin
+      .from("clients")
+      .select("studio_id, sms_consent_at, sms_opted_out_at, sms_opt_out_source, archived_at")
+      .eq("sms_phone", e164)
+      .limit(200);
+    if (error || !Array.isArray(data)) return { ok: false };
+    const rows = data as Array<{
+      studio_id: string;
+      sms_consent_at: string | null;
+      sms_opted_out_at: string | null;
+      sms_opt_out_source: string | null;
+      archived_at: string | null;
+    }>;
+    let resumes = false;
+    let rowStampStands = false;
+    for (const row of rows) {
+      if (row.archived_at || !row.sms_consent_at) continue;
+      if (row.sms_opted_out_at && row.sms_opt_out_source !== "twilio_stop") continue; // a practitioner's withdrawal
+      const rowStopAt = row.sms_opt_out_source === "twilio_stop" ? row.sms_opted_out_at : null;
+      const facts = await readSmsPermissionFacts(admin, row.studio_id, e164);
+      if (!facts.ok) return { ok: false };
+      if (rowStopStands(facts.facts.keywords, sender, rowStopAt)) rowStampStands = true;
+      for (const purpose of SMS_CONSENT_PURPOSES) {
+        if (smsSendVerdict(facts.facts, { purpose, sender, rowStopAt }).ok) resumes = true;
+      }
+    }
+    return { ok: true, resumes, stillBlocked: unknownSenderStopStands(base.facts.keywords) || rowStampStands };
+  } catch {
+    return { ok: false };
   }
 }

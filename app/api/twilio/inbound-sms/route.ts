@@ -18,8 +18,21 @@ import {
   readProspectSuppressionCandidates,
 } from "@/lib/sms/suppression-candidates";
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
-import { APPOINTMENT_SMS_HELP_REPLY, FREE_TEXT_STOP_REPLY } from "@/lib/sms/appointment-sms-copy";
-import { readStopEventState, recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
+import {
+  APPOINTMENT_SMS_HELP_REPLY,
+  FREE_TEXT_STOP_EMAIL_REPLY,
+  FREE_TEXT_STOP_REPLY,
+  START_RESUMED_REPLY,
+  START_STILL_BLOCKED_REPLY,
+} from "@/lib/sms/appointment-sms-copy";
+import {
+  readSmsPermissionFacts,
+  readStopEventState,
+  readTextingResumes,
+  recordSmsKeyword,
+} from "@/lib/sms/consent-ledger-store";
+import { chooseFreeTextStopReply, chooseStartReply, unknownSenderStopStands } from "@/lib/sms/consent-ledger";
+import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 
 // Twilio inbound SMS webhook (PR Twilio v1).
@@ -198,7 +211,8 @@ export async function POST(req: Request): Promise<Response> {
 
   if (isStartKeyword(body)) {
     // START lifts only a STOP standing on (To, From); it writes nothing otherwise. No row is touched and no consent is created.
-    const recorded = await recordSmsKeyword(createAdminClient(), { sender: to, phone: from, kind: "start", messageSid });
+    const startAdmin = createAdminClient();
+    const recorded = await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
     if (recorded === "error") {
       // 200, NOT 500, on purpose: a Twilio retry could arrive after a newer STOP and lift it (events are ordered by receipt; Twilio sends
       // no message time). A START that is not recorded fails closed: the person stays stopped and can send START again.
@@ -218,7 +232,16 @@ export async function POST(req: Request): Promise<Response> {
       }
       return twimlResponse(EMPTY_TWIML);
     }
-    logEvent("twilio_inbound_start", { messageSid, outcome: recorded });
+    // THE REPLY TELLS ONLY WHAT IS TRUE (Sam, 4 Dec 2026): "back on" only after the send verdict is read back ok for an agreed purpose;
+    // "can't turn texts back on" while another block stands; nothing when nothing was stopped or the read-back failed.
+    const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from) : null;
+    const reply = chooseStartReply({
+      outcome: recorded === "restored" ? "restored" : recorded === "duplicate" ? "duplicate" : "noop",
+      readBack: readBack && readBack.ok ? { resumes: readBack.resumes, stillBlocked: readBack.stillBlocked } : null,
+    });
+    logEvent("twilio_inbound_start", { messageSid, outcome: recorded, reply });
+    if (reply === "resumed") return twimlResponse(messageTwiml(START_RESUMED_REPLY));
+    if (reply === "still_blocked") return twimlResponse(messageTwiml(START_STILL_BLOCKED_REPLY));
     return twimlResponse(EMPTY_TWIML);
   }
 
@@ -229,8 +252,9 @@ export async function POST(req: Request): Promise<Response> {
     return twimlResponse(EMPTY_TWIML);
   }
   // A free-text opt-out ("stop texting me") gets Hone's own one-line confirmation: Twilio sends none for free text. A STOP keyword is
-  // confirmed by the carrier / Twilio, so it keeps the empty response.
-  const STOP_DONE_TWIML = isOptOutKeyword(body) ? EMPTY_TWIML : messageTwiml(FREE_TEXT_STOP_REPLY);
+  // confirmed by the carrier / Twilio, so it keeps the empty response. Decided after the ledger write, below.
+  const freeText = !isOptOutKeyword(body);
+  let stopDoneTwiml = EMPTY_TWIML;
 
   const fromDigits = normalizePhoneForMatch(from);
   if (fromDigits.length === 0) {
@@ -245,6 +269,17 @@ export async function POST(req: Request): Promise<Response> {
   // 0410: the STOP is a fact about (To, From) first. Recorded BEFORE the row stamps; a failure is a 500 so Twilio retries (the MessageSid
   // makes the retry one event). An unusable To is still recorded (sender unknown) and blocks every sender.
   const stopRecorded = await recordSmsKeyword(admin, { sender: to, phone: from, kind: "stop", messageSid });
+  if (freeText && stopRecorded !== "error") {
+    // "Reply START to resubscribe" only when a START to this same number could lift it (Sam, 4 Dec 2026).
+    const stopOnKnownSender =
+      (stopRecorded === "recorded" || stopRecorded === "duplicate") && normalizePhoneForSms(to) !== null;
+    const keywords = await readSmsPermissionFacts(admin, null, from);
+    const choice = chooseFreeTextStopReply({
+      stopOnKnownSender,
+      unknownSenderStopStands: keywords.ok ? unknownSenderStopStands(keywords.facts.keywords) : null,
+    });
+    stopDoneTwiml = messageTwiml(choice === "start_can_lift" ? FREE_TEXT_STOP_REPLY : FREE_TEXT_STOP_EMAIL_REPLY);
+  }
   if (stopRecorded === "error") {
     logError("twilio_inbound_stop_record_failed", { messageSid });
     return NextResponse.json({ ok: false }, { status: 500 });
@@ -554,5 +589,5 @@ export async function POST(req: Request): Promise<Response> {
     messageSid,
   });
 
-  return twimlResponse(STOP_DONE_TWIML);
+  return twimlResponse(stopDoneTwiml);
 }
