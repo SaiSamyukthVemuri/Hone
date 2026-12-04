@@ -129,8 +129,8 @@ patch 1 had just tightened.
   falls back to variant 1.
 - **Deliberate decision on leading zeros**: `/^\d+$/` accepts `02`, and that is
   intended — `?v=02` is an unambiguous decimal `2` and restores variant 2. Stated
-  in the code comment and the behaviour contract, and pinned by its own case
-  assertion, so it is a decision rather than an accident.
+  in the code comment and the behaviour contract, and pinned by
+  `tests/docs/vendored-skills-pin.test.ts`, so it is a decision rather than an accident.
 - **Rejected**: whitespace (`%202`, `2%20`), decimals (`2.5`), prefixes (`abc2`),
   suffixes (`2abc`, `3xyz`), exponent notation (`1e2`, `1e0`), hex (`0x2`),
   `Infinity`, `NaN`, negatives (`-2`), empty, missing, `0`, out-of-range (`4`, `5`
@@ -159,3 +159,9 @@ patch, and `prototype/PICKER.md` is not referenced by the lockfile at all.
 On any future upstream re-pull, re-apply these deviations or consciously
 retire them, and update this file in the same commit. If a deviation is accepted
 upstream, drop it here and note the upstream revision that absorbed it.
+
+## Enforcement
+
+`tests/docs/vendored-skills-pin.test.ts` holds this record and the bytes together: every unpatched file must match its
+Layer 1 sha256 above, the two patched files must differ from it and still carry all four fixes, and the file list must
+match the table. A re-pull from upstream, or an unrecorded edit, goes red until this record is updated with it.
