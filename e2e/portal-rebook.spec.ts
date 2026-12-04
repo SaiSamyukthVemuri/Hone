@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { defaultPortalPresentation } from "@/lib/portal/presentation";
 import { seedE2eStudio, sql } from "./helpers/seed";
 
 // EMERG-PORTAL-REBOOK-01 — the ONE browser proof for portal rebooking.
@@ -51,12 +52,28 @@ async function seedSubmittedIntake(studioId: string, clientId: string) {
   );
 }
 
+/**
+ * These journeys assert the CLASSIC portal home page (the rebook card beside
+ * "all caught up" and the task list). The new portal is the default, so the
+ * studio takes the owner's stored "Switch to classic" state; the default
+ * layout's booking view is covered by e2e/portal-rollout.spec.ts and
+ * tests/app/portal/studio-portal.test.ts.
+ */
+async function chooseClassicPortal(studioId: string) {
+  await sql(
+    `insert into public.studio_portal_presentations (studio_id, revision, draft, published, classic)
+     values ($1, 1, $2, null, true) on conflict (studio_id) do nothing`,
+    [studioId, JSON.stringify(defaultPortalPresentation())],
+  );
+}
+
 /** Establish a portal session using the real primitives (see file header). */
 async function establishPortalSession(
   page: Page,
   studioId: string,
   clientId: string,
 ) {
+  await chooseClassicPortal(studioId);
   const raw = randomBytes(32).toString("base64url");
   await sql(
     `insert into public.client_portal_sessions
