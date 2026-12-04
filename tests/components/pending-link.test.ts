@@ -207,7 +207,9 @@ describe("the dashboard is wired to it, and nothing else was swept up", () => {
 // app/(app)/dashboard/secondary-stack.tsx behind a Suspense boundary. This
 // assertion is about what RENDERS, so it reads the COMPOSED source.
 // See tests/app/dashboard/helpers/composed-dashboard.ts.
-  const dashboard = COMPOSED_DASHBOARD;
+  // practitioner feedback (26 Nov): the row's action row moved to visit-actions.tsx, still rendered by the page, so it is composed in too.
+  const actionRow = read("app/(app)/dashboard/visit-actions.tsx");
+  const dashboard = COMPOSED_DASHBOARD + "\n" + actionRow;
   const dash = codeOnly(dashboard);
 
   // UI-01A: same-pathname query navigation, where no route boundary can render.
@@ -216,18 +218,22 @@ describe("the dashboard is wired to it, and nothing else was swept up", () => {
     "dashboard-today",
     "dashboard-next-day",
   ];
-  // UI-01B: the appointment row's three SEGMENT-changing actions. Proven safe
+  // UI-01B: the appointment row's named navigation actions. Proven safe
   // by the pre-implementation experiment: with zero loading.tsx the old tree
   // and the tapped control both stay mounted while the destination is pending.
   const SEGMENT_NAV = [
+    "today-row-client-name",
     "today-next-action",
+    "today-chart",
+    "today-rebook",
     "today-consultation-notes",
     "today-review-intake",
   ];
 
-  it("uses PendingLink for exactly the six named controls", () => {
+  it("uses PendingLink for each dashboard navigation control and the upcoming appointment", () => {
+    expect(dash).toContain('href={`/calendar/${nextVisit.id}`} pendingLabel="Opening appointment…"');
     expect(dash.match(/<PendingLink\b/g) ?? []).toHaveLength(
-      QUERY_NAV.length + SEGMENT_NAV.length,
+      QUERY_NAV.length + SEGMENT_NAV.length + 1,
     );
     for (const testid of [...QUERY_NAV, ...SEGMENT_NAV]) {
       expect(dashboard).toMatch(
@@ -409,16 +415,15 @@ describe("UI-01C: the row body and the calendar toolbar are wired to it", () => 
   const toolbar = codeOnly(toolbarSrc);
   const toggle = codeOnly(toggleSrc);
 
-  it("the appointment row body uses the container form, once", () => {
-    expect(dash.match(/<PendingContainerLink\b/g) ?? []).toHaveLength(1);
+  it("the appointment row body uses the container form, once (plus the owner's Practice capacity link, HON-109)", () => {
+    expect(dash.match(/<PendingContainerLink\b/g) ?? []).toHaveLength(2);
+    expect(dash.match(/<PendingContainerLink[\s\S]{0,120}href=\{`\/calendar\//g) ?? []).toHaveLength(1);
     expect(dash).toMatch(
       /<PendingContainerLink[\s\S]{0,300}href=\{`\/calendar\/\$\{appt\.id\}`\}/,
     );
-    // Destination unchanged. The layout classes follow the compact row (#1308): the body is a direct flex
-    // item of the row, full width on a phone and the growing column beside Visit details and Open on desktop.
-    expect(dash).toMatch(
-      /<PendingContainerLink[\s\S]{0,300}className="flex min-w-0 basis-full gap-3 lg:basis-0 lg:flex-1"/,
-    );
+    expect(dash).toContain('data-testid="today-row-appointment-link"');
+    // Only a client returned by the scoped roster read gets a profile link.
+    expect(dash).toMatch(/\{appt\.client \? \(\s*<PendingLink\s+href=\{`\/clients\/\$\{appt\.client\.id\}`\}\s+prefetch=\{false\}/);
     expect(dash).toContain('pendingLabel="Opening appointment…"');
   });
 

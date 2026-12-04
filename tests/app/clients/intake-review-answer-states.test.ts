@@ -58,7 +58,7 @@ describe("the review grid asks the projection, not the raw response map", () => 
   });
 
   it("computes a state for every question it renders", () => {
-    expect(PAGE_CODE).toMatch(/reviewAnswerState\(q, responses, intake\.status\)/);
+    expect(PAGE_CODE).toMatch(/reviewAnswerState\(q, responses, intake\.status, INTAKE_STEPS\)/);
   });
 
   it("renders the stored answer ONLY in the answered state", () => {
@@ -74,7 +74,7 @@ describe("the review grid asks the projection, not the raw response map", () => 
     // Between the state check and the closing of that branch there must be no
     // second renderResponse call taking the stored value.
     const grid = PAGE_CODE.slice(
-      PAGE_CODE.indexOf("reviewAnswerState(q, responses, intake.status)"),
+      PAGE_CODE.indexOf("reviewAnswerState(q, responses, intake.status, INTAKE_STEPS)"),
       PAGE_CODE.indexOf("</dl>"),
     );
     expect(grid.length).toBeGreaterThan(0);
@@ -113,7 +113,7 @@ describe("the review grid asks the projection, not the raw response map", () => 
     // acknowledgement cards; restated here because this change touched the grid.
     expect(PAGE).not.toContain("intake-question-field");
     const grid = PAGE_CODE.slice(
-      PAGE_CODE.indexOf("reviewAnswerState(q, responses, intake.status)"),
+      PAGE_CODE.indexOf("reviewAnswerState(q, responses, intake.status, INTAKE_STEPS)"),
       PAGE_CODE.indexOf("</dl>"),
     );
     expect(grid).not.toMatch(/<input|<textarea|<select/);

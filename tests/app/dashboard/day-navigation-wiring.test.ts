@@ -50,6 +50,15 @@ describe("the selected day is resolved once, defensively, from the URL", () => {
     expect(CODE).toMatch(/getExpiringSterileItems\(studio\.id, todayLocal\)/);
     expect(CODE).toMatch(/todayLocal,\s*\}\)/); // buildDashboardTodo
   });
+
+  it("the 'am I on today' test compares against that ONE value", () => {
+    // Not a fresh clock read: a render straddling local midnight would then
+    // have the roster window and the history gate disagree.
+    expect(CODE).toMatch(
+      /const viewingToday = isViewingTodayFn\(selectedDayLocal, todayLocal\)/,
+    );
+    expect((CODE.match(/todayInTz\(/g) ?? []).length).toBe(1);
+  });
 });
 
 describe("the roster window is the SELECTED day, and it is DST-correct", () => {
@@ -83,6 +92,26 @@ describe("OFF TODAY THE PAGE ASKS NO HISTORY QUESTION — the load-bearing rule"
     expect(CODE.match(/getBeforeTodayPreviews\(/g) ?? []).toHaveLength(1);
   });
 
+  it("the APPOINTMENT-PREP loader now runs for the selected day", () => {
+    // The opposite call from the Before-Today model, and for a structural
+    // reason: this loader has no clock, is bounded by each appointment's own
+    // `starts_at`, and reports a failed or truncated read as `unavailable`
+    // rather than as an absence. That is what makes it safe on any day — and
+    // it is what gives a practitioner something to prepare with.
+    expect(CODE).not.toMatch(/const prepLoads = !viewingToday/);
+    // PERF-01B: started before the linked-session chain, awaited where read.
+    // The claim is that it runs UNGATED on any day, so it is pinned as the
+    // absence of a day gate on its single call site rather than as an inline
+    // `await` spelling.
+    expect(CODE).toMatch(/loadLastChartedTreatmentsForClients\(\{/);
+    expect(CODE.match(/loadLastChartedTreatmentsForClients\(/g) ?? []).toHaveLength(1);
+    expect(CODE).not.toMatch(/viewingToday\s*\?\s*loadLastChartedTreatmentsForClients\(/);
+    // Still one request PER APPOINTMENT, carrying its own boundary.
+    expect(CODE).toMatch(/requestKey: a\.id/);
+    expect(CODE).toMatch(/before: a\.starts_at/);
+    expect(CODE).toMatch(/excludeAppointmentId: a\.id/);
+  });
+
   it("the workflow INPUTS are empty off today, so no row can carry a history claim", () => {
     // `hasHistory` is a required field. The only way to build an item off
     // Today would be to invent one, so no item is built: every non-Today row
@@ -93,11 +122,35 @@ describe("OFF TODAY THE PAGE ASKS NO HISTORY QUESTION — the load-bearing rule"
     );
   });
 
-  it("the plan note renders off Today, and ONLY off Today", () => {
-    // On Today the row already prints this same field as its "Remember" line
-    // from the Before-Today model; printing it twice under two labels is a bug
-    // this row has had once already.
-    expect(CODE).toMatch(/\{!workflow && prepSummary\.remember && \(/);
+  it("limits relationship claims, caution and record reminders to an actual Today workflow", () => {
+    expect(CODE).toMatch(/\{workflow && !workflow\.unavailable && !workflow\.hasHistory && !prepSummary\.hasTreatment && !prepSummary\.unavailable && \(\s*<p[^>]*>New client · No charted history yet/);
+    expect(CODE).toMatch(/caution=\{workflow && !workflow\.unavailable && workflow\.hasHistory \? workflow\.caution : null\}/);
+    expect(CODE).toMatch(/\{workflow && workflow\.missingRecords\.length > 0 && \(/);
+  });
+
+  it("the treatment memory is NOT behind it — it has its own authority", () => {
+    // Clinical preparation evidence and relationship status are different
+    // facts from different loaders. Tying the first to the second is what
+    // emptied the future-day roster.
+    expect(CODE).not.toMatch(/\{workflow\?\.hasHistory && \(/);
+    expect(CODE).toMatch(
+      /\{\(prepSummary\.hasTreatment \|\| prepSummary\.unavailable\) && \(/,
+    );
+  });
+
+  it("uses the verified immediate target for the selected appointment, independent of the Today workflow", () => {
+    expect(CODE).toMatch(/immediateVisitPlans\(supabase, studio\.id, visibleAppointments, prepLoads\)\)\.catch\(/);
+    expect(CODE).toMatch(/planNote: plansForVisit\.get\(appt\.id\) \?\? null/);
+    expect(CODE).toMatch(/memory: null,\s*unavailable: false,\s*planNote: null,/);
+    expect(CODE).not.toMatch(/planNote: load\.narrative\.plan/);
+  });
+
+  it("renders the same one-use plan on its target row on any day, with no older workflow fallback", () => {
+    expect(CODE).toContain("{prepSummary.remember && <NextSessionReminder note={prepSummary.remember} />}");
+    expect(CODE.match(/\{prepSummary\.remember && /g) ?? []).toHaveLength(1);
+    // The reminder component renders the text once as a JSX child; its title only repeats it for accessibility.
+    expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8").match(/\{note\}<\/p>/g) ?? []).toHaveLength(1);
+    expect(CODE).not.toMatch(/\{workflow\.remember\}/);
   });
 
   it("the page states NOTHING about history in the unasked direction either", () => {
@@ -229,24 +282,18 @@ describe("the two day controls do not fight each other", () => {
 
 describe("#598 survives on every day", () => {
   it("card status and the consultation action are outside the history block", () => {
-    // They describe the client NOW, so they are true on any day. If either
-    // moved inside the `{workflow && …}` block it would vanish on tomorrow.
-    // Bounded by the row-body link's own closing tag, whatever that element is
-    // called: UI-01C swapped it to PendingContainerLink, and a hard-coded
-    // `</Link>` then ran past it to the next ordinary link on the page and
-    // swept the whole actions column into "the history block".
-    const fromWorkflow = CODE.slice(CODE.indexOf("{workflow && ("));
-    // FIDELITY C: the history block now lives in the row's <details>; it ends where the off-Today prep note begins.
-    const rowBodyEnd = fromWorkflow.indexOf("{!workflow && prepSummary.remember");
-    expect(
-      rowBodyEnd,
-      "the row-body link must close after the history block",
-    ).toBeGreaterThan(-1);
-    const historyBlock = fromWorkflow.slice(0, rowBodyEnd);
-    expect(historyBlock).not.toMatch(/CardOnFilePill|resolveCardOnFileStatus/);
-    expect(historyBlock).not.toMatch(/tab=treatment/);
-    expect(CODE).toMatch(/<CardOnFilePill status=\{cardOnFile\}/);
-    expect(CODE).toMatch(/\?tab=treatment/);
+    const row = CODE.slice(CODE.indexOf("function AppointmentRow("));
+    // The indicator is role-gated; the consultation link goes directly to the client's treatment tab.
+    expect(row).toMatch(/\{isOwner && <CardOnFilePill status=\{cardOnFile\} \/>\}/);
+    expect(row).toContain("href: `/clients/${appt.client_id}?tab=treatment`");
+    expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8")).toMatch(/<PendingLink href=\{consultation\.href\} data-testid="today-consultation-notes"/);
+    const historyStart = row.indexOf("{workflow && !workflow.unavailable && !workflow.hasHistory");
+    const historyEnd = row.indexOf("</p>", historyStart);
+    expect(row.indexOf("<CardOnFilePill")).toBeLessThan(historyStart);
+    // practitioner feedback (26 Nov): it now sits in the ONE action row, which comes before the details block (and so the history line).
+    expect(row.indexOf("tab=treatment")).toBeLessThan(historyStart);
+    expect(row.indexOf("tab=treatment")).toBeGreaterThan(row.indexOf("<VisitActionRow"));
+    expect(historyEnd).toBeGreaterThan(historyStart);
   });
 
   it("the card load is still ONE bounded, studio-scoped batch for the day's clients", () => {

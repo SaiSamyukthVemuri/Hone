@@ -127,3 +127,26 @@ describe("isLoopbackUrl", () => {
     expect(isLoopbackUrl("postgresql://u:p@db.example.com:5432/postgres?host=127.0.0.1")).toBe(false);
   });
 });
+
+describe("live Stripe key refusal at import", () => {
+  const BODY = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0";
+  async function importWithStripeKey(key: string) {
+    vi.stubEnv("STRIPE_ALLOW_LIVE_MODE", "");
+    vi.stubEnv("STRIPE_SECRET_KEY", key);
+    return importWith("");
+  }
+
+  it("a live secret key, standard or restricted, is refused", async () => {
+    for (const key of ["sk_live_" + BODY, "rk_live_" + BODY, "rk_live_"]) {
+      vi.resetModules();
+      await expect(importWithStripeKey(key), key.slice(0, 8)).rejects.toThrow(/e2e refuses to run: live Stripe key in environment/);
+    }
+  });
+
+  it("a test secret key, standard or restricted, is not refused", async () => {
+    for (const key of ["sk_test_" + BODY, "rk_test_" + BODY]) {
+      vi.resetModules();
+      await expect(importWithStripeKey(key), key.slice(0, 8)).resolves.toBeDefined();
+    }
+  });
+});

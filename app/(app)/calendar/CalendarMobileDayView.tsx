@@ -1,6 +1,10 @@
 "use client";
 
+import { withDashboardRebook } from "@/lib/calendar/dashboard-rebook";
+import { useDashboardRebook } from "./dashboard-rebook-context";
+
 import { useEffect, useRef, useState } from "react";
+import { useAppHeaderHeight } from "@/components/use-app-header-height";
 import { withSelection } from "@/lib/calendar/practitioner-selection";
 import { useRouter } from "next/navigation";
 import { MINI_PICK_EVENT } from "@/lib/calendar/mini-pick";
@@ -55,6 +59,7 @@ type Props = {
   // The sidebar's practitioner selection (`people` param value, undefined = everyone). Carried on
   // every URL this component pushes so stepping past the loaded week never resets the filter.
   selectionParam?: string;
+  timeGrid?: boolean;
 };
 
 // Current minute-of-day in the studio timezone (same technique as NowLine).
@@ -85,8 +90,11 @@ export function CalendarMobileDayView({
   returnTo,
   blockScopeNames,
   selectionParam,
+  timeGrid = false,
 }: Props) {
   const router = useRouter();
+  const appHeaderHeight = useAppHeaderHeight();
+  const rebook = useDashboardRebook();
   const [selectedDate, setSelectedDate] = useState(initialDate);
   // The server's date changed (a mini-calendar pick, a toolbar step or a link keeps this component
   // mounted): follow it. Local strip taps do not change `initialDate`, so they are never overridden.
@@ -142,18 +150,19 @@ export function CalendarMobileDayView({
   const day = days[idx];
   if (!day) return null;
 
+  const gridParam = timeGrid ? "&layout=grid" : "";
   function goPrev() {
     if (idx > 0) setSelectedDate(days[idx - 1].date);
-    else router.push(withSelection(`/calendar?day=${addDays(days[0].date, -1)}`, selectionParam));
+    else router.push(withDashboardRebook(withSelection(`/calendar?day=${addDays(days[0].date, -1)}${gridParam}`, selectionParam), rebook));
   }
   function goNext() {
     if (idx < days.length - 1) setSelectedDate(days[idx + 1].date);
-    else router.push(withSelection(`/calendar?day=${addDays(days[days.length - 1].date, 1)}`, selectionParam));
+    else router.push(withDashboardRebook(withSelection(`/calendar?day=${addDays(days[days.length - 1].date, 1)}${gridParam}`, selectionParam), rebook));
   }
   function goToday() {
     const ti = days.findIndex((d) => d.date === today);
     if (ti >= 0) setSelectedDate(today);
-    else router.push(withSelection("/calendar?view=week", selectionParam));
+    else router.push(withDashboardRebook(withSelection(`/calendar?view=week${gridParam}`, selectionParam), rebook));
   }
 
   // Floating "+" default time: on today within working hours, the next rounded
@@ -181,8 +190,13 @@ export function CalendarMobileDayView({
     <div className="md:hidden">
       {/* Sticky mobile header: date + Today + prev/next + week strip. Kept
           within the app's page padding (no negative margin) so it never causes
-          horizontal page overflow. */}
-      <div className="sticky top-14 z-20 border-b border-neutral-200 bg-white/95 py-2 backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95">
+          horizontal page overflow. HON-124 item 5: it sticks at the MEASURED
+          app-header height (~69px at 390), not the 56px `top-14` fallback,
+          which left its top 13px under the header. */}
+      <div
+        data-testid="calendar-mobile-day-header"
+        style={appHeaderHeight > 0 ? { top: appHeaderHeight } : undefined}
+        className="sticky top-14 z-20 border-b border-neutral-200 bg-white/95 py-2 backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95">
         <div className="flex items-center justify-between gap-2">
           <div>
             <div className="text-base font-semibold">

@@ -88,6 +88,12 @@ Do NOT exercise this against production data.
 6. Sign out by clearing the cookie. Confirm `/portal/messages` redirects when anonymous.
 7. To verify the new 60-minute window: issue a magic link, wait ~35 minutes (well past the old 30-minute TTL), then click. The Continue page must render. A regression to the 30-minute TTL would surface the generic "this secure link can't be used right now" error.
 
+### Client portal on an isolated deployment
+
+- Sign in from an original portal email, view a synthetic confirmed booking, reschedule it, and reopen that email in the same session. Verify one appointment at the new studio-local time, the old time absent, and the management link opens the replacement. Repeat for a staff calendar move. Simulate a failed read and retry before checking a genuinely empty calendar.
+- Sign out, reopen the used or expired email and request a new link. Verify exactly one captured email for the registered address, explicit Continue, and access only to the expected account and studio. Opening the original URL without pressing the button must send zero messages. Run the same-email, two-studio case with the other studio’s session active.
+- In a studio with no saved settings, verify clients see the new portal with default wording. Save a draft and verify clients still see the published view. Publish and inspect both a returning client and a first-time client with required paperwork. Verify unread messages, signed-form versions, an outstanding form and the saved-card summary. Check the secure replacement control without submitting a card or charging. In a second studio confirm the first studio’s copy and data are absent. Switch to classic and revisit the original link in the same browser.
+
 ## 3. Consent smoke (treatment + photo)
 
 1. As the studio owner in `/settings/consent`, create a `treatment_consent` template. PR #167: the new template lands as **Draft** with a **Draft** badge; it is NOT in the client portal yet. Verify the helper copy above the form reads `"New forms are saved as Draft. They are not shown to clients until you mark them Active and then Live in client portal."`
@@ -107,7 +113,7 @@ Do NOT exercise this against production data.
 
 ### 3a. Stale-form smoke — the ONLY lane that exercises the render→submit wiring
 
-No e2e spec drives `/portal`, so this is the only executable check that the
+The portal journey smoke covers navigation. This check specifically verifies that the
 render surface still supplies its comparands. Run it whenever the signing
 surface or `lib/consent/sign-consent-form.ts` changes.
 
@@ -531,6 +537,12 @@ Expected end state:
    - "Client note: <your note>".
    - "Follow-up okay" badge.
    - "Cancelled N minutes after booking" if `cancelled_at - created_at <= 15 minutes`.
+
+## Find time in a team calendar
+
+In a test studio with practitioner capacity enabled, open Calendar as the owner. Search Find time for a service that two practitioners offer. Select an opening on another day and confirm that the calendar shows its practitioner and local start time. Open the booking drawer and compare its service, practitioner and time with the result. Close the drawer and confirm no appointment was created. From an existing appointment, choose Rebook this client and repeat, checking the client prefill. Repeat as a practitioner member and verify the available times belong to that member.
+
+On an enabled **test** receptionist desk, open Month and compare the count for one practitioner with the selected date’s agenda. Open a visit and check the displayed name, service, phone and email against the test client. Switch to Week and Day, then search the same date range for a service the selected practitioners offer. Try a noon-or-later preference and select an existing test client. Verify the picker shows the preferred name for a client who supplied one, the regular name for a client without one, and a masked contact hint. Search by surname and confirm that the same display name appears on the booking and in the agenda. Previewing an opening must leave the schedule unchanged. Confirm once and check the appointment time and practitioner on the schedule. Use a second tab to check that a taken opening cannot be booked again.
 
 ## 7. Calendar block smoke (PR #139 + #140)
 
@@ -1417,7 +1429,7 @@ And since PR #227 a browser E2E lane (separate CI job `browser-e2e`; LOCAL stack
 ```bash
 supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector,storage-api
 supabase db reset --local
-npm run test:e2e           # Chromium, ALL 53 specs under e2e/ (testDir: ./e2e) —
+npm run test:e2e           # Chromium, ALL 167 specs under e2e/ (testDir: ./e2e) —
                            # the core treatment-memory loop plus every later spec
 npm run test:e2e:payment   # fake-Stripe payment lane
 npm run test:e2e:mobile    # mobile-completion lane (iPhone profile)
@@ -1483,3 +1495,23 @@ When opening a PR, the report MUST explicitly call out which smoke steps were no
 - Anything requiring the Vercel production env dashboard.
 
 The DB/RLS integration lane (PR #220) removed several items from this list: cross-studio RLS isolation, audit-trail immutability and trigger behavior, the clinical delete posture, the double-booking constraint, and the claim RPCs are now exercised on a real local database in CI instead of requiring manual SQL against production. What the DB lane still cannot verify: production-specific state (data drift, policies edited outside migrations: the prod catalog audit recipe in docs/09 remains the check for that), Stripe/Resend/Twilio behavior, and the browser.
+
+## Waitlist Analytics
+
+- As an owner, open Business → Analytics → Waitlist on desktop and mobile.
+  Verify the existing tab styling, readable cards, focus rings and no horizontal
+  overflow. Overview and Clients remain reachable.
+- The cohort says invitations **issued** in the last 30 days. Check the issued
+  and outcome counts against the existing waitlist records. Link use is not
+  booked; booking rows are indented beneath the link-used total. If booking
+  attribution support is absent, booked and conversion say Not available.
+- Provider accepted means accepted for delivery, not Delivered. Email opens and
+  invitation-page views say Not tracked. No fake open rate is displayed.
+- Choose each eligible consultation and next 7 / 14 / 28 days, then Show capacity.
+  Compare with the existing composer estimator. A failed read stays unavailable;
+  unknown outstanding counts never become zero. All-live fallback scope is
+  stated. No capacity estimate reserves an appointment or sends an invitation.
+- Review waitlist opens the existing workflow. No invocation in this analytics
+  journey sends email/SMS or changes admission, consent or appointments.
+- A non-owner opening `/financials/analytics/waitlist` receives the owner-only
+  Analytics sentence. Do not use live customer messages to exercise this check.

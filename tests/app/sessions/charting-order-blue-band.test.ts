@@ -18,15 +18,17 @@ const SUMMARY = read("components/last-session-summary.tsx");
 const CLIENT_PAGE = read("app/(app)/clients/[id]/page.tsx");
 
 describe("charting field order (Chloe's exact flow)", () => {
-  it("Area -> Frequency -> Probe -> Mode -> Modality -> Readings -> Hairs -> Minutes", () => {
+  it("Area -> Frequency -> Mode -> Modality -> Probe and lot -> Readings -> Hairs -> Minutes", () => {
     const anchors = [
       // Migration 0128: the single-area section is now the multi-area editor,
       // still first (areas treated with these settings), before machine settings.
       "<MultiAreaEditor",
       '>Machine frequency</span>',
-      '>Probe</span>',
       '>Mode</span>',
       '>Modality</span>',
+      '>Probe</span>',
+      '>Probe lot/batch number</span>',
+      '"Confirm lot/batch"',
       '>Treatment readings</span>',
       '>Hairs treated</span>',
       '>Minutes performed (optional)</span>',

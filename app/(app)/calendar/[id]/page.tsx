@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { PendingLink } from "@/components/pending-link";
+import { buttonClasses } from "@/components/ui/button";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { clientDisplayName } from "@/lib/clients/identity";
@@ -40,7 +42,7 @@ import type {
   AppointmentRepairState,
 } from "../appointment-repair-contract";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
-import { getAppointmentPaymentStates } from "@/lib/billing/appointment-payment-state";
+import { getAppointmentPaymentStates, isBilledVisit } from "@/lib/billing/appointment-payment-state";
 import { calendarReturnHref } from "../calendar-return";
 import { PractitionerCancelForm } from "../PractitionerCancelForm";
 import { PostcareSendButton } from "../PostcareSendButton";
@@ -48,6 +50,7 @@ import { PostcareSection } from "@/components/appointment/postcare-section";
 import { buildPostcareEmail } from "@/lib/email/templates/postcare";
 import { ManualFeeChargeCard } from "./ManualFeeChargeCard";
 import { projectFeeEligibility } from "@/lib/billing/manual-fee-card-view";
+import { CONTROL_MIN_TOUCH, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { getManualFeeChargeEligibility } from "@/lib/billing/manual-fee-eligibility";
 import {
   appointmentDisplayStatus,
@@ -136,6 +139,69 @@ export default async function AppointmentDetailPage({
     const { preferred_name: preferredName, ...rest } = data.client as typeof data.client & { preferred_name?: string | null };
     data.client = { ...rest, name: clientDisplayName({ name: rest.name, preferred_name: preferredName }) };
   }
+
+  // HON-109 (Open appointment): the client-scoped reads start HERE, as soon as the appointment join has returned and passed notFound() and its studio
+  // scope above, and before the owner-only payment and repair reads below are awaited. They used to wait behind those reads although they need only
+  // this row's client id and start time. Nothing about WHAT is read, WHO may read it or how a failure surfaces changed: the promise is awaited, and
+  // rethrows, exactly where the wave used to run. The no-op catch only stops a rejection from being reported as unhandled if a payment read throws first.
+  const clientWave = data.client
+    ? (() => {
+        const clientId = data.client.id;
+        const wave = Promise.all([
+          getPinnedNotesForClient(studio.id, clientId),
+          getClientTags(studio.id, clientId),
+          getLatestIntakeForClient(studio.id, clientId),
+          getTreatmentPlansForClient(studio.id, clientId),
+          // THE newest charted treatment before this appointment. Same selector,
+          // same batched block read and same fail-soft contract as the charting
+          // screen and /sessions/new, this page just has to fetch its own bounded
+          // candidate window, because it is appointment-scoped and (deliberately)
+          // never loads the client profile.
+          //
+          // Two round-trips, independent of how long the client's history is, how
+          // many areas each block treats and how many passes each area carries. It
+          // replaces three: newest row → that row's blocks → structured areas.
+          loadLastChartedTreatmentForClient({
+            studioId: studio.id,
+            clientId,
+            // Strictly before this appointment. Not now(), which would let a
+            // session charted after the appointment began win; not omitted, which
+            // would let a future booking's session win.
+            before: data.starts_at,
+            // This appointment's own visit record is never its own history.
+            excludeAppointmentId: id,
+          }),
+          // PR #156 (migration 0068). Explicitly linked session, if one
+          // was logged against this appointment id. ON DELETE SET NULL
+          // means the row is queryable even if the parent appointment
+          // is later removed; we still filter to the current appointment
+          // id so a freshly-nulled row does not surface here. The query
+          // returns the most recent linked session in case future flows
+          // ever produce more than one (today the action treats the FK
+          // as effectively one-to-one per coalesce window).
+          supabase
+            .from("sessions")
+            .select("id, started_at, modality")
+            .eq("studio_id", studio.id)
+            .eq("client_id", clientId)
+            .eq("appointment_id", id)
+            .is("deleted_at", null)
+            .order("started_at", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          // Latest consultation + skin/hair note. It depends on NOTHING else in
+          // this block (only `clientId`, which is already in hand) so it belongs
+          // INSIDE this parallel wave. Awaiting it after the wave added a whole
+          // extra round-trip to every appointment render, including the
+          // electrolysis and laser visits where the card goes on to render
+          // nothing. Same helper the client profile calls: no new query shape, no
+          // second note model, no write path.
+          getClinicalNotesSummary(clientId),
+        ]);
+        wave.catch(() => undefined);
+        return wave;
+      })()
+    : null;
 
   const isCancelled = data.status === "cancelled";
 
@@ -226,13 +292,13 @@ export default async function AppointmentDetailPage({
   // bounded loader + cell the dashboard uses (one flow, not two).
   // Owner-only (HON-44): a non-owner never queries payment state and sees no
   // payment section.
-  const checkoutPaymentState =
+  const checkoutStates =
     isOwner && typedStatus === "completed"
-      ? (await getAppointmentPaymentStates(studio.id, [id], studio.timezone, isOwner)).get(id) ??
-        // A missing entry means the loader could not speak for this
-        // appointment; that is not the same as "no session".
-        "unavailable"
-      : "no_session";
+      ? await getAppointmentPaymentStates(studio.id, [id], studio.timezone, isOwner)
+      : null;
+  // A missing entry means the loader could not speak for this appointment; that is not the same as "no session".
+  const checkoutPaymentState = checkoutStates ? (checkoutStates.get(id) ?? "unavailable") : "no_session";
+  const checkoutBilled = checkoutStates ? isBilledVisit(checkoutStates, id) : false;
 
   // Workflow fix 3 (preserved): cancel surface only for confirmed +
   // future. Past/in-progress confirmed appointments expose Mark
@@ -320,8 +386,7 @@ export default async function AppointmentDetailPage({
     ReturnType<typeof getClinicalNotesSummary>
   > | null = null;
 
-  if (data.client) {
-    const clientId = data.client.id;
+  if (data.client && clientWave) {
     const [
       pinnedRes,
       tagsRes,
@@ -330,57 +395,7 @@ export default async function AppointmentDetailPage({
       lastTreatment,
       linkedSessionRes,
       clinicalNotesRes,
-    ] = await Promise.all([
-      getPinnedNotesForClient(studio.id, clientId),
-      getClientTags(studio.id, clientId),
-      getLatestIntakeForClient(studio.id, clientId),
-      getTreatmentPlansForClient(studio.id, clientId),
-      // THE newest charted treatment before this appointment. Same selector,
-      // same batched block read and same fail-soft contract as the charting
-      // screen and /sessions/new, this page just has to fetch its own bounded
-      // candidate window, because it is appointment-scoped and (deliberately)
-      // never loads the client profile.
-      //
-      // Two round-trips, independent of how long the client's history is, how
-      // many areas each block treats and how many passes each area carries. It
-      // replaces three: newest row → that row's blocks → structured areas.
-      loadLastChartedTreatmentForClient({
-        studioId: studio.id,
-        clientId,
-        // Strictly before this appointment. Not now(), which would let a
-        // session charted after the appointment began win; not omitted, which
-        // would let a future booking's session win.
-        before: data.starts_at,
-        // This appointment's own visit record is never its own history.
-        excludeAppointmentId: id,
-      }),
-      // PR #156 (migration 0068). Explicitly linked session, if one
-      // was logged against this appointment id. ON DELETE SET NULL
-      // means the row is queryable even if the parent appointment
-      // is later removed; we still filter to the current appointment
-      // id so a freshly-nulled row does not surface here. The query
-      // returns the most recent linked session in case future flows
-      // ever produce more than one (today the action treats the FK
-      // as effectively one-to-one per coalesce window).
-      supabase
-        .from("sessions")
-        .select("id, started_at, modality")
-        .eq("studio_id", studio.id)
-        .eq("client_id", clientId)
-        .eq("appointment_id", id)
-        .is("deleted_at", null)
-        .order("started_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      // Latest consultation + skin/hair note. It depends on NOTHING else in
-      // this block (only `clientId`, which is already in hand) so it belongs
-      // INSIDE this parallel wave. Awaiting it after the wave added a whole
-      // extra round-trip to every appointment render, including the
-      // electrolysis and laser visits where the card goes on to render
-      // nothing. Same helper the client profile calls: no new query shape, no
-      // second note model, no write path.
-      getClinicalNotesSummary(clientId),
-    ]);
+    ] = await clientWave;
 
     pinnedNotes = pinnedRes;
     tags = tagsRes;
@@ -422,7 +437,7 @@ export default async function AppointmentDetailPage({
     <div className="flex flex-col gap-6">
       <Link
         href={backHref}
-        className="text-sm text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
+        className={cx(CONTROL_MIN_TOUCH, "self-start text-sm text-neutral-500", TEXT_LINK_FEEDBACK)}
       >
         ← Calendar
       </Link>
@@ -443,6 +458,19 @@ export default async function AppointmentDetailPage({
         practitioner={data.practitioner}
         displayStatus={displayStatus}
       />
+
+      {data.client && data.service && (
+        <div>
+          <PendingLink
+            href={`/calendar?view=week&rebook=${encodeURIComponent(id)}`}
+            prefetch={false}
+            className={buttonClasses({ size: "sm" })}
+            pendingLabel="Opening calendar…"
+          >
+            Rebook this client
+          </PendingLink>
+        </div>
+      )}
 
       <PinnedNotesReadonly notes={pinnedNotes} />
 
@@ -567,6 +595,7 @@ export default async function AppointmentDetailPage({
             appointmentId={id}
             status={typedStatus}
             paymentState={checkoutPaymentState}
+            billed={checkoutBilled}
           />
         </section>
       )}
@@ -703,7 +732,7 @@ export default async function AppointmentDetailPage({
               anything. */}
           {cancellationInsight?.follow_up_allowed === true && (
             <details className="mt-1 text-neutral-700 dark:text-neutral-300">
-              <summary className="cursor-pointer text-xs font-medium uppercase tracking-wider text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300">
+              <summary className={cx("cursor-pointer text-xs font-medium uppercase tracking-wider text-neutral-500", TEXT_LINK_FEEDBACK)}>
                 Suggested follow-up message
               </summary>
               <p className="mt-2 whitespace-pre-line text-sm">
@@ -973,7 +1002,7 @@ function ClientBriefingCard({
       <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <Link
           href={`/clients/${client.id}`}
-          className="text-base font-medium hover:underline"
+          className={cx("text-base font-medium", TEXT_LINK_FEEDBACK)}
         >
           {client.name}
         </Link>
@@ -996,19 +1025,19 @@ function ClientBriefingCard({
       >
         <Link
           href={`/clients/${client.id}`}
-          className="rounded-md border border-neutral-300 px-2.5 py-1.5 font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          className={buttonClasses({ variant: "secondary", size: "sm" })}
         >
           View profile
         </Link>
         <Link
           href={`/clients/${client.id}/edit`}
-          className="rounded-md border border-neutral-300 px-2.5 py-1.5 font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          className={buttonClasses({ variant: "secondary", size: "sm" })}
         >
           Edit client
         </Link>
         <Link
           href={`/clients/${client.id}?tab=health`}
-          className="rounded-md border border-neutral-300 px-2.5 py-1.5 font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          className={buttonClasses({ variant: "secondary", size: "sm" })}
         >
           Health &amp; Forms
         </Link>
@@ -1020,13 +1049,13 @@ function ClientBriefingCard({
           href={`/clients/${client.id}?tab=treatment&create_plan=1&returnTo=${encodeURIComponent(
             `/calendar/${appointmentId}`,
           )}`}
-          className="rounded-md border border-neutral-900 bg-neutral-900 px-2.5 py-1.5 font-medium text-white hover:bg-neutral-800 dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900"
+          className={buttonClasses({ variant: "primary", size: "sm" })}
         >
           Create treatment plan
         </Link>
         <Link
           href={`/clients/${client.id}?tab=treatment`}
-          className="rounded-md border border-neutral-300 px-2.5 py-1.5 font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          className={buttonClasses({ variant: "secondary", size: "sm" })}
         >
           View treatment plans
         </Link>
@@ -1103,7 +1132,7 @@ function IntakeStatusLine({
         ·{" "}
         <Link
           href={practitionerIntakeReviewHref(clientId)}
-          className="text-neutral-700 hover:underline dark:text-neutral-300"
+          className={cx("text-neutral-700 dark:text-neutral-300", TEXT_LINK_FEEDBACK)}
         >
           Review intake
         </Link>
@@ -1120,7 +1149,7 @@ function IntakeStatusLine({
         ·{" "}
         <Link
           href={practitionerIntakeReviewHref(clientId)}
-          className="text-neutral-700 hover:underline dark:text-neutral-300"
+          className={cx("text-neutral-700 dark:text-neutral-300", TEXT_LINK_FEEDBACK)}
         >
           Review intake
         </Link>
@@ -1370,7 +1399,7 @@ function ChartSessionCard({
         <p className="mt-2">
           <Link
             href={`/clients/${clientId}/sessions/${linkedSession.id}`}
-            className="font-medium hover:underline"
+            className={cx("font-medium", TEXT_LINK_FEEDBACK)}
           >
             <FormattedDateTime iso={linkedSession.started_at} />
           </Link>
@@ -1390,7 +1419,7 @@ function ChartSessionCard({
       </p>
       <Link
         href={`/clients/${clientId}/sessions/new?appointment_id=${encodeURIComponent(appointmentId)}`}
-        className="self-start rounded-md border border-neutral-900 bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 dark:border-white dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+        className={buttonClasses({ variant: "primary", size: "sm", className: "self-start" })}
       >
         + Chart session
       </Link>
@@ -1481,7 +1510,7 @@ function NextStepCard({
       </div>
       <Link
         href={ctaHref}
-        className="self-start rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+        className={buttonClasses({ variant: "primary", size: "sm", className: "self-start" })}
       >
         {ctaLabel}
       </Link>
@@ -1525,9 +1554,9 @@ function TreatmentPlanCard({
           <p className="mt-2 text-xs">
             <Link
               href={`/clients/${clientId}?tab=treatment`}
-              className="text-neutral-700 hover:underline dark:text-neutral-300"
+              className={cx("text-neutral-700 dark:text-neutral-300", TEXT_LINK_FEEDBACK)}
             >
-              Open Treatment Plans →
+              Open treatment plans
             </Link>
           </p>
         )}
@@ -1548,7 +1577,7 @@ function TreatmentPlanCard({
             {clientId ? (
               <Link
                 href={`/clients/${clientId}?tab=treatment`}
-                className="font-medium hover:underline"
+                className={cx("font-medium", TEXT_LINK_FEEDBACK)}
               >
                 {p.name}
               </Link>

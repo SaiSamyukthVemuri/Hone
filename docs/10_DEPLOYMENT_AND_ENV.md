@@ -22,6 +22,8 @@
 
 ## Hosts and domains
 
+The redesigned client portal is the default for every studio and needs no environment variable. Each studio owner can switch their own studio back to the classic portal in Settings → Client portal. See [default and rollback](./11_RUNBOOK.md#client-portal-default-and-rollback).
+
 - **Hosting:** Vercel.
 - **Production domain:** `https://hone.care` (also `https://www.hone.care`).
 - **Production branch:** `claude/build-hone-saas-hOex7` (the default branch on GitHub). Every push to this branch triggers a production deploy.
