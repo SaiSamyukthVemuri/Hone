@@ -2,6 +2,9 @@ import "server-only";
 import { replaceDecodedMatches, type Detector } from "@/lib/logging/encoded-match";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
 import { SAFE_STRIPE_ID_PREFIXES } from "@/lib/ops/redact";
+import { randomUUID } from "node:crypto";
+import { resolveOpsAlertRecipients } from "@/lib/platform-alerts/routing";
+import { outcomeFromProviderResult, sendWithBoundedRetry } from "@/lib/platform-alerts/retry";
 
 // ===========================================================================
 // notifyCriticalOpsAlert (PR #193)
@@ -24,6 +27,16 @@ import { SAFE_STRIPE_ID_PREFIXES } from "@/lib/ops/redact";
 //   * Sends only when OPS_ALERT_EMAILS is configured (comma-
 //     separated). Missing/empty env logs a once-per-instance warning
 //     and returns; the caller's DB write is unaffected.
+//   * HON-84: the list is read through the ops route
+//     (lib/platform-alerts/routing.ts): lower-cased, de-duplicated,
+//     invalid entries dropped and COUNTED (never logged), so one typo
+//     no longer refuses the whole send.
+//   * HON-84: one idempotency key per alert, and a BOUNDED in-call retry
+//     (lib/platform-alerts/retry.ts: at most three attempts inside six
+//     seconds) of the same bytes under that key. The provider answers a
+//     repeat of an accepted request with its original result, so a retry
+//     never mails twice. Retrying adds latency only when the first attempt
+//     was not accepted, and never more than the budget.
 //   * Content carries only the event slug, the ALREADY-REDACTED message
 //     (with any record UUID or Stripe object id replaced), the time, the
 //     environment and the admin link: no record ids (#828 G-24), no
@@ -31,7 +44,10 @@ import { SAFE_STRIPE_ID_PREFIXES } from "@/lib/ops/redact";
 
 type TextOnlyAlertTransport = {
   emails: {
-    send: (args: { from: string; to: string[]; subject: string; text: string }) => Promise<{ error: unknown }>;
+    send: (
+      args: { from: string; to: string[]; subject: string; text: string },
+      options?: { idempotencyKey?: string },
+    ) => Promise<{ data?: { id?: string } | null; error: { name?: string } | null } | null | undefined>;
   };
 };
 
@@ -144,14 +160,6 @@ function withoutRecordIds(text: string): string {
 
 let missingEnvWarned = false;
 
-function parseOpsAlertEmails(raw: string | undefined): string[] {
-  if (!raw) return [];
-  return raw
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-}
-
 function environmentLabel(): string {
   return process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? "unknown";
 }
@@ -173,7 +181,20 @@ export async function notifyCriticalOpsAlert(
   input: CriticalAlertEmailInput,
 ): Promise<void> {
   try {
-    const recipients = parseOpsAlertEmails(process.env.OPS_ALERT_EMAILS);
+    const raw = process.env.OPS_ALERT_EMAILS;
+    const { recipients, dropped } = resolveOpsAlertRecipients(raw);
+    if (dropped > 0) {
+      // A count only: an address is never logged.
+      console.warn(
+        JSON.stringify({
+          event: recipients.length === 0 ? "ops_alert_email_disabled_recipients_invalid" : "ops_alert_email_recipients_dropped",
+          dropped,
+          kept: recipients.length,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+      if (recipients.length === 0) return;
+    }
     if (recipients.length === 0) {
       if (!missingEnvWarned) {
         missingEnvWarned = true;
@@ -222,18 +243,26 @@ export async function notifyCriticalOpsAlert(
       `Review and resolve: ${deployment.adminUrl}`,
     ].join("\n");
 
-    const { error } = await transport.emails.send({
+    // The same object, so the same bytes, on every attempt, under one key per alert.
+    const payload = {
       from: FROM_ADDRESS,
       to: recipients,
       subject: deployment.nonProduction ? `[Hone STAGING TEST] CRITICAL ${input.event}` : `[Hone CRITICAL] ${input.event}`,
       text,
-    });
-    if (error) {
-      // Provider diagnostics can echo payload content; retain fixed fields only.
+    };
+    const idempotencyKey = `ops-alert/${randomUUID()}`;
+    const result = await sendWithBoundedRetry(async () =>
+      outcomeFromProviderResult(await transport.emails.send(payload, { idempotencyKey })),
+    );
+    if (result.status !== "accepted") {
+      // Provider diagnostics can echo payload content; retain fixed fields only (the code is from the closed refusal set).
       console.error(
         JSON.stringify({
           event: "ops_alert_email_send_failed",
           origin_event: input.event,
+          outcome: result.status,
+          code: result.status === "refused" ? result.code : null,
+          attempts: result.attempts,
           timestamp: new Date().toISOString(),
         }),
       );
