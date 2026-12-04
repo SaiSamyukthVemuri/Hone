@@ -68,3 +68,31 @@ export function parsePortalPresentation(raw: unknown): PortalPresentation | null
     welcomeMessage: value.welcomeMessage.trim(), sections,
   };
 }
+
+/** What the portal read of one studio's presentation row returned. */
+export type PortalPresentationRead =
+  | { kind: "missing" }
+  | { kind: "row"; published: unknown; classic: boolean }
+  | { kind: "failed"; code: string };
+
+/**
+ * The single rule for which portal a studio's clients see. null is the classic portal.
+ * - The owner chose classic -> classic.
+ * - The read succeeded and nothing is saved (no row, or never published) -> the new portal, default copy.
+ * - A valid published copy -> the new portal with that copy.
+ * - The read failed, or the stored copy is unusable -> classic (operator decision, 4 Dec 2026): a studio
+ *   whose preference cannot be read never has its choice overridden by the new default.
+ */
+export function resolvePortalPresentation(read: PortalPresentationRead): PortalPresentation | null {
+  if (read.kind === "failed") {
+    console.warn("portal_presentation_read_failed", read.code);
+    return null;
+  }
+  if (read.kind === "missing") return defaultPortalPresentation();
+  if (read.classic) return null;
+  if (read.published == null) return defaultPortalPresentation();
+  const presentation = parsePortalPresentation(read.published);
+  if (presentation) return presentation;
+  console.warn("portal_presentation_invalid");
+  return null;
+}

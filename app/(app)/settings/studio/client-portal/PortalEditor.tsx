@@ -23,14 +23,14 @@ type Props = {
   timezone: string;
   initial: PortalPresentation;
   initialRevision: number;
-  initiallyPublished: boolean;
+  initiallyClassic: boolean;
 };
 
-export function PortalEditor({ studioId, studioName, timezone, initial, initialRevision, initiallyPublished }: Props) {
+export function PortalEditor({ studioId, studioName, timezone, initial, initialRevision, initiallyClassic }: Props) {
   const [draft, setDraft] = useState(initial);
   const [saved, setSaved] = useState(initial);
   const [revision, setRevision] = useState(initialRevision);
-  const [published, setPublished] = useState(initiallyPublished);
+  const [classic, setClassic] = useState(initiallyClassic);
   const [preview, setPreview] = useState(false);
   const [firstVisit, setFirstVisit] = useState(true);
   const [pending, startTransition] = useTransition();
@@ -55,22 +55,24 @@ export function PortalEditor({ studioId, studioName, timezone, initial, initialR
     if (pending || mustReload) return;
     setError(""); setMessage("");
     const copy = parsePortalPresentation(draft);
-    if (operation === "save" && !copy) {
+    // With nothing saved yet, switching to classic saves the current copy too.
+    const sendsCopy = operation === "save" || (operation === "classic" && revision === 0);
+    if (sendsCopy && !copy) {
       setError("Give the welcome message and each overview section a heading before saving.");
       return;
     }
     startTransition(async () => {
       try {
-        const result = await editPortalPresentation(studioId, revision, operation, operation === "save" ? copy : undefined);
+        const result = await editPortalPresentation(studioId, revision, operation, sendsCopy ? copy : undefined);
         if (!result.ok) {
           setError(result.error);
           if (result.reload) setMustReload(true);
           return;
         }
         setRevision(result.revision);
-        if (operation === "save" && copy) { setDraft(copy); setSaved(copy); }
-        else setPublished(operation === "publish");
-        setMessage(operation === "save" ? "Draft saved." : operation === "publish" ? "Portal published." : "Classic portal restored.");
+        if (sendsCopy && copy) { setDraft(copy); setSaved(copy); }
+        if (operation !== "save") setClassic(operation === "classic");
+        setMessage(operation === "save" ? "Draft saved." : operation === "publish" ? "Portal published." : "Clients now see the classic portal.");
       } catch {
         setMustReload(true);
         setError("The result could not be confirmed. Reload to see which portal is live.");
@@ -80,8 +82,11 @@ export function PortalEditor({ studioId, studioName, timezone, initial, initialR
 
   return <div className="flex flex-col gap-6">
     <div className="flex flex-wrap items-center justify-between gap-3 border-y border-neutral-300 py-4">
-      <p>Clients currently see the <strong>{published ? "new portal" : "classic portal"}</strong>.</p>
-      {published && <button type="button" disabled={pending || mustReload} className={buttonClass} onClick={() => change("classic")}>Switch to classic</button>}
+      <div>
+        <p>Clients currently see the <strong>{classic ? "classic portal" : "new portal"}</strong>.</p>
+        {classic && <p className={helperClass}>To go back to the new portal, preview it and publish.</p>}
+      </div>
+      {!classic && <button type="button" disabled={pending || mustReload} className={buttonClass} onClick={() => change("classic")}>Switch to classic</button>}
     </div>
     <p role="status" aria-live="polite" className={message ? "text-sm" : "sr-only"}>{message}</p>
     {error && <p role="alert">{error} {mustReload && <button className="underline" onClick={() => window.location.reload()}>Reload settings</button>}</p>}
@@ -103,7 +108,7 @@ export function PortalEditor({ studioId, studioName, timezone, initial, initialR
         </div>
         <div className="flex flex-wrap gap-3">
           <button type="button" className={buttonClass} onClick={() => setPreview(false)}>Back to editing</button>
-          <button type="button" className={primaryClass} disabled={!revision || dirty} onClick={() => change("publish")}>Publish portal</button>
+          <button type="button" className={primaryClass} disabled={!revision || dirty} onClick={() => change("publish")}>{classic ? "Publish new portal" : "Publish portal"}</button>
         </div>
         {(!revision || dirty) && <p className={helperClass}>Save your draft before publishing.</p>}
       </> : <>
