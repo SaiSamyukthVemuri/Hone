@@ -402,6 +402,7 @@ async function readReplacement(supabase: Awaited<ReturnType<typeof createClient>
 }
 
 const ALREADY_SWITCHED = "This area was already switched. Use Finish switching, or make changes in the new MultiPlex area.";
+const READINGS_CLEARED = "The new MultiPlex area already holds readings, and this form has none. Put the readings back to finish, or remove them in the new MultiPlex area.";
 const CHANGED_ELSEWHERE = "This area changed elsewhere. Reload, then make changes in the new MultiPlex area.";
 
 /**
@@ -434,7 +435,10 @@ async function adoptExistingReplacement(ctx: {
   const sent = ctx.withSetup ? input.initialSetup!.groups : [];
   const wanted = new Map<string, string>();
   for (const g of sent) for (const r of g.readings) wanted.set(`${r.stageKey ?? ""}|${r.fieldKey}`, valueKey(r.value));
-  const readingsSame = wanted.size === 0 || (wanted.size === T.latest.size && [...wanted].every(([k, v]) => T.latest.get(k) === v));
+  // A form with NO readings is an explicit state, not "nothing to compare": the practitioner may have cleared them after the partial. Finishing would keep values they removed, and a
+  // capture cannot hold an empty group, so refuse before anything is written (the replacement and the earlier area stay as they are).
+  if (wanted.size === 0 && T.latest.size > 0) return { ok: false, error: READINGS_CLEARED, replacementToken: T.token };
+  const readingsSame = wanted.size === T.latest.size && [...wanted].every(([k, v]) => T.latest.get(k) === v);
   const sharedSame = JSON.stringify(comparable(T.have)) === JSON.stringify(comparable(payload));
   const freshToken = async (): Promise<string | undefined> => {
     const again = await readReplacement(supabase, ctx.studioId, input, targetId);

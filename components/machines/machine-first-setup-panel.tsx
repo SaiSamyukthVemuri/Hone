@@ -694,8 +694,12 @@ function MachineFirstSetupPanelImpl({
   // restores exactly her entries. Never stored. Cleared when the area is saved (a block exists) and dies with the panel.
   const ownParkedNative = useRef(new Map<string, ParkedSettingDraft>());
   const parkedNative = parkStore ?? ownParkedNative;
+  const blockIdAtMount = useRef(blockId);
   useEffect(() => {
-    if (blockId) parkedNative.current.clear();
+    // The area has just BEEN SAVED (a block appeared on a panel that mounted without one): what was parked for it dies with the save. A panel that MOUNTS on a saved block is
+    // not that event: the in-place MultiPlex switch remounts the panel with the saved block id when the practitioner leaves MultiPlex, and the host-owned store holds the readings
+    // typed before the flip, which must come back when they return. The host clears its own store when its form closes.
+    if (blockId && !blockIdAtMount.current) parkedNative.current.clear();
   }, [blockId]);
   // THE LAST REQUEST THIS PANEL HAS FINISHED WITH (applied, or dropped for a reason that will not change).
   const handledMultiplexSeq = useRef(applyRequestOnMount ? 0 : (multiplexRequest?.seq ?? 0));

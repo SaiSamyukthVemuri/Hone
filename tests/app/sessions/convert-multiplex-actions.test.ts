@@ -589,6 +589,19 @@ describe("recovery after an interrupted Save: the replacement's version token", 
     expect(h.update).not.toHaveBeenCalled();
     expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is still there").toBeNull();
   });
+  it("the practitioner CLEARS every reading after a partial: the retry (with or without the version) is refused, nothing is written, the replacement keeps its readings and the earlier area stays", async () => {
+    failRetire(1);
+    const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
+    for (const token of [t1, undefined]) {
+      const r = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: null, replacementToken: token });
+      expect(r, "never finishes while keeping readings the form no longer has").toMatchObject({ ok: false, error: expect.stringMatching(/readings/i) });
+      expect((r as { replacementToken?: string }).replacementToken ?? t1).toBeTruthy();
+    }
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is still there").toBeNull();
+    expect(liveMade()).toBe(1);
+  });
   it("(d) a token that is no longer the replacement's version is refused as changed elsewhere, and nothing is written", async () => {
     failRetire();
     const t1 = tokenOf(await convertAreaToMultiplexAction(INPUT));
