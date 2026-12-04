@@ -75,7 +75,7 @@ export const MATRIX: readonly MatrixRow[] = [
     id: "P1c",
     group: "parse",
     title: "Clear free-text opt-outs count as STOP",
-    given: "a body from PR1's documented phrase list (FREE_TEXT_STOP_PHRASES): 'stop texting me', 'please stop', 'stop please', 'unsubscribe me', 'remove me', 'opt me out', 'opt out', 'don't text me', 'do not text me', 'no more texts'",
+    given: "a body from PR1's documented phrase list (FREE_TEXT_STOP_PHRASES): 'stop texting me', 'stop texting', 'do not text me again', 'no more texts please', 'please stop', 'stop please', 'unsubscribe me', 'remove me', 'opt me out', 'opt out', 'don't text me', 'do not text me', 'no more texts'",
     when: "the phrase is the whole message or its first clause (text up to the first . ! ? , ; or line break)",
     expect: [
       "every listed phrase parses as stop, in any case, with or without the apostrophe, with trailing punctuation, and as a first clause ('Stop texting me, thanks')",
@@ -468,6 +468,20 @@ export const MATRIX: readonly MatrixRow[] = [
     coveredBy: [DB],
   },
   {
+    id: "L2b",
+    group: "stop",
+    title: "A 21610 after a verified consent that lifted a legacy STOP records a new sender STOP (no failing-send loop)",
+    given: "a legacy STOP lifted by a verified consent, then Twilio refuses the next send with 21610",
+    when: "the refusal is settled and the provider STOP is recorded",
+    expect: [
+      "the new STOP on that sender is newer than the consent, so the verdict blocks that sender again",
+      "a verified consent does not lift a sender-level STOP; another number is unaffected; START to that sender lifts it",
+      "the database writer records a new STOP when the latest consent is newer than the standing one, and stays idempotent otherwise (covered by the DB test)",
+    ],
+    status: "executable",
+    coveredBy: [DB],
+  },
+  {
     id: "L3",
     group: "stop",
     title: "A STOP stamped only on the row (old route, deploy window) still blocks",
@@ -475,7 +489,7 @@ export const MATRIX: readonly MatrixRow[] = [
     when: "an appointment text is considered",
     expect: [
       "refused 'stopped' for every sender, even though the ledger is silent",
-      "lifted only by a START from the same sender LATER than the stamp, or by a worded consent for the purpose recorded later than the stamp",
+      "lifted only by a START from the same sender LATER than the stamp, or by a VERIFIED worded consent for the purpose recorded later than the stamp; an unverified later consent lifts nothing",
       "a START before the stamp, a START to a different sender, or an earlier consent does not lift it; an unreadable stamp time fails closed",
     ],
     status: "executable",
@@ -488,7 +502,7 @@ export const MATRIX: readonly MatrixRow[] = [
     when: "the START is handled, and later when the studio records a worded consent",
     expect: [
       "START is a noop: nothing is written, and the stamp still blocks (Sam's option A: an old-route stamp is a shared-number STOP, and START never lifts that)",
-      "a worded consent for the purpose recorded after the stamp lifts it for that studio and that purpose only; an earlier consent does not",
+      "a VERIFIED worded consent for the purpose recorded after the stamp lifts it for that studio and that purpose only; an unverified or earlier consent does not",
       "the verdict's 'later same-sender START' clause (L3) stays, for stamps the new route writes alongside a ledger STOP",
     ],
     status: "executable",

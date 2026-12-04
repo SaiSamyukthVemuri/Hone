@@ -88,7 +88,7 @@ describe("parse", () => {
   });
 
   row("P1c", "the documented free-text phrases opt out as the whole message or first clause; ambiguous text does not", () => {
-    expect(FREE_TEXT_STOP_PHRASES).toHaveLength(10);
+    expect(FREE_TEXT_STOP_PHRASES).toHaveLength(13);
     for (const phrase of FREE_TEXT_STOP_PHRASES) {
       const variants = [phrase, phrase.toUpperCase(), `  ${phrase}.  `, `${phrase}!`, `${phrase}, thanks`, `${phrase}. I have a meeting`, `${phrase}\nthanks`];
       for (const body of variants) {
@@ -377,12 +377,18 @@ describe("legacy and carrier STOPs", () => {
     // START to any number is a noop: no stop stands ON that number.
     for (const studioNumber of [A, B]) expect(decideStart(startInput(LEGACY(), BOTH, { studioNumber }))).toEqual({ outcome: "noop", restoredPurposes: [] });
     // Consent AFTER the STOP lifts it, for that purpose only.
-    const reconsented = facts({ keywords: LEGACY(), consentAt: { appointment_reminders: at(5000) } });
+    // An UNVERIFIED later consent (the booking form proves nothing about who holds the phone) lifts nothing.
+    const unverified = facts({ keywords: LEGACY(), consentAt: { appointment_reminders: at(5000) } });
+    for (const purpose of BOTH) expect(verdict(unverified, purpose, A)).toEqual({ ok: false, reason: "stopped" });
+    // A VERIFIED later consent lifts that purpose only.
+    const reconsented = facts({ keywords: LEGACY(), consentAt: { appointment_reminders: at(5000) }, verifiedConsentAt: { appointment_reminders: at(5000) } });
     expect(verdict(reconsented, "appointment_reminders", A)).toEqual({ ok: true });
     expect(verdict(reconsented, "appointment_confirmations", A)).toEqual({ ok: false, reason: "stopped" });
+    // A verified consent for ANOTHER purpose lifts nothing for reminders.
+    expect(verdict(facts({ keywords: LEGACY(), verifiedConsentAt: { appointment_confirmations: at(5000) } }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
     // Before the STOP, at the same instant, or only an old row-only consent: still blocked.
-    expect(verdict(facts({ keywords: LEGACY(), consentAt: { appointment_reminders: at(-5000) } }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
-    expect(verdict(facts({ keywords: LEGACY(), consentAt: { appointment_reminders: T0 } }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
+    expect(verdict(facts({ keywords: LEGACY(), verifiedConsentAt: { appointment_reminders: at(-5000) } }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
+    expect(verdict(facts({ keywords: LEGACY(), verifiedConsentAt: { appointment_reminders: T0 } }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
     expect(verdict(facts({ purposes: [], unwordedConsent: true, keywords: LEGACY() }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
     // Another studio's facts carry no later consent, so it stays blocked while the first studio sends.
     expect(verdict(facts({ keywords: LEGACY() }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
@@ -433,6 +439,19 @@ describe("legacy and carrier STOPs", () => {
     });
   });
 
+  row("L2b", "21610 after a verified consent that lifted a legacy STOP records a NEW sender STOP; the verdict blocks again (no failing-send loop)", () => {
+    const blocked = { ok: false, reason: "stopped" } as const;
+    const consent = at(5000);
+    const lifted = facts({ keywords: [stoppedAt(null)], verifiedConsentAt: { appointment_reminders: consent } });
+    expect(verdict(lifted, "appointment_reminders", A)).toEqual({ ok: true });
+    // The provider refuses (21610) AFTER the consent: a new STOP on sender A, newer than the consent.
+    const again = facts({ keywords: [stoppedAt(null), stoppedAt(A, at(9000))], verifiedConsentAt: { appointment_reminders: consent } });
+    expect(verdict(again, "appointment_reminders", A)).toEqual(blocked);
+    // A verified consent does not lift a sender-level STOP; another number is unaffected; START to A lifts it.
+    expect(verdict(again, "appointment_reminders", B)).toEqual({ ok: true });
+    expect(verdict(facts({ keywords: [stoppedAt(null), stoppedAt(A, at(9000), at(9500))], verifiedConsentAt: { appointment_reminders: consent } }), "appointment_reminders", A)).toEqual({ ok: true });
+  });
+
   row("L3", "a row-only STOP stamp blocks every sender; a later same-sender START or later worded consent lifts it; earlier ones do not", () => {
     const stamp = T0;
     const blocked = { ok: false, reason: "stopped" } as const;
@@ -447,8 +466,10 @@ describe("legacy and carrier STOPs", () => {
     // A START before the stamp does not.
     expect(verdict(facts({ keywords: [{ sender: A, lastStopAt: null, lastStartAt: at(-1000) }] }), "appointment_reminders", A, stamp)).toEqual(blocked);
     // A worded consent later than the stamp lifts it for that purpose; an earlier one does not.
-    expect(verdict(facts({ consentAt: { appointment_reminders: at(5000) } }), "appointment_reminders", A, stamp)).toEqual({ ok: true });
-    expect(verdict(facts({ consentAt: { appointment_reminders: at(-5000) } }), "appointment_reminders", A, stamp)).toEqual(blocked);
+    expect(verdict(facts({ verifiedConsentAt: { appointment_reminders: at(5000) } }), "appointment_reminders", A, stamp)).toEqual({ ok: true });
+    expect(verdict(facts({ verifiedConsentAt: { appointment_reminders: at(-5000) } }), "appointment_reminders", A, stamp)).toEqual(blocked);
+    // An unverified later consent lifts nothing.
+    expect(verdict(facts({ consentAt: { appointment_reminders: at(5000) } }), "appointment_reminders", A, stamp)).toEqual(blocked);
     // An unreadable stamp time fails closed.
     expect(rowStopStands([], A, "not-a-date")).toBe(true);
     expect(verdict(facts(), "appointment_reminders", A, "not-a-date")).toEqual(blocked);
@@ -462,11 +483,13 @@ describe("legacy and carrier STOPs", () => {
     // So the ledger stays empty and the stamp keeps blocking, for every purpose and sender.
     for (const purpose of BOTH) for (const sender of [A, B]) expect(verdict(facts(), purpose, sender, stamp)).toEqual(blocked);
     // A worded consent for ONE purpose recorded after the stamp lifts that purpose only.
-    const reconsented = facts({ consentAt: { appointment_reminders: at(5000) } });
+    const unverified = facts({ consentAt: { appointment_reminders: at(5000) } });
+    for (const purpose of BOTH) expect(verdict(unverified, purpose, A, stamp)).toEqual(blocked);
+    const reconsented = facts({ consentAt: { appointment_reminders: at(5000) }, verifiedConsentAt: { appointment_reminders: at(5000) } });
     expect(verdict(reconsented, "appointment_reminders", A, stamp)).toEqual({ ok: true });
     expect(verdict(reconsented, "appointment_confirmations", A, stamp)).toEqual(blocked);
     // An earlier consent, or one at the same instant, does not.
-    for (const when of [at(-5000), stamp]) expect(verdict(facts({ consentAt: { appointment_reminders: when } }), "appointment_reminders", A, stamp)).toEqual(blocked);
+    for (const when of [at(-5000), stamp]) expect(verdict(facts({ verifiedConsentAt: { appointment_reminders: when } }), "appointment_reminders", A, stamp)).toEqual(blocked);
   });
 });
 
