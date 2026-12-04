@@ -8,7 +8,7 @@ import {
 
 // HON-48 five-user proof, part 1: FIVE INDEPENDENT SESSIONS BOOKING AT ONCE.
 //
-// Opt-in (a multi-session browser run, so no lane carries it by default): HON48_FIVE_USER_E2E=1.
+// Runs in the required calendar lane (a multi-session browser run, about 30 s).
 //
 //   1  five users each book a client in their OWN column at the same moment:
 //      five winners, one appointment row per practitioner, one reservation each
@@ -18,7 +18,6 @@ import {
 //
 // Evidence is the DATABASE rows, not only the toast. Synthetic names and addresses only.
 
-test.skip(process.env.HON48_FIVE_USER_E2E !== "1", "opt-in HON-48 five-user proof; set HON48_FIVE_USER_E2E=1");
 test.describe.configure({ mode: "serial" });
 
 let t: Team;
@@ -110,11 +109,12 @@ test("Week and Month show the committed bookings: the week total and the month d
   const weekCount = Number(/(\d+)\s+appointments?/i.exec(weekText)?.[1] ?? NaN);
   expect(weekCount, "the Week view's appointment total equals the database").toBe(expected.week);
 
-  // MONTH: the day's cell shows its chips plus "+N more", together equal to the database count for that day.
+  // MONTH: the selected day and its agenda agree with the persisted appointment count.
   await owner.goto(monthUrl(t.day, everyone));
-  const cell = owner.locator(`a[href*="day=${t.day}"]`).first();
+  // By accessible name, not href: on the 1st the toolbar's Day tab also links to day=<that date> and comes first in the page.
+  const cell = owner.getByRole("link", { name: `Open ${t.day}`, exact: true });
   await expect(cell).toBeVisible({ timeout: 20_000 });
-  const chips = await cell.locator("span[title]").count();
-  const moreText = (await cell.innerText()).match(/\+(\d+)\s+more/i);
-  expect(chips + Number(moreText?.[1] ?? 0), "the Month cell accounts for every appointment of the day").toBe(expected.day);
+  await expect(cell.locator("[data-month-count]")).toHaveText(String(expected.day));
+  await cell.click();
+  await expect(owner.getByRole("region", { name: "Selected day appointments" }).locator("li")).toHaveCount(expected.day);
 });

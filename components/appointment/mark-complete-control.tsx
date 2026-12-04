@@ -1,17 +1,17 @@
 "use client";
 
-// THE completion control for an appointment, one implementation, two mounts.
+// THE completion control for an appointment, shared across calendar, charting and dashboard.
 //
 // Extracted from AppointmentLifecycleActions so the calendar appointment page
 // and the charting page's "Finish appointment" workflow use the SAME control
 // rather than two lookalikes that can drift. Everything consequential lives
-// here and is unchanged: the end-time gate and its self-enabling timer, the
+// here and is unchanged: the start-time gate and its self-enabling timer, the
 // accessible in-DOM confirmation, single-flight protection, the curated error
 // copy, and router.refresh() so every dependent surface re-renders.
 //
 // The server action `markAppointmentCompleteAction` and its SECURITY DEFINER
 // RPC `public.mark_appointment_complete` (migration 0032) remain the authority,
-// including the end-time check and the appointment_audit row. This component
+// including the start-time check and the appointment_audit row. This component
 // gates the BUTTON; the server gates the WRITE.
 //
 // CONFIRMATION HISTORY (kept from the original). The confirmation used to be a
@@ -25,7 +25,7 @@
 // practitioner inside charting has just treated the client, so offering
 // "no-show" there would be nonsense.
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { markAppointmentCompleteAction } from "@/app/(app)/calendar/actions";
@@ -54,6 +54,18 @@ export type MarkAppointmentCompleteControlProps = {
   notStartedHint?: string;
   // Full-width, one-column layout for the charting surface at 390px.
   block?: boolean;
+  /** Replaces the button's look. The Dashboard action row sizes Checkout / Mark completed like every other action. */
+  buttonClassName?: string;
+  /** Dashboard checkout continues to payment only after confirmed completion. */
+  checkout?: {
+    visitLabel?: string;
+    confirmLabel?: string;
+    onCompleted: () => void;
+    onOpen: () => void;
+    /** The confirmation was cancelled; nothing was completed. */
+    onCancel?: () => void;
+    choices?: (busy: boolean) => ReactNode;
+  };
 };
 
 export function MarkAppointmentCompleteControl({
@@ -61,7 +73,10 @@ export function MarkAppointmentCompleteControl({
   startsAt,
   notStartedHint = "Available once the appointment has started",
   block = false,
+  checkout,
+  buttonClassName,
 }: MarkAppointmentCompleteControlProps) {
+  const reasonId = useId();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +106,7 @@ export function MarkAppointmentCompleteControl({
   function openConfirm() {
     setError(null);
     setHint(null);
+    checkout?.onOpen();
     setConfirming(true);
   }
 
@@ -98,6 +114,7 @@ export function MarkAppointmentCompleteControl({
   function handleCancel() {
     if (pending) return;
     setConfirming(false);
+    checkout?.onCancel?.();
     setError(null);
     setHint("Cancelled, no change made.");
     window.setTimeout(() => setHint(null), 2000);
@@ -124,6 +141,7 @@ export function MarkAppointmentCompleteControl({
       }
       setConfirming(false);
       setHint("Appointment marked completed.");
+      checkout?.onCompleted();
       router.refresh();
     });
   }
@@ -134,20 +152,24 @@ export function MarkAppointmentCompleteControl({
         type="button"
         data-testid="mark-appointment-complete"
         disabled={pending || !canComplete}
+        aria-describedby={!canComplete ? reasonId : undefined}
         onClick={openConfirm}
         title={
           canComplete
             ? "Mark this appointment completed. You will be asked to confirm."
             : "Appointment can be marked completed once it has started."
         }
-        className={`inline-flex min-h-[44px] items-center justify-center rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-neutral-900 ${
-          block ? "w-full" : ""
-        }`}
+        className={
+          buttonClassName ??
+          `inline-flex min-h-[44px] items-center justify-center rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-neutral-900 ${
+            block ? "w-full" : ""
+          }`
+        }
       >
-        Mark completed
+        {checkout ? "Checkout" : "Mark completed"}
       </button>
       {!canComplete && (
-        <p data-testid="mark-complete-not-started" className="text-xs text-neutral-500">
+        <p id={reasonId} data-testid="mark-complete-not-started" className="text-xs text-neutral-500">
           {notStartedHint}
         </p>
       )}
@@ -156,15 +178,19 @@ export function MarkAppointmentCompleteControl({
 
       <ConfirmDialog
         open={confirming}
-        title="Mark appointment completed?"
-        description={COMPLETE_CONFIRM_MESSAGE}
-        confirmLabel="Mark completed"
+        title={checkout ? ["Checkout", checkout.visitLabel].filter(Boolean).join(" · ") : "Mark appointment completed?"}
+        description={checkout?.choices
+          ? "Finish the visit to review payment. You’ll confirm the amount before the client is charged."
+          : COMPLETE_CONFIRM_MESSAGE}
+        confirmLabel={checkout ? checkout.confirmLabel ?? "Finish visit" : "Mark completed"}
         busyLabel="Marking completed…"
         pending={pending}
         error={confirming ? error : null}
         onConfirm={handleConfirm}
         onCancel={handleCancel}
-      />
+      >
+        {confirming && checkout?.choices?.(pending)}
+      </ConfirmDialog>
     </div>
   );
 }

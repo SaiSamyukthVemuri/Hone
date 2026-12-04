@@ -41,10 +41,12 @@ function admin() {
           update: () => ({
             eq: () => ({
               is: () => ({
-                select: async () => {
-                  state.consumed += 1;
-                  return { data: [{ id: "l1" }], error: null };
-                },
+                gt: () => ({
+                  select: async () => {
+                    state.consumed += 1;
+                    return { data: [{ id: "l1" }], error: null };
+                  },
+                }),
               }),
             }),
           }),
@@ -56,7 +58,7 @@ function admin() {
             eq: () => ({
               eq: () => ({
                 maybeSingle: async () => ({
-                  data: { id: "c1", studio_id: "s1", archived_at: null },
+                  data: { id: "c1", studio_id: "s1", archived_at: null, normalized_email: "a@example.test" },
                   error: null,
                 }),
               }),
@@ -103,6 +105,7 @@ beforeEach(() => {
     id: "l1",
     studio_id: "s1",
     client_id: "c1",
+    email_normalized: "a@example.test",
     expires_at: new Date(Date.now() + 600_000).toISOString(),
     consumed_at: null,
   };
@@ -114,6 +117,11 @@ describe("practitioner send link (issuePortalMagicLink)", () => {
     expect(r.ok).toBe(true);
     expect(state.inserts).toHaveLength(1);
     expect(sent).toHaveLength(1);
+  });
+  it("studio-managed appointments refuses a portal link without insert or delivery", async () => {
+    state.studio={id:"s1",name:"Synthetic Studio",studio_managed_appointments:true};
+    expect((await issuePortalMagicLink(admin() as never,INPUT)).ok).toBe(false);
+    expect(state.inserts).toEqual([]); expect(sent).toEqual([]);
   });
   it("client_portal_enabled = true sends the link", async () => {
     state.studio = { id: "s1", name: "Synthetic Studio", client_portal_enabled: true };
@@ -153,6 +161,11 @@ describe("verify action", () => {
     expect(await run()).toBe("REDIRECT:/portal");
     expect(state.consumed).toBe(1);
     expect(createSession).toHaveBeenCalledTimes(1);
+  });
+  it("studio-managed appointments does not consume an old magic link or create a session",async()=>{
+    state.studio={id:"s1",name:"Synthetic Studio",studio_managed_appointments:true};
+    expect(await run()).toBe("REDIRECT:/portal/verify/tok-synthetic");
+    expect(state.consumed).toBe(0); expect(createSession).not.toHaveBeenCalled();
   });
   it("portal off: the single-use link is NOT consumed, no session, back to the explanation page", async () => {
     state.studio = { id: "s1", name: "Synthetic Studio", client_portal_enabled: false };

@@ -2,6 +2,13 @@
 
 Hone is a production pilot SaaS. Every contribution touches a system that real clients and a real studio depend on. This guide is the floor for what every PR must do.
 
+## Development workflow
+
+Use [Hone's pstack workflow](docs/engineering/pstack.md) for development tasks.
+It includes the one-time Claude Code installation and the adapters for Cursor
+and agents that read `AGENTS.md`. Engineering standards and release authority
+remain canonical.
+
 ## Local setup
 
 ```bash
@@ -82,7 +89,7 @@ Reviewers should block a behavior-changing PR that leaves docs stale.
 
 - Migration number is the next available `00NN_*.sql` under `supabase/migrations/`.
 - Strictly additive. Idempotent. `drop constraint if exists` before `add constraint`.
-- **Apply the migration to production via `supabase db push --linked` BEFORE merging the code that reads the new columns/tables.** A merged PR whose code references a column not yet in prod produces a 500.
+- **Never apply a migration to production as part of a change or a merge.** A production apply needs the operator's explicit per-change authorization (CLAUDE.md §4 and §5) and is recorded in `docs/production/migration-state.json`. Code that reads a new column or table must not deploy before its migration is applied, or it produces a 500, so state that ordering in the PR and let the operator sequence the apply.
 - Update `docs/09_DATABASE_AND_RLS.md` migration table in the same PR.
 - For mixed `UPDATE` + `ALTER CONSTRAINT` migrations, post the row count from the `UPDATE` before applying the constraint (so the operator can see what got backfilled).
 

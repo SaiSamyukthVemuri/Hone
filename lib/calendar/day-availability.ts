@@ -120,3 +120,37 @@ export function resolvePractitionerDayAvailability(args: {
     closedDay: !window.is_open,
   };
 }
+
+/**
+ * HON-48 (Sam, 4 Dec 2026): ONE practitioner's OWN working hours for one date,
+ * whatever the capacity mode, for the team-day column's header and colour band.
+ * Same precedence as above (personal date override, studio date override,
+ * personal weekday, studio weekday); `source` says whose row won, so a column
+ * that falls back to the studio's hours can say so.
+ *
+ * Display only. With capacity OFF booking ignores personal rows (they can only
+ * be retained from when capacity was on), so this is NOT the booking window:
+ * callers keep resolvePractitionerDayAvailability for anything that reads as
+ * bookable or unavailable.
+ */
+export function resolvePractitionerOwnHours(args: {
+  date: string;
+  dayOfWeek: number;
+  defaults: ReadonlyArray<ScopedDefault>;
+  overrides: ReadonlyArray<ScopedOverride>;
+  practitionerId: string;
+}): {
+  window: { isOpen: boolean; openTime: string | null; closeTime: string | null } | null;
+  source: "own" | "studio";
+} {
+  const { date, dayOfWeek, defaults, overrides, practitionerId } = args;
+  const window = effectiveWindow(date, dayOfWeek, defaults, overrides, practitionerId);
+  const configured = windowConfigured(date, dayOfWeek, defaults, overrides, practitionerId);
+  const ownOverride = overrides.some((row) => row.practitioner_id === practitionerId && row.effective_date === date);
+  const studioOverride = overrides.some((row) => row.practitioner_id == null && row.effective_date === date);
+  const ownDefault = defaults.some((row) => row.practitioner_id === practitionerId && row.day_of_week === dayOfWeek);
+  return {
+    window: configured ? { isOpen: window.is_open, openTime: window.open_time, closeTime: window.close_time } : null,
+    source: ownOverride || (!studioOverride && ownDefault) ? "own" : "studio",
+  };
+}

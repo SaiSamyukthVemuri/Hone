@@ -1,5 +1,6 @@
 "use client";
 
+import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FAST_CHART_PARAM } from "@/lib/sessions/fast-chart-start";
 import type { ProbeLotSuggestions } from "@/lib/record-keeping/probe-lot-suggestion";
@@ -24,7 +25,14 @@ import {
 import { reactionLabelsFromChips } from "@/lib/sessions/reaction-unified";
 import { sessionBlockSideLabel } from "@/lib/sessions/side-labels";
 import { ElectrolysisEntryRow } from "@/components/entry-row";
+import { MachineRecordedSetups } from "@/components/machines/machine-recorded-setups";
+import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
+import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
+import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { BlockSetupForm } from "./block-setup-form";
+import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
+import { finishCarriedSplit, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
+import { pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
 import { SimplifiedEntryForm } from "./simplified-entry-form";
 import { RemovePassButton } from "@/components/remove-pass-button";
 import { RemoveAreaButton } from "@/components/remove-area-button";
@@ -86,9 +94,14 @@ function areaTitle(
 }
 
 type Props = {
+  priorProbe?: PreviousVisitProbe | null;
   sessionId: string;
   clientId: string;
   blocks: SessionBlockWithEntries[];
+  // What each NATIVE block (machine_profile_id set) recorded, by block id, and the studio's own names for the units. The card renders these
+  // instead of the legacy entry's readings, which for a native block hold only the database default (pulse_count 1).
+  nativeReadings?: Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
+  nativeUnitNames?: Record<string, string>;
   orphanEntries: ElectrolysisEntry[];
   clientTagLabels?: ReadonlyArray<string>;
   // UI defaulting only: when creating a NEW treatment area, seed the area
@@ -99,6 +112,8 @@ type Props = {
   // treatment-area drafts from the practitioner's last-used value;
   // editable per area; the block row still stores the actual value.
   defaultMachineFrequency?: string | null;
+  /** MultiPlex is offered to this studio (read with the page). Null = not offered. */
+  multiplexOffer?: { deviceId: string } | null;
   // PR #279 (Chloe charting feedback): latest lot/batch per probe (probe_key) from the
   // studio's session blocks, auto-populated per selected probe (never auto-confirmed).
   probeLotSuggestions?: ProbeLotSuggestions;
@@ -115,10 +130,14 @@ export function SessionBlocksView({
   sessionId,
   clientId,
   blocks,
+  nativeReadings = {},
+  nativeUnitNames = {},
   orphanEntries,
   clientTagLabels = [],
   defaultPrimaryArea = null,
   defaultMachineFrequency = null,
+  multiplexOffer = null,
+  priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
   autoEditBlockId = null,
@@ -130,6 +149,7 @@ export function SessionBlocksView({
   // block is written only when the practitioner saves (existing create action).
   const [adding, setAdding] = useState(false);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
+  const pendingConversions = pendingMultiplexConversions(blocks);
 
   // The fast-start param is a ONE-SHOT instruction ("open the editor for the
   // area I just created"), not durable page state. Consume it here with a
@@ -160,6 +180,11 @@ export function SessionBlocksView({
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
           autoEdit={block.id === autoEditBlockId}
+          nativeReadings={nativeReadings}
+          nativeUnitNames={nativeUnitNames}
+          multiplexConvertOffer={multiplexOffer}
+          pendingTwinId={pendingConversions.get(block.id) ?? null}
+          pendingTwin={blocks.find((b) => b.id === pendingConversions.get(block.id)) ?? null}
         />
       ))}
 
@@ -188,6 +213,7 @@ export function SessionBlocksView({
           clientId={clientId}
           previousBlock={previousBlock}
           savedBlocks={blocks}
+          priorProbe={priorProbe}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
           // PR #191 (Chloe smoke feedback): the plan-area seed applies
@@ -199,6 +225,7 @@ export function SessionBlocksView({
           // PR #203: unlike the plan-area seed, the frequency seed
           // applies to EVERY new area; the machine rarely changes.
           defaultMachineFrequency={defaultMachineFrequency ?? null}
+          multiplexOffer={multiplexOffer}
           onCancel={() => setAdding(false)}
         />
       ) : (
@@ -225,7 +252,20 @@ function BlockSection({
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
   autoEdit = false,
+  nativeReadings = {},
+  nativeUnitNames = {},
+  multiplexConvertOffer = null,
+  pendingTwinId = null,
+  pendingTwin = null,
 }: {
+  /** HON-8: the MultiPlex look-alike of this legacy area (an interrupted switch, or a second area on purpose): the area offers to finish or keep both. */
+  pendingTwinId?: string | null;
+  /** The twin itself: the finish panel lists what the twin ACTUALLY holds as carried (a finish copies nothing into it). */
+  pendingTwin?: Props["blocks"][number] | null;
+  /** HON-8: the MultiPlex route, so a SAVED legacy area can be switched to MultiPlex by the explicit step. Not the new-area offer: it never changes how a saved native area edits. */
+  multiplexConvertOffer?: { deviceId: string } | null;
+  nativeReadings?: Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
+  nativeUnitNames?: Record<string, string>;
   block: SessionBlockWithEntries;
   sessionId: string;
   clientId: string;
@@ -250,6 +290,11 @@ function BlockSection({
     sectionRef.current?.scrollIntoView({ block: "start" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // HON-8: an area that is ALREADY on the page when it becomes the landing area (a switch retried after its first press had already made the new area) opens too.
+  // Only a change of the flag opens it: a later refresh with the flag unchanged never forces it back open.
+  useEffect(() => {
+    if (autoEdit) setEditing(true);
+  }, [autoEdit]);
   // Extra passes are optional and collapsed by default: the first reading
   // is captured on the one-page treatment-area form, so this is only for
   // additional passes on the same area.
@@ -329,6 +374,13 @@ function BlockSection({
       data-editing={editing ? "true" : "false"}
       className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
     >
+      {pendingTwinId && !editing && (() => {
+        const split = finishCarriedSplit(block, entriesSorted, pendingTwin, pendingTwin?.electrolysis_entries ?? []);
+        const groups = legacyReadingGroups(block, entriesSorted);
+        return (
+          <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} twinBlockId={pendingTwinId} carried={split.carried} groups={split.history.length > 0 ? [{ title: "Values the MultiPlex area does not hold", rows: split.history }, ...groups] : groups} passCount={legacyPassCount(entriesSorted)} />
+        );
+      })()}
       {editing ? (
         <BlockSetupForm
           sessionId={sessionId}
@@ -336,6 +388,7 @@ function BlockSection({
           previousBlock={null}
           block={block}
           firstEntry={entriesSorted[0] ?? null}
+          allEntries={entriesSorted}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
           // Multi-area (0128): seed the editor from the block's structured
@@ -344,6 +397,7 @@ function BlockSection({
             primary_area: block.primary_area,
             side: block.side,
           })}
+          multiplexConvertOffer={multiplexConvertOffer}
           onCancel={() => setEditing(false)}
         />
       ) : (
@@ -468,9 +522,20 @@ function BlockSection({
             </p>
           )}
 
+          {/* WHAT A NATIVE AREA RECORDED belongs to the area, not to a pass: it stays on the card when the last pass is removed. */}
+          {isNativeMachineBlock(block) && nativeReadings[block.id] ? (
+            <MachineRecordedSetups
+              readings={nativeReadings[block.id]!.readings}
+              unavailable={nativeReadings[block.id]!.unavailable}
+              catalogue={MACHINE_CATALOGUE}
+              unitNames={nativeUnitNames}
+            />
+          ) : null}
+
           {entriesSorted.length === 0 ? (
             <p className="text-xs text-neutral-500">No entries yet.</p>
           ) : (
+            <>
             <ul className="flex flex-col gap-2">
               {entriesSorted.map((e, idx) => {
                 // Flatten: for structured-area (new-flow) blocks, the card
@@ -523,6 +588,7 @@ function BlockSection({
                 );
               })}
             </ul>
+            </>
           )}
 
           {addingPass ? (

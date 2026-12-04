@@ -11,6 +11,7 @@
 
 import { useTransition, useState } from "react";
 import { useRouter } from "next/navigation";
+import { actionFailureMessage } from "@/lib/actions/action-result";
 import {
   startStripeConnectOnboardingAction,
   refreshStripeStatusAction,
@@ -97,6 +98,17 @@ function statusCopy(status: StripeStatusView): {
   }
 }
 
+export const ONBOARDING_FAILURE =
+  "Could not start Stripe setup. Check your connection and try again. If it keeps happening, contact support.";
+export const DASHBOARD_FAILURE =
+  "Could not open the Stripe dashboard. Check your connection and try again. If it keeps happening, contact support.";
+
+// Next performs a server-action redirect by throwing an error whose digest starts with NEXT_REDIRECT.
+function isRedirectSignal(err: unknown): boolean {
+  const digest = (err as { digest?: unknown } | null)?.digest;
+  return typeof digest === "string" && digest.startsWith("NEXT_REDIRECT");
+}
+
 export function PaymentsSettings({
   status,
   runtimeMode,
@@ -122,15 +134,12 @@ export function PaymentsSettings({
         // flow Next will throw a redirect signal that propagates here.
         await startStripeConnectOnboardingAction();
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Could not start onboarding.";
         // NEXT_REDIRECT is the internal signal Next throws to perform
         // server-action redirects; let it bubble so the navigation
         // actually happens.
-        if (typeof message === "string" && message.includes("NEXT_REDIRECT")) {
-          throw err;
-        }
-        setError(message);
+        if (isRedirectSignal(err)) throw err;
+        // Never the caught error's own text (HON-124): production redacts it, development can leak internals.
+        setError(actionFailureMessage(err, ONBOARDING_FAILURE));
       }
     });
   }
@@ -157,12 +166,8 @@ export function PaymentsSettings({
       try {
         await openStripeDashboardAction();
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Could not open dashboard.";
-        if (typeof message === "string" && message.includes("NEXT_REDIRECT")) {
-          throw err;
-        }
-        setError(message);
+        if (isRedirectSignal(err)) throw err;
+        setError(actionFailureMessage(err, DASHBOARD_FAILURE));
       }
     });
   }

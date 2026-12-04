@@ -383,7 +383,8 @@ describe("UI-R01 PendingButton: the leaf that owns useFormStatus", () => {
 
   it("imports nothing beyond the hook and the primitive — it is a leaf", () => {
     const imports = src.match(/^import .*$/gm) ?? [];
-    expect(imports.length).toBeLessThanOrEqual(2);
+    // The hook, the primitive, and the GET-form pending flag (HON-109): a GET form has no action for useFormStatus to read, so it shares its own.
+    expect(imports.length).toBeLessThanOrEqual(3);
   });
 });
 
@@ -423,5 +424,16 @@ describe("UI-R01 proof surface: the migrated controls", () => {
     const nav = code("components/settings/settings-shell.tsx");
     expect(nav).toContain("PendingLink");
     expect(nav).not.toContain('from "next/link"');
+  });
+});
+
+describe("a nav row on the dark admin bar keeps a visible keyboard focus ring", () => {
+  it("draws a light ring, not the shared one, which is the colour of that bar", async () => {
+    const { NAV_ROW_FEEDBACK_ON_DARK } = await import("@/components/ui/control-base");
+    // --color-focus-ring is neutral-900 and the admin bar is bg-neutral-900: the shared ring would be invisible there.
+    expect(NAV_ROW_FEEDBACK_ON_DARK).not.toContain("ring-focus-ring");
+    expect(NAV_ROW_FEEDBACK_ON_DARK).toContain("focus-visible:ring-2");
+    expect(NAV_ROW_FEEDBACK_ON_DARK).toMatch(/focus-visible:ring-(white|neutral-(50|100|200))\b/);
+    expect(NAV_ROW_FEEDBACK_ON_DARK).toContain("focus-visible:outline-hidden");
   });
 });
