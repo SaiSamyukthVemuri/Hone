@@ -422,7 +422,7 @@ const NO_MACHINE = "The new MultiPlex area has no machine recorded, so this swit
 /**
  * A LIVE REPLACEMENT ALREADY EXISTS for this area (an earlier press made it, found by the conversion's own claim). This press never creates and never resolves a machine: the replacement's
  * own stored identity is used. What it does is decided by `planRetry` (lib/machines/multiplex-convert-canon.ts, two tables) over the CANONICAL form of the replacement and of this form:
- *   stale token -> refuse, no token;  no token -> finish when equal, else refuse and hand back the replacement's token;
+ *   stale token -> refuse, no token;  no token -> finish when equal, else refuse with NO token (reload);
  *   valid token -> refuse when a reading was removed; finish when equal; else apply the diff of the FORM against the replacement.
  * Order inside apply: read everything, update (with the replacement's own version), re-check the readings did not move, capture, retire. A refusal writes nothing.
  */

@@ -1,0 +1,232 @@
+import { randomUUID } from "node:crypto";
+import { createServerClient } from "@supabase/ssr";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL, E2E_WEB_SERVER_ENV } from "@/e2e/helpers/local-env";
+import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
+import { planContractPublication } from "@/lib/machines/contract-publication";
+import { CANON_COLUMNS, CANON_EXCLUDED, canonNormalize, canonToInput, type CanonInput } from "@/lib/machines/multiplex-convert-canon";
+import { adminQuery, adminTx, closePool, seedSession, seedStudio, type SeededStudio } from "@/tests/db/helpers/harness";
+
+// THE PROPERTY (HON-8, retry comparison): for every field variant, what the REAL create stores, read back from the database and normalised, EQUALS the form's own canon. Through the real
+// server action (first press), the real create RPCs, real RLS and real GoTrue. Then the same form pressed again with no version finishes WITHOUT writing: no update, no new capture, no new area.
+// The retire is held (a trigger) so the first press is a partial and the replacement stays live for the retry.
+//
+// And the closed world: every column of the three tables is classified by lib/machines/multiplex-convert-canon.ts (CANON_COLUMNS / CANON_EXCLUDED), checked against information_schema.
+
+if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
+  (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
+}
+const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const jar = vi.hoisted(() => new Map<string, string>());
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
+    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
+    set: (name: string, value: string) => jar.set(name, value),
+  }),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => undefined, revalidateTag: () => undefined }));
+vi.mock("@/lib/supabase/server", async () => {
+  const { createServerClient: make } = await import("@supabase/ssr");
+  const client = () =>
+    make(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+      cookies: {
+        getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
+        setAll: (list: Array<{ name: string; value: string }>) => list.forEach(({ name, value }) => jar.set(name, value)),
+      },
+    });
+  return { createClient: async () => client() };
+});
+
+const PUR = "dectro-apilus:xcell-pur";
+const SENTINEL = "unspecified:xcell-pur";
+const PROBE = "sterex-gold-two-piece-f3-short";
+let studio: SeededStudio;
+let sessionId = "";
+let purPublished = false;
+let loginEmail = "";
+let loginPassword = "";
+
+async function signIn() {
+  jar.clear();
+  const token = await fetch(`${E2E_SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON, "Content-Type": "application/json" }, body: JSON.stringify({ email: loginEmail, password: loginPassword }) });
+  if (!token.ok) throw new Error(`local sign-in failed: ${token.status}`);
+  const s = (await token.json()) as { access_token: string; refresh_token: string };
+  const writer = createServerClient(E2E_SUPABASE_URL, ANON, {
+    cookies: { getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })), setAll: (l: Array<{ name: string; value: string }>) => l.forEach(({ name, value }) => jar.set(name, value)) },
+  });
+  await writer.auth.setSession({ access_token: s.access_token, refresh_token: s.refresh_token });
+}
+
+beforeAll(async () => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
+  process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
+  const plan = planContractPublication(MACHINE_CATALOGUE);
+  const c = plan.publish.find((p) => p.p_machine_profile_id === PUR && p.p_mode_key === "multiplex");
+  if (!c) throw new Error("the shipped catalogue no longer publishes xCell Pur MultiPlex");
+  await adminQuery("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [c.p_machine_profile_id, c.p_machine_profile_version, c.p_mode_key, c.p_channels_max, c.p_requires_installed_option, JSON.stringify(c.p_fields)]);
+  purPublished = true;
+  studio = await seedStudio(`canon-${randomUUID().slice(0, 6)}`);
+  loginEmail = `canon-${randomUUID().slice(0, 8)}@harness.local`;
+  loginPassword = `Pw-${randomUUID()}`;
+  const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, { method: "POST", headers: { apikey: E2E_SERVICE_ROLE_KEY, Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ email: loginEmail, password: loginPassword, email_confirm: true }) });
+  if (!created.ok) throw new Error(`local GoTrue createUser failed: ${created.status}`);
+  const authUser = (await created.json()) as { id: string };
+  await adminQuery(`insert into public.practitioners (id, studio_id, user_id, display_name, email, role, active) values ($1,$2,$3,'Fixture Owner',$4,'owner',true)`, [randomUUID(), studio.studioId, authUser.id, loginEmail]);
+  ({ sessionId } = await seedSession(studio));
+}, 120_000);
+
+afterAll(async () => {
+  try {
+    if (purPublished) {
+      await adminTx(async (q) => {
+        await q(`set local session_replication_role = replica`);
+        await q(`delete from public.machine_profile_field_contract where machine_profile_id=$1`, [PUR]);
+        await q(`delete from public.machine_profile_mode_contract where machine_profile_id=$1`, [PUR]);
+      });
+    }
+  } finally {
+    await closePool();
+  }
+});
+
+type Form = { shared: Record<string, unknown>; readings: Array<{ stageKey: string | null; fieldKey: string; value: { kind: "value"; value: number } | { kind: "text"; value: string } | { kind: "absent"; reason: string } }> };
+const num = (stageKey: string | null, fieldKey: string, value: number) => ({ stageKey, fieldKey, value: { kind: "value" as const, value } });
+const EL = num(null, "displayed_el", 12);
+// xCell Pur MultiPlex's real contract requires these (a create without them is refused by the database).
+const REQUIRED = [EL, num("slow_thermolysis", "slow_thermolysis_duration", 1.85), num("slow_thermolysis", "slow_thermolysis_intensity", 30), num("snap", "snap_duration", 0.033), num("snap", "snap_intensity", 60), num("snap", "snap_count", 3)];
+const base = (): Form => ({
+  shared: { minutesPerformed: 20, probeOptionKey: PROBE, probeLotNumber: "LOT-CANON-1", probeLotConfirmed: true, toleranceRating: 3, areas: [{ area: "Chin", laterality: "left" }], readings: { hairsTreated: 12, comments: "note", observationChips: ["Fine hair"] } },
+  readings: REQUIRED,
+});
+const withShared = (over: Record<string, unknown>): Form => ({ ...base(), shared: { ...base().shared, ...over } });
+const withReadings = (readings: Form["readings"]): Form => ({ ...base(), readings });
+const variants: Array<[string, Form]> = [
+  ["base", base()],
+  ["numbing notes empty, status used", withShared({ numbingStatus: "used", numbingNotes: "" })],
+  ["numbing notes whitespace, status used", withShared({ numbingStatus: "used", numbingNotes: "   " })],
+  ["numbing notes text, status used", withShared({ numbingStatus: "used", numbingNotes: " cream " })],
+  ["numbing notes text, status none", withShared({ numbingStatus: "none", numbingNotes: "cream" })],
+  ["reaction type + whitespace notes", withShared({ reactionType: "mild_redness", reactionNotes: "  " })],
+  ["reaction notes text", withShared({ reactionType: "mild_redness", reactionNotes: " red " })],
+  ["caution note implies the flag", withShared({ cautionForNextSession: false, cautionNote: " hot " })],
+  ["caution flag without a note", withShared({ cautionForNextSession: true, cautionNote: "" })],
+  ["lot whitespace", withShared({ probeLotNumber: "   ", probeLotConfirmed: true })],
+  ["lot padded", withShared({ probeLotNumber: " LOT-PAD " })],
+  ["comments whitespace", withShared({ readings: { hairsTreated: 5, comments: "   ", observationChips: [] } })],
+  ["chips duplicated and reordered", withShared({ readings: { hairsTreated: 5, comments: "c", observationChips: ["Fine hair", "Fine hair"] } })],
+  ["two areas, reordered", withShared({ areas: [{ area: "Lip", laterality: "right" }, { area: "Chin", laterality: "left" }] })],
+  ["readings: a decimal with fewer places than the stored scale", withReadings([...REQUIRED.filter((r) => r.fieldKey !== "snap_duration"), num("snap", "snap_duration", 0.03)])],
+  ["readings: whole number as a decimal", withReadings([...REQUIRED.filter((r) => r.fieldKey !== "snap_count"), num("snap", "snap_count", 3.0)])],
+  ["readings: a reasoned absence only", withReadings([...REQUIRED, { stageKey: "snap", fieldKey: "snap_interval", value: { kind: "absent", reason: "not-recorded" } }])],
+];
+
+async function snapshot(areaId: string) {
+  const [b, e, c, r, k] = await Promise.all([
+    adminQuery(`select updated_at from public.session_blocks where id=$1`, [areaId]),
+    adminQuery(`select count(*)::int n from public.electrolysis_entries where block_id=$1`, [areaId]),
+    adminQuery(`select count(*)::int n from public.treatment_setup_captures where session_block_id=$1`, [areaId]),
+    adminQuery(`select count(*)::int n from public.treatment_setup_readings where session_block_id=$1`, [areaId]),
+    adminQuery(`select count(*)::int n from public.treatment_area_create_claims where session_id=$1`, [sessionId]),
+  ]);
+  return JSON.stringify([b.rows[0].updated_at, e.rows[0].n, c.rows[0].n, r.rows[0].n, k.rows[0].n]);
+}
+
+/** The replacement as stored, read back with plain SQL and mapped to a CanonInput (an independent mapping from the action's own read). */
+async function readBack(areaId: string): Promise<CanonInput> {
+  const [{ rows: [b] }, { rows: areas }, { rows: [en] }, { rows: rd }] = await Promise.all([
+    adminQuery(`select * from public.session_blocks where id=$1`, [areaId]),
+    adminQuery(`select area, laterality from public.session_block_areas where session_block_id=$1 order by display_order`, [areaId]),
+    adminQuery(`select hairs_treated, comments, observation_chips from public.electrolysis_entries where block_id=$1 and deleted_at is null order by created_at limit 1`, [areaId]),
+    adminQuery(`select stage_key, field_key, value_numeric, value_text, absence_reason, revision from public.treatment_setup_readings where session_block_id=$1 order by revision desc`, [areaId]),
+  ]);
+  const top = rd.length ? Math.max(...rd.map((r) => Number(r.revision))) : 0;
+  return {
+    minutesPerformed: b.minutes_performed, probeOptionKey: b.probe_key, probeLotNumber: b.probe_lot_number, probeLotConfirmed: b.probe_lot_confirmed, probeInventoryItemId: b.probe_inventory_item_id,
+    toleranceRating: b.tolerance_rating, reactionType: b.reaction_type, reactionNotes: b.reaction_notes, cautionForNextSession: b.caution_for_next_session, cautionNote: b.caution_note,
+    numbingStatus: b.numbing_status, numbingNotes: b.numbing_notes,
+    areas: areas.map((a) => ({ area: a.area, laterality: a.laterality })),
+    hairsTreated: en?.hairs_treated ?? null, comments: en?.comments ?? null, observationChips: en?.observation_chips ?? [],
+    readings: rd.filter((r) => Number(r.revision) === top).map((r) => ({
+      stageKey: r.stage_key ?? null, fieldKey: r.field_key,
+      value: r.absence_reason ? { kind: "absent" as const, reason: r.absence_reason } : r.value_text != null ? { kind: "text" as const, value: r.value_text } : { kind: "value" as const, value: Number(r.value_numeric) },
+    })),
+  } as CanonInput;
+}
+
+async function legacyArea(): Promise<string> {
+  const id = randomUUID();
+  const { rows: [{ n }] } = await adminQuery(`select coalesce(max(sort_order),0)::int n from public.session_blocks where session_id=$1`, [sessionId]);
+  await adminQuery(
+    `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, mode, apilus_modality, energy_level, machine_frequency, probe_key, probe_brand, probe_material, probe_piece_type, probe_shank, probe_size_value, probe_length, probe_label)
+     values ($1,$2,$3,$4,'Chin','left','thermo','Picoflash',10,'13.56 MHz',$5,'Sterex','Gold','Two-piece','F','3','Short','Sterex · Gold · Two-piece · F3 Short')`,
+    [id, studio.studioId, sessionId, n + 1, PROBE],
+  );
+  await adminQuery(`insert into public.session_block_areas (id, studio_id, session_block_id, area, laterality, display_order) values ($1,$2,$3,'Chin','left',0)`, [randomUUID(), studio.studioId, id]);
+  await adminQuery(`insert into public.electrolysis_entries (id, session_id, block_id, area, areas, mode, thermolysis_intensity_percent, thermolysis_duration_seconds) values ($1,$2,$3,'Chin',array['Chin']::text[],'thermo',40,3)`, [randomUUID(), sessionId, id]);
+  return id;
+}
+
+async function holdRetire(areaId: string) {
+  const fn = `canon_hold_${randomUUID().slice(0, 8)}`;
+  await adminQuery(`create function public.${fn}() returns trigger language plpgsql as $$ begin if new.id = '${areaId}' and new.deleted_at is not null and old.deleted_at is null then raise exception 'canon-test: retire refused'; end if; return new; end $$`);
+  await adminQuery(`create trigger ${fn} before update on public.session_blocks for each row execute function public.${fn}()`);
+  return async () => {
+    await adminQuery(`drop trigger if exists ${fn} on public.session_blocks`);
+    await adminQuery(`drop function if exists public.${fn}()`);
+  };
+}
+
+describe("the replacement as the REAL create stored it equals the form's canon, for every variant (and a same-form retry writes nothing)", () => {
+  it.each(variants)("%s", async (_name, form) => {
+    await signIn();
+    const { convertAreaToMultiplexAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
+    const oldId = await legacyArea();
+    const release = await holdRetire(oldId);
+    try {
+      const { rows: [{ updated_at }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
+      const press = () =>
+        convertAreaToMultiplexAction({
+          clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string,
+          shared: form.shared as never,
+          initialSetup: { machineId: SENTINEL, modeKey: "multiplex", idempotencyKey: `canon-${randomUUID()}`.slice(0, 40), groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: form.readings.map((r) => ({ ...r, observationSource: "practitioner-entered" })) }] } as never,
+        });
+      const first = await press();
+      expect(first, "the retire is held, so the first press is a partial that names the replacement").toMatchObject({ ok: false, partial: true });
+      const { rows: claims } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
+      expect(claims).toHaveLength(1);
+      const areaId = claims[0].block_id as string;
+
+      // THE PROPERTY: stored then normalised == the form's canon (the same normalizer, fed the form).
+      const stored = canonNormalize(await readBack(areaId));
+      const formIn: CanonInput = {
+        ...(form.shared as Record<string, never>),
+        hairsTreated: (form.shared.readings as { hairsTreated: number }).hairsTreated, comments: (form.shared.readings as { comments: string }).comments, observationChips: (form.shared.readings as { observationChips: string[] }).observationChips,
+        probeOptionKey: form.shared.probeOptionKey as string, readings: form.readings,
+      } as never;
+      expect(stored).toEqual(canonNormalize(formIn));
+      expect(canonNormalize(canonToInput(stored)), "idempotent on real stored values").toEqual(stored);
+
+      // THE RETRY: the same form, no version. Equal => finish => nothing written (the retire is still held, so it is a partial again).
+      const before = await snapshot(areaId);
+      const second = await press();
+      expect(second).toMatchObject({ ok: false, partial: true });
+      expect(await snapshot(areaId), "a same-form retry writes nothing").toBe(before);
+    } finally {
+      await release();
+    }
+  }, 60_000);
+});
+
+describe("the closed world of columns, against information_schema", () => {
+  it.each(["session_blocks", "session_block_areas", "electrolysis_entries"])("%s: every column is compared or excluded with a reason, and nothing classified is missing", async (table) => {
+    const { rows } = await adminQuery(`select column_name from information_schema.columns where table_schema='public' and table_name=$1`, [table]);
+    const cols = rows.map((r) => r.column_name as string);
+    const compared = Object.keys(CANON_COLUMNS[table] ?? {});
+    const excluded = Object.keys(CANON_EXCLUDED[table] ?? {});
+    expect(cols.filter((c) => !compared.includes(c) && !excluded.includes(c)), `unclassified ${table} columns`).toEqual([]);
+    expect([...compared, ...excluded].filter((c) => !cols.includes(c)), "classified but absent").toEqual([]);
+  });
+});
