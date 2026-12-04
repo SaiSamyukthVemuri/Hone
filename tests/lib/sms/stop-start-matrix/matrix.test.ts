@@ -6,6 +6,7 @@ import {
   currentSmsSender,
   decideStart,
   decideStop,
+  rowStopStands,
   smsSendVerdict,
   stopBlocks,
   type SenderKeywordFacts,
@@ -13,7 +14,8 @@ import {
   type SmsPermissionFacts,
 } from "@/lib/sms/consent-ledger";
 import { isPhoneSuppressedPhoneWide, selectHoneSuppressionTargets, type SuppressionCandidate } from "@/lib/sms/suppression";
-import { isHelpKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
+import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
+import { FREE_TEXT_STOP_PHRASES, isFreeTextOptOut, isHelpKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
 import type { SmsType } from "@/lib/types/database";
 import { MATRIX, PR5_SEAMS, type MatrixRow } from "./matrix";
 
@@ -47,7 +49,8 @@ const ALL_ON = { id: "studio", send_confirmation_sms: true, send_24h_sms_reminde
 const at = (offsetMs: number) => new Date(Date.parse(T0) + offsetMs).toISOString();
 const facts = (over: Partial<SmsPermissionFacts> = {}): SmsPermissionFacts => ({ phone: P, purposes: [...BOTH], unwordedConsent: false, keywords: [], ...over });
 const stoppedAt = (sender: string | null, stopAt = T0, startAt: string | null = null): SenderKeywordFacts => ({ sender, lastStopAt: stopAt, lastStartAt: startAt });
-const verdict = (f: SmsPermissionFacts, purpose: SmsConsentPurpose, sender: string | null) => smsSendVerdict(f, { purpose, sender });
+const verdict = (f: SmsPermissionFacts, purpose: SmsConsentPurpose, sender: string | null, rowStopAt: string | null = null) =>
+  smsSendVerdict(f, { purpose, sender, rowStopAt });
 const keywordInput = (over: Partial<Parameters<typeof decideStop>[0]> = {}) => ({
   messageSid: "SM1",
   senderPhone: P,
@@ -82,6 +85,32 @@ describe("parse", () => {
   row("P1b", "trailing punctuation still opts out; the word must otherwise be the whole body", () => {
     for (const body of ["Stop.", "STOP!", "stop?", "  quit. ", "END!!", "Stop,"]) expect(isStopKeyword(body), body).toBe(true);
     expect(isStopKeyword("STOPP.")).toBe(false);
+  });
+
+  row("P1c", "the documented free-text phrases opt out as the whole message or first clause; ambiguous text does not", () => {
+    expect(FREE_TEXT_STOP_PHRASES).toHaveLength(10);
+    for (const phrase of FREE_TEXT_STOP_PHRASES) {
+      const variants = [phrase, phrase.toUpperCase(), `  ${phrase}.  `, `${phrase}!`, `${phrase}, thanks`, `${phrase}. I have a meeting`, `${phrase}\nthanks`];
+      for (const body of variants) {
+        expect(isStopKeyword(body), JSON.stringify(body)).toBe(true);
+        expect(isStartKeyword(body) || isHelpKeyword(body), JSON.stringify(body)).toBe(false);
+      }
+    }
+    for (const body of ["Don't text me", "DON\u2019T TEXT ME", "dont text me"]) expect(isStopKeyword(body), body).toBe(true);
+    for (const body of [
+      "stop by the front desk",
+      "can you stop the 2pm appointment",
+      "don't stop texting me",
+      "I will stop in at 3",
+      "text me later",
+      "please stop by at 3",
+      "remove me from the 2pm slot",
+    ]) expect(isStopKeyword(body), body).toBe(false);
+    // KNOWN LIMIT (pinned as current, flip when the list grows): a longer removal request is not matched.
+    expect(isStopKeyword("remove me from your list")).toBe(false);
+    // The keyword path and the free-text path are separate: a bare keyword is not "free text".
+    expect(isFreeTextOptOut("STOP")).toBe(false);
+    expect(isFreeTextOptOut(null)).toBe(false);
   });
 
   row("P2", "START, UNSTOP and YES are neither STOP nor HELP", () => {
@@ -336,6 +365,93 @@ describe("wrong-studio", () => {
     expect(stopBlocks([stoppedAt(B)], null)).toBe(true);
     expect(stopBlocks([stoppedAt(B, T0, at(1000))], null)).toBe(false);
     expect(stopBlocks([stoppedAt(B)], A)).toBe(false);
+  });
+});
+
+describe("legacy and carrier STOPs", () => {
+  const LEGACY = (stopAt = T0) => [stoppedAt(null, stopAt)];
+
+  row("L1", "a null-sender STOP blocks every sender; START cannot lift it; only a later worded consent for that purpose does, for that studio only", () => {
+    const stopped = facts({ keywords: LEGACY() });
+    for (const sender of [A, B, null]) expect(verdict(stopped, "appointment_reminders", sender)).toEqual({ ok: false, reason: "stopped" });
+    // START to any number is a noop: no stop stands ON that number.
+    for (const studioNumber of [A, B]) expect(decideStart(startInput(LEGACY(), BOTH, { studioNumber }))).toEqual({ outcome: "noop", restoredPurposes: [] });
+    // Consent AFTER the STOP lifts it, for that purpose only.
+    const reconsented = facts({ keywords: LEGACY(), consentAt: { appointment_reminders: at(5000) } });
+    expect(verdict(reconsented, "appointment_reminders", A)).toEqual({ ok: true });
+    expect(verdict(reconsented, "appointment_confirmations", A)).toEqual({ ok: false, reason: "stopped" });
+    // Before the STOP, at the same instant, or only an old row-only consent: still blocked.
+    expect(verdict(facts({ keywords: LEGACY(), consentAt: { appointment_reminders: at(-5000) } }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
+    expect(verdict(facts({ keywords: LEGACY(), consentAt: { appointment_reminders: T0 } }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
+    expect(verdict(facts({ purposes: [], unwordedConsent: true, keywords: LEGACY() }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
+    // Another studio's facts carry no later consent, so it stays blocked while the first studio sends.
+    expect(verdict(facts({ keywords: LEGACY() }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
+  });
+
+  describe("L2 provider 21610", () => {
+    const saved = { from: process.env.TWILIO_FROM_NUMBER, svc: process.env.TWILIO_MESSAGING_SERVICE_SID };
+    afterEach(() => {
+      for (const [k, v] of [
+        ["TWILIO_FROM_NUMBER", saved.from],
+        ["TWILIO_MESSAGING_SERVICE_SID", saved.svc],
+      ] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    });
+
+    row("L2", "a 21610 refusal records one sender-level STOP for (sender, phone); nothing else does; a failed write never throws", async () => {
+      process.env.TWILIO_FROM_NUMBER = A;
+      delete process.env.TWILIO_MESSAGING_SERVICE_SID;
+      const rpc = vi.fn(async () => ({ data: "recorded", error: null }));
+      const admin = { rpc } as never;
+      await noteProviderOptOut(admin, P, { ok: false, providerErrorCode: 21610 });
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledWith("record_sms_provider_stop", { p_sender: A, p_phone: P });
+
+      rpc.mockClear();
+      await noteProviderOptOut(admin, P, { ok: true });
+      await noteProviderOptOut(admin, P, { ok: false, providerErrorCode: 21211 });
+      await noteProviderOptOut(admin, P, { ok: false });
+      expect(rpc).not.toHaveBeenCalled();
+
+      const failing = { rpc: async () => { throw new Error("db down"); } } as never;
+      await expect(noteProviderOptOut(failing, P, { ok: false, providerErrorCode: 21610 })).resolves.toBeUndefined();
+
+      // With a Messaging Service the sender is unknown, and the STOP is recorded without one (it blocks every sender).
+      process.env.TWILIO_MESSAGING_SERVICE_SID = "MG1";
+      rpc.mockClear();
+      await noteProviderOptOut(admin, P, { ok: false, providerErrorCode: 21610 });
+      expect(rpc).toHaveBeenCalledWith("record_sms_provider_stop", { p_sender: null, p_phone: P });
+
+      // Once recorded: X blocked, another number unaffected, START to X lifts it.
+      const recorded = facts({ keywords: [stoppedAt(A)] });
+      expect(verdict(recorded, "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
+      expect(verdict(recorded, "appointment_reminders", B)).toEqual({ ok: true });
+      expect(decideStart(startInput([stoppedAt(A)]))).toMatchObject({ outcome: "restored" });
+      expect(verdict(facts({ keywords: [stoppedAt(A, T0, at(1000))] }), "appointment_reminders", A)).toEqual({ ok: true });
+    });
+  });
+
+  row("L3", "a row-only STOP stamp blocks every sender; a later same-sender START or later worded consent lifts it; earlier ones do not", () => {
+    const stamp = T0;
+    const blocked = { ok: false, reason: "stopped" } as const;
+    // Ledger silent: the stamp alone blocks, for any sender and an unknown one.
+    for (const sender of [A, B, null]) expect(verdict(facts(), "appointment_reminders", sender, stamp)).toEqual(blocked);
+    // No stamp: sends (the control).
+    expect(verdict(facts(), "appointment_reminders", A, null)).toEqual({ ok: true });
+    // A START to A later than the stamp lifts it for A, not for B.
+    const laterStartA = facts({ keywords: [{ sender: A, lastStopAt: null, lastStartAt: at(1000) }] });
+    expect(verdict(laterStartA, "appointment_reminders", A, stamp)).toEqual({ ok: true });
+    expect(verdict(laterStartA, "appointment_reminders", B, stamp)).toEqual(blocked);
+    // A START before the stamp does not.
+    expect(verdict(facts({ keywords: [{ sender: A, lastStopAt: null, lastStartAt: at(-1000) }] }), "appointment_reminders", A, stamp)).toEqual(blocked);
+    // A worded consent later than the stamp lifts it for that purpose; an earlier one does not.
+    expect(verdict(facts({ consentAt: { appointment_reminders: at(5000) } }), "appointment_reminders", A, stamp)).toEqual({ ok: true });
+    expect(verdict(facts({ consentAt: { appointment_reminders: at(-5000) } }), "appointment_reminders", A, stamp)).toEqual(blocked);
+    // An unreadable stamp time fails closed.
+    expect(rowStopStands([], A, "not-a-date")).toBe(true);
+    expect(verdict(facts(), "appointment_reminders", A, "not-a-date")).toEqual(blocked);
   });
 });
 
