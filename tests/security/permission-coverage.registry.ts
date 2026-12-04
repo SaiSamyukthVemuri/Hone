@@ -168,6 +168,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     createTreatmentAreaWithEntryAction: "staff",
     updateTreatmentAreaWithEntryAction: "staff",
   },
+  "app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions.ts": {
+    convertAreaToMultiplexAction: "staff",
+    areaPhotoCountAction: "staff",
+    finishMultiplexSwitchAction: "staff",
+  },
   "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts": {
     loadMachineSetupContext: "staff",
     rememberMachineSelectionAction: "staff",

@@ -29,6 +29,9 @@ export type AppointmentPaymentState =
   // Collapsing a failure into any of them previously rendered Checkout over an
   // unknown price, or hid a pending/paid/refunded charge behind "no session".
   | "unavailable"
+  // A split-payment visit with a refund made in the Stripe dashboard that the owner has not confirmed: shown as exactly that, never as
+  // "Payment status unavailable" (the money is known; it is waiting on the owner). "Manage payments" opens the review.
+  | "refund_review"
   // PAY-SETTLE / 0187. A practitioner-ATTESTED disposition. Deliberately FIVE
   // separate states rather than one "settled": the whole point of the release
   // is that cash, an e-transfer, some other arrangement, a waiver and an
@@ -442,6 +445,7 @@ export async function getAppointmentPaymentStates(
     }
     if (bill) {
       billedIds.add(apptId);
+      if (bill.reviewOpen) { out.set(apptId, "refund_review"); continue; }
       out.set(apptId, billedPaymentState(bill, bill.cards ? bill.cards.map((c) => ({ status: c.status, amount_cents: c.amountCents, currency: c.currency })) : (attemptsByAppt.get(apptId) ?? [])));
       continue;
     }

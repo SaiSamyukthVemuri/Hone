@@ -25,7 +25,6 @@ const ok = {
   procedureActions: () =>
     Promise.resolve({ reviewedSessions: 0, incompleteRecords: 0, missingProbeLots: 0, aftercareNotMarked: 0, recordsMissingDetails: 0, detailGaps: [] }) as never,
   upcomingVisitClients: () => Promise.resolve(new Set<string>()) as never,
-  clientsNeedingAttention: () => Promise.resolve({ totalClients: 0, clients: [], scanCapped: false }) as never,
   followUpAssistant: () => Promise.resolve({ items: [], hasItems: false, totalFound: 0 }) as never,
   expiringSupplies: () => Promise.resolve([]) as never,
 };
@@ -47,13 +46,28 @@ const inner = async (el: { props: unknown }) => {
 };
 
 const CASES: Array<{ loader: Key; named: string; clientAffecting: boolean }> = [
-  { loader: "clientsNeedingAttention", named: "recent sessions", clientAffecting: true },
   { loader: "followUpAssistant", named: "missing records", clientAffecting: true },
   { loader: "procedureActions", named: "record details", clientAffecting: true },
   { loader: "expiringSupplies", named: "expiring supplies", clientAffecting: false },
 ];
 
 describe("one failing Needs attention loader degrades to its own unavailable state", () => {
+  it("a recorded reaction alone creates no dashboard work or hidden-client count", async () => {
+    const input = {
+      ...props() as object,
+      clientsNeedingAttention: Promise.resolve({
+        clients: [{ clientId: "synthetic", clientName: "Synthetic client", hasWatch: true,
+          notableReactionLabel: "Swelling", previewLine: "Recorded caution", attentionDate: "2026-11-01" }],
+        totalClients: 7, scanCapped: true,
+      }),
+    };
+    const html = renderToStaticMarkup(await NeedsAttentionSection(input as never));
+    expect(html).toContain("Nothing needs attention right now");
+    expect(html).not.toContain("Recorded caution");
+    expect(html).not.toContain("needs-attention-capped");
+    expect(await inner(NeedsAttentionHeadingCount(input as never) as never)).toContain("0 clients, 0 items");
+  });
+
   it("control: nothing failing renders the all-clear and a real count", async () => {
     const out = await section();
     expect(out).toContain("Nothing needs attention right now");
@@ -82,12 +96,12 @@ describe("one failing Needs attention loader degrades to its own unavailable sta
 
   it("several loaders failing at once are listed together in plain words", async () => {
     const p = props() as Record<string, unknown>;
-    p.clientsNeedingAttention = Promise.reject(new Error("x"));
+    p.procedureActions = Promise.reject(new Error("x"));
     p.followUpAssistant = Promise.reject(new Error("x"));
-    (p.clientsNeedingAttention as Promise<unknown>).catch(() => undefined);
+    (p.procedureActions as Promise<unknown>).catch(() => undefined);
     (p.followUpAssistant as Promise<unknown>).catch(() => undefined);
     const out = renderToStaticMarkup((await NeedsAttentionSection(p as never)) as never);
-    expect(out).toContain("Could not check recent sessions and missing records");
+    expect(out).toContain("Could not check missing records and record details");
   });
 });
 
@@ -98,7 +112,7 @@ describe("source pins", () => {
     expect(stack).not.toMatch(/settleOrUnavailable\(practiceMetricsPromise/);
   });
   it("no Needs attention loader promise is awaited bare any more", () => {
-    for (const name of ["procedureActionsPromise", "clientsNeedingAttentionPromise", "followUpAssistantPromise", "expiringSuppliesPromise"]) {
+    for (const name of ["procedureActionsPromise", "followUpAssistantPromise", "expiringSuppliesPromise"]) {
       expect(stack).not.toMatch(new RegExp(`await ${name};`));
       expect(stack).toMatch(new RegExp(`settleOrUnavailable\\(\\s*${name}`));
     }

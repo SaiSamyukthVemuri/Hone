@@ -84,6 +84,12 @@ export default defineConfig({
             grep: /aftercare warning keyboard stays contained|every photo control measures at least 44px/,
             use: { ...devices["Desktop Safari"], bypassCSP: true },
           },
+          // HON-8: MultiPlex on a brand-new area versus a saved area, on an emulated iPad in WebKit (the engine behind iPad Safari; NOT real Safari). Non-required.
+          {
+            name: "webkit-ipad-multiplex",
+            testMatch: /multiplex-(new|copied)-area-ipad\.spec\.ts$/,
+            use: { ...devices["iPad (gen 7)"], bypassCSP: true },
+          },
           // The receptionist desk on an emulated iPhone in WebKit. Its sign-in goes through e2e/helpers/desk.ts, which applies the shared WebKit localhost
           // workaround (webkit-localhost.ts) to the magic link and the redirects after it. Not wired into a CI job here; run it with HONE_E2E_WEBKIT=1.
           {

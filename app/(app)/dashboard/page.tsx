@@ -92,7 +92,6 @@ import {
   getBeforeTodayPreviews,
   type BeforeTodayPreview,
 } from "@/lib/dashboard/before-today-previews";
-import { getClientsNeedingAttention } from "@/lib/dashboard/clients-needing-attention";
 import {
   loadLastChartedTreatmentsForClients,
   type AppointmentPrepLoad,
@@ -402,9 +401,6 @@ export default async function DashboardPage({
       : timed("dashboard.personal-charting", () => getPersonalChartedWithin24h(studio.id, practitioner.id, renderNow.toISOString())).catch(
           () => CHECK_UNAVAILABLE,
         ),
-  );
-  const clientsNeedingAttentionPromise = settleLater(
-    timed("dashboard.clients-attention", () => getClientsNeedingAttention(studio.id)),
   );
   const followUpAssistantPromise = settleLater(
     timed("dashboard.followups", () => getMissingRecordsAssistant(studio.id, renderNow.toISOString())),
@@ -1048,7 +1044,6 @@ export default async function DashboardPage({
             staffManaged={staffManagedPromise}
             procedureActions={procedureActionsPromise}
             upcomingVisitClients={upcomingVisitClientsPromise}
-            clientsNeedingAttention={clientsNeedingAttentionPromise}
             followUpAssistant={followUpAssistantPromise}
             expiringSupplies={expiringSuppliesPromise}
             isOwner={isOwner}
@@ -1070,7 +1065,6 @@ export default async function DashboardPage({
             staffManaged={staffManagedPromise}
             procedureActions={procedureActionsPromise}
             upcomingVisitClients={upcomingVisitClientsPromise}
-            clientsNeedingAttention={clientsNeedingAttentionPromise}
             followUpAssistant={followUpAssistantPromise}
             expiringSupplies={expiringSuppliesPromise}
             isOwner={isOwner}

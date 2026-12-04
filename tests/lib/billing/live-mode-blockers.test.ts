@@ -52,9 +52,10 @@ describe("Guard 1: STRIPE_ALLOW_LIVE_MODE key gate (lib/stripe/server.ts)", () =
     expect(STRIPE_SERVER).toMatch(/!isTestKey/);
   });
 
-  it("inferStripeLivemode returns true only when the key starts with sk_live_", () => {
+  it("inferStripeLivemode returns true only on a live key (sk_live_ or rk_live_), through the key-shape parser", () => {
     expect(STRIPE_SERVER).toMatch(/inferStripeLivemode/);
-    expect(STRIPE_SERVER).toMatch(/startsWith\("sk_live_"\)/);
+    expect(STRIPE_SERVER).toMatch(/return parseStripeSecretKey\(key\)\?\.mode === "live";/);
+    expect(STRIPE_SERVER).not.toMatch(/startsWith\("[sr]k_/);
   });
 });
 

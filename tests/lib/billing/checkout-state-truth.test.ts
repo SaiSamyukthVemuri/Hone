@@ -196,6 +196,17 @@ describe("a billed visit is marked so the row can offer Manage payments (Codex P
     const plain = await getAppointmentPaymentStates(STUDIO, [APPT], TZ, true);
     expect(isBilledVisit(plain, APPT)).toBe(false);
   });
+  it("a billed visit with an open Stripe-dashboard refund review reads refund_review (still billed, so Manage payments stays); closing it restores paid", async () => {
+    scenario({ refundCents: null });
+    h.rows.visit_bills = [{ appointment_id: APPT, studio_id: STUDIO, total_cents: CHARGED, currency: "cad", superseded_at: null }];
+    h.rows.payment_charge_attempts = [{ ...h.rows.payment_charge_attempts[0], appointment_id: APPT, visit_bill_id: "bill-1" }];
+    h.rows.payment_refund_reviews = [{ appointment_id: APPT, studio_id: STUDIO, amount_cents: 1500, resolved_at: null }];
+    const open = await getAppointmentPaymentStates(STUDIO, [APPT], TZ, true);
+    expect(open.get(APPT)).toBe("refund_review");
+    expect(isBilledVisit(open, APPT)).toBe(true);
+    h.rows.payment_refund_reviews = [];
+    expect((await getAppointmentPaymentStates(STUDIO, [APPT], TZ, true)).get(APPT)).toBe("paid");
+  });
 });
 
 // Codex P2 on #1827 (appointment-payment-state:445): a billed visit's card money is read BY APPOINTMENT, never through live charts. A soft-deleted chart still holds the real payment.
