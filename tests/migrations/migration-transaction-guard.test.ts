@@ -1,0 +1,85 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { migrationFiles } from "./helpers/migration-state";
+
+// CLAUDE.md §5: a migration opens its own `begin;` / `commit;` and arms `set local lock_timeout` INSIDE that
+// transaction. `supabase db push` does not wrap a file in a transaction, so a bare `SET LOCAL` outside one emits
+// 25P01 and never arms: the lock wait is then unbounded on a production table.
+//
+// Until this test the rule lived only in prose. Every migration from 0160 on follows it; 0001-0159 predate the rule and
+// are applied and frozen (tests/migrations/applied-migration-bytes.test.ts), so they can never be changed to comply.
+// HISTORICAL_LAST is a fixed point in the past, not the current max: it never moves and never trips on a new migration.
+const HISTORICAL_LAST = 159;
+
+/** SQL with `--` line comments and `/* *\/` block comments removed, outside string literals and dollar quotes. */
+export function stripSqlComments(sql: string): string {
+  let out = "";
+  let i = 0;
+  while (i < sql.length) {
+    const rest = sql.slice(i);
+    const dollar = rest.match(/^\$[A-Za-z_]*\$/);
+    if (dollar) {
+      const end = sql.indexOf(dollar[0], i + dollar[0].length);
+      const stop = end === -1 ? sql.length : end + dollar[0].length;
+      out += sql.slice(i, stop);
+      i = stop;
+    } else if (sql[i] === "'") {
+      let j = i + 1;
+      while (j < sql.length && !(sql[j] === "'" && sql[j + 1] !== "'")) j += sql[j] === "'" ? 2 : 1;
+      out += sql.slice(i, j + 1);
+      i = j + 1;
+    } else if (rest.startsWith("--")) {
+      const nl = sql.indexOf("\n", i);
+      i = nl === -1 ? sql.length : nl;
+    } else if (rest.startsWith("/*")) {
+      const end = sql.indexOf("*/", i + 2);
+      i = end === -1 ? sql.length : end + 2;
+    } else {
+      out += sql[i++];
+    }
+  }
+  return out;
+}
+
+/** Why a migration's text breaks the rule, or null when it follows it. Pure. */
+export function transactionProblem(sql: string): string | null {
+  const code = stripSqlComments(sql).toLowerCase();
+  const begin = code.search(/(^|;)\s*begin(\s+transaction|\s+work)?\s*;/);
+  const commit = code.search(/(^|;)\s*commit(\s+transaction|\s+work)?\s*;\s*$/);
+  if (begin === -1) return "no `begin;` of its own";
+  if (commit === -1) return "does not end with `commit;`";
+  const lock = code.search(/\bset\s+local\s+lock_timeout\b/);
+  if (lock === -1) return "no `set local lock_timeout`";
+  if (lock < begin || lock > commit) return "`set local lock_timeout` is outside the transaction, so it never arms";
+  return null;
+}
+
+const DIR = path.join(process.cwd(), "supabase/migrations");
+const versionOf = (file: string) => Number(file.slice(0, 4));
+
+describe("every migration after the historical set runs in its own transaction with a lock timeout", () => {
+  it("each migration from 0160 on opens begin/commit and arms set local lock_timeout inside it", () => {
+    const problems = migrationFiles()
+      .filter((f) => versionOf(f) > HISTORICAL_LAST)
+      .map((f) => ({ f, why: transactionProblem(readFileSync(path.join(DIR, f), "utf8")) }))
+      .filter((p) => p.why !== null)
+      .map((p) => `${p.f}: ${p.why}`);
+    expect(problems).toEqual([]);
+  });
+
+  it("checks a non-empty set (the filter is not vacuous)", () => {
+    expect(migrationFiles().filter((f) => versionOf(f) > HISTORICAL_LAST).length).toBeGreaterThan(100);
+  });
+
+  // The rule's own failure shapes, checked against the pure function (no bad file is written to the repo).
+  it("rejects each failure shape and accepts the rule", () => {
+    const ok = "begin;\nset local lock_timeout = '5s';\ncreate table public.t (id int);\ncommit;\n";
+    expect(transactionProblem(ok)).toBeNull();
+    expect(transactionProblem("-- begin;\nset local lock_timeout = '5s';\ncreate table t (id int);\n")).toMatch(/no `begin;`/);
+    expect(transactionProblem("set local lock_timeout = '5s';\nbegin;\ncreate table t (id int);\ncommit;\n")).toMatch(/outside/);
+    expect(transactionProblem("begin;\ncreate table t (id int);\ncommit;\n")).toMatch(/no `set local lock_timeout`/);
+    expect(transactionProblem("begin;\nset local lock_timeout = '5s';\ncreate table t (id int);\n")).toMatch(/commit/);
+    expect(transactionProblem("begin;\nset local lock_timeout = '5s';\ncreate function f() returns int language sql as $$ select 1; commit; $$;\n")).toMatch(/commit/);
+  });
+});
