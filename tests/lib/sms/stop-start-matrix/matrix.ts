@@ -21,10 +21,11 @@
 // STATUS VALUES
 //   executable         runs today against the PR1 seams; a case in matrix.test.ts carries the row id.
 //   covered-elsewhere  pinned by an existing test; `coveredBy` names it ("path > 'title'") and the integrity check proves the title exists.
+//   waiting-on-pr1-head  Sam has ruled; PR1 is changing code to match. Becomes executable when OPS sends the new PR1 head.
 //   waiting-on-pr5     waits on a seam that does not exist yet; `seams` names it.
 //   needs-sam-ruling   the rule as written does not decide it; `ambiguity` states the question.
 
-export type RowStatus = "executable" | "covered-elsewhere" | "waiting-on-pr5" | "needs-sam-ruling";
+export type RowStatus = "executable" | "covered-elsewhere" | "waiting-on-pr1-head" | "waiting-on-pr5" | "needs-sam-ruling";
 
 export type MatrixRow = {
   id: string;
@@ -73,12 +74,17 @@ export const MATRIX: readonly MatrixRow[] = [
   {
     id: "P1c",
     group: "parse",
-    title: "Longer natural-language opt-outs",
-    given: "'stop texting me', 'please stop', 'STOP PLEASE', 'stop everything'",
+    title: "Clear free-text opt-outs count as STOP",
+    given: "a body from PR1's documented phrase list: 'stop texting me', 'please stop', 'stop please', 'unsubscribe me', 'remove me', 'opt me out', 'opt out', 'don't text me', 'do not text me', 'no more texts'",
     when: "the body is parsed",
-    expect: ["today none of them opts out; undecided whether they should"],
-    status: "needs-sam-ruling",
-    ambiguity: "R-AMB-3: should free-text opt-outs ('stop texting me') be honoured? Pending Sam; left todo, not pinned either way.",
+    expect: [
+      "every listed phrase parses as stop, in any case, with surrounding whitespace and trailing punctuation",
+      "ambiguous text does NOT: 'stop by the front desk', 'can you stop the 2pm appointment', \"don't stop texting me\", 'I will stop in at 3', 'text me later'",
+      "the exact-keyword rows (P1, P1b) are unchanged",
+    ],
+    status: "waiting-on-pr1-head",
+    seams: ["PR1's phrase list and the parser that reads it (isStopKeyword or its successor); the negatives above are my proposals for the PR1 author to confirm"],
+    ambiguity: "Sam ruled (4 Dec 2026): clear free-text opt-outs are STOP, ambiguous text is not. The list is PR1's; this row must be re-checked against it at the new head.",
   },
   {
     id: "P2",
@@ -105,13 +111,16 @@ export const MATRIX: readonly MatrixRow[] = [
   {
     id: "P3b",
     group: "parse",
-    title: "Does YES restore texting?",
-    given: "an inbound body of YES",
-    when: "the body is parsed",
-    expect: ["today it is NOT a start keyword; undecided whether it should be"],
-    status: "needs-sam-ruling",
-    ambiguity:
-      "R-AMB-4: Twilio's own opt-in keywords include YES. PR1 and 0369 leave YES out because a client answering 'yes' to a confirmation text is not asking to resume texting. Pending Sam; left todo, not pinned.",
+    title: "YES restores nothing",
+    given: "an inbound body of YES, in any case or with punctuation, from a stopped phone",
+    when: "the body is parsed and the route handles it",
+    expect: [
+      "isStartKeyword is false, so no START is recorded and nothing is restored",
+      "the phone stays stopped (a client answering 'yes' to a confirmation is not asking to resume texting)",
+    ],
+    status: "executable",
+    coveredBy: ["tests/app/api/twilio-inbound-stop-start.test.ts > 'YES is not a START'"],
+    ambiguity: "Sam ruled (4 Dec 2026): YES is not part of Hone's reactivation.",
   },
   {
     id: "P4",
@@ -424,6 +433,45 @@ export const MATRIX: readonly MatrixRow[] = [
     ],
     status: "executable",
     ambiguity: "Characterization of PR1's documented fail-closed choice. If production uses a Messaging Service, Sam's 'no effect on B' is true in the ledger but not yet in effect.",
+  },
+  // --------------------------------------------------------- legacy / carrier
+  {
+    id: "L1",
+    group: "stop",
+    title: "A legacy STOP with no known sender is lifted only by fresh worded consent, never by START",
+    given: "a STOP recorded with a null sender (the 0410 backfill, or an unusable To), so it blocks every sender",
+    when: "a START arrives, or a studio records a new worded consent",
+    expect: [
+      "START to any number does not lift it",
+      "a worded consent recorded for studio S AFTER the STOP lifts it for S only; other studios stay blocked",
+      "an old row-only consent, or a worded consent recorded BEFORE the STOP, does not lift it",
+    ],
+    status: "waiting-on-pr1-head",
+    seams: ["the facts payload carrying when each purpose was consented, and a verdict comparing that time with the null-sender STOP; at 35d4da52d facts hold no consent time, so nothing can lift it"],
+  },
+  {
+    id: "L2",
+    group: "stop",
+    title: "A Twilio 21610 refusal records a sender-level STOP",
+    given: "a send from number X to phone P is refused by Twilio with error code 21610 (recipient has opted out at the carrier)",
+    when: "the refusal is settled",
+    expect: [
+      "a STOP is recorded for (X, P) in the keyword ledger, once however many times the refusal is retried",
+      "later sends from X to P are refused 'stopped'; sends from another number to P are unaffected",
+      "a START to X lifts it like any other STOP on X",
+    ],
+    status: "waiting-on-pr1-head",
+    seams: ["the send/settle path mapping provider error 21610 to record_sms_keyword(stop, sender X, phone P); at 35d4da52d 21610 is only stored on the ledger row and never reaches the keyword ledger"],
+  },
+  {
+    id: "L3",
+    group: "stop",
+    title: "A STOP stamped only on the row (old route, deploy window) still blocks",
+    given: "a client row stamped by a Twilio STOP (source twilio_stop) while the keyword ledger holds nothing for that phone",
+    when: "an appointment text is considered",
+    expect: ["refused: the row stamp alone is enough to block", "the way it is later lifted is PR1's to state (START records against a ledger STOP, and here there is none)"],
+    status: "waiting-on-pr1-head",
+    seams: ["at 35d4da52d the gate passes a twilio_stop stamp and hands off to the ledger, and an empty ledger answers ok, so this row WOULD SEND; the verdict needs the row stamp as a fallback when the ledger is silent"],
   },
 ];
 

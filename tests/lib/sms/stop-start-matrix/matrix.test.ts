@@ -103,6 +103,13 @@ describe("parse", () => {
     for (const nonString of [null, undefined]) expect(isStartKeyword(nonString)).toBe(false);
   });
 
+  row("P3b", "YES (any case, with punctuation) is not a START, so it restores nothing", () => {
+    for (const body of ["YES", "yes", " Yes! ", "Yes."]) {
+      expect(isStartKeyword(body), body).toBe(false);
+      expect(isStopKeyword(body) || isHelpKeyword(body), body).toBe(false);
+    }
+  });
+
   row("P4", "HELP and INFO parse as HELP, never as STOP or START", () => {
     for (const body of ["HELP", "help", "  Info\n", "INFO"]) {
       expect(isHelpKeyword(body), body).toBe(true);
@@ -346,7 +353,7 @@ describe("matrix integrity", () => {
   it("waiting rows name their seams, ruling rows state their question, covered rows cite a test", () => {
     for (const r of MATRIX) {
       expect(r.expect.length, `${r.id} expect`).toBeGreaterThan(0);
-      if (r.status === "waiting-on-pr5") expect(r.seams?.length, `${r.id} seams`).toBeGreaterThan(0);
+      if (r.status === "waiting-on-pr5" || r.status === "waiting-on-pr1-head") expect(r.seams?.length, `${r.id} seams`).toBeGreaterThan(0);
       if (r.status === "needs-sam-ruling") expect(r.ambiguity, `${r.id} ambiguity`).toBeTruthy();
       if (r.status === "covered-elsewhere") expect(r.coveredBy?.length, `${r.id} coveredBy`).toBeGreaterThan(0);
     }
@@ -371,8 +378,8 @@ describe("matrix integrity", () => {
   });
 });
 
-describe("waiting on PR5 or on Sam", () => {
-  for (const r of MATRIX.filter((x) => x.status === "waiting-on-pr5" || x.status === "needs-sam-ruling")) {
+describe("waiting on the new PR1 head, PR5 or Sam", () => {
+  for (const r of MATRIX.filter((x) => x.status === "waiting-on-pr1-head" || x.status === "waiting-on-pr5" || x.status === "needs-sam-ruling")) {
     it.todo(`${r.id} [${r.status}] ${r.title} :: ${(r.seams ?? [r.ambiguity ?? ""])[0]}`);
   }
 });
