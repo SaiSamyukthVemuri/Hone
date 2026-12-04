@@ -216,7 +216,7 @@ export async function createStudioWithOwnerInvite(
     display_name: input.ownerDisplayName,
   });
   if (inviteErr) {
-    return failSetup(studio.id, "owner_invite_failed", `Failed to create owner invitation: ${inviteErr.message}`);
+    return failSetup(studio.id, "owner_invite_failed", "Failed to create the owner invitation. The studio was not kept.");
   }
 
   await logAdminAction({

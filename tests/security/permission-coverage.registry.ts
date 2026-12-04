@@ -777,6 +777,7 @@ export const RPC_NAMES: readonly string[] = [
   "set_session_price",
   "set_session_treatment_plan",
   "set_studio_managed_appointments",
+  "set_studio_payment_jurisdiction",
   "set_studio_receptionist_active",
   "set_treatment_image_capture_stage",
   "set_treatment_image_note",
