@@ -2,6 +2,7 @@ import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import type { PendingInvitation, Studio } from "@/lib/types/database";
+import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { createStudioWithOwnerInvite } from "./actions";
 
 // Internal operator surface; never indexed. (Belt-and-braces over the
@@ -19,6 +20,7 @@ const HINT = "mt-1 text-xs text-neutral-500";
 async function loadCreated(id: string): Promise<{
   studio: Studio;
   invitation: PendingInvitation | null;
+  jurisdiction: Awaited<ReturnType<typeof getStudioPaymentJurisdiction>>;
 } | null> {
   await requirePlatformAdmin();
   const admin = createAdminClient();
@@ -38,6 +40,7 @@ async function loadCreated(id: string): Promise<{
   return {
     studio: studio as Studio,
     invitation: (invitation ?? null) as PendingInvitation | null,
+    jurisdiction: await getStudioPaymentJurisdiction(studio.id),
   };
 }
 
@@ -55,6 +58,7 @@ export default async function NewStudioPage({
         <SuccessPanel
           studio={result.studio}
           invitation={result.invitation}
+          jurisdiction={result.jurisdiction}
         />
       );
     }
@@ -177,6 +181,26 @@ function WizardForm({ error }: { error: string | null }) {
           <p className={HINT}>IANA name, e.g. America/Toronto.</p>
         </div>
 
+        <div>
+          <label htmlFor="payment_country" className={LABEL}>
+            Payment country and currency
+          </label>
+          <select
+            id="payment_country"
+            name="payment_country"
+            defaultValue=""
+            aria-describedby="payment_country_hint"
+            className={FIELD}
+          >
+            <option value="">Set up payments later</option>
+            <option value="US">United States · USD</option>
+            <option value="CA">Canada · CAD</option>
+          </select>
+          <p id="payment_country_hint" className={HINT}>
+            Select the business country and charge currency the owner confirmed.
+          </p>
+        </div>
+
         <details className="rounded-md border border-neutral-200 px-4 py-3 dark:border-neutral-800">
           <summary className="cursor-pointer text-sm font-medium text-neutral-700 dark:text-neutral-300">
             Optional details
@@ -248,9 +272,11 @@ function WizardForm({ error }: { error: string | null }) {
 function SuccessPanel({
   studio,
   invitation,
+  jurisdiction,
 }: {
   studio: Studio;
   invitation: PendingInvitation | null;
+  jurisdiction: Awaited<ReturnType<typeof getStudioPaymentJurisdiction>>;
 }) {
   const bookingPath = `/book/${studio.slug}`;
   return (
@@ -278,6 +304,11 @@ function SuccessPanel({
           </Link>
         </Row>
         <Row label="Timezone">{studio.timezone}</Row>
+        <Row label="Payment country and currency">
+          {jurisdiction.ok
+            ? `${jurisdiction.jurisdiction.country} · ${jurisdiction.jurisdiction.currency.toUpperCase()}`
+            : jurisdiction.reason === "missing" ? "Not set" : "Could not verify"}
+        </Row>
         <Row label="Owner email">{studio.owner_email}</Row>
         <Row label="Owner invitation">
           {invitation

@@ -56,7 +56,7 @@ test.describe("New Studio Wizard access control", () => {
 });
 
 test.describe("operator creates a studio + owner invitation", () => {
-  test("operator reaches the wizard (no studio needed) and creates a studio", async ({
+  test("operator creates a US studio and confirms USD before Stripe setup", async ({
     page,
   }) => {
     const { email: operatorEmail } = await seedOperatorAuthUser();
@@ -83,7 +83,8 @@ test.describe("operator creates a studio + owner invitation", () => {
     await page.locator("#slug").fill(slug);
     await page.locator("#owner_display_name").fill(`E2E Wizard Owner ${runId}`);
     await page.locator("#owner_email").fill(ownerEmail);
-    // timezone defaults to America/Toronto.
+    await page.getByLabel("Payment country and currency").selectOption("US");
+    // The timezone does not determine the payment country.
     await page
       .getByRole("button", { name: /create studio & owner invitation/i })
       .click();
@@ -97,6 +98,15 @@ test.describe("operator creates a studio + owner invitation", () => {
       page.getByRole("link", { name: `/book/${slug}` }).first(),
     ).toBeVisible();
     await expect(page.getByText(ownerEmail)).toBeVisible();
+    await expect(page.getByText("US · USD")).toBeVisible();
+    const [jurisdiction] = await sql<{ payment_country: string; payment_currency: string }>(
+      `select j.payment_country, j.payment_currency
+         from public.studio_payment_jurisdictions j
+         join public.studios s on s.id = j.studio_id
+        where s.slug = $1`,
+      [slug],
+    );
+    expect(jurisdiction).toEqual({ payment_country: "US", payment_currency: "usd" });
     // Owner invitation is pending until the owner's first sign-in.
     await expect(page.getByText(/owner · pending/i)).toBeVisible();
     // PR B: accurate onboarding copy — payments connect per studio.
@@ -136,6 +146,7 @@ test.describe("operator creates a studio + owner invitation", () => {
     await expect(
       page.getByRole("heading", { name: "Studio created", level: 1 }),
     ).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("Not set", { exact: true })).toBeVisible();
     // The welcome email went through the fake transport and was stamped 'sent'.
     await expect
       .poll(() => getWelcomeEmailStatusBySlug(slug), { timeout: 10_000 })
