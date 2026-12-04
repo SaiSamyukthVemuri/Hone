@@ -29,7 +29,7 @@ type Props = {
   timezone: string;
   weekHref: string;
   monthHref: string;
-  // HON-48: present only for a team studio; adds the Day tab.
+  // HON-48: present for any studio with an active practitioner (hasDayView); adds the Day tab.
   dayHref?: string;
   prevHref: string;
   todayHref: string;

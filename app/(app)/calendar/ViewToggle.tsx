@@ -25,10 +25,10 @@ import { PendingLink } from "@/components/pending-link";
 // segmented control does not resize mid-tap, which is the promise
 // its two equal-width tabs are making.
 //
-// HON-48: a team studio (practitioner capacity on, more than one active
-// practitioner) also gets a Day tab, the team day view with one column per
-// practitioner. The caller passes `dayHref` only for such a studio; without it
-// the control is the unchanged two-tab Week | Month.
+// HON-48: a studio with at least one active practitioner (capacity on or off,
+// initial-view.ts hasDayView) also gets a Day tab, the team day view with one
+// column per selected practitioner. The caller passes `dayHref` only for such a
+// studio; without it the control is the unchanged two-tab Week | Month.
 export function CalendarViewToggle({
   currentView,
   weekHref,

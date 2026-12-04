@@ -39,18 +39,21 @@ describe("what counts as a team calendar", () => {
   });
 });
 
-describe("who has a Day view at all (one compact column for a lone practitioner)", () => {
+describe("who has a Day view at all (HON-48, Sam 4 Dec: the main studio Calendar offers Day)", () => {
   const one = [{ id: "a" }];
   const many = [{ id: "a" }, { id: "b" }];
-  it("capacity ON: any studio with at least one active practitioner", () => {
-    expect(hasDayView(true, one)).toBe(true);
-    expect(hasDayView(true, many)).toBe(true);
-    expect(hasDayView(true, [])).toBe(false);
+  it("any studio with at least one active practitioner, capacity on or off", () => {
+    expect(hasDayView(one)).toBe(true);
+    expect(hasDayView(many)).toBe(true);
   });
-  it("capacity OFF: only a studio with EXACTLY one active practitioner", () => {
-    expect(hasDayView(false, one)).toBe(true);
-    expect(hasDayView(false, many)).toBe(false); // keeps today's week grid
-    expect(hasDayView(false, [])).toBe(false);
+  it("a capacity-off studio with several practitioners is offered Day too (the staging case that showed only Week and Month)", () => {
+    // The capacity flag no longer decides whether the tab exists; it still
+    // decides what the columns read (studio-wide hours when off, see team-day.ts).
+    expect(hasDayView.length).toBe(1);
+    expect(hasDayView(many)).toBe(true);
+  });
+  it("a studio with no active practitioner has no day to show", () => {
+    expect(hasDayView([])).toBe(false);
   });
   it("does not change which studios OPEN on the Day view", () => {
     expect(isTeamCalendar(true, one)).toBe(false);
