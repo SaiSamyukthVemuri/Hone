@@ -7,27 +7,40 @@
 -- practitioner never saw.
 --
 -- THE FIX. One command does the check AND the retire under the block's row lock:
---   * the caller sends the version it saw (`p_expected_updated_at`) and the EXACT set of live pass ids it saw (`p_seen_pass_ids`);
+--   * the caller sends the version it saw (`p_expected_updated_at`), the EXACT set of live pass ids it saw (`p_seen_pass_ids`) and the EXACT set of
+--     machine-settings capture ids it saw on the area (`p_seen_capture_ids`);
 --   * the block row is locked FOR UPDATE (live or retired), then, under that lock:
---       - a moved version, a block that has gained a machine identity, or ANY live pass outside the seen set -> 'changed', NOTHING written;
+--       - a moved version, a block that has gained a machine identity, ANY live pass outside the seen set, or ANY capture outside the seen capture
+--         set -> 'changed', NOTHING written;
 --       - otherwise exactly the seen live passes are voided and the block is soft-retired, both with `p_reason`, in this transaction -> 'retired';
 --   * a block this switch already retired (delete_reason = p_reason) -> 'already_retired', nothing written (a retry after a lost answer);
 --     a block retired by anything else -> 'changed' (another tab removed it; the practitioner reloads).
 -- Refusal is a RETURN value, not an exception: every check runs before any write, so 'changed' proves nothing was written, and the app can tell
 -- it apart from a failure (which rolls the whole transaction back and is retried).
 --
--- WHY THE GAP CANNOT REOPEN. Every writer that can add or change work on a live block takes the same row lock first and requires the block live:
--- add_electrolysis_pass and update_block_with_entry go through assert_block_in_session (0166: FOR UPDATE, deleted_at is null); the machine
--- identity / capture wrapper locks the block (0310) and moves updated_at. So a concurrent writer either commits BEFORE this command takes the lock
--- (its pass is outside the seen set, or the version moved: refused) or waits for it and then finds the block retired (its own command refuses).
--- READ COMMITTED: each statement below takes a fresh snapshot after the lock is held, so a writer that committed while this command waited is seen.
+-- CAPTURES (0223). The direct capture commands, record_treatment_setup_group and record_treatment_setup_submission, write to a block WITHOUT moving
+-- its version: they take FOR SHARE on the session and then the block (assert_setup_scope) and insert captures and their readings. So the version
+-- check cannot see one, and a capture recorded on the area after the caller's view would be hidden with the area. The seen-capture set closes that
+-- exactly as the seen-pass set does for passes. Captures are the whole unit: a capture is immutable and never voided (no deleted_at, 0223 refuses
+-- an update), and every reading carries a NOT NULL composite foreign key to its capture, so "every capture on this block was seen" covers every
+-- reading on it. A submission row holds no readings of its own: it only groups the captures it produced. Nothing here writes a capture.
+--
+-- WHY THE GAP CANNOT REOPEN. Every writer that can add or change work on a live block takes a lock on the block row that conflicts with this
+-- command's FOR UPDATE, and requires the block live after taking it: add_electrolysis_pass and update_block_with_entry go through
+-- assert_block_in_session (0166: FOR UPDATE, deleted_at is null); the machine identity / capture wrapper locks the block (0310) and moves updated_at;
+-- the 0223 capture commands take FOR SHARE on the block and then re-read it requiring deleted_at is null in a later statement. So a concurrent
+-- writer either commits BEFORE this command takes the lock (its pass or capture is outside the seen set, or the version moved: refused) or waits
+-- for it and then finds the block retired (its own command refuses). READ COMMITTED: each statement below takes a fresh snapshot after the lock is
+-- held, so a writer that committed while this command waited is seen.
 --
 -- TENANT AND ROLE: exactly soft_delete_session_block's. assert_session_writable (0166) resolves the studio from the session and requires the
 -- caller to be an ACTIVE practitioner of it (auth.uid()); p_client_id can refuse, never redirect; deleted_by is derived from auth.uid(). Any
 -- active practitioner, like the block and pass removals it replaces. The block must belong to that session and studio.
 --
 -- LOCK ORDER: block, then its entries. The same order as add_electrolysis_pass and update_block_with_entry (block lock, then the entry), so they
--- cannot deadlock against this. It takes no session lock, so it cannot form a cycle with the captures' session-then-block FOR SHARE (0223).
+-- cannot deadlock against this. It takes no session lock (assert_session_writable is a plain read) and no capture lock (captures are only read),
+-- so it cannot form a cycle with the captures' session-then-block FOR SHARE (0223): it waits for a capture holding the block, or a capture waits
+-- for it, never both.
 --
 -- PRIVILEGES: EXECUTE revoked from public, anon, authenticated and service_role by name, then granted to authenticated only (the app calls it
 -- with the practitioner's own session; auth.uid() is required).
@@ -45,6 +58,7 @@ create or replace function public.retire_multiplex_legacy_area(
   p_block_id            uuid,
   p_expected_updated_at timestamptz,
   p_seen_pass_ids       uuid[],
+  p_seen_capture_ids    uuid[],
   p_reason              text
 )
 returns text
@@ -118,6 +132,17 @@ begin
     return 'changed';
   end if;
 
+  -- A machine-settings capture the caller did NOT see (another tab's, 0223) is never hidden with the area: refuse, nothing written. A missing set
+  -- is the empty set, so an area holding any capture is refused unless the caller names it.
+  if exists (
+    select 1
+      from public.treatment_setup_captures c
+     where c.session_block_id = p_block_id
+       and not (c.id = any (coalesce(p_seen_capture_ids, '{}'::uuid[])))
+  ) then
+    return 'changed';
+  end if;
+
   -- Exactly the seen live passes, then the block alone. Photos are never touched (unlike the 0123 area-remove).
   update public.electrolysis_entries e
      set deleted_at = now(),
@@ -139,14 +164,14 @@ begin
 end;
 $$;
 
-comment on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], text) is
-  'HON-8 (0411): atomic check-and-retire of a legacy area for the MultiPlex switch. Under the block row lock: refuses (''changed'', nothing written) when the version moved, the block gained a machine identity, or a live pass is outside the seen set; otherwise voids exactly the seen passes and soft-retires the block in one transaction (''retired''). ''already_retired'' when this switch''s retire already committed.';
+comment on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], uuid[], text) is
+  'HON-8 (0411): atomic check-and-retire of a legacy area for the MultiPlex switch. Under the block row lock: refuses (''changed'', nothing written) when the version moved, the block gained a machine identity, a live pass is outside the seen set, or a machine-settings capture is outside the seen capture set; otherwise voids exactly the seen passes and soft-retires the block in one transaction (''retired''). ''already_retired'' when this switch''s retire already committed.';
 
-revoke execute on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], text) from public;
-revoke execute on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], text) from anon;
-revoke execute on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], text) from authenticated;
-revoke execute on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], text) from service_role;
+revoke execute on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], uuid[], text) from public;
+revoke execute on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], uuid[], text) from anon;
+revoke execute on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], uuid[], text) from authenticated;
+revoke execute on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], uuid[], text) from service_role;
 
-grant execute on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], text) to authenticated;
+grant execute on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], uuid[], text) to authenticated;
 
 commit;

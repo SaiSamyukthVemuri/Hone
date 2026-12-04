@@ -3,7 +3,7 @@
   "migrations": {
     "count": 303,
     "last": "0411_retire_multiplex_legacy_area.sql",
-    "sha256": "3cad27e2e47a7637f499e97095a7ea29e415852d9dcd220013257f7144ee3541"
+    "sha256": "808d660de42ee9d9f8995bdcfb839d25fb50058bc7cda095247e3587977e3043"
   },
   "public": {
     "tables": [

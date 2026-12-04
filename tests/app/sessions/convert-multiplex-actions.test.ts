@@ -346,7 +346,7 @@ describe("convertAreaToMultiplexAction", () => {
   it("RACE: Finish (the pending banner) with a pass another tab adds after Finish's last read is refused; everything stays live", async () => {
     h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];
     h.hook = late;
-    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] });
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] });
     expect(r).toEqual({ ok: false, error: "This area changed elsewhere. Reload, then make changes in the new MultiPlex area." });
     expect(h.hook).toBeNull();
     expect(liveIds()).toEqual(["e1", "e2", "late"]);
@@ -550,7 +550,7 @@ describe("a FAILED retire command is PARTIAL, never success, and writes nothing 
   it("finish: the same error is a failure with the 'press again' sentence, not ok, and nothing is voided", async () => {
     h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];
     h.rpcError = true;
-    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] });
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"], legacyCaptureIds: [] });
     expect(r).toEqual({ ok: false, error: expect.stringMatching(/Press Remove this earlier area again/) });
     expect(h.retireBlock).not.toHaveBeenCalled();
     expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(2);
