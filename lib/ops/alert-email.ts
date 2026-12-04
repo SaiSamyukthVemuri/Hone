@@ -3,7 +3,7 @@ import { replaceDecodedMatches, type Detector } from "@/lib/logging/encoded-matc
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
 import { SAFE_STRIPE_ID_PREFIXES } from "@/lib/ops/redact";
 import { randomUUID } from "node:crypto";
-import { resolveOpsAlertRecipients } from "@/lib/platform-alerts/routing";
+import { resolveOperatorAlertRoute } from "@/lib/platform-alerts/routing";
 import { outcomeFromProviderResult, sendWithBoundedRetry } from "@/lib/platform-alerts/retry";
 
 // ===========================================================================
@@ -181,20 +181,31 @@ export async function notifyCriticalOpsAlert(
   input: CriticalAlertEmailInput,
 ): Promise<void> {
   try {
-    const raw = process.env.OPS_ALERT_EMAILS;
-    const { recipients, dropped } = resolveOpsAlertRecipients(raw);
-    if (dropped > 0) {
-      // A count only: an address is never logged.
+    // HON-84: the routing table decides the list (ops_critical -> OPS_ALERT_EMAILS); never another list.
+    const route = resolveOperatorAlertRoute("ops_critical", { OPS_ALERT_EMAILS: process.env.OPS_ALERT_EMAILS });
+    if (!route.ok && route.code !== "recipient_not_configured") {
+      // Configured, but nothing usable (or the intent unrouted): say so every time. No address is logged.
       console.warn(
         JSON.stringify({
-          event: recipients.length === 0 ? "ops_alert_email_disabled_recipients_invalid" : "ops_alert_email_recipients_dropped",
-          dropped,
-          kept: recipients.length,
+          event: route.code === "recipient_not_allowlisted" ? "ops_alert_email_disabled_recipients_invalid" : "ops_alert_email_disabled_not_routed",
+          environment: environmentLabel(),
           timestamp: new Date().toISOString(),
         }),
       );
-      if (recipients.length === 0) return;
+      return;
     }
+    if (route.ok && route.dropped > 0) {
+      // A count only: an address is never logged.
+      console.warn(
+        JSON.stringify({
+          event: "ops_alert_email_recipients_dropped",
+          dropped: route.dropped,
+          kept: route.recipients.length,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    }
+    const recipients = route.ok ? [...route.recipients] : [];
     if (recipients.length === 0) {
       if (!missingEnvWarned) {
         missingEnvWarned = true;
