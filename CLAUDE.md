@@ -438,11 +438,13 @@ never a blanket reset or email-domain deletion.
 - A migration must open its own `begin;` / `commit;` and `set local
   lock_timeout` inside it. `supabase db push` does not wrap a file in a
   transaction, so a bare `SET LOCAL` emits `25P01` and never arms.
-- Supabase's `ALTER DEFAULT PRIVILEGES` grants EXECUTE to `anon`,
-  `authenticated` **and** `service_role` at function-create time. An
-  authenticated-only command must revoke from **all three** explicitly, by name.
-  Missed once in 0129 (`anon`) and again in 0164 (`service_role`); now pinned by
-  `tests/security/clinical-rpc-grant-guard.test.ts`.
+- A new function gets EXECUTE for `public` (PostgreSQL) and for `anon`,
+  `authenticated` **and** `service_role` (Supabase's `ALTER DEFAULT PRIVILEGES`).
+  Revoke by name from **every role that must not call it**, then grant the caller:
+  an authenticated-only command revokes from `public`, `anon` and `service_role`;
+  a service-role-only one from `public`, `anon` and `authenticated`. Missed once in
+  0129 (`anon`) and again in 0164 (`service_role`); the authenticated-only case is
+  pinned by `tests/security/clinical-rpc-grant-guard.test.ts`.
 
 ### CI supply chain
 

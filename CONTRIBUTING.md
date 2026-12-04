@@ -97,7 +97,7 @@ Reviewers should block a behavior-changing PR that leaves docs stale.
 - Server resolves `studio_id`, `client_id`, `appointment_id`, `practitioner_id` from the session or from token resolution. **Never trust those ids from the form.**
 - RLS posture: studio-member SELECT only on every studio-scoped table unless explicitly justified.
 - Service-role writes only from server actions or webhook routes. Never in a `"use client"` component.
-- `SECURITY DEFINER` functions must explicitly set `search_path = pg_catalog, pg_temp`. Grants are `revoke from public, anon, authenticated; grant to service_role` unless deliberately wider.
+- `SECURITY DEFINER` functions must explicitly set `search_path = pg_catalog, pg_temp`. Grants: revoke EXECUTE by name from every role that must not call the function, then grant the caller (CLAUDE.md §5 — for a service-role-only function, `revoke from public, anon, authenticated; grant to service_role`).
 - Public token routes get noindex/no-referrer headers via `next.config.ts`. No analytics in `app/portal/verify/[token]`, `app/cancel/[token]`, `app/reschedule/[token]`, `app/manage/[token]`, `app/intake/[token]`, `app/calendar-feed/[token]`.
 
 ## Payment review expectations
