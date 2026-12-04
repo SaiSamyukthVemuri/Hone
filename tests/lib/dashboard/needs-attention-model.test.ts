@@ -275,9 +275,9 @@ describe("buildNeedsAttention truncation warning (Codex P2)", () => {
     ).toBe(0);
   });
 
-  it("the stack passes the attention shortfall (more than the cap = warning)", () => {
+  it("the dashboard excludes the retired reaction scan from its shortfall", () => {
     const src = require("node:fs").readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8") as string;
-    expect(src).toContain("clientsNeedingAttention.totalClients - clientsNeedingAttention.clients.length");
+    expect(src).not.toContain("clientsNeedingAttention.totalClients - clientsNeedingAttention.clients.length");
   });
 });
 

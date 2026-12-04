@@ -1,8 +1,15 @@
 "use client";
 
+import type { HistoryLine } from "@/lib/billing/visit-payments-core";
+import { VisitMoneyBlock } from "@/components/visit-money-block";
+import type { VisitMoneySummary } from "@/lib/billing/visit-money";
+import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
-import { useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { checkoutDraftAmount, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
+import { waiveAppointmentFeeAction } from "@/app/(app)/appointment-settlement-actions";
+import type { CheckoutMethod } from "@/components/checkout-method-picker";
 import type {
   SessionPaymentEligibility,
   SessionPaymentExistingAttemptSummary,
@@ -217,7 +224,15 @@ export function SessionPaymentPrepareCard({
   settledQuotedCents = null,
   settlementQuotedAmountCents = null,
   canRecordSettlement = true,
+  visitBilled = false,
+  billedMoney = null,
+  billedStillToCollectCents = null,
+  billedEntries,
+  billedCurrency = null,
   onSettlementRecorded,
+  initialMethod,
+  initialFeeDraft,
+  onDraftObserved,
   prepareAction,
   executeAction,
   sendReceiptAction,
@@ -247,6 +262,15 @@ export function SessionPaymentPrepareCard({
   // carry a disposition. Defaults true so the session page, which only renders
   // this card for a real session, is unchanged.
   canRecordSettlement?: boolean;
+  /** HON-123: the visit has a split-payments bill: the whole-payment refund control is withdrawn (refunds go through the split panel). */
+  visitBilled?: boolean;
+  /** A billed visit's Collected / Refunded / Net (owner only), shown in place of the single card payment's "Paid". */
+  billedMoney?: VisitMoneySummary | null;
+  /** A billed visit's "Still to collect" (same figure as checkout), shown under Net. */
+  billedStillToCollectCents?: number | null;
+  /** The visit's itemised payment entries (Stripe TEST-mode ones are labelled on the entry). */
+  billedEntries?: ReadonlyArray<HistoryLine>;
+  billedCurrency?: PaymentCurrency | null;
   // Pass-through to AppointmentSettlementControls, and the ONLY refresh-shaped
   // prop this card accepts.
   //
@@ -256,6 +280,10 @@ export function SessionPaymentPrepareCard({
   // lives in CLIENT state that a server re-render does not reach; the session
   // detail page omits it entirely and relies on the ordinary server refresh.
   onSettlementRecorded?: () => void | Promise<void>;
+  initialMethod?: CheckoutMethod;
+  initialFeeDraft?: CheckoutFeeDraft;
+  /** Tells a parent (the quick checkout) the fee draft as it stands, so a split bill is made at the reviewed fee. Observation only. */
+  onDraftObserved?: (draft: CheckoutFeeDraft | undefined) => void;
   // PR #200: resolved booked-service / custom-pricing default for the
   // prepare form's amount field. Display default only; the field
   // stays editable and the prepare action re-validates the submitted
@@ -346,8 +374,9 @@ export function SessionPaymentPrepareCard({
       ? latestHistoricalAttempt
       : null;
 
+  const mayCollectPayment = settledMethod === null || settledMethod === "still_owes";
   const showPrepareForm =
-    eligibility.eligible && !activeAttempt && !prepareJustSucceeded;
+    eligibility.eligible && !activeAttempt && !prepareJustSucceeded && mayCollectPayment;
   // FREE-01 / review 3777045531. Freeness is a property of the CURRENT price,
   // not of whether a prepare form happens to be showing. A positive-price
   // attempt already in `ready` sets showPrepareForm false, so gating the free
@@ -370,6 +399,8 @@ export function SessionPaymentPrepareCard({
   const presentation = decideSessionPaymentPresentation({
     attemptStatus: activeAttempt?.status ?? null,
     amountResult: amountResult ?? null,
+    settlementQuotedAmountCents,
+    hasSettlement: settledMethod !== null,
     showPrepareForm,
   });
   // Current pricing governs whether a READY attempt may still act. It never
@@ -380,7 +411,84 @@ export function SessionPaymentPrepareCard({
   // The historical session price is NOT a pricing authority and is no longer
   // consulted here.
 
+  const freeVisit = presentation.freeNoticeServiceName !== null;
+  const canOfferSettlement = Boolean(appointmentId && canRecordSettlement && !cardMoneyHeld && !prepareJustSucceeded && (!freeVisit || settledMethod));
+  const draftReference = presentation.prepareFormAmount?.amountCents ?? settlementQuotedAmountCents;
+  const [feeDraft, setFeeDraft] = useCheckoutFeeDraft(
+    canOfferSettlement && isOwner && !settledMethod ? draftReference : null, initialFeeDraft,
+  );
+  // The recorded outstanding balance can be different from today's service
+  // price. Keep the latter as Stripe's expected reference for its stale check.
+  const outstanding = settledMethod === "still_owes" && settledAmountCents !== null && settledAmountCents > 0
+    ? settledAmountCents : null;
+  useEffect(() => { onDraftObserved?.(feeDraft); }); // after every render: observation only, the parent keeps it in a ref
+  const confirmWaiver = Boolean(feeDraft && checkoutDraftAmount(feeDraft.finalFee) === 0);
+  const needsSavedCard = !eligibility.eligible && eligibility.blockingReasons.includes(NO_CARD_ON_FILE_REASON);
+  const stripeForm = presentation.prepareFormAmount !== null && eligibleDetails ? (
+    <PrepareForm
+      feeDraft={feeDraft}
+      onFeeChange={setFeeDraft}
+      confirmWaiver={confirmWaiver}
+      outstandingCents={outstanding}
+      sessionId={sessionId}
+      eligibility={eligibleDetails}
+      amount={presentation.prepareFormAmount}
+      isOwner={isOwner}
+      pending={preparePending}
+      error={prepareError}
+      noChargeRequired={prepareNoCharge}
+      blockingReasons={prepareBlockingReasons}
+      onSubmit={(fd) => {
+        setPrepareError(null);
+        setPrepareNoCharge(null);
+        setPrepareBlockingReasons([]);
+        startPrepareTransition(async () => {
+          if (confirmWaiver && appointmentId && feeDraft) {
+            if (!feeDraft.reason.trim()) {
+              setPrepareError("Enter a reason for the fee waiver.");
+              return;
+            }
+            const result = await waiveAppointmentFeeAction(waivedVisitData(appointmentId, feeDraft, fd.get("internal_note")));
+            if (!result.ok) {
+              setPrepareError(result.message);
+              return;
+            }
+            setPrepareNoCharge("Fee waiver recorded.");
+            router.refresh();
+            if (onSettlementRecorded) {
+              try { await onSettlementRecorded(); } catch { /* The waiver was already saved. */ }
+            }
+            return;
+          }
+          const r = await prepareAction(fd);
+          if (r.ok) {
+            setPrepareJustSucceeded({ attemptId: r.attemptId });
+            // PR #181. Force the persisted ready row to flow
+            // into the page so the AttemptStatusPanel takes
+            // over as the single source of truth. The local
+            // banner is gated on !activeAttempt above so it
+            // disappears as soon as the refresh completes.
+            router.refresh();
+            return;
+          }
+          if (r.noChargeRequired) {
+            setPrepareNoCharge(r.error);
+            return;
+          }
+          setPrepareError(r.error);
+          setPrepareBlockingReasons(r.blockingReasons ?? []);
+        });
+      }}
+    />
+  ) : null;
+  const stripeUnavailable = freeVisit || stripeForm
+    ? undefined
+    : needsSavedCard
+      ? "Stripe needs an authorized saved card."
+      : "Stripe is unavailable for this visit.";
+
   return (
+    <VisitBilledContext.Provider value={visitBilled}>
     <section
       className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
       aria-label="Session payment"
@@ -402,10 +510,14 @@ export function SessionPaymentPrepareCard({
           PR #174 narrowed this to activeAttempt (ACTIVE_STATUSES)
           so a failed / cancelled / blocked row does NOT take over
           the main slot; the callout below picks up that case. */}
+      {visitBilled && billedMoney && <VisitMoneyBlock summary={billedMoney} currency={billedCurrency} stillToCollectCents={billedStillToCollectCents} entries={billedEntries} />}
+      {/* A billed visit shows Collected / Refunded / Net above instead of ONE succeeded card payment's "Paid". A ready or pending attempt keeps its controls (Run charge, the status
+          recheck): hiding them would strand a prepared payment that nothing else can run (Codex P2 on #1827). */}
+      {!(visitBilled && billedMoney && activeAttempt?.status === "succeeded") && (<>
       {activeAttempt && (
         <AttemptStatusPanel
           attempt={activeAttempt}
-          runChargeVisible={presentation.runChargeVisible}
+          runChargeVisible={presentation.runChargeVisible && mayCollectPayment}
           sessionId={sessionId}
           clientId={clientId}
           isOwner={isOwner}
@@ -414,6 +526,7 @@ export function SessionPaymentPrepareCard({
           refundAction={refundAction}
         />
       )}
+      </>)}
 
       {/* PR #174 patch. Previous-terminal callout. When the latest
           historical attempt is failed / cancelled / blocked AND
@@ -447,6 +560,29 @@ export function SessionPaymentPrepareCard({
         </div>
       )}
 
+      {appointmentId && canOfferSettlement && (
+        <AppointmentSettlementControls
+          feeDraft={feeDraft}
+          onFeeChange={setFeeDraft}
+          initialMethod={initialMethod ?? (isOwner && needsSavedCard ? "paid_e_transfer" : undefined)}
+          currency={eligibility.jurisdiction?.currency ?? null}
+          stripeForm={stripeForm}
+          stripeUnavailable={stripeUnavailable}
+          preparingCard={preparePending}
+          appointmentId={appointmentId}
+          isOwner={isOwner}
+          settledMethod={settledMethod}
+          settledId={settledId}
+          settledAmountCents={settledAmountCents}
+          settledQuotedCents={settledQuotedCents}
+          defaultAmountCents={
+            presentation.prepareFormAmount?.amountCents ??
+            settlementQuotedAmountCents
+          }
+          onRecorded={onSettlementRecorded}
+        />
+      )}
+
       {/* HON-45. "No card on file" is a fact about the client, not a fault:
           completing and charting a visit takes no payment, and the visit stays
           outstanding. When it is the ONLY reason, say what is true, calmly.
@@ -455,19 +591,10 @@ export function SessionPaymentPrepareCard({
       {!eligibility.eligible && !activeAttempt && !prepareJustSucceeded &&
         (isNoCardOnly(eligibility.blockingReasons) ? (
           <NoCardOnFilePanel
-            settlementOffered={Boolean(appointmentId && canRecordSettlement)}
             settledMethod={settledMethod}
             settledAmountCents={settledAmountCents}
             quotedAmountCents={settlementQuotedAmountCents}
-            // Codex P2 4365600228. An authoritative $0 price is not a debt.
-            // Read from the presentation decision (the same field that renders
-            // "No payment required"; the card never interprets pricing), or
-            // from the appointment's settlement snapshot, which is 0 only for
-            // an authoritatively free service.
-            authoritativelyFree={
-              presentation.freeNoticeServiceName !== null ||
-              settlementQuotedAmountCents === 0
-            }
+            authoritativelyFree={freeVisit}
           />
         ) : (
           <BlockedPanel reasons={eligibility.blockingReasons} />
@@ -495,7 +622,7 @@ export function SessionPaymentPrepareCard({
           data-testid="payment-not-required"
           className="rounded-md border border-neutral-300 bg-neutral-50 p-3 text-xs text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
         >
-          {presentation.freeNoticeServiceName} is free · No payment required.
+          {presentation.freeNoticeServiceName ? `${presentation.freeNoticeServiceName} is free · ` : ""}No payment due.
         </p>
       )}
 
@@ -508,74 +635,15 @@ export function SessionPaymentPrepareCard({
         </p>
       )}
 
-      {presentation.prepareFormAmount !== null && eligibleDetails && (
-        <PrepareForm
-          sessionId={sessionId}
-          eligibility={eligibleDetails}
-          amount={presentation.prepareFormAmount}
-          isOwner={isOwner}
-          pending={preparePending}
-          error={prepareError}
-          noChargeRequired={prepareNoCharge}
-          blockingReasons={prepareBlockingReasons}
-          onSubmit={(fd) => {
-            setPrepareError(null);
-            setPrepareNoCharge(null);
-            setPrepareBlockingReasons([]);
-            startPrepareTransition(async () => {
-              const r = await prepareAction(fd);
-              if (r.ok) {
-                setPrepareJustSucceeded({ attemptId: r.attemptId });
-                // PR #181. Force the persisted ready row to flow
-                // into the page so the AttemptStatusPanel takes
-                // over as the single source of truth. The local
-                // banner is gated on !activeAttempt above so it
-                // disappears as soon as the refresh completes.
-                router.refresh();
-                return;
-              }
-              if (r.noChargeRequired) {
-                setPrepareNoCharge(r.error);
-                return;
-              }
-              setPrepareError(r.error);
-              setPrepareBlockingReasons(r.blockingReasons ?? []);
-            });
-          }}
-        />
-      )}
+      {(!canOfferSettlement || settledMethod) && stripeForm}
 
       {eligibility.existingAttempts.length > 1 && (
         <AttemptHistory attempts={eligibility.existingAttempts} />
       )}
 
-      {/* PAY-SETTLE / 0187. THE SECOND HALF OF CHECKOUT.
-          Placed BELOW the charge path deliberately: taking the card is still
-          the primary action, and this is the honest alternative rather than a
-          competing one.
 
-          HIDDEN once Hone holds verified card money for this session
-          (activeAttempt in succeeded / pending_stripe / ready). Offering
-          "Paid cash" beside a real charge invites exactly the double
-          collection the database refuses, and a control that always fails is
-          worse than no control. The refusal still lives in SQL — this only
-          keeps the UI from asking. */}
-      {appointmentId && canRecordSettlement && !cardMoneyHeld && (
-        <AppointmentSettlementControls
-          appointmentId={appointmentId}
-          isOwner={isOwner}
-          settledMethod={settledMethod}
-          settledId={settledId}
-          settledAmountCents={settledAmountCents}
-          settledQuotedCents={settledQuotedCents}
-          defaultAmountCents={
-            presentation.prepareFormAmount?.amountCents ??
-            settlementQuotedAmountCents
-          }
-          onRecorded={onSettlementRecorded}
-        />
-      )}
     </section>
+    </VisitBilledContext.Provider>
   );
 }
 
@@ -635,13 +703,11 @@ function isNoCardOnly(reasons: string[]): boolean {
 // (Codex P2 4365600228), so no balance is claimed; a recorded "still owes"
 // is a real record and is still shown.
 function NoCardOnFilePanel({
-  settlementOffered,
   settledMethod,
   settledAmountCents,
   quotedAmountCents,
   authoritativelyFree,
 }: {
-  settlementOffered: boolean;
   settledMethod: SettlementMethod | null;
   settledAmountCents: number | null;
   quotedAmountCents: number | null;
@@ -659,8 +725,7 @@ function NoCardOnFilePanel({
     >
       <p className="font-medium">No card on file · Nothing has been charged.</p>
       <p className="mt-1">
-        Hone can only charge a saved card, and this client has none. Completing
-        and charting this visit does not take a payment.
+        Completing and charting this visit does not take a payment.
       </p>
       {outstanding && (
         <p data-testid="session-payment-outstanding" className="mt-1 font-medium">
@@ -671,9 +736,7 @@ function NoCardOnFilePanel({
       )}
       {outstanding && (
         <p className="mt-1">
-          {settlementOffered
-            ? "It stays outstanding until payment is actually received. Record it below only then."
-            : "It stays outstanding until payment is actually received."}
+          It stays outstanding until payment is actually received.
         </p>
       )}
     </div>
@@ -904,7 +967,7 @@ function ReadyPanel({
             {executePending
               ? "Running charge..."
               : confirmExecute
-                ? `Confirm: run charge (${formatMoney(attempt.amountCents, attempt.currency)})`
+                ? `Confirm Stripe charge · ${formatMoney(attempt.amountCents, attempt.currency)}`
                 : "Run charge"}
           </button>
           {confirmExecute && !executePending && (
@@ -1026,7 +1089,7 @@ function SucceededPanel({
 
         {/* PR #178 refund sub-panel: owner-only Refund button; server refund
             authorization is unchanged (owner-only there too). */}
-        <RefundSubPanel
+        <RefundSubPanelGate
           attempt={attempt}
           sessionId={sessionId}
           clientId={clientId}
@@ -1189,6 +1252,25 @@ function ReceiptSubPanel({
 //   "Live refund" / "Refund complete" / "Money returned" /
 //   "Official refund receipt"
 // ---------------------------------------------------------------------------
+/** A visit with a split-payments bill refunds a card payment from the split panel (HON-123), so the older whole-payment refund control is withdrawn for it. */
+const VisitBilledContext = createContext(false);
+
+function RefundSubPanelGate(props: RefundSubPanelProps) {
+  const billed = useContext(VisitBilledContext);
+  if (billed) {
+    return <p className="text-sm text-neutral-700 dark:text-neutral-300" data-testid="refund-moved-to-split">This visit is paid through the visit bill. Refund a payment from Payments for this visit (open Quick checkout from the calendar or dashboard).</p>;
+  }
+  return <RefundSubPanel {...props} />;
+}
+
+type RefundSubPanelProps = {
+  attempt: SessionPaymentExistingAttemptSummary;
+  sessionId: string;
+  clientId: string;
+  isOwner: boolean;
+  refundAction: RefundAction;
+};
+
 function RefundSubPanel({
   attempt,
   sessionId,
@@ -1520,6 +1602,10 @@ function UnknownStatusPanel({
 // payment_charge_attempts and returns the new attempt id.
 // ---------------------------------------------------------------------------
 function PrepareForm({
+  feeDraft,
+  onFeeChange,
+  confirmWaiver,
+  outstandingCents,
   sessionId,
   eligibility,
   amount,
@@ -1530,6 +1616,10 @@ function PrepareForm({
   blockingReasons,
   onSubmit,
 }: {
+  feeDraft?: CheckoutFeeDraft;
+  onFeeChange: (draft: CheckoutFeeDraft) => void;
+  confirmWaiver: boolean;
+  outstandingCents: number | null;
   sessionId: string;
   eligibility: Extract<SessionPaymentEligibility, { eligible: true }>;
   // The SERVER's resolved REFERENCE price: what this booked service (or this
@@ -1551,9 +1641,18 @@ function PrepareForm({
   // F-PAY-002. The final charge is the practitioner's to author, so it is
   // CONTROLLED state here: the adjustment reason, the delta line and the
   // owner warning all have to react to it as she types.
-  const [finalAmount, setFinalAmount] = useState(
-    centsToAmountInputValue(amount.amountCents),
+  const [localAmount, setLocalAmount] = useState(
+    centsToAmountInputValue(outstandingCents ?? amount.amountCents),
   );
+  const [localReason, setLocalReason] = useState(
+    outstandingCents !== null && outstandingCents !== amount.amountCents ? "Collect recorded outstanding balance" : "",
+  );
+
+  const finalAmount = feeDraft?.finalFee ?? localAmount;
+  function setFinalAmount(value: string) {
+    if (feeDraft) onFeeChange({...feeDraft, finalFee: value});
+    else setLocalAmount(value);
+  }
 
   // THE SAME parser the server uses, imported rather than re-written, so the
   // field cannot decide "this is a $100 adjustment" while the action decides
@@ -1587,7 +1686,7 @@ function PrepareForm({
   const untouched = finalAmount.trim() === centsToAmountInputValue(amount.amountCents);
   const blank = finalAmount.trim().length === 0;
   const differsFromReference =
-    !untouched && !blank && !isZero && finalCents !== amount.amountCents;
+    confirmWaiver || (!untouched && !blank && !isZero && finalCents !== amount.amountCents);
 
   return (
     <form
@@ -1724,7 +1823,7 @@ function PrepareForm({
           aria-live="polite"
           className="rounded-md border border-neutral-300 bg-neutral-50 p-2 text-[11px] text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
         >
-          No charge is required at $0.00. Nothing will be prepared.
+          {confirmWaiver ? "Confirm the fee waiver to close this visit’s balance." : "No charge is required at $0.00. Nothing will be prepared."}
         </p>
       )}
 
@@ -1742,6 +1841,11 @@ function PrepareForm({
               data-testid="adjustment-reason-input"
               aria-label="Reason for adjustment"
               required
+              value={feeDraft?.reason ?? localReason}
+              onChange={e => {
+                if (feeDraft) onFeeChange({...feeDraft, reason: e.target.value});
+                else setLocalReason(e.target.value);
+              }}
               maxLength={SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH}
               placeholder="Client discount, aftercare product, package adjustment…"
               className="min-h-[44px] rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
@@ -1793,7 +1897,7 @@ function PrepareForm({
           <FormattedDateTime iso={eligibility.cardAuthorization.signedAt} />.
         </p>
         <p>
-          This prepares a row only. No PaymentIntent. No charge. No receipt.
+          You will review and confirm this amount before your client’s card is charged.
         </p>
       </div>
 
@@ -1805,7 +1909,7 @@ function PrepareForm({
         // the charting surfaces already use.
         className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
       >
-        {pending ? "Preparing..." : "Prepare session payment"}
+        {pending ? (confirmWaiver ? "Recording..." : "Preparing...") : confirmWaiver ? "Confirm fee waiver" : "Checkout with Stripe"}
       </button>
     </form>
   );

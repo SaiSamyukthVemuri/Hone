@@ -12,6 +12,8 @@ import type { ClientBudgetLevel } from "@/lib/budget/levels";
 export type Modality = "electrolysis" | "laser";
 export type ElectrolysisMode = "thermo" | "galv" | "blend";
 export type PractitionerRole = "owner" | "practitioner";
+// An invitation may also be for the front desk (0218). Accepting one creates a front-desk membership, never a practitioner membership, so this is NOT a practitioner role.
+export type InvitationRole = PractitionerRole | "receptionist";
 export type PhotoType = "before" | "after" | "progress";
 export type FitzpatrickType = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -1387,13 +1389,15 @@ export type TreatmentImage = {
   // Optional practitioner-authored note/caption (migration 0099). Free text,
   // capped at 1000 chars by the update action; NULL = no note.
   practitioner_note: string | null;
+  // FETT photos (migration 0232): taken before or after treatment, on a visit
+  // photo only; NULL = unlabelled. Set via set_treatment_image_capture_stage.
+  capture_stage: "before" | "after" | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
   deleted_by: string | null;
 
   // Existing finite 0213–0246 schema fields; this DTO grants no write authority.
-  capture_stage: "before" | "after" | null;
 };
 
 export type InvitationStatus = "pending" | "accepted" | "revoked";
@@ -1403,7 +1407,7 @@ export type PendingInvitation = {
   studio_id: string;
   email: string;
   invited_by: string | null;
-  role: PractitionerRole;
+  role: InvitationRole;
   display_name: string | null;
   status: InvitationStatus;
   created_at: string;

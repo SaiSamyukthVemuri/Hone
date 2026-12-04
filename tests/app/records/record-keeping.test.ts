@@ -240,13 +240,14 @@ describe("Client Procedure Records (generated, never invented)", () => {
 });
 
 describe("probe lot/batch number in charting", () => {
-  it("renders inside the Probe section, after probe selection and before Mode", () => {
+  it("renders inside the Probe section, after Mode and probe selection", () => {
     const probeIdx = FORM.indexOf(">Probe</span>");
     const lotIdx = FORM.indexOf(">Probe lot/batch number</span>");
     const modeIdx = FORM.indexOf(">Mode</span>");
     expect(probeIdx).toBeGreaterThan(-1);
     expect(lotIdx).toBeGreaterThan(probeIdx);
-    expect(modeIdx).toBeGreaterThan(lotIdx);
+    expect(modeIdx).toBeGreaterThan(-1);
+    expect(probeIdx).toBeGreaterThan(modeIdx);
     expect(FORM).toMatch(
       /Used for health inspection and client procedure records\./,
     );
@@ -269,13 +270,14 @@ describe("probe lot/batch number in charting", () => {
     expect(BLOCKS_VIEW).toMatch(/block\.probe_lot_number\?\.trim\(\)/);
   });
 
-  it("PR #204 charting order and PR #203 sticky frequency are intact", () => {
+  it("uses the revised charting order and keeps the sticky frequency", () => {
     const anchors = [
       // Migration 0128: the area section is now the multi-area editor, still first.
       "<MultiAreaEditor",
       ">Machine frequency</span>",
-      ">Probe</span>",
       ">Mode</span>",
+      ">Modality</span>",
+      ">Probe</span>",
       ">Treatment readings</span>",
       ">Minutes performed (optional)</span>",
     ];

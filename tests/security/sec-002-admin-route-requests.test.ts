@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToReadableStream } from "react-dom/server";
 import type { ReactElement } from "react";
 
 // SEC-002 request level: a document request and an RSC request for every
@@ -192,6 +192,12 @@ const PAGES: PageCase[] = [
     refusal: "not-found",
   },
   {
+    path: "/admin/rollouts",
+    load: () => import("@/app/admin/rollouts/page") as never,
+    props: () => ({ searchParams: Promise.resolve({}) }),
+    refusal: "not-found",
+  },
+  {
     path: `/admin/studios/${STUDIO_B}`,
     load: () => import("@/app/admin/studios/[id]/page") as never,
     props: () => ({ params: Promise.resolve({ id: STUDIO_B }) }),
@@ -302,7 +308,8 @@ async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
     stage: "render",
     status: 200,
     location: null,
-    body: renderToStaticMarkup(pageResult.value),
+    // Include streamed sections and finish this request before simulating revocation.
+    body: await new Response(await renderToReadableStream(pageResult.value)).text(),
   };
 }
 

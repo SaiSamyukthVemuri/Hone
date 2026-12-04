@@ -65,9 +65,15 @@ describe("Layer 1: Stripe key/env gate still requires explicit live opt-in", () 
       /\(vercelEnv === "preview" \|\| vercelEnv === "development"\) && !isTestKey/,
     );
   });
-  it("inferStripeLivemode is derived only from an sk_live_ key prefix", () => {
+  it("inferStripeLivemode is derived only from a live key prefix (sk_live_ or rk_live_), read by the one key-shape parser", () => {
     expect(STRIPE_SERVER_CODE).toMatch(/export function inferStripeLivemode/);
-    expect(STRIPE_SERVER_CODE).toMatch(/startsWith\("sk_live_"\)/);
+    expect(STRIPE_SERVER_CODE).toMatch(/return parseStripeSecretKey\(key\)\?\.mode === "live";/);
+    expect(STRIPE_SERVER_CODE).toMatch(/const isLiveKey = shape\?\.mode === "live";/);
+    const KEY_SHAPE_CODE = codeOnly(read("lib/stripe/key-shape.ts"));
+    expect(KEY_SHAPE_CODE).toMatch(/\["sk_live_", \{ mode: "live", kind: "standard" \}\]/);
+    expect(KEY_SHAPE_CODE).toMatch(/\["rk_live_", \{ mode: "live", kind: "restricted" \}\]/);
+    expect(KEY_SHAPE_CODE).toMatch(/\["sk_test_", \{ mode: "test", kind: "standard" \}\]/);
+    expect(KEY_SHAPE_CODE).toMatch(/\["rk_test_", \{ mode: "test", kind: "restricted" \}\]/);
   });
 });
 
@@ -167,8 +173,8 @@ describe("static Stripe gates remain 1/1/0/0", () => {
   it("paymentIntents.create exactly 1", () => {
     expect(STRIPE_GATE_SCRIPT.match(rule("paymentIntents.create"))?.[1]).toBe("1");
   });
-  it("refunds.create exactly 1", () => {
-    expect(STRIPE_GATE_SCRIPT.match(rule("refunds.create"))?.[1]).toBe("1");
+  it("refunds.create exactly 2 (full refund + HON-122 partial refund)", () => {
+    expect(STRIPE_GATE_SCRIPT.match(rule("refunds.create"))?.[1]).toBe("2");
   });
   it("charges.create exactly 0", () => {
     expect(STRIPE_GATE_SCRIPT.match(rule("charges.create"))?.[1]).toBe("0");

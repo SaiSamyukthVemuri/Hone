@@ -15,6 +15,7 @@ vi.mock("@/app/(app)/dashboard/attention-actions", () => ({ dismissAttentionActi
 vi.mock("@/lib/dashboard/attention-dismissal-store", () => ({ loadMyDismissals: vi.fn(async () => ({ ok: true, rows: [] })) }));
 vi.mock("next/link", () => ({
   default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never),
+  useLinkStatus: () => ({ pending: false }),
 }));
 
 const ITEMS = [
@@ -33,7 +34,6 @@ const ok = {
   procedureActions: () =>
     Promise.resolve({ reviewedSessions: 0, incompleteRecords: 0, missingProbeLots: 0, aftercareNotMarked: 0, recordsMissingDetails: 0, detailGaps: [] }) as never,
   upcomingVisitClients: () => Promise.resolve(new Set<string>()) as never,
-  clientsNeedingAttention: () => Promise.resolve({ totalClients: 0, clients: [], scanCapped: false }) as never,
   followUpAssistant: () => Promise.resolve({ items: [], hasItems: false, totalFound: 0 }) as never,
   expiringSupplies: () => Promise.resolve([]) as never,
 };

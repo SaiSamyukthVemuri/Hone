@@ -257,3 +257,72 @@ describe("HON-45: a part payment is never badged as the visit paid", () => {
   });
 });
 
+
+// A completed visit with NO card money and NO settlement says so.
+// Cardless completion already works and records nothing as paid; the gap was
+// that the row showed only a Checkout button, with no statement that the visit
+// is unpaid. The label is a neutral fact (never emerald, never "Paid"), sits
+// BESIDE Checkout, and is claimed only for `chargeable` (a session exists, no
+// terminal charge or settlement, and the price is not explicitly zero; an
+// unpriced visit also qualifies).
+describe("a completed, unpaid, chargeable visit reads Not paid yet", () => {
+  it("chargeable renders the Not paid yet label AND the ordinary Checkout", () => {
+    const html = render("chargeable");
+    expect(html).toContain('data-testid="appointment-not-paid-yet"');
+    expect(html).toContain("Not paid yet");
+    expect(hasCheckout(html)).toBe(true);
+    expect(html).not.toContain("emerald");
+    expect(html).not.toContain("Paid<");
+  });
+
+  it.each([
+    "paid",
+    "processing",
+    "refunded",
+    "refunded_full",
+    "free",
+    "unavailable",
+    "no_session",
+    "settled_cash",
+    "settled_waived",
+    "settled_owing",
+    "settled_collected_none",
+  ])("%s never renders the Not paid yet label (no claim beyond what is known)", (state) => {
+    expect(render(state)).not.toContain("Not paid yet");
+  });
+
+  it("a visit that is not completed renders nothing at all", () => {
+    const html = renderToStaticMarkup(
+      createElement(AppointmentCheckoutCell, {
+        appointmentId: APPT,
+        status: "confirmed",
+        paymentState: "chargeable",
+      } as never) as ReactNode,
+    );
+    expect(html).toBe("");
+  });
+});
+
+describe("a BILLED visit keeps a payment-management entry point whatever its badge says (Codex P1 on #1827)", () => {
+  const renderBilled = (paymentState: string, billed: boolean) =>
+    renderToStaticMarkup(createElement(AppointmentCheckoutCell, { appointmentId: APPT, status: "completed", paymentState, billed } as never) as ReactNode);
+  it.each(["paid", "unavailable"])("a billed %s visit shows its truthful badge AND Manage payments through the shared checkout entry", (state) => {
+    const html = renderBilled(state, true);
+    expect(html).toContain(`appointment-payment-${state}`);
+    expect(hasCheckout(html)).toBe(true);
+    expect(html).toContain("Manage payments");
+    expect(html).toContain(`data-appointment="${APPT}"`);
+  });
+  it("a billed visit with a Stripe refund awaiting the owner says exactly that, never 'Payment status unavailable', and keeps Manage payments", () => {
+    const html = renderBilled("refund_review", true);
+    expect(html).toContain("appointment-payment-refund-review");
+    expect(html).toContain("Stripe refund awaiting owner confirmation");
+    expect(html).not.toContain("Payment status unavailable");
+    expect(html).toContain("Manage payments");
+  });
+  it.each(["paid", "unavailable"])("a NON-billed %s visit is unchanged: no Manage payments", (state) => {
+    const html = renderBilled(state, false);
+    expect(hasCheckout(html)).toBe(false);
+    expect(html).not.toContain("Manage payments");
+  });
+});

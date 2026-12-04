@@ -8,10 +8,11 @@ import { followMagicLinkWebkit, installWebkitLocalhostFix, isWebKit } from "./we
 // the core-memory-loop spec so the mobile spec reuses the exact same
 // real flows (public booking; REAL magic-link login via Mailpit).
 
-export async function bookAppointment(page: Page, s: E2eSeed): Promise<void> {
+export async function bookAppointment(page: Page, s: E2eSeed, date?: string): Promise<void> {
   await page.goto(`/book/${s.slug}`);
   await expect(page.getByText(s.studioName).first()).toBeVisible();
   await page.getByRole("button", { name: /new client/i }).click();
+  if (date) await page.getByLabel(/^date/i).fill(date);
   // Single seeded consultation service is preselected; pick the first
   // available slot, jumping forward if the default day has none.
   const slotButton = page.getByRole("button", {
@@ -46,34 +47,7 @@ export async function bookAppointment(page: Page, s: E2eSeed): Promise<void> {
 }
 
 // Real magic-link login for any seeded studio member (owner or practitioner).
-/**
- * Dashboard appointment rows keep their secondary content (Before today, latest setup, last treatment,
- * consultation notes, review intake, portal link) inside a server-rendered <details> that is CLOSED by
- * default (fidelity C). Playwright treats content in a closed <details> as hidden, so every spec that
- * reads that content opens the details as soon as they appear, including after a soft day navigation.
- * Applied at login so it covers each page of the run; it touches only the row details' `open` attribute.
- */
-export async function openTodayRowDetailsOnLoad(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const open = () => {
-      document
-        .querySelectorAll('details[data-testid="today-row-details"]:not([open])')
-        .forEach((d) => d.setAttribute("open", ""));
-    };
-    document.addEventListener("DOMContentLoaded", () => {
-      open();
-      new MutationObserver(open).observe(document.documentElement, { childList: true, subtree: true });
-    });
-  });
-}
-
-export async function loginByMagicLink(
-  page: Page,
-  email: string,
-  // Default true: see openTodayRowDetailsOnLoad. A spec that proves the CLOSED row passes false.
-  opts: { openRowDetails?: boolean } = {},
-): Promise<void> {
-  if (opts.openRowDetails !== false) await openTodayRowDetailsOnLoad(page);
+export async function loginByMagicLink(page: Page, email: string): Promise<void> {
   // WebKit only (non-required WebKit job): strip the https-upgrade headers
   // before the first document and follow the link by request. Chromium skips both.
   const webkit = isWebKit(page);
