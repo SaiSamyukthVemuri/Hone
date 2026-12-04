@@ -5,18 +5,23 @@
 // turns every other row into an `it.todo` that names the exact seam it is waiting on. Nothing here is a verification framework: an
 // executable row is an ordinary vitest case on an ordinary Hone function.
 //
-// THE RULE UNDER TEST (D2, as written):
-//   * STOP immediately blocks further SMS and suppresses queued reminders.
+// THE RULE UNDER TEST (D2 as written, plus Sam's ruling of 4 Dec 2026 on STOP scope):
+//   * STOP to studio A's number blocks all texts FROM A's number TO that client phone, including queued reminders, immediately.
+//     It has NO effect on studio B's separate number. The stop is keyed on (sender number, client phone).
 //   * START restores texting only for the SAME studio number, from the SAME client phone, and only for a purpose that client
 //     previously agreed to. No elapsed-time reset (0369's 10-minute rule is dropped). No opt-in for other studios or new purposes.
+//   * A STOP to the reserved toll-free number, or to a number owned by no studio, affects only that number.
 //   * Email reminders are unaffected.
 // D1 adds: each studio sends only from its own approved number; no ready number means email only, no SMS.
+//
+// TODAY IS DIFFERENT. Production STOP is phone-wide across studios (suppression.ts, COMMS-01B). Rows marked "today" characterize that
+// and are replaced by PR1; `prReplaces` lists the existing tests PR1 must replace, not delete, in the same change.
 //
 // STATUS VALUES
 //   executable        runs today against the production seams (base 8314841c3).
 //   needs-pr1-seam    waits on a function PR1 has not landed; `seams` names it.
 //   needs-harness     needs a heavier route/cron harness, not a PR1 function; `seams` says which.
-//   needs-sam-ruling the rule as written does not decide it; `ambiguity` states the question and the row records both readings.
+//   needs-sam-ruling  the rule as written does not decide it; `ambiguity` states the question.
 
 export type RowStatus = "executable" | "needs-pr1-seam" | "needs-harness" | "needs-sam-ruling";
 
@@ -35,6 +40,8 @@ export type MatrixRow = {
   seams?: readonly string[];
   /** The open question for Sam (needs-sam-ruling rows, and executable rows that pin a contested rule). */
   ambiguity?: string;
+  /** Existing tests that pin today's behaviour and that PR1 must REPLACE (not delete) when it changes the rule. */
+  prReplaces?: readonly string[];
 };
 
 export const MATRIX: readonly MatrixRow[] = [
@@ -47,12 +54,31 @@ export const MATRIX: readonly MatrixRow[] = [
     when: "the body, trimmed and upper-cased, is exactly STOP, STOPALL, UNSUBSCRIBE, CANCEL, END or QUIT",
     expect: [
       "parses as stop for every member, in any case, with leading or trailing spaces, tabs, newlines or NBSP",
-      "does not parse as stop: STOP PLEASE, please stop, stop everything, STOPP, S T O P, an empty body, null, undefined",
+      "does not parse as stop: STOPP, S T O P, an empty body, null, undefined",
     ],
     status: "executable",
     coveredBy: ["tests/app/api/twilio-inbound-prospect-stop.test.ts (route level, one keyword)"],
+  },
+  {
+    id: "P1b",
+    group: "parse",
+    title: "Trailing punctuation after a STOP word still opts out",
+    given: "an inbound body of a STOP family word followed by punctuation",
+    when: "the body is parsed",
+    expect: ["'Stop.' and 'STOP!' parse as stop (OPS told PR1 to tolerate trailing punctuation)", "the word must still be the whole body apart from punctuation and whitespace: 'STOPP.' is not a stop"],
+    status: "needs-pr1-seam",
+    seams: ["isStopKeyword (or its PR1 replacement) tolerant of trailing . ! ? and whitespace; today it returns false for 'Stop.'"],
+  },
+  {
+    id: "P1c",
+    group: "parse",
+    title: "Longer natural-language opt-outs",
+    given: "'stop texting me', 'please stop', 'STOP PLEASE', 'stop everything'",
+    when: "the body is parsed",
+    expect: ["today none of them opts out; undecided whether they should"],
+    status: "needs-sam-ruling",
     ambiguity:
-      "R-AMB-3: today's matcher is whole-body-exact. 'Stop.' and 'Stop texting me' do NOT opt out. Pinned as CURRENT, not as desired.",
+      "R-AMB-3: should free-text opt-outs ('stop texting me') be honoured? Pending Sam's answer; left todo, not pinned either way.",
   },
   {
     id: "P2",
@@ -69,16 +95,24 @@ export const MATRIX: readonly MatrixRow[] = [
     group: "parse",
     title: "START keyword parsing",
     given: "an inbound body",
-    when: "the body, trimmed and upper-cased, is START or UNSTOP (and, only if Sam says so, YES)",
+    when: "the body, trimmed and upper-cased, is START or UNSTOP",
     expect: [
       "parses as start for START and UNSTOP in any case and whitespace",
       "does not parse as start: START NOW, restart, STARTED, an empty body",
-      "YES is decided by the ruling below",
     ],
     status: "needs-pr1-seam",
     seams: ["isStartKeyword(body): boolean in lib/sms/twilio.ts (0369 branch g/0369-phone-stop has one; port it)"],
+  },
+  {
+    id: "P3b",
+    group: "parse",
+    title: "Does YES restore texting?",
+    given: "an inbound body of YES",
+    when: "the body is parsed",
+    expect: ["today and in 0369 it is NOT a start keyword; undecided whether it should be"],
+    status: "needs-sam-ruling",
     ambiguity:
-      "R-AMB-4: Twilio's own opt-in keywords include YES. 0369 excluded YES because a client answering 'yes' to a confirmation text is not asking to resume texting. Should YES restore?",
+      "R-AMB-4: Twilio's own opt-in keywords include YES. 0369 excluded YES because a client answering 'yes' to a confirmation text is not asking to resume texting. Pending Sam's answer; left todo, not pinned.",
   },
   {
     id: "P4",
@@ -234,11 +268,9 @@ export const MATRIX: readonly MatrixRow[] = [
     title: "START and STOP arriving out of order",
     given: "STOP returned 500 and is retried by Twilio after the client's later START was processed",
     when: "the retried STOP is handled",
-    expect: ["state is decided by processing order unless the event carries its own time", "the safe outcome is stopped (fails closed)"],
-    status: "needs-sam-ruling",
-    seams: ["decideStop / decideStart over an event time, if Twilio supplies one on inbound webhooks (not verified)"],
-    ambiguity:
-      "R-AMB-5: with no cool-off, a late retried STOP re-stops a client who has since said START. Fails closed. Acceptable, or must events be ordered by a provider timestamp?",
+    expect: ["state is decided by processing order: the redelivered STOP re-stops the client (fail-closed)", "ACCEPTED outcome (Sam, 4 Dec 2026), pinned as such unless PR1 has a provider ordering key"],
+    status: "needs-pr1-seam",
+    seams: ["decideStop / decideStart applied in processing order; if PR1 adds a provider ordering key this row is revisited, not deleted"],
   },
 
   // ---------------------------------------------------------------- start
@@ -297,37 +329,50 @@ export const MATRIX: readonly MatrixRow[] = [
   {
     id: "W1",
     group: "wrong-studio",
-    title: "STOP to A's number, then B: today's rule suppresses B too",
-    given: "the same phone is a client at studio A and studio B (different numbers); P texts STOP to A's number",
-    when: "B considers a reminder for P",
-    expect: ["both client rows are selected by the same inbound STOP, whatever number it arrived on", "B's gate refuses client_opted_out"],
-    status: "executable",
-    coveredBy: ["tests/lib/sms/suppression.test.ts (COMMS-01B: the inbound To number cannot narrow STOP)", "tests/app/api/twilio-inbound-prospect-stop.test.ts ('the sender the STOP arrived on cannot narrow it')"],
-    ambiguity:
-      "R-AMB-1: D2 keys START on (studio number, phone, purpose) but says only 'STOP immediately blocks further SMS'. Today STOP is phone-wide and two existing tests pin it as deliberate (a carrier STOP is sender-scoped, so Hone's own rule is the only thing stopping B). This row pins today's reading.",
+    title: "STOP to A's number does not touch B's number",
+    given: "the same phone P is a client at studio A and studio B (different numbers); P texts STOP to A's number",
+    when: "A and B each consider a reminder, a confirmation or a waitlist text for P",
+    expect: [
+      "A: refused for every purpose, queued reminders included, from the moment of STOP",
+      "B: unaffected; B still sends from B's number if its own consent, number and campaign allow it",
+      "only (A's number, P) is stopped; no row or event exists for (B's number, P)",
+    ],
+    status: "needs-pr1-seam",
+    seams: ["decideStop keyed on (sender number, client phone)", "the send verdict reading stop facts for (the studio's own number, the phone), never for the phone alone"],
   },
   {
-    id: "W1b",
+    id: "W1-today",
     group: "wrong-studio",
-    title: "STOP to A's number, then B: the number-scoped reading",
-    given: "as W1",
+    title: "TODAY: one STOP selects the phone's rows in every studio, whatever number it arrived on",
+    given: "the same phone is a client at studio A and studio B; P texts STOP to A's number",
     when: "B considers a reminder for P",
-    expect: ["B is unaffected; only (A's number, P) is stopped", "this REVERSES the COMMS-01B tests above and must replace them in the same PR"],
-    status: "needs-sam-ruling",
-    seams: ["decideStop keyed on (studioNumber, phoneE164)"],
-    ambiguity: "R-AMB-1 (same). Rows W1 and W1b cannot both be true.",
+    expect: ["both client rows are selected by the one inbound STOP", "B's gate refuses client_opted_out", "this is the behaviour Sam's 4 Dec ruling REMOVES; PR1 replaces it"],
+    status: "executable",
+    coveredBy: ["tests/lib/sms/suppression.test.ts", "tests/app/api/twilio-inbound-prospect-stop.test.ts"],
+    prReplaces: [
+      "tests/lib/sms/suppression.test.ts > 'the two suppression scopes are named and different' > 'carrier suppression is sender-scoped; Hone suppression is phone-wide'",
+      "tests/lib/sms/suppression.test.ts > 'PHONE_WIDE_HONE_SUPPRESSION across two studio senders' > \"STOP on studio A's number opts the same person out of studio B\"",
+      "tests/lib/sms/suppression.test.ts > 'PHONE_WIDE_HONE_SUPPRESSION across two studio senders' > 'the number the STOP arrived on is not an input at all'",
+      "tests/lib/sms/suppression.test.ts > 'PHONE_WIDE_HONE_SUPPRESSION across two studio senders' > 'opting out through one studio blocks sending from the other'",
+      "tests/lib/sms/suppression.test.ts > 'MUTATION CONTROL (suppression rule)' > 'scoping the opt-out to the receiving studio leaves studio B sending' (its premise inverts)",
+      "tests/lib/sms/suppression.test.ts > '0208 — isPhoneSuppressedPhoneWide' > 'is true when ANY row with this number, in ANY studio, already said STOP'",
+      "tests/app/api/twilio-inbound-prospect-stop.test.ts > 'suppression stays phone-wide across studios' > 'prospect rows in different studios are all suppressed'",
+      "tests/app/api/twilio-inbound-prospect-stop.test.ts > 'suppression stays phone-wide across studios' > 'the sender the STOP arrived on cannot narrow it'",
+      "tests/app/api/twilio-inbound-prospect-stop.test.ts > 'the route holds no second suppression rule' > 'uses the shared selector and passes no studio or sender to it'",
+      "tests/app/api/twilio-inbound-prospect-stop.test.ts > the audit metadata assertion suppression_scope phone_wide (line 148 at base 8314841c3)",
+    ],
+    ambiguity:
+      "OPS named two tests in suppression.test.ts. This list is wider on purpose: the others pin the same phone-wide rule and will go red in PR1 too. Replace each with its number-scoped counterpart; do not delete the intent (a STOP must never miss on formatting, retries stay harmless).",
   },
   {
     id: "W2",
     group: "wrong-studio",
     title: "START to B's number restores nothing for A",
-    given: "P agreed at A and was stopped (phone-wide); P texts START to B's number",
+    given: "P agreed at A and texted STOP to A's number; P texts START to B's number",
     when: "START is handled",
-    expect: ["A stays stopped", "B restores only what P agreed to AT B; if P never agreed at B, nothing"],
+    expect: ["A stays stopped", "B has no stop for P, so B is a no-op (T4); B restores nothing and creates no consent"],
     status: "needs-pr1-seam",
-    seams: ["decideStart keyed on the number the message arrived on (To), resolved to a studio number, never on the sender alone", "inbound routing by To (PR5)"],
-    ambiguity:
-      "R-AMB-2: under a phone-wide STOP, B is blocked without P ever texting B. P can only unblock B by texting START to B's number, which P may not know. Is that intended, or does a START to any of the client's studios lift the block for the studios P had agreed to?",
+    seams: ["decideStart keyed on the number the message arrived on (To) and the sender phone; never on the phone alone", "inbound routing by To (PR5)"],
   },
   {
     id: "W3",
@@ -342,14 +387,16 @@ export const MATRIX: readonly MatrixRow[] = [
   {
     id: "W4",
     group: "wrong-studio",
-    title: "STOP or START to a number that belongs to no studio",
-    given: "the To number is Hone's reserved toll-free, a released number, or unknown",
+    title: "STOP or START to the reserved toll-free number, or to a number owned by no studio",
+    given: "P texts STOP to Hone's reserved toll-free, a released number or an unknown number",
     when: "STOP or START is handled",
-    expect: ["START restores nothing (no studio number, no agreed purposes)", "STOP: see the ruling; the response is still the empty 200"],
-    status: "needs-sam-ruling",
-    seams: ["To -> studio-number resolution returning 'none'"],
-    ambiguity:
-      "R-AMB-6: D1 reserves the toll-free for a separate Hone-branded use. Does a STOP sent to the toll-free stop studio texts (phone-wide), or only the toll-free use case?",
+    expect: [
+      "STOP affects only that number: no studio's texts to P are stopped",
+      "START restores nothing for any studio (that number has no studio and no agreed purposes)",
+      "the response is the empty 200",
+    ],
+    status: "needs-pr1-seam",
+    seams: ["decideStop / decideStart accepting a To that resolves to no studio, recording a stop for (that number, P) only", "To -> studio-number resolution returning 'none'"],
   },
   {
     id: "W5",
@@ -366,13 +413,13 @@ export const MATRIX: readonly MatrixRow[] = [
 /** Seams the matrix needs that do not exist at base 8314841c3. Names are proposals; the shapes are what matters. */
 export const PR1_SEAMS = [
   {
-    name: "isStartKeyword(body): boolean",
-    for: ["P3"],
+    name: "isStartKeyword(body): boolean (and isStopKeyword tolerating trailing punctuation, P1b)",
+    for: ["P3", "P1b"],
     note: "same rule as isStopKeyword: whole body, trimmed, upper-cased",
   },
   {
     name: "decideStop(input) -> { outcome: 'recorded' | 'duplicate' | 'nothing_to_stop'; ... }",
-    for: ["D1-ledger", "D3", "W1b", "W4"],
+    for: ["D1-ledger", "D3", "W1", "W4"],
     note: "pure; input carries messageSid, senderPhone, studioNumber (or null), the existing stop facts; no clock",
   },
   {

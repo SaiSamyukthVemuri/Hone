@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { passesConsentGate } from "@/lib/sms/consent-gate";
 import {
@@ -42,8 +44,8 @@ describe("parse", () => {
     for (const word of STOP_FAMILY) for (const wrap of WRAPPERS) expect(isStopKeyword(wrap(word)), JSON.stringify(wrap(word))).toBe(true);
   });
 
-  row("P1", "CURRENT matcher is whole-body-exact: near-misses do NOT opt out (R-AMB-3, pinned as current, not as desired)", () => {
-    for (const body of ["STOP PLEASE", "please stop", "stop everything", "Stop.", "STOPP", "S T O P", "STOP!", "", "   "]) expect(isStopKeyword(body), body).toBe(false);
+  row("P1", "malformed words are not a STOP. (Trailing punctuation, P1b, and free text, P1c, are todo rows, not pinned here.)", () => {
+    for (const body of ["STOPP", "S T O P", "", "   "]) expect(isStopKeyword(body), body).toBe(false);
     for (const nonString of [null, undefined]) expect(isStopKeyword(nonString)).toBe(false);
   });
 
@@ -102,17 +104,18 @@ describe("queue", () => {
 
 describe("duplicate", () => {
   row("D1", "the same STOP delivered twice: the second selects nothing new, so no second stamp and no second audit row", () => {
-    const rows = [cand({ id: "a", studio_id: "studio-a" }), cand({ id: "b", studio_id: "studio-b" })];
+    // One row, so the case holds under either STOP scope (it does not depend on how many studios a STOP reaches).
+    const rows = [cand({ id: "a" })];
     const first = selectHoneSuppressionTargets({ candidates: rows, fromPhone: "+16475550101" });
-    expect(first.targets).toHaveLength(2);
+    expect(first.targets).toHaveLength(1);
     const afterFirst = rows.map((r) => ({ ...r, sms_opted_out_at: "2026-12-01T09:00:00Z" }));
     const second = selectHoneSuppressionTargets({ candidates: afterFirst, fromPhone: "+16475550101" });
-    expect(second).toEqual({ targets: [], alreadyOptedOutCount: 2 });
+    expect(second).toEqual({ targets: [], alreadyOptedOutCount: 1 });
   });
 });
 
 describe("wrong-studio", () => {
-  row("W1", "today's rule: one STOP selects the phone's rows in every studio, whatever number it arrived on; B's gate then refuses", () => {
+  row("W1-today", "TODAY (PR1 replaces): one STOP selects the phone's rows in every studio, whatever number it arrived on; B's gate then refuses", () => {
     const rows = [cand({ id: "a", studio_id: "studio-a" }), cand({ id: "b", studio_id: "studio-b" })];
     // The selector has no studio or To parameter at all (see suppression.ts), so the arriving number cannot narrow it.
     const sel = selectHoneSuppressionTargets({ candidates: rows, fromPhone: "+16475550101" });
@@ -138,6 +141,15 @@ describe("matrix integrity", () => {
       if (r.status === "needs-pr1-seam" || r.status === "needs-harness") expect(r.seams?.length, `${r.id} seams`).toBeGreaterThan(0);
       if (r.status === "needs-sam-ruling") expect(r.ambiguity, `${r.id} ambiguity`).toBeTruthy();
       expect(r.expect.length, `${r.id} expect`).toBeGreaterThan(0);
+    }
+  });
+
+  it("every 'PR1 replaces' entry names a real test file and the test titles it quotes exist in it", () => {
+    for (const r of MATRIX) for (const entry of r.prReplaces ?? []) {
+      const file = entry.match(/tests\/[\w/.-]+\.test\.ts/)?.[0];
+      expect(file, entry).toBeTruthy();
+      const src = readFileSync(join(process.cwd(), file as string), "utf8");
+      for (const m of entry.matchAll(/'([^']+)'|"([^"]+)"/g)) expect(src.includes(m[1] ?? m[2]), `${file}: ${m[1] ?? m[2]}`).toBe(true);
     }
   });
 
