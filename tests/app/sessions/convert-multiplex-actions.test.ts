@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-8: convertAreaToMultiplexAction composes EXISTING commands (the identity-carrying create, then a PHOTO-SAFE retire). The safety properties are about ORDER and
+// HON-8: convertAreaToMultiplexAction composes the identity-carrying create, then a PHOTO-SAFE ATOMIC retire (0411). The safety properties are about ORDER and
 // RETRY, so they are pinned here with the commands faked over a small in-memory chart:
-//   * the retire NEVER uses the 0123 area-remove (it voids block-scoped photos, and a photo added after a count of 0 would be lost): passes are voided one by one,
-//     the block alone is retired, then the area is re-checked for a pass added in between;
+//   * the retire NEVER uses the 0123 area-remove (it voids block-scoped photos, and a photo added after a count of 0 would be lost): one command checks the version and
+//     the seen pass set under the area's lock, then voids exactly the seen passes and retires the block alone, all or nothing;
 //   * a failed create never retires; a create that commits and a retire that fails presses again with the SAME key;
 //   * a keyed replay that answers with a DELETED area retires nothing and offers a fresh key generation;
 //   * the FINISH action is retire-only: it never creates, and it proves the twin on the server;
@@ -22,7 +22,6 @@ const h = vi.hoisted(() => ({
   images: 0,
   hook: null as null | (() => void),
   madeError: false,
-  retireReadError: false,
   rpcError: false,
   itemLot: "LOT-SYN-77" as string | null,
   item: {} as Record<string, unknown>,
@@ -78,7 +77,7 @@ vi.mock("@/lib/supabase/server", () => ({
       q.in = (_c: string, v: string[]) => { st.ids = v; return q; };
       q.is = () => { st.live = true; return q; };
       q.like = (_c: string, v: string) => { st.like = v; return q; };
-      q.maybeSingle = async () => (h.retireReadError && t === "session_blocks" && st.cols === "updated_at, deleted_at" ? { data: null, error: { message: "rls" } } : t === "record_keeping_sterile_items" ? { data: h.itemLot === null ? null : { lot_number: h.itemLot, probe_key: "sterex-gold-two-piece-f3-short", expiry_date: null, date_discarded: null, ...h.item }, error: null } : h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
+      q.maybeSingle = async () => (t === "record_keeping_sterile_items" ? { data: h.itemLot === null ? null : { lot_number: h.itemLot, probe_key: "sterex-gold-two-piece-f3-short", expiry_date: null, date_discarded: null, ...h.item }, error: null } : h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
       q.then = (res: (v: unknown) => unknown) => {
         if (t === "treatment_area_create_claims" && h.claimsError) return res({ data: null, error: { message: "rls" } });
         if (t === "treatment_area_create_claims") return res({ data: h.claims.filter((c) => !st.like || c.idempotency_key.startsWith(st.like.replace(/%$/, ""))), error: null });
@@ -96,7 +95,7 @@ vi.mock("@/lib/supabase/server", () => ({
 import { normalizeClinicalResponse, normalizeAreaSet, normalizedComments, normalizedChips } from "@/lib/sessions/area-normalize";
 
 const { convertAreaToMultiplexAction, areaPhotoCountAction, finishMultiplexSwitchAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
-const { MULTIPLEX_CONVERT_RETIRE_REASON, multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_LATE_PASS, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
+const { MULTIPLEX_CONVERT_RETIRE_REASON, multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
 
 const OLD: Record<string, unknown> & { id: string } = {
   id: "old-1111-aaaa", session_id: "s1", updated_at: "2026-06-01T10:00:00.000Z", sort_order: 1, primary_area: "Chin", side: "left", deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, minutes_performed: 15,
@@ -147,7 +146,6 @@ beforeEach(() => {
   h.claims = [];
   h.claimsError = false;
   h.newEntries = null;
-  h.retireReadError = false;
   h.rpcError = false;
   h.itemLot = "LOT-SYN-77";
   h.item = {};
@@ -386,18 +384,15 @@ describe("convertAreaToMultiplexAction", () => {
     expect(r).toMatchObject({ ok: false, partial: true });
     expect((r as { nextGeneration?: number }).nextGeneration).toBeUndefined();
   });
-  it("P3-c: a late pass whose cleanup FAILS after the block is retired is finished by the retry, whatever the block state", async () => {
-    h.hook = () => { h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }); };
-    h.voidEntry.mockImplementationOnce(async (f: FormData) => { h.entries.find((x) => x.id === f.get("id"))!.deleted_at = "now"; })
-      .mockImplementationOnce(async (f: FormData) => { h.entries.find((x) => x.id === f.get("id"))!.deleted_at = "now"; })
-      .mockImplementationOnce(async () => { throw new Error("db down"); });
-    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: false, partial: true });
-    expect(h.blocks[OLD.id]!.deleted_at, "the block is retired").not.toBeNull();
-    expect(h.entries.find((e) => e.id === "late")!.deleted_at, "the late pass is still live").toBeNull();
-    h.hook = null;
-    // NEVER SILENT: the retry voided a pass this press did not see, so it carries the same notice as the call that would have voided it first.
-    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: true, newBlockId: "new-1", notice: MULTIPLEX_CONVERT_LATE_PASS });
-    expect(h.entries.filter((e) => e.deleted_at === null), "the retry voided it although the block was already retired").toHaveLength(0);
+  it("the retire command FAILS (it rolled back): partial with a version, nothing voided or retired; the retry runs it again and finishes", async () => {
+    h.rpcError = true;
+    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true, replacementToken: expect.any(String) });
+    expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is live").toBeNull();
+    expect(h.entries.filter((e) => e.deleted_at === null), "no pass was voided").toHaveLength(2);
+    h.rpcError = false;
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.blocks[OLD.id]!.deleted_at).not.toBeNull();
+    expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(0);
   });
   it("a bundle from before this change sends no pass ids: the reload message, and nothing is created, voided or retired", async () => {
     const r = await convertAreaToMultiplexAction({ ...INPUT, legacyPassIds: undefined } as never);
@@ -452,11 +447,6 @@ describe("convertAreaToMultiplexAction", () => {
     expect(c.probeInventoryItemId).toBeNull();
     expect(c.probeLotNumber).toBe("LOT-SYN-77");
   });
-  it("a late pass that the re-check voids is reported to the practitioner", async () => {
-    h.hook = () => { h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }); };
-    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: true, newBlockId: "new-1", notice: MULTIPLEX_CONVERT_LATE_PASS });
-  });
-
   it("the photo line names the real count and says nothing is removed", () => {
     expect(multiplexConvertPhotosLine(0)).toBeNull();
     expect(multiplexConvertPhotosLine(1)).toBe("1 photo is attached to this area. It is not removed or changed. It stays in this visit's photos, still named for this area, and it will not appear inside the new MultiPlex area.");
@@ -512,18 +502,21 @@ describe("convertAreaToMultiplexAction", () => {
   });
 });
 
-describe("a failed read of the legacy area\'s retire state is PARTIAL, never success (HON-8 convert 3bab)", () => {
-  it("convert: the read errors after the create and the voids: partial, no success, the new area is reported so a retry finishes", async () => {
-    h.retireReadError = true;
+describe("a FAILED retire command is PARTIAL, never success, and writes nothing (HON-8 convert 3bab; atomic since 0411)", () => {
+  it("convert: the command errors after the create: partial, no success, the new area is reported so a retry finishes; nothing voided or retired", async () => {
+    h.rpcError = true;
     const r = await convertAreaToMultiplexAction(INPUT);
     expect(r).toMatchObject({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true, replacementToken: expect.any(String) });
-    expect(h.retireBlock, "the block was not retired on an unreadable state").not.toHaveBeenCalled();
+    expect(h.retireBlock, "the block was not retired").not.toHaveBeenCalled();
+    expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(2);
   });
-  it("finish: the same read error is a failure with the 'press again' sentence, not ok", async () => {
-    h.retireReadError = true;
+  it("finish: the same error is a failure with the 'press again' sentence, not ok, and nothing is voided", async () => {
+    h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];
+    h.rpcError = true;
     const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] });
-    expect(r.ok).toBe(false);
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/Press Remove this earlier area again/) });
     expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(2);
   });
 });
 
@@ -1076,13 +1069,14 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     }
     expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: true });
   });
-  it("P3-c: a legacy area ALREADY retired still gets its cleanup: a live late pass is voided, the block is not retired again", async () => {
+  it("a legacy area ALREADY retired by this switch is left alone: a live pass on it is NOT voided (only what the caller saw on a live area is), and the block is not retired again", async () => {
     h.blocks[OLD.id]!.deleted_at = "x";
     h.blocks[OLD.id]!.delete_reason = MULTIPLEX_CONVERT_RETIRE_REASON;
     h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null });
     h.entries.forEach((e) => { if (e.id !== "late") e.deleted_at = "x"; });
-    expect(await finishMultiplexSwitchAction(FIN), "a pass the banner did not see was voided, so the notice is set").toEqual({ ok: true, notice: MULTIPLEX_CONVERT_LATE_PASS });
-    expect(h.entries.find((e) => e.id === "late")!.deleted_at).not.toBeNull();
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: true });
+    expect(h.entries.find((e) => e.id === "late")!.deleted_at, "a pass nobody saw is never voided").toBeNull();
+    expect(h.voidEntry).not.toHaveBeenCalled();
     expect(h.retireBlock).not.toHaveBeenCalled();
     expect(h.create).not.toHaveBeenCalled();
   });

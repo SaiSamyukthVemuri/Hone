@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 301,
-    "last": "0404_complete_stripe_account_provisioning_records_platform.sql",
-    "sha256": "8a45afea7c71962305d1521c29181f66272ecd26af3b3731d5da9db9b0c921e6"
+    "count": 302,
+    "last": "0411_retire_multiplex_legacy_area.sql",
+    "sha256": "23fb5609c5789f3e0d895d4db610e58d3d9e98d80f7fb994275755bd00393e81"
   },
   "public": {
     "tables": [
@@ -599,6 +599,7 @@
       "resolve_waitlist_invitation_recipient_identity",
       "restore_attention_item",
       "restore_attention_item_if_latest",
+      "retire_multiplex_legacy_area",
       "retire_practitioner_capacity",
       "retire_ready_card_attempts",
       "retire_studio_machine",

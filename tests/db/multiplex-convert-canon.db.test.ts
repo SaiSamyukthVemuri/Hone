@@ -365,7 +365,7 @@ describe("a retry's area update never replaces another tab's first-entry edit", 
 describe("the retire never voids a legacy-area edit made in another tab", () => {
   const editLegacy = async (oldId: string) => {
     const { rows: [b] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
-    // After a partial switch the earlier area's passes are already voided (the retire voids them before it retires the block), so the other tab edits the block, and a pass if one is still live.
+    // The other tab edits the block and its first live pass. (A partial switch leaves the earlier area's passes live: the retire is one transaction since 0411, so a held retire voids nothing.)
     const { rows: [e] } = await adminQuery(`select id from public.electrolysis_entries where block_id=$1 and deleted_at is null order by created_at limit 1`, [oldId]);
     const res = await upd.real!({
       clientId: studio.clientId, sessionId, blockId: oldId, firstEntryId: e?.id ?? null, expectedUpdatedAt: b.updated_at, mode: "thermo", apilusModality: "Picoflash", energyLevel: 10, machineFrequency: "13.56 MHz",
@@ -622,7 +622,7 @@ describe("the retirement race: a write landing after the press's last read stays
       await release();
     }
     const { rows: [{ block_id: twinId }] } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
-    // The banner renders now: the version and the passes it SEES (after the held first press, which may or may not have voided its passes).
+    // The banner renders now: the version and the passes it SEES after the held first press (the held retire rolled back, so they are the fixture's own).
     const { rows: [{ updated_at: bannerVersion }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
     const { rows: seen } = await adminQuery(`select id from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [oldId]);
     const before = await state(oldId);

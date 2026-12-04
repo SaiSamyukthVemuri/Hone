@@ -1,8 +1,8 @@
 "use server";
 
 // HON-8: switch a SAVED legacy treatment area to MultiPlex IN PLACE: the form swaps to the MultiPlex fields client-side (nothing is written on selection) and the normal Save calls this action. See lib/machines/multiplex-convert.ts for why (0310 refuses a native identity on
-// an area that holds legacy readings). It uses only commands that already exist: the area create command with its identity (0301) and a retry key, then the
-// photo-safe retire (the existing pass-void and the block-only soft-delete; never the 0123 area-remove, which voids photos). No new write path, no migration.
+// an area that holds legacy readings). It uses the area create command with its identity (0301) and a retry key, then the photo-safe ATOMIC retire
+// (retire_multiplex_legacy_area, 0411: the seen passes and the block alone, in one transaction; never the 0123 area-remove, which voids photos).
 //
 //   1. The OLD area is read from the database: its body areas, probe, lot and confirmation, response, minutes and its first entry's hair count, note and chips are
 //      the BASE of what is carried. The form's current shared fields (`shared`, the practitioner's unsaved edits to areas, probe, lot, minutes, notes, observations
@@ -10,8 +10,9 @@
 //   2. The NEW native area is created through createTreatmentAreaWithEntryAction with its MultiPlex readings (`initialSetup`, from the form), keyed by the old area's id. A retry of a press
 //      whose answer was lost presents the same key and is answered with the area already made.
 //   3. Only then is the OLD area retired, ALWAYS by the photo-safe route (never the 0123 area-remove, which voids block-scoped photos, and a photo added in another
-//      tab after a count of 0 would be lost): its passes are voided one by one with the existing pass-void, then the block alone is retired, then the area
-//      is re-checked for a pass added in between. Nothing touches a photo; a retry finishes whichever steps are left. (A photo's link to its area is immutable,
+//      tab after a count of 0 would be lost): ONE command, under the area's row lock, refuses when the area's version moved or it holds a live pass the press did not
+//      see, and otherwise voids exactly the seen passes and retires the block alone, in one transaction. Nothing touches a photo; a failed retire wrote nothing and a
+//      retry runs it again. (A photo's link to its area is immutable,
 //      0093, so it stays on the retired area; the visit's photos and the client's Photos page read by session and client, not by a live area.)
 //   The keyed create can replay an area that has since been DELETED: then nothing is retired and a fresh attempt (a new key generation) is offered.
 //   A separate FINISH action is retire-only for an interrupted switch: it never creates.
@@ -26,7 +27,6 @@ import { XCELL_MULTIPLEX_MODE_KEY } from "@/lib/machines/xcell-route";
 import {
   MULTIPLEX_CONVERT_CHANGED,
   MULTIPLEX_CONVERT_FAILED,
-  MULTIPLEX_CONVERT_LATE_PASS,
   MULTIPLEX_CONVERT_UNKNOWN,
   MULTIPLEX_CONVERT_NEW_AREA_REMOVED,
   MULTIPLEX_FINISH_REFUSED,
@@ -39,11 +39,10 @@ import {
 } from "@/lib/machines/multiplex-convert";
 import { buildLegacyCarry } from "@/lib/machines/legacy-area-shape";
 import { canonEqual, canonNormalize, canonToken, planRetry, readingsEqual, type CanonInput, type CanonReadingInput, type CanonReadingValue, type CanonReplacement } from "@/lib/machines/multiplex-convert-canon";
-import { createTreatmentAreaWithEntryAction, softDeleteSessionBlockAction, updateTreatmentAreaWithEntryAction } from "./block-actions";
+import { createTreatmentAreaWithEntryAction, updateTreatmentAreaWithEntryAction } from "./block-actions";
 import { readingsForBlockAction, recordSetupSubmissionAction } from "./machine-setup-actions";
 import { createHash } from "node:crypto";
 import type { InitialSetupInput } from "./block-actions";
-import { deleteElectrolysisEntryAction } from "./actions";
 
 export type ConvertSharedFields = Partial<Pick<Parameters<typeof createTreatmentAreaWithEntryAction>[0],
   "minutesPerformed" | "probeOptionKey" | "probeLotNumber" | "probeLotConfirmed" | "probeInventoryItemId" | "areas" | "readings" |
@@ -361,7 +360,6 @@ export async function convertAreaToMultiplexAction(input: {
     if (v.kind === "changed") return { ok: false, error: CHANGED_ELSEWHERE };
     return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true, ...(v.kind === "confirmed" ? { replacementToken: v.token } : {}) };
   }
-  if (retired.latePass) return { ok: true, newBlockId, notice: MULTIPLEX_CONVERT_LATE_PASS };
   return { ok: true, newBlockId };
 }
 
@@ -487,7 +485,7 @@ async function adoptExistingReplacement(ctx: {
     const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: ctx.oldId, expectedUpdatedAt: input.expectedUpdatedAt ?? null, expectedPassIds: input.legacyPassIds ?? [] });
     if (!retired.ok && retired.changed) return { ok: false, error: CHANGED_ELSEWHERE };
     if (!retired.ok) return partialWithVersion(MULTIPLEX_CONVERT_PARTIAL);
-    return { ok: true, newBlockId: targetId, ...(retired.latePass ? { notice: MULTIPLEX_CONVERT_LATE_PASS } : {}) };
+    return { ok: true, newBlockId: targetId };
   };
 
   const plan = planRetry({ submittedToken: input.replacementToken, tokenOfT: T.token, canonT: T.canon, canonForm });
@@ -565,69 +563,29 @@ async function adoptExistingReplacement(ctx: {
 }
 
 /**
- * THE ONE RETIRE, photo-safe: void the area's live passes, retire the block alone, then re-check for a pass added in between and void it too. Never the 0123
- * area-remove (it voids block-scoped photos). Every step is safe to repeat. Returns false when a step failed (a retry finishes the rest).
+ * THE ONE RETIRE, photo-safe and ATOMIC: one database command (retire_multiplex_legacy_area, 0411) checks and retires in ONE transaction under the earlier area's row lock. Never the 0123
+ * area-remove (it voids block-scoped photos).
  *
- * WHILE THE EARLIER AREA IS LIVE, TWO THINGS MUST MATCH WHAT THE PRESS (OR THE BANNER) SAW, or the retire is REFUSED (CHANGED_ELSEWHERE). A refusal at the FIRST check voids nothing. A refusal at the
- * SECOND check (just before the block is retired) can come after the passes this press saw were voided: those stay voided (soft-deleted, with the retire reason); the block and any pass the press did NOT see stay live:
- *  - its version (a block edit by another tab moves it), and
- *  - its set of live pass ids. ADDING a pass does NOT move the block's version (add_electrolysis_pass writes only the entries), so the version cannot see it: a live pass outside
- *    the set the caller saw is another tab's, is never voided here, and refuses the retire. Checked right before the first void and again right before the block is retired.
- * The retire commands themselves take no version, so what remains is the gap between the last read and the command. A retired area is not checked: a retry finishes it, and a pass
- * added after the block was retired is voided at the end and reported (`latePass`).
+ * WHAT GOES IN is what the press (or the banner) SAW: the area's version and the exact set of its live pass ids. Under the lock the command REFUSES ('changed', nothing written) when the version
+ * moved (another tab edited the area), the area gained a machine identity, or a live pass is outside the seen set (another tab added it: add_electrolysis_pass does not move the version).
+ * Otherwise it voids exactly the seen passes and retires the block, together. A concurrent writer either committed before the lock (refused here) or waits and then finds the area retired
+ * (its own command refuses), so there is no gap between a check and the write it guards. An area this switch already retired is 'already_retired' (a retry after a lost answer) and is left
+ * alone; one retired by anything else is 'changed'.
+ * Returns ok:false WITHOUT `changed` when the command failed (it rolled back, so nothing was written; a retry runs it again).
  */
-async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof createClient>>; clientId: string; sessionId: string; blockId: string; expectedUpdatedAt: string | null; expectedPassIds: string[] }): Promise<{ ok: boolean; latePass: boolean; changed?: boolean }> {
-  const readBlock = async (): Promise<{ live: boolean; moved: boolean } | null> => {
-    const { data, error } = await input.supabase.from("session_blocks").select("updated_at, deleted_at").eq("id", input.blockId).maybeSingle();
-    if (error || !data) return null;
-    const live = data.deleted_at === null;
-    return { live, moved: live && (input.expectedUpdatedAt === null || data.updated_at !== input.expectedUpdatedAt) };
-  };
-  const livePassIds = async (): Promise<string[] | null> => {
-    const { data, error } = await input.supabase.from("electrolysis_entries").select("id").eq("block_id", input.blockId).is("deleted_at", null);
-    return error ? null : (data ?? []).map((e) => String(e.id));
-  };
-  const seen = new Set(input.expectedPassIds ?? []);
-  // A live pass this press did not see (or no record of what it saw while the area is live) is never voided.
-  const unseen = (ids: string[], live: boolean) => live && ids.some((id) => !seen.has(id));
-  const voidIds = async (ids: string[]): Promise<boolean> => {
-    for (const id of ids) {
-      const form = new FormData();
-      form.set("id", id);
-      form.set("session_id", input.sessionId);
-      form.set("client_id", input.clientId);
-      form.set("reason", MULTIPLEX_CONVERT_RETIRE_REASON);
-      try {
-        await deleteElectrolysisEntryAction(form);
-      } catch (err) {
-        // Already voided (a retry, or another tab) is the state we want. Anything else stops here.
-        if (!(err instanceof Error && /already been removed/i.test(err.message))) return false;
-      }
-    }
-    return true;
-  };
-  const before = await readBlock();
-  const ids = await livePassIds();
-  if (!before || !ids) return { ok: false, latePass: false };
-  if (before.moved || unseen(ids, before.live)) return { ok: false, latePass: false, changed: true };
-  if (!(await voidIds(ids))) return { ok: false, latePass: false };
-  // On an area that is ALREADY retired, a live pass is by definition one this press did not see (a late pass whose earlier cleanup failed): voiding it is reported, whichever call does it.
-  const sweptUnseen = !before.live && ids.some((id) => !seen.has(id));
-  // An unreadable (or missing) state is NOT "already retired": report it so the press is retried, never success with the old area still live.
-  const mid = await readBlock();
-  if (!mid) return { ok: false, latePass: false };
-  if (mid.live) {
-    // Every pass this press saw is voided now, so ANY live pass is one added since: refuse, leave it and the area live.
-    const rest = await livePassIds();
-    if (!rest) return { ok: false, latePass: false };
-    if (mid.moved || rest.length > 0) return { ok: false, latePass: false, changed: true };
-    const r = await softDeleteSessionBlockAction({ clientId: input.clientId, sessionId: input.sessionId, blockId: input.blockId, reason: MULTIPLEX_CONVERT_RETIRE_REASON });
-    if (!r.ok) return { ok: false, latePass: false };
-  }
-  // A pass added after the block was retired would stay live on a retired block: void it now, and say so.
-  const lateIds = await livePassIds();
-  if (!lateIds || !(await voidIds(lateIds))) return { ok: false, latePass: false };
-  return { ok: true, latePass: sweptUnseen || lateIds.length > 0 };
+async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof createClient>>; clientId: string; sessionId: string; blockId: string; expectedUpdatedAt: string | null; expectedPassIds: string[] }): Promise<{ ok: boolean; changed?: boolean }> {
+  const { data, error } = await input.supabase.rpc("retire_multiplex_legacy_area", {
+    p_session_id: input.sessionId,
+    p_client_id: input.clientId,
+    p_block_id: input.blockId,
+    p_expected_updated_at: input.expectedUpdatedAt,
+    p_seen_pass_ids: input.expectedPassIds ?? [],
+    p_reason: MULTIPLEX_CONVERT_RETIRE_REASON,
+  });
+  if (error) return { ok: false };
+  if (data === "changed") return { ok: false, changed: true };
+  if (data === "retired" || data === "already_retired") return { ok: true };
+  return { ok: false };
 }
 
 /**
@@ -680,7 +638,6 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   if (legacy.deleted_at === null && legacy.updated_at !== input.legacyUpdatedAt) return { ok: false, error: CHANGED_ELSEWHERE };
   const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: legacy.id, expectedUpdatedAt: input.legacyUpdatedAt, expectedPassIds: input.legacyPassIds ?? [] });
   if (!retired.ok && retired.changed) return { ok: false, error: CHANGED_ELSEWHERE };
-  if (retired.ok && retired.latePass) return { ok: true, notice: MULTIPLEX_CONVERT_LATE_PASS };
   return retired.ok ? { ok: true } : { ok: false, error: "The earlier area could not be fully removed yet. Nothing new was made. Press Remove this earlier area again to finish." };
 }
 
