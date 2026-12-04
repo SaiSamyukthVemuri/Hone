@@ -26,6 +26,13 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string) => jar.set(name, value),
   }),
 }));
+// A pass-through of the real capture action with a hook that runs just BEFORE it: it is the instant after the retry's own re-read passed and before its capture is written, where a second tab can land.
+const race = vi.hoisted(() => ({ before: null as null | (() => Promise<void>), real: null as null | ((i: unknown) => Promise<unknown>) }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", async (orig) => {
+  const m = await orig<Record<string, unknown>>();
+  race.real = m.recordSetupSubmissionAction as never;
+  return { ...m, recordSetupSubmissionAction: async (i: unknown) => { const h = race.before; race.before = null; if (h) await h(); return (m.recordSetupSubmissionAction as (x: unknown) => Promise<unknown>)(i); } };
+});
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined, revalidateTag: () => undefined }));
 vi.mock("@/lib/supabase/server", async () => {
   const { createServerClient: make } = await import("@supabase/ssr");
@@ -230,4 +237,52 @@ describe("the closed world of columns, against information_schema", () => {
     expect(cols.filter((c) => !compared.includes(c) && !excluded.includes(c)), `unclassified ${table} columns`).toEqual([]);
     expect([...compared, ...excluded].filter((c) => !cols.includes(c)), "classified but absent").toEqual([]);
   });
+});
+
+// SAM'S RULE (4 Dec): a stale retry must never silently overwrite another tab's readings. The retry's capture carries the confirmed replacement version, so the database's own check refuses it.
+describe("a retry's capture is refused when another tab recorded readings after it passed its re-read", () => {
+  const latest = async (areaId: string) => {
+    const { rows } = await adminQuery(`select field_key, value_numeric::float8 v, revision from public.treatment_setup_readings where session_block_id=$1 and revision=(select max(revision) from public.treatment_setup_readings where session_block_id=$1) order by field_key`, [areaId]);
+    return { revision: Number(rows[0].revision), values: Object.fromEntries(rows.map((r) => [r.field_key as string, r.v as number])) };
+  };
+  const readingsWith = (intensity: number) => [...REQUIRED.filter((r) => r.fieldKey !== "snap_intensity"), num("snap", "snap_intensity", intensity)].map((r) => ({ ...r, observationSource: "practitioner-entered" }));
+  it.each([
+    ["readings only", {}],
+    ["shared fields and readings (the update bumps the version first)", { minutesPerformed: 25 }],
+  ])("%s", async (_name, sharedEdit) => {
+    await signIn();
+    const { convertAreaToMultiplexAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
+    const oldId = await legacyArea();
+    const release = await holdRetire(oldId);
+    try {
+      const { rows: [{ updated_at }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
+      const press = (form: Form, token?: string) =>
+        convertAreaToMultiplexAction({
+          clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, ...(token ? { replacementToken: token } : {}),
+          shared: form.shared as never,
+          initialSetup: { machineId: SENTINEL, modeKey: "multiplex", idempotencyKey: `canon-${randomUUID()}`.slice(0, 40), groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: form.readings }] } as never,
+        });
+      const original = { ...base(), readings: readingsWith(60) as never };
+      const first = await press(original);
+      expect(first).toMatchObject({ ok: false, partial: true });
+      const token = (first as { replacementToken?: string }).replacementToken!;
+      const { rows: [{ block_id: areaId }] } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
+      const { rows: [{ group_key: groupKey }] } = await adminQuery(`select group_key from public.treatment_setup_captures where session_block_id=$1 limit 1`, [areaId]);
+      const { rows: [{ studio_machine_id: machineId, machine_mode_key: modeKey }] } = await adminQuery(`select studio_machine_id, machine_mode_key from public.session_blocks where id=$1`, [areaId]);
+      const before = await latest(areaId as string);
+
+      // TAB 2 records its own readings in the instant after this retry's re-read and before its capture.
+      race.before = async () => {
+        const rec = await race.real!({ blockId: areaId, machineId, modeKey, idempotencyKey: `tab2-${randomUUID()}`.slice(0, 40), groups: [{ groupKey, newGroupRef: null, channels: [], readings: readingsWith(70) }], clientId: studio.clientId, sessionId }) as { ok: boolean };
+        expect(rec.ok, `the other tab's capture lands: ${JSON.stringify(rec)}`).toBe(true);
+      };
+      const retry = await press({ shared: { ...base().shared, ...sharedEdit }, readings: readingsWith(55) as never }, token);
+      expect(retry, "the stale capture is refused as changed elsewhere").toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
+      const after = await latest(areaId as string);
+      expect(after.revision, "exactly the other tab's one new revision, nothing from the stale retry").toBe(before.revision + 1);
+      expect(after.values.snap_intensity, "the other tab's reading is still the latest stored value").toBe(70);
+    } finally {
+      await release();
+    }
+  }, 60_000);
 });
