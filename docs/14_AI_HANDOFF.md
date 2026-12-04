@@ -854,4 +854,4 @@ The desk can look up a service opening and confirm it through migration 0376. Ap
 
 ### 2026-11-27 — Client portal rollout implementation
 
-The owner-published layout uses the same portal identity and operational records as classic. Migration 0398 supplies the optional presentation row. Completing release requires an isolated client journey and a Willow-only activation. Follow the [pilot and rollback procedure](./11_RUNBOOK.md#client-portal-pilot-and-rollback) and record actual deployment evidence separately.
+The owner-published layout uses the same portal identity and operational records as classic. Migration 0398 supplies the optional presentation row. Completing release requires an isolated client journey and a Willow-only activation. Follow the [pilot and rollback procedure](./11_RUNBOOK.md#client-portal-default-and-rollback) and record actual deployment evidence separately.

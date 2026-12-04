@@ -223,22 +223,15 @@ describe("5. dashboard: worklist first", () => {
     // The action row moved to visit-actions.tsx: the page still resolves the action and hands it to the row, which renders its label.
     expect(DASH).toMatch(/nextAction=\{nextAction\.href !== chartHref/);
     expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8")).toMatch(/\{nextAction\.label\}/);
-    // Part 1 split "Action needed" out of the snapshot; Part 2B retired that
-    // component entirely and folded its data into the ONE To-do model. The
-    // snapshot keeps its metrics and its livemode gate; the SAME
-    // `clientsNeedingAttention` value is still loaded once and still rendered
-    // — now as treatment_memory rows in the unified list.
     expect(DASH).toMatch(
       /<PracticeSnapshot\s+metrics=\{practiceMetrics\}\s+livemode=\{inferStripeLivemode\(\)\}/,
     );
     expect(DASH).not.toMatch(/<ActionNeeded/);
-    expect(DASH).toMatch(/attention: clientsNeedingAttention/);
     // Intended change (dashboard attention, #1356): the panel now takes the model through the visibility resolver (dismissals applied)
     // instead of calling buildNeedsAttention inline. The model is still built by buildNeedsAttention, and the panel still renders it.
     expect(DASH).toMatch(/buildNeedsAttention\(\{/);
     expect(DASH).toMatch(/<NeedsAttentionPanel\s+needs=\{v\.shown\}/);
-    // Loaded exactly once — the split must not have introduced a second read.
-    expect(DASH.match(/getClientsNeedingAttention\(/g) ?? []).toHaveLength(1);
+    expect(DASH).not.toContain("getClientsNeedingAttention(");
   });
 });
 

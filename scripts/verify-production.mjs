@@ -376,7 +376,9 @@ function checkStripeGates() {
 // ---------------------------------------------------------------------------
 function reportRuntimeMode() {
   // Reflects the env-file loaded for THIS run (mirrors inferStripeLivemode():
-  // STRIPE_SECRET_KEY.startsWith("sk_live_")). Prints only the key SHAPE and
+  // live on an sk_live_ or rk_live_ key; lib/stripe/key-shape.ts is TS and
+  // cannot be imported here, so this inline table must match its four
+  // prefixes). Prints only the key SHAPE and
   // the flag boolean, never the secret value. The authoritative DEPLOYMENT
   // runtime mode is confirmed via the Dashboard "Live payments" stat.
   const key = process.env.STRIPE_SECRET_KEY || "";
@@ -384,9 +386,13 @@ function reportRuntimeMode() {
     ? "sk_live_"
     : key.startsWith("sk_test_")
       ? "sk_test_"
-      : key
-        ? "unknown-prefix"
-        : "absent";
+      : key.startsWith("rk_live_")
+        ? "rk_live_"
+        : key.startsWith("rk_test_")
+          ? "rk_test_"
+          : key
+            ? "unknown-prefix"
+            : "absent";
   const allow = process.env.STRIPE_ALLOW_LIVE_MODE === "true";
   report(
     "Runtime Stripe mode (this env-file)",

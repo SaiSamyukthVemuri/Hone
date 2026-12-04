@@ -707,10 +707,9 @@ describe("To-do model — no I/O, no N+1", () => {
     // buildDashboardTodo is called once, and it is not awaited.
     expect(page.match(/buildDashboardTodo\(/g) ?? []).toHaveLength(1);
     expect(page).not.toMatch(/await buildDashboardTodo/);
-    // The four domain loaders are still called exactly once each.
+    // The remaining domain loaders are still called exactly once each.
     for (const re of [
       /getMissingRecordsAssistant\(/g,
-      /getClientsNeedingAttention\(/g,
       /getExpiringSterileItems\(/g,
       /getPracticeDashboardMetrics\(/g,
     ]) {

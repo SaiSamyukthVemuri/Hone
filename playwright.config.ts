@@ -15,12 +15,6 @@ import { E2E_APP_ORIGIN, E2E_WEB_SERVER_ENV } from "./e2e/helpers/local-env";
 // suite assumes a DISPOSABLE local database (seeded rows are unique
 // per run and are not cleaned up; reset wipes them), which also
 // respects the 0087 clinical delete hardening: no hard deletes.
-// Generate disposable studio IDs before Playwright forks workers. The app and
-// the seed fixture must agree at server startup. A retry gets fresh data.
-const portalPilotStudios = process.env.HONE_E2E_PORTAL_PILOT_STUDIOS ??= [
-  randomUUID(), randomUUID(),
-].join(",");
-
 // Only this synthetic mailbox exposes a portal URL to the recovery journey.
 const recoveryMailbox = process.env.HONE_E2E_PORTAL_RECOVERY_MAILBOX ??= `success+portal-${randomUUID()}@harness.local`;
 
@@ -84,6 +78,12 @@ export default defineConfig({
             grep: /aftercare warning keyboard stays contained|every photo control measures at least 44px/,
             use: { ...devices["Desktop Safari"], bypassCSP: true },
           },
+          // HON-8: MultiPlex on a brand-new area versus a saved area, on an emulated iPad in WebKit (the engine behind iPad Safari; NOT real Safari). Non-required.
+          {
+            name: "webkit-ipad-multiplex",
+            testMatch: /multiplex-(new|copied)-area-ipad\.spec\.ts$/,
+            use: { ...devices["iPad (gen 7)"], bypassCSP: true },
+          },
           // The receptionist desk on an emulated iPhone in WebKit. Its sign-in goes through e2e/helpers/desk.ts, which applies the shared WebKit localhost
           // workaround (webkit-localhost.ts) to the magic link and the redirects after it. Not wired into a CI job here; run it with HONE_E2E_WEBKIT=1.
           {
@@ -109,7 +109,6 @@ export default defineConfig({
     url: E2E_APP_ORIGIN,
     env: {
       ...E2E_WEB_SERVER_ENV,
-      HONE_PORTAL_REDESIGN_STUDIO_IDS: portalPilotStudios,
       HONE_E2E_PORTAL_RECOVERY_MAILBOX: recoveryMailbox,
     },
     // TEST-PORT-01. This was `!process.env.CI`, i.e. TRUE locally, which is how

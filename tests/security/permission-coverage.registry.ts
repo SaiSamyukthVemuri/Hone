@@ -168,6 +168,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     createTreatmentAreaWithEntryAction: "staff",
     updateTreatmentAreaWithEntryAction: "staff",
   },
+  "app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions.ts": {
+    convertAreaToMultiplexAction: "staff",
+    areaPhotoCountAction: "staff",
+    finishMultiplexSwitchAction: "staff",
+  },
   "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts": {
     loadMachineSetupContext: "staff",
     rememberMachineSelectionAction: "staff",
@@ -823,6 +828,7 @@ export const RPC_NAMES: readonly string[] = [
   "set_session_price",
   "set_session_treatment_plan",
   "set_studio_managed_appointments",
+  "set_studio_payment_jurisdiction",
   "set_studio_receptionist_active",
   "set_treatment_image_capture_stage",
   "set_treatment_image_note",
@@ -1066,6 +1072,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   set_session_price: "-u-D",
   set_session_treatment_plan: "-u-D",
   set_studio_managed_appointments: "ABSENT",
+  set_studio_payment_jurisdiction: "--sD",
   set_studio_receptionist_active: "--sD",
   set_treatment_image_capture_stage: "-u-D",
   set_treatment_image_note: "-u-D",

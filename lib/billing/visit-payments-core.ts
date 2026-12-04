@@ -409,6 +409,8 @@ export type BilledVisitRows = {
   refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean }>;
   /** The visit's billed card payments read BY APPOINTMENT (never through live charts: a soft-deleted chart still holds real money). Absent = the caller supplies them. */
   cards?: ReadonlyArray<{ status: string | null; amountCents: number | null; currency: string | null }>;
+  /** A refund made in the Stripe dashboard that the owner has not confirmed yet (an open payment_refund_reviews row). */
+  reviewOpen?: boolean;
 };
 
 export type BilledOutstanding =

@@ -41,6 +41,7 @@ export async function readBilledVisits(
     billed.set(b.appointment_id, {
       totalCents: b.total_cents,
       currency: b.currency,
+      reviewOpen: reviews.rows.some((r) => r.appointment_id === b.appointment_id),
       // Card money by appointment, not through live charts. A non-live (test) card is never subtracted (0394), so it is not listed.
       cards: attempts.rows.filter((a) => a.appointment_id === b.appointment_id && a.stripe_livemode === true).map((a) => ({ status: a.status, amountCents: a.amount_cents, currency: a.currency })),
       externals: ext.rows.filter((r) => r.appointment_id === b.appointment_id).map((r) => ({ amountCents: r.amount_cents, state: r.state })),

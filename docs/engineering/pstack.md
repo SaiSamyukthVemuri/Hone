@@ -39,6 +39,19 @@ Loading and following the entry point is the default. A slash command is a
 convenience, not a requirement the operator must repeat. Do not claim native
 plugin installation merely because these instructions were loaded.
 
+### Enforced in Claude Code
+
+pstack is required for all work, every session and every task (operator rule,
+3 Dec 2026). A sentence here was not enough: one long session skipped it for
+days across several compactions. So `.claude/settings.json` runs
+`.claude/hooks/pstack-required.sh` on every prompt (`UserPromptSubmit`) and at
+session start, resume, clear and compaction (`SessionStart`). It restates this
+rule with the paths of the pinned `0.15.46` install, and tells the agent to
+name the playbook it follows. When that version is not installed, it says so
+and points to the setup below. It never blocks a prompt. The hook's
+`PSTACK_VERSION` must match the pin above; `tests/docs/pstack-hook.test.ts`
+fails when they drift.
+
 ## Hone adaptations
 
 Hone's repository rules and the operator's current instructions govern conflicts
