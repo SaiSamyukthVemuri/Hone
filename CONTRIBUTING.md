@@ -44,7 +44,7 @@ Or run them together as one command:
 npm run ci
 ```
 
-All six must pass. The Vercel preview deploy on the PR must reach `READY`.
+All of them must pass. The Vercel preview deploy on the PR must reach `READY`.
 
 GitHub Actions runs the same set automatically on every PR and every push to `claude/build-hone-saas-hOex7` (see `.github/workflows/ci.yml`, added in PR #154). A failing CI check blocks merge; do not merge a PR with a red workflow even if the local run passed.
 
@@ -87,10 +87,9 @@ Reviewers should block a behavior-changing PR that leaves docs stale.
 
 ## Migration discipline
 
-- Migration number is the next available `00NN_*.sql` under `supabase/migrations/`.
+- Migration number: take `next free` from `npm run migration:state` (four digits, `NNNN_*.sql`); never hard-code it.
 - Strictly additive. Idempotent. `drop constraint if exists` before `add constraint`.
 - **Never apply a migration to production as part of a change or a merge.** A production apply needs the operator's explicit per-change authorization (CLAUDE.md §4 and §5) and is recorded in `docs/production/migration-state.json`. Code that reads a new column or table must not deploy before its migration is applied, or it produces a 500, so state that ordering in the PR and let the operator sequence the apply.
-- Update `docs/09_DATABASE_AND_RLS.md` migration table in the same PR.
 - For mixed `UPDATE` + `ALTER CONSTRAINT` migrations, post the row count from the `UPDATE` before applying the constraint (so the operator can see what got backfilled).
 
 ## Security review expectations
@@ -103,13 +102,7 @@ Reviewers should block a behavior-changing PR that leaves docs stale.
 
 ## Payment review expectations
 
-- Stripe grep gates (enforced by `scripts/check-stripe-gates.mjs`, run in `npm run ci` and CI; counts updated for the post-PR #218 posture):
-  - `paymentIntents.create`: **exactly one runtime occurrence, in `lib/billing/session-payment-charge.ts`** (the canonical charge executor for session payments AND cancellation/no-show fees since the PR #196 unification; the legacy `lib/billing/manual-fee-charge.ts` executor was deleted in PR #218). Any new occurrence anywhere is high-risk and must be explicitly reviewed with a docs/13 decision.
-  - `refunds.create`: exactly one occurrence, in `lib/billing/payment-refund.ts` (full-amount, owner-only, test mode).
-  - `charges.create`: must be zero.
-  - `checkout.sessions`: must be zero unless explicit Checkout PR.
-  - `set_studio_require_card_on_file`: must be zero unless explicit card-required booking PR.
-  - `STRIPE_ALLOW_LIVE_MODE=true`: exactly one occurrence, inside the error message in `lib/stripe/server.ts`; must never appear as a code path that flips the flag. *(Note: the trailing "live payments remain disabled" in earlier revisions is superseded — live payments ARE enabled for approved studios, so never adding a flag-flipping code path matters more, not less.)*
+- Stripe grep gates: `scripts/check-stripe-gates.mjs` (run by `npm run ci` and CI) holds every gated call, its exact count and its allowlist with the reason for each entry; counts are not restated here because a copy drifts. A new call site of a gated Stripe call is a deliberate review event that needs a docs/13 decision; never loosen an allowlist or count to make the gate pass. `STRIPE_ALLOW_LIVE_MODE=true` must never appear as a code path that flips the flag.
 - No raw card / CVC / `client_secret` in any new code.
 - No automatic, batch, background, or public-triggered charge.
 

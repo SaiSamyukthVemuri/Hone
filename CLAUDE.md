@@ -388,18 +388,10 @@ migration chain from scratch, Playwright, and the `next build` inside
 Playwright's webServer. **When a shard is cancelled, check what it completed
 before assuming the diff broke something.**
 
-| Job | Budget |
-|---|---|
-| changed-path detection | 2 min |
-| validate (typecheck/lint/build/unit) | target ~10 min (measured 8-14 min on 1 Nov) · **hard timeout 25 min** |
-| db integration | 8 min |
-| targeted browser shard (×3) | target ~6 min · **hard timeout 19 min** |
-| extended browser shard (×4) | target <10 min · **hard timeout 25 min** |
-| nightly browser shard (×4) | hard timeout 25 min (same quarter-suite as extended) |
-| nightly payment / Google · mobile | hard timeout 18 min · 15 min |
-| payment browser e2e (fake stripe) | target ~10 min · **hard timeout 18 min** |
-| Google browser e2e (fake google) | hard timeout 15 min |
-| mobile completion e2e | target ~6 min · **hard timeout 15 min** |
+Each job's budget is not restated here, because a copy drifts (by Dec 2026 five rows of
+the old table here were wrong). The hard ceiling is the job's `timeout-minutes` in
+`.github/workflows/ci.yml` / `nightly.yml`, and each lane's target is in the comment above
+it; `tests/ci/ci-config.test.ts` keeps ceilings above targets.
 
 **Setup includes an apt download you do not control.** On 2026-10-23 all six
 ceiling cancellations were the Playwright system-package install crawling at
