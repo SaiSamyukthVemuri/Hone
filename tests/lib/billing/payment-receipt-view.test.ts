@@ -36,6 +36,7 @@ const h = vi.hoisted(() => ({
   studio: null as Record<string, unknown> | null,
   last4: "4242" as string | null,
   eqs: [] as Array<{ table: string; col: string; val: unknown }>,
+  selects: [] as Array<{ table: string; cols: string }>,
 }));
 
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -60,7 +61,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         if (table === "client_payment_methods") return { data: h.last4 ? { last4: h.last4 } : null, error: null };
         return { data: null, error: null };
       };
-      q.select = () => q;
+      q.select = (cols?: string) => { if (op === "select") h.selects.push({ table, cols: cols ?? "" }); return q; };
       q.update = () => { op = "update"; h.writes.push({ table, op }); return q; };
       q.insert = () => { op = "insert"; h.writes.push({ table, op }); return q; };
       q.upsert = () => { op = "upsert"; h.writes.push({ table, op }); return q; };
@@ -114,6 +115,7 @@ beforeEach(() => {
   h.froms = [];
   h.writes = [];
   h.eqs = [];
+  h.selects = [];
   h.last4 = "4242";
   seed();
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -198,7 +200,8 @@ describe("HON-140 viewing a card payment receipt", () => {
     const r = await view("owner");
     expect(r.ok).toBe(true);
     expect(rowsOf(r).Amount).toBe("$225.00 CAD");
-    expect(JSON.stringify(r)).not.toContain("harness.local\"");
+    // The view never even reads the client's email: it is not part of a viewed receipt.
+    expect(h.selects.filter((x) => x.table === "clients").map((x) => x.cols).join(" ")).not.toMatch(/email/);
     expect(ledger()).toHaveLength(0);
     expect(h.writes).toEqual([]);
   });

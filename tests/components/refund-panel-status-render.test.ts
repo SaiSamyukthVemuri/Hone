@@ -13,7 +13,8 @@ vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("next/link", async () => {
   const react = await import("react");
-  return { default: (props: { href: string; children?: ReactNode }) => react.createElement("a", { href: props.href }, props.children) };
+  // useLinkStatus: the receipt panel's View receipt link is a PendingLink (HON-140).
+  return { default: (props: { href: string; children?: ReactNode }) => react.createElement("a", { href: props.href }, props.children), useLinkStatus: () => ({ pending: false }) };
 });
 
 const { createElement } = await import("react");
