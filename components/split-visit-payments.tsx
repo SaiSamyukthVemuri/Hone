@@ -3,6 +3,8 @@
 import { Fragment, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { BALANCE_DUE_LABEL, moneyRows, refundStatusLabel, visitMoneySummary } from "@/lib/billing/visit-money";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
+import { PendingLink } from "@/components/pending-link";
+import { receiptViewHref } from "@/lib/billing/receipt-view-href";
 import {
   canStartCharge, cardReduce, CHECKING_PAYMENT_STATUS, historyLines, methodLabel, parseDollarsToCents, showCheckingStatus,
   STATUS_LABEL, TEST_EXCLUDED_NOTE, unresolvedCardAttempt, chargeFingerprint, refundFingerprint, submissionFor, settleSubmission, idDisposition, awaitRefund, awaitFromAnswer, settleFromLedger, releaseRefund, bindAttempt, releaseCardAttempt, type Awaiting, type AttemptBindings, reconcileRefundSelection, refundSendable, type Submissions, type CardPhase, type ExternalMethod, type VisitCurrency,
@@ -41,10 +43,12 @@ export type SplitVisitPaymentsProps = {
   state: SplitState;
   /** False when the studio's split_payments rollout is off: an existing bill's ledger and its recovery actions (confirm or void a transfer, refund recheck, review acknowledgement) stay; new collection and new refunds (which the database refuses) are withdrawn. Default true. */
   collectionEnabled?: boolean;
+  /** HON-140: the visit's client, for each card payment's View receipt link. Absent: no link. */
+  clientId?: string | null;
   onChanged: (next: SplitState | null) => void;
 };
 
-export function SplitVisitPayments({ appointmentId, currency, country, state, onChanged, collectionEnabled = true }: SplitVisitPaymentsProps) {
+export function SplitVisitPayments({ appointmentId, currency, country, state, onChanged, collectionEnabled = true, clientId = null }: SplitVisitPaymentsProps) {
   const { ledger, balance } = state;
   const [tender, setTender] = useState<Tender>("card");
   const [amount, setAmount] = useState("");
@@ -261,6 +265,13 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         <PendingTransfer key={t.id} id={t.id} label={methodLabel(t.method)} amount={fmt(t.amountCents)} busy={busy}
           onConfirm={async () => { setBusy(true); try { apply(await confirmTransferAction(form({ payment_id: t.id }))); } finally { setBusy(false); } }}
           onVoid={async (reason) => { setBusy(true); try { apply(await voidTransferAction(form({ payment_id: t.id, reason }))); } finally { setBusy(false); } }} />
+      ))}
+
+      {/* HON-140: open a card payment's receipt in Hone. Sends nothing; offered whether or not it was sent. */}
+      {clientId && ledger.cards.filter((c) => c.status === "succeeded").map((c) => (
+        <PendingLink key={`view-${c.id}`} href={receiptViewHref(clientId, c.id)} className={secondary} data-testid="split-view-receipt">
+          View receipt for {fmt(c.amountCents)} card payment
+        </PendingLink>
       ))}
 
       {ledger.cards.filter((c) => c.status === "succeeded" && !c.receiptSent).map((c) => (
