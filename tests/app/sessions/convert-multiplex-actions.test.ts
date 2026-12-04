@@ -608,13 +608,11 @@ describe("recovery after an interrupted Save: the replacement's version token", 
   it("the practitioner CLEARS every reading after a partial: the retry (with or without the version) is refused, nothing is written, the replacement keeps its readings and the earlier area stays", async () => {
     failRetire(1);
     const t1 = tokenOf(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never }));
-    // With the version: refused for the readings, and the version it was sent comes back. Without one: refused as already made, handed the replacement's version; pressing again with it is the
-    // with-version case, still refused.
+    // With the version: refused for the readings, and the version it was sent comes back. Without one: refused as already made, handed NO version (a reload is needed).
     const withToken = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: null, replacementToken: t1 });
     expect(withToken, "never finishes while keeping readings the form no longer has").toMatchObject({ ok: false, error: expect.stringMatching(/readings/i), replacementToken: t1 });
     const tokenless = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: null });
-    expect(tokenless).toMatchObject({ ok: false, error: expect.stringMatching(/already made and differs/), replacementToken: t1 });
-    await expect(convertAreaToMultiplexAction({ ...INPUT, initialSetup: null, replacementToken: tokenOf(tokenless) })).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/readings/i) });
+    expect(tokenless).toEqual({ ok: false, error: expect.stringMatching(/already made and differs.*[Rr]eload/) });
     expect(h.record).not.toHaveBeenCalled();
     expect(h.update).not.toHaveBeenCalled();
     expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is still there").toBeNull();
@@ -735,13 +733,11 @@ describe("recovery after an interrupted Save: the replacement's version token", 
     h.create.mockImplementationOnce(async (a: never) => { await real(a); return { ok: false, error: "network", unresolved: true }; });
     await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
     const r = await convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-NEW" }, initialSetup: SETUP(12) as never });
-    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/already made and differs/), replacementToken: expect.stringMatching(/^v2:/) });
-    expect(h.update, "the first press never overwrites").not.toHaveBeenCalled();
+    expect(r, "refused, and no version is handed back: the practitioner must reload").toEqual({ ok: false, error: expect.stringMatching(/already made and differs.*[Rr]eload/) });
+    expect(h.update, "a tokenless press never overwrites").not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
     expect(h.claims).toHaveLength(1);
     expect(liveMade()).toBe(1);
-    // Pressing again with the version it was handed applies the form's change.
-    await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { probeLotNumber: "LOT-NEW" }, initialSetup: SETUP(12) as never, replacementToken: tokenOf(r) })).resolves.toEqual({ ok: true, newBlockId: "new-1" });
-    expect(h.blocks["new-1"]!.probe_lot_number).toBe("LOT-NEW");
   });
   it("(c) tokenless and the replacement differs from the original payload (changed since): the replay answers with it, and it is NEVER overwritten", async () => {
     failRetire();

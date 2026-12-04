@@ -190,8 +190,8 @@ export type RetryPlan =
   | {
       kind: "refuse";
       why: "changed_elsewhere" | "readings_removed";
-      /** Which version the refusal hands back: none (a stale form is never given the newer one), the one it was sent, or the replacement's current one (a form that sent none). */
-      token: "none" | "submitted" | "current";
+      /** Which version the refusal hands back: NONE (a stale or version-less form is never given the replacement's current one; it must reload) or the one it was SENT (readings_removed only). */
+      token: "none" | "submitted";
     };
 
 /**
@@ -199,7 +199,7 @@ export type RetryPlan =
  *
  *   EQUAL (the form's canon is the replacement's), any token  -> finish: write nothing, retire.
  *   STALE token (sent, and not the replacement's)             -> refuse changed_elsewhere, hand back NO token.
- *   NO token                                                  -> refuse changed_elsewhere, hand back the replacement's token; never overwrite.
+ *   NO token                                                  -> refuse changed_elsewhere, hand back NO token (reload); never overwrite.
  *   VALID token   a reading the form no longer has            -> refuse readings_removed, keep the submitted token.
  *                 otherwise                                   -> apply: diff the FORM against the replacement (no three-way diff).
  */
@@ -209,7 +209,7 @@ export function planRetry(i: { submittedToken?: string | null; tokenOfT: string;
   // lost AFTER the write committed (the form still carries the version from before it): it finishes the retire and writes nothing.
   if (canonEqual(canonT, canonForm)) return { kind: "finish" };
   if (submittedToken && submittedToken !== tokenOfT) return { kind: "refuse", why: "changed_elsewhere", token: "none" };
-  if (!submittedToken) return { kind: "refuse", why: "changed_elsewhere", token: "current" };
+  if (!submittedToken) return { kind: "refuse", why: "changed_elsewhere", token: "none" };
   if (readingsRemoved(canonT, canonForm)) return { kind: "refuse", why: "readings_removed", token: "submitted" };
   return { kind: "apply", shared: !sharedEqual(canonT, canonForm), readings: !readingsEqual(canonT, canonForm) };
 }

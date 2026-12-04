@@ -414,7 +414,7 @@ async function readReplacement(supabase: Awaited<ReturnType<typeof createClient>
   return { kind: "ok", value: { target, firstEntryId: (tEntries ?? [])[0]?.id ? String((tEntries ?? [])[0]!.id) : null, groupKey: groupKeys[0] ?? null, top, canon, token: canonToken(canon) } };
 }
 
-const TOKENLESS_DIFFERS = "The new MultiPlex area was already made and differs from this form. Press Save again to apply your changes to it, or reload to see it.";
+const TOKENLESS_DIFFERS = "The new MultiPlex area was already made and differs from this form. Reload to see it, then make changes there.";
 const READINGS_REMOVED = "The new MultiPlex area already holds readings that this form no longer has. Put the readings back to finish, or remove them in the new MultiPlex area.";
 const CHANGED_ELSEWHERE = "This area changed elsewhere. Reload, then make changes in the new MultiPlex area.";
 const NO_MACHINE = "The new MultiPlex area has no machine recorded, so this switch cannot be finished from here. Reload the chart.";
@@ -460,7 +460,7 @@ async function adoptExistingReplacement(ctx: {
   if (plan.kind === "finish") return retire();
   if (plan.kind === "refuse") {
     const error = plan.why === "readings_removed" ? READINGS_REMOVED : input.replacementToken ? CHANGED_ELSEWHERE : TOKENLESS_DIFFERS;
-    const token = plan.token === "current" ? T.token : plan.token === "submitted" ? input.replacementToken : undefined;
+    const token = plan.token === "submitted" ? input.replacementToken : undefined;
     return { ok: false, error, ...(token ? { replacementToken: token } : {}) };
   }
 

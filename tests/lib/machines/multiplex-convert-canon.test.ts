@@ -105,9 +105,18 @@ describe("planRetry: the two tables", () => {
     expect(plan("v2:stale", form({ comments: "x" }))).toEqual({ kind: "refuse", why: "changed_elsewhere", token: "none" });
     expect(plan("v2:stale", form({ readings: [] }))).toEqual({ kind: "refuse", why: "changed_elsewhere", token: "none" });
   });
-  it("NO token and a differing form: refused, the replacement's version handed back, never an overwrite", () => {
-    expect(plan(undefined, form({ comments: "x" }))).toEqual({ kind: "refuse", why: "changed_elsewhere", token: "current" });
-    expect(plan(null, form({ readings: [] }))).toEqual({ kind: "refuse", why: "changed_elsewhere", token: "current" });
+  it("NO token and a differing form: refused with NO token (reload required), in every readings variant; never an overwrite", () => {
+    const two = canonNormalize({ ...BASE, readings: [EL, { stageKey: null, fieldKey: "frequency", value: { kind: "value" as const, value: 1.85 } }] });
+    for (const token of [undefined, null, ""]) {
+      expect(plan(token, form({ comments: "x" }))).toEqual({ kind: "refuse", why: "changed_elsewhere", token: "none" });
+      expect(plan(token, form({ readings: [] }))).toEqual({ kind: "refuse", why: "changed_elsewhere", token: "none" });
+      expect(plan(token, form({ readings: [{ ...EL, value: { kind: "value" as const, value: 14 } }] }))).toEqual({ kind: "refuse", why: "changed_elsewhere", token: "none" });
+      expect(plan(token, form(), two)).toEqual({ kind: "refuse", why: "changed_elsewhere", token: "none" });
+    }
+  });
+  it("finish carries nothing to write: no token, no apply flags", () => {
+    expect(plan(tok, form())).toStrictEqual({ kind: "finish" });
+    expect(plan(undefined, form())).toStrictEqual({ kind: "finish" });
   });
   it("VALID token: a removed reading is refused and keeps the token; otherwise the diff is applied", () => {
     expect(plan(tok, form({ readings: [] }))).toEqual({ kind: "refuse", why: "readings_removed", token: "submitted" });
@@ -119,12 +128,12 @@ describe("planRetry: the two tables", () => {
     // A reading ADDED is an apply, not a removal.
     expect(plan(tok, form({ readings: [EL, { stageKey: null, fieldKey: "frequency", value: { kind: "value", value: 1.85 } }] }))).toEqual({ kind: "apply", shared: false, readings: true });
   });
-  it("EVERY combination yields one outcome, and only a no-token refusal ever hands back the replacement's own version", () => {
+  it("EVERY combination yields one outcome, and no refusal ever hands back a version the caller did not send", () => {
     const forms = [form(), form({ comments: "x" }), form({ readings: [] }), form({ readings: [{ ...EL, value: { kind: "value", value: 14 } }] })];
     for (const token of [undefined, null, tok, "v2:stale"]) {
       for (const f of forms) {
         const r = plan(token, f);
-        if (r.kind === "refuse" && r.token === "current") expect(token).toBeFalsy();
+        if (r.kind === "refuse") expect(["none", "submitted"]).toContain(r.token);
         if (r.kind === "refuse" && r.token === "submitted") expect(token).toBe(tok);
         if (token === "v2:stale" && r.kind !== "finish") expect(r).toMatchObject({ kind: "refuse", token: "none" });
       }
