@@ -50,25 +50,28 @@ describe("S1: liveScopedRows (one rule for day, week and month)", () => {
 describe("S2: who may create from a Day column", () => {
   const base = { active: true, isOwner: false, columnPractitionerId: "p-ana", viewerPractitionerId: "p-bo" };
 
-  it("capacity OFF: a member who is not the column's practitioner may create, as the week grid allows", () => {
-    expect(teamColumnAllowsCreate({ ...base, capacityEnabled: false })).toBe(true);
+  // HON-48 (4 Dec): a capacity-off studio with several practitioners now has a
+  // multi-column Day. A member's booking is always their own (QuickBookDrawer
+  // shows the practitioner selector to owners only), so a create control in a
+  // colleague's column would book the member and land in the member's column.
+  // The rule is therefore the same in both modes. The week grid is unchanged.
+  it("a member creates only in their own column, capacity on or off", () => {
+    expect(teamColumnAllowsCreate(base)).toBe(false);
+    expect(teamColumnAllowsCreate({ ...base, viewerPractitionerId: "p-ana" })).toBe(true);
   });
 
-  it("capacity ON: unchanged. A member books only their own column; an owner any active one", () => {
-    expect(teamColumnAllowsCreate({ ...base, capacityEnabled: true })).toBe(false);
-    expect(teamColumnAllowsCreate({ ...base, capacityEnabled: true, viewerPractitionerId: "p-ana" })).toBe(true);
-    expect(teamColumnAllowsCreate({ ...base, capacityEnabled: true, isOwner: true })).toBe(true);
+  it("an owner creates in any active column (the booking is for that column's practitioner)", () => {
+    expect(teamColumnAllowsCreate({ ...base, isOwner: true })).toBe(true);
   });
 
-  it("an inactive column (former practitioner, unassigned) never offers create, in either mode", () => {
-    for (const capacityEnabled of [true, false]) {
-      expect(teamColumnAllowsCreate({ ...base, capacityEnabled, active: false, isOwner: true })).toBe(false);
-    }
+  it("an inactive column (former practitioner, unassigned) never offers create", () => {
+    expect(teamColumnAllowsCreate({ ...base, active: false, isOwner: true })).toBe(false);
   });
 
-  it("the page uses the rule rather than an inline expression", () => {
+  it("the page uses the rule rather than an inline expression, without a capacity argument", () => {
     const page = readFileSync("app/(app)/calendar/page.tsx", "utf8");
-    expect(page).toMatch(/allowCreate: teamColumnAllowsCreate\(\{[\s\S]*?capacityEnabled,/);
+    expect(page).toMatch(/allowCreate: teamColumnAllowsCreate\(\{\s*active: c\.active,/);
+    expect(page).not.toMatch(/allowCreate: teamColumnAllowsCreate\(\{[^}]*capacityEnabled/);
     expect(page).not.toMatch(/allowCreate: c\.active &&/);
   });
 });

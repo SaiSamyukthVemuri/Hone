@@ -700,7 +700,7 @@ test("finds a colleague's opening on another day and books the exact previewed s
 test.describe("Day option on a capacity-off studio with several practitioners", () => {
   let off: E2eSeed;
   let offDay: string;
-  let people: Array<{ id: string; name: string; color: string }>;
+  let people: Array<{ id: string; name: string; color: string; email?: string }>;
 
   test.beforeAll(async () => {
     off = await seedE2eStudio();
@@ -716,8 +716,8 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
     const b = await seedE2eMember(off);
     people = [
       { id: ownerId, name: `Synthetic Owner ${off.runId}`, color: "teal" },
-      { id: a.practitionerId, name: `Synthetic Rae ${off.runId}`, color: "rose" },
-      { id: b.practitionerId, name: `Synthetic Sol ${off.runId}`, color: "indigo" },
+      { id: a.practitionerId, email: a.email, name: `Synthetic Rae ${off.runId}`, color: "rose" },
+      { id: b.practitionerId, email: b.email, name: `Synthetic Sol ${off.runId}`, color: "indigo" },
     ];
     for (const p of people) {
       await sql("update public.practitioners set display_name=$3, color=$4 where studio_id=$1 and id=$2", [off.studioId, p.id, p.name, p.color]);
@@ -798,4 +798,20 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
       });
     });
   }
+
+  test.describe("member", () => {
+    test.use({ viewport: { width: 1280, height: 1000 } });
+
+    // A member's booking is always their own, so only their own column offers
+    // create; the owner's column-booking for anyone is covered above (capacity on).
+    test("a member creates only in their own column on a capacity-off Day", async ({ page }) => {
+      const rae = people[1];
+      await loginByMagicLink(page, rae.email!);
+      await page.goto(`/calendar?view=day&day=${offDay}`);
+      await expect(page.getByTestId("team-day-column")).toHaveCount(people.length);
+      for (const p of people) {
+        await expect(column(page, p.id).getByRole("button", { name: /^Open quick-book draft for / })).toHaveCount(p.id === rae.id ? 1 : 0);
+      }
+    });
+  });
 });
