@@ -1001,6 +1001,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   set_session_price: "-u-D",
   set_session_treatment_plan: "-u-D",
   set_studio_managed_appointments: "ABSENT",
+  set_studio_payment_jurisdiction: "--sD",
   set_studio_receptionist_active: "--sD",
   set_treatment_image_capture_stage: "-u-D",
   set_treatment_image_note: "-u-D",
