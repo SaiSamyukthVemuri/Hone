@@ -263,7 +263,9 @@ export function chooseStartReply(input: {
   readBack: { resumes: boolean; stillBlocked: boolean } | null;
 }): StartReply {
   if (input.outcome === "duplicate" || input.readBack === null) return "none";
-  if (input.outcome === "restored") return input.readBack.resumes ? "resumed" : "still_blocked";
+  // "resumed" also requires that no block stands anywhere for this phone: once verified re-consent exists, one studio could resume while
+  // another studio's legacy STOP or row stamp still stands, and "back on" would over-claim. Under-claiming is the safe direction.
+  if (input.outcome === "restored") return input.readBack.resumes && !input.readBack.stillBlocked ? "resumed" : "still_blocked";
   return input.readBack.stillBlocked ? "still_blocked" : "none";
 }
 

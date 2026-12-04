@@ -354,6 +354,8 @@ describe("what Hone may say (Sam, 4 Dec 2026): never more than is true", () => {
     expect(chooseStartReply({ outcome: "restored", readBack: { resumes: true, stillBlocked: false } })).toBe("resumed");
     expect(chooseStartReply({ outcome: "restored", readBack: { resumes: false, stillBlocked: true } })).toBe("still_blocked");
     expect(chooseStartReply({ outcome: "restored", readBack: { resumes: false, stillBlocked: false } })).toBe("still_blocked");
+    // one studio resumes while another block still stands for the phone: never say "back on"
+    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: true, stillBlocked: true } })).toBe("still_blocked");
     expect(chooseStartReply({ outcome: "noop", readBack: { resumes: false, stillBlocked: true } })).toBe("still_blocked");
     expect(chooseStartReply({ outcome: "noop", readBack: { resumes: true, stillBlocked: false } })).toBe("none");
     expect(chooseStartReply({ outcome: "duplicate", readBack: { resumes: true, stillBlocked: false } })).toBe("none");
