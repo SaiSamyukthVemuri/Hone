@@ -208,7 +208,7 @@ describe("the replacement as the REAL create stored it equals the form's canon, 
       const { rows: [{ updated_at }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
       const press = () =>
         convertAreaToMultiplexAction({
-          clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, legacyPassIds: passIds.get(oldId),
+          clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, legacyPassIds: passIds.get(oldId)!,
           shared: form.shared as never,
           initialSetup: { machineId: SENTINEL, modeKey: "multiplex", idempotencyKey: `canon-${randomUUID()}`.slice(0, 40), groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: form.readings.map((r) => ({ ...r, observationSource: "practitioner-entered" })) }] } as never,
         });
@@ -270,7 +270,7 @@ describe("a retry's capture is refused when another tab recorded readings after 
       const { rows: [{ updated_at }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
       const press = (form: Form, token?: string) =>
         convertAreaToMultiplexAction({
-          clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, legacyPassIds: passIds.get(oldId), ...(token ? { replacementToken: token } : {}),
+          clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, legacyPassIds: passIds.get(oldId)!, ...(token ? { replacementToken: token } : {}),
           shared: form.shared as never,
           initialSetup: { machineId: SENTINEL, modeKey: "multiplex", idempotencyKey: `canon-${randomUUID()}`.slice(0, 40), groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: form.readings }] } as never,
         });
@@ -316,7 +316,7 @@ describe("a retry's area update never replaces another tab's first-entry edit", 
       const { rows: [{ updated_at }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
       const press = (form: Form, token?: string) =>
         convertAreaToMultiplexAction({
-          clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, legacyPassIds: passIds.get(oldId), ...(token ? { replacementToken: token } : {}),
+          clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, legacyPassIds: passIds.get(oldId)!, ...(token ? { replacementToken: token } : {}),
           shared: form.shared as never,
           initialSetup: { machineId: SENTINEL, modeKey: "multiplex", idempotencyKey: `canon-${randomUUID()}`.slice(0, 40), groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: form.readings.map((r) => ({ ...r, observationSource: "practitioner-entered" })) }] } as never,
         });
@@ -373,7 +373,7 @@ describe("the retire never voids a legacy-area edit made in another tab", () => 
     const { rows: [{ updated_at }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
     const press = (form: Form, token?: string) =>
       m.convertAreaToMultiplexAction({
-        clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, legacyPassIds: passIds.get(oldId), ...(token ? { replacementToken: token } : {}),
+        clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, legacyPassIds: passIds.get(oldId)!, ...(token ? { replacementToken: token } : {}),
         shared: form.shared as never,
         initialSetup: { machineId: SENTINEL, modeKey: "multiplex", idempotencyKey: `canon-${randomUUID()}`.slice(0, 40), groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: form.readings.map((r) => ({ ...r, observationSource: "practitioner-entered" })) }] } as never,
       });
@@ -469,7 +469,7 @@ describe("the retire never voids a pass another tab ADDED to the earlier area (r
     const { rows: [{ updated_at }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
     const press = (token?: string, form: Form = base()) =>
       m.convertAreaToMultiplexAction({
-        clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, legacyPassIds: passIds.get(oldId), ...(token ? { replacementToken: token } : {}),
+        clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, legacyPassIds: passIds.get(oldId)!, ...(token ? { replacementToken: token } : {}),
         shared: form.shared as never,
         initialSetup: { machineId: SENTINEL, modeKey: "multiplex", idempotencyKey: `canon-${randomUUID()}`.slice(0, 40), groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: form.readings.map((r) => ({ ...r, observationSource: "practitioner-entered" })) }] } as never,
       });
@@ -512,7 +512,7 @@ describe("the retire never voids a pass another tab ADDED to the earlier area (r
       const { rows: [{ block_id: twinId }] } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
       const added = await addPass(oldId);
       await release();
-      const res = await m.finishMultiplexSwitchAction({ clientId: studio.clientId, sessionId, legacyBlockId: oldId, twinBlockId: twinId, legacyUpdatedAt: formVersion, legacyPassIds: passIds.get(oldId) } as never);
+      const res = await m.finishMultiplexSwitchAction({ clientId: studio.clientId, sessionId, legacyBlockId: oldId, twinBlockId: twinId, legacyUpdatedAt: formVersion, legacyPassIds: passIds.get(oldId)! } as never);
       expect(res, "refused as changed elsewhere").toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
       expect(await stateOf(oldId, added)).toEqual({ blockLive: true, passLive: true });
     } finally {

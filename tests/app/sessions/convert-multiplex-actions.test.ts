@@ -47,7 +47,7 @@ vi.mock("@/lib/supabase/server", () => ({
       q.in = (_c: string, v: string[]) => { st.ids = v; return q; };
       q.is = () => { st.live = true; return q; };
       q.like = (_c: string, v: string) => { st.like = v; return q; };
-      q.maybeSingle = async () => (h.retireReadError && t === "session_blocks" && st.cols === "deleted_at" ? { data: null, error: { message: "rls" } } : t === "record_keeping_sterile_items" ? { data: h.itemLot === null ? null : { lot_number: h.itemLot, probe_key: "sterex-gold-two-piece-f3-short", expiry_date: null, date_discarded: null, ...h.item }, error: null } : h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
+      q.maybeSingle = async () => (h.retireReadError && t === "session_blocks" && st.cols === "updated_at, deleted_at" ? { data: null, error: { message: "rls" } } : t === "record_keeping_sterile_items" ? { data: h.itemLot === null ? null : { lot_number: h.itemLot, probe_key: "sterex-gold-two-piece-f3-short", expiry_date: null, date_discarded: null, ...h.item }, error: null } : h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
       q.then = (res: (v: unknown) => unknown) => {
         if (t === "treatment_area_create_claims" && h.claimsError) return res({ data: null, error: { message: "rls" } });
         if (t === "treatment_area_create_claims") return res({ data: h.claims.filter((c) => !st.like || c.idempotency_key.startsWith(st.like.replace(/%$/, ""))), error: null });
@@ -73,7 +73,7 @@ const OLD: Record<string, unknown> & { id: string } = {
   tolerance_rating: 3, reaction_type: null, reaction_notes: null, caution_for_next_session: false, caution_note: null, numbing_status: null, numbing_notes: null,
 };
 const NEW = { id: "new-1", session_id: "s1", updated_at: "2026-06-02T10:00:00.000Z", sort_order: 2, deleted_at: null, probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", primary_area: "Chin", side: "left", machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex" };
-const INPUT = { clientId: "c1", sessionId: "s1", blockId: OLD.id, multiplexDeviceId: "unit-pur", expectedUpdatedAt: "2026-06-01T10:00:00.000Z" };
+const INPUT = { clientId: "c1", sessionId: "s1", blockId: OLD.id, multiplexDeviceId: "unit-pur", expectedUpdatedAt: "2026-06-01T10:00:00.000Z", legacyPassIds: ["e1", "e2"] };
 function world(over: Record<string, unknown> = {}, images = 0) {
   h.blocks = { [OLD.id]: { ...OLD, ...over }, "new-1": { ...NEW } };
   h.images = images;
@@ -460,7 +460,7 @@ describe("a failed read of the legacy area\'s retire state is PARTIAL, never suc
   });
   it("finish: the same read error is a failure with the 'press again' sentence, not ok", async () => {
     h.retireReadError = true;
-    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string });
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] });
     expect(r.ok).toBe(false);
     expect(h.retireBlock).not.toHaveBeenCalled();
   });
@@ -908,7 +908,7 @@ describe("recovery after an interrupted Save: the replacement's version token", 
 });
 
 describe("finishMultiplexSwitchAction (retire-only)", () => {
-  const FIN = { clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string };
+  const FIN = { clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1", legacyUpdatedAt: OLD.updated_at as string, legacyPassIds: ["e1", "e2"] };
   beforeEach(() => { h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }]; });
   it("retires ONLY the legacy area, photo-safe, and NEVER creates", async () => {
     await expect(finishMultiplexSwitchAction(FIN)).resolves.toEqual({ ok: true });
@@ -922,6 +922,13 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
     expect(h.retireBlock).not.toHaveBeenCalled();
     expect(h.entries.filter((e) => e.deleted_at === null).length, "the earlier area's passes stay live").toBeGreaterThan(0);
+  });
+  it("a live pass the banner did NOT see (added by another tab) is never voided: refused as changed elsewhere, the area and every pass stay live", async () => {
+    h.entries = [...h.entries, { id: "added-elsewhere", deleted_at: null, hairs_treated: 55, comments: null, observation_chips: null }];
+    const r = await finishMultiplexSwitchAction(FIN);
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.entries.filter((e) => e.deleted_at === null).map((e) => e.id).sort()).toEqual(["added-elsewhere", "e1", "e2"]);
   });
   it("with the conversion's OWN RECORD, a twin whose areas, probe and lot differ from the legacy area is finished (edits made in the same Save do not strand recovery)", async () => {
     h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id), block_id: "new-1" }];

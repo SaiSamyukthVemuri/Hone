@@ -220,6 +220,8 @@ type Props = {
   // The block's first/primary entry, if any. In edit mode its readings seed
   // the form and are updated on save; entries 2..N are never touched here.
   firstEntry?: ElectrolysisEntry | null;
+  /** The ids of the area's live passes at render (the switch to MultiPlex refuses if another tab added one since). */
+  livePassIds?: string[];
   // Create-mode only: initial value for the treatment area, seeded from the
   // attached treatment plan's primary_area. UI defaulting only: fully
   // editable; never overrides the practitioner's choice on save.
@@ -475,6 +477,7 @@ export function BlockSetupForm({
   savedBlocks,
   block,
   firstEntry,
+  livePassIds,
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
@@ -1790,6 +1793,8 @@ export function BlockSetupForm({
           replacementToken,
           // The version this form loaded: a stale switch is refused like a stale edit (another tab saved the area since).
           expectedUpdatedAt: blockVersion,
+          // The live passes this form was opened with: adding a pass does not move the area's version, so the switch is refused if another tab added one since.
+          legacyPassIds: livePassIds ?? [],
           shared: {
             minutesPerformed: minutesNum,
             probeOptionKey: draft.probeKey || null,
