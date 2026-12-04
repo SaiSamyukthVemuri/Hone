@@ -48,7 +48,7 @@ type Joined = Appointment & {
   // the existing email name/email. Selected in loadAppointmentsForWindow.
   client: Pick<
     Client,
-    "name" | "email" | "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at"
+    "name" | "email" | "phone" | "sms_consent_at" | "sms_opted_out_at" | "sms_opt_out_source" | "archived_at"
   > | null;
   practitioner: { display_name: string | null; email: string | null } | null;
 };
@@ -557,7 +557,9 @@ async function sendSmsReminderPass(opts: {
   // claim roundtrip when there is no point.
   if (!appt.client.phone) return;
   if (!appt.client.sms_consent_at) return;
-  if (appt.client.sms_opted_out_at) return;
+  // A practitioner's withdrawal ends it here. A Twilio STOP's row stamp is handed on: the send helper asks the keyword ledger (0410),
+  // where a START to the same sender may have lifted it, and refuses a standing STOP itself.
+  if (appt.client.sms_opted_out_at && appt.client.sms_opt_out_source !== "twilio_stop") return;
 
   // PR #258: same cancellation-race re-check as the email pass, never SMS a
   // reminder for an appointment cancelled/no-showed after the window query.
@@ -619,14 +621,14 @@ async function sendSmsReminderPass(opts: {
   // while the row was queued reach the real sender's consent gate.
   const { data: recipient, error: recipientError } = await admin
     .from("appointments")
-    .select("status, client_id, client:clients(phone, sms_consent_at, sms_opted_out_at, archived_at), studio:studios(send_24h_sms_reminders, send_2h_sms_reminders)")
+    .select("status, client_id, client:clients(phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source, archived_at), studio:studios(send_24h_sms_reminders, send_2h_sms_reminders)")
     .eq("id", appt.id)
     .eq("studio_id", appt.studio.id)
     .maybeSingle();
   const current = recipient as unknown as {
     status: string;
     client_id: string;
-    client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at"> | Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at">[] | null;
+    client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at" | "sms_opt_out_source" | "archived_at"> | Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at" | "sms_opt_out_source" | "archived_at">[] | null;
     studio: Pick<Studio, "send_24h_sms_reminders" | "send_2h_sms_reminders"> | Pick<Studio, "send_24h_sms_reminders" | "send_2h_sms_reminders">[] | null;
   } | null;
   const currentClient = pickRel(current?.client ?? null);

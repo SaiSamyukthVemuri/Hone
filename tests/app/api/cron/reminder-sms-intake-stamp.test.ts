@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 
 // ===========================================================================
 // SMS-02 — the reminder cron's INTAKE-LINK ACCOUNTING for SMS (Codex P2
@@ -109,6 +110,8 @@ const h = vi.hoisted(() => {
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args: Record<string, unknown>) => {
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       state.rpcs.push({ fn, args });
       if (fn === "claim_reminder_sms_send") {
         if (state.claim === "error") return Promise.resolve({ data: null, error: { message: "connection refused" } });

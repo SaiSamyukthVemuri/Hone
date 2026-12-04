@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildBookingConfirmationCopy,
   type ConfirmationEmailStatus,
+  smsConsentConfirmationLine,
+  SMS_CONSENT_NOT_SAVED_LINE,
 } from "@/lib/booking/confirmation-presentation";
 
 // ===========================================================================
@@ -251,5 +253,23 @@ describe("buildBookingConfirmationCopy — studio self-service (HON-47)", () => 
     expect(src).toMatch(/selfService: \{\s*\.\.\.confirmation\.selfService,\s*manageLink: confirmation\.manageUrl !== null,\s*\}/);
     const actions = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
     expect(actions).toMatch(/selfService: \{\s*cancellation: clientSelfService\.cancellation,\s*reschedule: clientSelfService\.reschedule,\s*\}/);
+  });
+});
+
+describe("0409: a ticked SMS box whose consent could not be saved (stale page, write failure)", () => {
+  it("the confirmation says plainly that texts are not on and reminders come by email; nothing otherwise", () => {
+    const line = smsConsentConfirmationLine(true);
+    expect(line).toBe(SMS_CONSENT_NOT_SAVED_LINE);
+    expect(line).toMatch(/couldn.t turn on text reminders/);
+    expect(line).toMatch(/reminders will come by email/);
+    expect(smsConsentConfirmationLine(false)).toBeNull();
+  });
+
+  it("the booking form snapshots the server's flag and renders the line in the confirmation's next steps", () => {
+    const form = readFileSync("app/book/[slug]/PublicBookForm.tsx", "utf8");
+    expect(form).toContain("smsConsentNotSaved: r.smsConsentNotSaved,");
+    expect(form).toContain('<li data-testid="sms-consent-not-saved">{smsConsentConfirmationLine(confirmation.smsConsentNotSaved)}</li>');
+    // No copy anywhere on the card claims texts were turned on.
+    expect(form).not.toMatch(/text (reminders|messages) (are|were) (on|turned on)/i);
   });
 });

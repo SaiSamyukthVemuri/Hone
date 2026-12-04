@@ -53,9 +53,10 @@ function statusLine(view: SmsConsentView): string {
       return "Texts: opted out (replied STOP)";
     case "consented":
       if (view.source === "practitioner") {
+        // 0410: an owner attestation has no wording or version, so it is not used to text (Sam, 4 Dec 2026).
         return `Texts: consent recorded by the studio on ${view.recordedOnLabel} · they agreed ${
           view.agreedOnLabel ? `on ${view.agreedOnLabel}` : "on a day not known"
-        }`;
+        } · not used for texts: they need to opt in themselves`;
       }
       return view.source === "public_form"
         ? `Texts: agreed on the waitlist form on ${view.recordedOnLabel}`
@@ -186,6 +187,12 @@ export function EntrySmsConsent({
             </button>
           </form>
         </details>
+      )}
+
+      {state && state.ok && state.notice && (
+        <p className="text-sm text-neutral-600 dark:text-neutral-400" role="status" data-testid="sms-consent-notice">
+          {state.notice}
+        </p>
       )}
 
       {state && !state.ok && (

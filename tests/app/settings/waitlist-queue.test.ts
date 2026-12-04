@@ -3096,7 +3096,7 @@ describe("0208 — each row states its SMS standing, as recorded", () => {
       sms_consent_given_on: "2026-03-01",
     });
     expect(standing(row)).toBe(
-      "Texts: consent recorded by the studio on Aug 22, 2026 · they agreed on Mar 1, 2026",
+      "Texts: consent recorded by the studio on Aug 22, 2026 · they agreed on Mar 1, 2026 · not used for texts: they need to opt in themselves",
     );
     expect(row).not.toContain('data-testid="sms-consent-form"');
   });
@@ -3108,7 +3108,7 @@ describe("0208 — each row states its SMS standing, as recorded", () => {
       sms_consent_given_on: null,
     });
     expect(standing(row)).toBe(
-      "Texts: consent recorded by the studio on Aug 22, 2026 · they agreed on a day not known",
+      "Texts: consent recorded by the studio on Aug 22, 2026 · they agreed on a day not known · not used for texts: they need to opt in themselves",
     );
   });
 

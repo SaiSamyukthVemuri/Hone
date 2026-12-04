@@ -6,6 +6,7 @@ import {
 } from "@/lib/waitlist/delivery/join-ack-sms";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
@@ -71,6 +72,8 @@ function admin(): SupabaseClient {
       return clients.query();
     },
     rpc(fn: string, args: Record<string, unknown>) {
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       h.rpcs.push({ fn, args });
       if (fn === "claim_waitlist_join_ack_sms") return Promise.resolve(h.claim);
       if (fn === "settle_sms_message") {

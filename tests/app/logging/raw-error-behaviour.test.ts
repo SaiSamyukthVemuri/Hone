@@ -159,7 +159,8 @@ describe("Twilio inbound STOP webhook", () => {
       rpc: (fn: string) =>
         fn === "waitlist_prospect_suppression_candidates"
           ? hold.prospectSource.query()
-          : Promise.resolve({ data: null, error: null }),
+          : // 0410: the STOP is recorded in the keyword ledger before the row stamps this suite exercises.
+            Promise.resolve({ data: fn === "record_sms_keyword" ? "recorded" : null, error: null }),
     });
   });
 

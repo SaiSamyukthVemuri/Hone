@@ -30,6 +30,8 @@ import {
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
+import { checkAppointmentSmsPermission } from "@/lib/sms/consent-ledger-store";
+import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { localDateString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
@@ -228,7 +230,7 @@ export async function bookAppointmentForClientAction(
   // by a practitioner action that is out of scope for this PR.
   const { data: client, error: clientErr } = await supabase
     .from("clients")
-    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at")
+    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source")
     .eq("id", clientId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -426,6 +428,7 @@ export async function bookAppointmentForClientAction(
       clientPhone: client.phone,
       clientSmsConsentAt: client.sms_consent_at,
       clientSmsOptedOutAt: client.sms_opted_out_at,
+      clientSmsOptOutSource: client.sms_opt_out_source ?? null,
       notes,
     });
   } catch (e) {
@@ -945,6 +948,8 @@ type DispatchParams = {
   // when missing or null.
   clientSmsConsentAt?: string | null;
   clientSmsOptedOutAt?: string | null;
+  /** 0410: only a 'twilio_stop' opt-out is handed to the keyword ledger (where a START may have lifted it); absent = terminal. */
+  clientSmsOptOutSource?: string | null;
   notes: string | null;
 };
 
@@ -982,11 +987,27 @@ async function dispatchBookingEmails(p: DispatchParams) {
   // confirmation email, or a confirmation SMS that passes the FULL consent gate
   // (switch, consent, not STOPped, usable phone). The stamp says "emailed" only
   // when an email is what carries it.
-  const smsCanCarry = confirmationSmsWillPass(p.studio, {
+  // Codex 4794929270 / 0410: the preflight is the SEND's own decision: the row gate with the opt-out's source (a Twilio STOP is handed
+  // to the keyword ledger), then the send-time verdict (consent for the purpose, no standing STOP). So the link is ensured when SMS is
+  // the only channel and a START has lifted the STOP, and never for an SMS the ledger will refuse. A failed read counts as "cannot carry".
+  const smsRowGate = confirmationSmsWillPass(p.studio, {
     phone: p.clientPhone,
     sms_consent_at: p.clientSmsConsentAt ?? null,
     sms_opted_out_at: p.clientSmsOptedOutAt ?? null,
+    sms_opt_out_source: p.clientSmsOptOutSource ?? null,
   });
+  const smsPhone = normalizePhoneForSms(p.clientPhone ?? null);
+  const smsCanCarry =
+    smsRowGate && smsPhone !== null
+      ? (
+          await checkAppointmentSmsPermission((await import("@/lib/supabase/admin-server")).createAdminClient(), {
+            studioId: p.studio.id,
+            phone: smsPhone,
+            smsType: "confirmation",
+            rowStopAt: p.clientSmsOptOutSource === "twilio_stop" ? (p.clientSmsOptedOutAt ?? null) : null,
+          })
+        ).ok
+      : false;
   const intake =
     emailWanted || smsCanCarry
       ? await ensureIntakeForClient({
@@ -1054,6 +1075,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
       phone: p.clientPhone,
       sms_consent_at: p.clientSmsConsentAt ?? null,
       sms_opted_out_at: p.clientSmsOptedOutAt ?? null,
+      sms_opt_out_source: p.clientSmsOptOutSource ?? null,
     },
     intakeUrl: intake?.url ?? null,
     manageUrl,

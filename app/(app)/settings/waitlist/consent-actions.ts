@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { normalizePhoneForSms } from "@/lib/sms/twilio";
 import {
+  OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN,
   PRACTITIONER_CONSENT_FIELDS,
   parsePractitionerSmsConsentInput,
 } from "@/lib/waitlist/prospect-sms-consent";
@@ -53,7 +54,11 @@ import {
 // PII. Names, emails, phone numbers, evidence and dates never reach a log line.
 // ===========================================================================
 
-export type WaitlistConsentActionResult = { ok: true } | { ok: false; message: string };
+/**
+ * `notice`: shown with a success. Today it always says that the recorded consent does not allow texts (0410, Sam 4 Dec 2026): an owner's
+ * attestation carries no wording or version, so the invitation text skips it and the person must opt in themselves.
+ */
+export type WaitlistConsentActionResult = { ok: true; notice?: string } | { ok: false; message: string };
 
 /** Every result the command can return. Typed so a new code is a compile error. */
 type RecordConsentResult =
@@ -207,7 +212,9 @@ export async function recordProspectSmsConsentAction(
   }
 
   revalidatePath(WAITLIST_PATH);
-  return { ok: true };
+  // 0410: claim_waitlist_invitation_sms reads an owner attestation (no wording, no version) as NO consent, so the invitation text will
+  // skip. Never report this as consent that texts.
+  return { ok: true, notice: OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN };
 }
 
 /** The `(previousState, formData) => nextState` binding `useActionState` takes. */
