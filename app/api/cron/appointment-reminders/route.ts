@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { detectReminderAuthorityMode, type ReminderAuthorityMode } from "@/lib/email/reminder-authority-mode";
@@ -443,10 +444,8 @@ async function sendReminderPass(opts: {
     }
     const cancellationUrl = `${appOrigin}/cancel/${token}`;
     const rescheduleUrl = `${appOrigin}/reschedule/${token}`;
-    const practitionerName =
-      appt.practitioner?.display_name?.trim() ||
-      appt.practitioner?.email ||
-      null;
+    // Client-facing: never the practitioner's email (HON-48).
+    const practitionerName = clientFacingPractitionerName(appt.practitioner);
 
     const treatmentTimeLine = appt.studio.show_treatment_time_to_clients
       ? buildTreatmentTimeLine({
