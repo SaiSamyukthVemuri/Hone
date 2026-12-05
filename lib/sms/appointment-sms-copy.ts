@@ -13,7 +13,13 @@
 // A consent given before this wording shipped was given under V1 and is NOT widened: it is provably earlier by its
 // `sms_consent_at` timestamp. New wording applies only to consents given from now on.
 
-import { FREE_TEXT_STOP_PHRASES, SMS_HELP_KEYWORDS, SMS_OPT_OUT_KEYWORDS, SMS_START_KEYWORDS } from "./keywords";
+import {
+  FREE_TEXT_CLAUSE_BREAKS,
+  FREE_TEXT_STOP_PHRASES,
+  SMS_HELP_KEYWORDS,
+  SMS_OPT_OUT_KEYWORDS,
+  SMS_START_KEYWORDS,
+} from "./keywords";
 
 /** The wording shown with the checkbox from the release that introduced this file. */
 export const APPOINTMENT_SMS_CONSENT_VERSION = "appointment_sms_consent_v2";
@@ -126,6 +132,9 @@ export const PUBLIC_SMS_START_WORDS = orList(SMS_START_KEYWORDS);
 /** HELP and INFO as printed. */
 export const PUBLIC_SMS_HELP_WORDS = orList(SMS_HELP_KEYWORDS);
 
+/** Where a plain request's first clause ends, as printed: "full stop, ..., semicolon or line break". */
+export const PUBLIC_SMS_CLAUSE_BREAKS = orList(FREE_TEXT_CLAUSE_BREAKS.map((b) => b.name));
+
 /** The plain-language opt-outs as printed, each in quotes. */
 export const PUBLIC_SMS_PLAIN_OPT_OUTS = orList(FREE_TEXT_STOP_PHRASES.map((p) => `"${p}"`));
 
@@ -151,8 +160,8 @@ export const PUBLIC_SMS_STOP_SUMMARY =
 export const PUBLIC_SMS_OPT_OUT_LINES: ReadonlyArray<string> = [
   `Reply ${PUBLIC_SMS_OPT_OUT_WORDS} to opt out. The message must be just that word; capital letters and punctuation at the end do ` +
     "not matter.",
-  `Hone also treats these plain requests as an opt-out when they are the whole message, or the part before its first punctuation ` +
-    `mark or line break: ${PUBLIC_SMS_PLAIN_OPT_OUTS}. Capital letters, punctuation and apostrophes do not matter.`,
+  `Hone also treats these plain requests as an opt-out when they are the whole message, or the part before its first ` +
+    `${PUBLIC_SMS_CLAUSE_BREAKS}: ${PUBLIC_SMS_PLAIN_OPT_OUTS}. Capital letters, punctuation and apostrophes do not matter.`,
   `${PUBLIC_SMS_STOP_SCOPE} Email may still be used for appointment messages.`,
 ];
 
@@ -160,14 +169,14 @@ export const PUBLIC_SMS_OPT_OUT_LINES: ReadonlyArray<string> = [
 export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
   "After an opt-out word, Hone does not send a reply of its own; your mobile carrier or our provider, Twilio, may send a standard " +
     "confirmation.",
-  `After a plain request, Hone replies: "${FREE_TEXT_STOP_REPLY}" If a START could not turn texts back on, it replies instead: ` +
-    `"${FREE_TEXT_STOP_EMAIL_REPLY}"`,
+  `After a plain request, Hone replies: "${FREE_TEXT_STOP_REPLY}" If a later START could not lift that opt-out, Hone's reply to ` +
+    `the plain request is instead: "${FREE_TEXT_STOP_EMAIL_REPLY}"`,
 ];
 
 /** START / UNSTOP: what it does and every reply Hone can send to it. */
 export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
-  `Reply ${PUBLIC_SMS_START_WORDS} to Hone's shared number to ask for texts to resume. It turns back on only texts you had already ` +
-    "agreed to with a studio; it never signs you up for anything new. Replying YES does not turn texts back on.",
+  `Reply ${PUBLIC_SMS_START_WORDS} to Hone's shared number to ask for texts to resume. It turns back on only appointment texts you ` +
+    "had already agreed to with a studio; it never signs you up for anything new. Replying YES does not turn texts back on.",
   `When texts are back on, Hone replies: "${START_RESUMED_REPLY}" When another opt-out still stands, Hone replies: ` +
     `"${START_STILL_BLOCKED_REPLY}" Otherwise Hone sends no reply. Your carrier or Twilio may also send a standard confirmation.`,
 ];

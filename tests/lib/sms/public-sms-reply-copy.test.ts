@@ -5,6 +5,7 @@ import {
   APPOINTMENT_SMS_HELP_REPLY,
   FREE_TEXT_STOP_EMAIL_REPLY,
   FREE_TEXT_STOP_REPLY,
+  PUBLIC_SMS_CLAUSE_BREAKS,
   PUBLIC_SMS_HELP_LINE,
   PUBLIC_SMS_OPT_OUT_LINES,
   PUBLIC_SMS_OPT_OUT_REPLY_LINES,
@@ -17,7 +18,13 @@ import {
   START_RESUMED_REPLY,
   START_STILL_BLOCKED_REPLY,
 } from "@/lib/sms/appointment-sms-copy";
-import { FREE_TEXT_STOP_PHRASES, SMS_HELP_KEYWORDS, SMS_OPT_OUT_KEYWORDS, SMS_START_KEYWORDS } from "@/lib/sms/keywords";
+import {
+  FREE_TEXT_CLAUSE_BREAKS,
+  FREE_TEXT_STOP_PHRASES,
+  SMS_HELP_KEYWORDS,
+  SMS_OPT_OUT_KEYWORDS,
+  SMS_START_KEYWORDS,
+} from "@/lib/sms/keywords";
 import { isFreeTextOptOut, isHelpKeyword, isOptOutKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
 
 // HON-93: the public pages say ONLY what the inbound route does. The pages print constants built from the arrays the route matches on and
@@ -68,11 +75,31 @@ describe("the listed words are exactly the words the inbound route acts on", () 
   });
 });
 
+describe("where a plain request's first clause ends: the printed list is the splitter's list", () => {
+  it("every printed break ends the clause, and the page names exactly those breaks", () => {
+    expect(PUBLIC_SMS_CLAUSE_BREAKS).toBe("full stop, exclamation mark, question mark, comma, semicolon or line break");
+    expect(PUBLIC_SMS_OPT_OUT_LINES.join(" ")).toContain(`the part before its first ${PUBLIC_SMS_CLAUSE_BREAKS}:`);
+    for (const b of FREE_TEXT_CLAUSE_BREAKS) {
+      expect(isFreeTextOptOut(`stop texting me${b.char} thanks for everything`), b.name).toBe(true);
+    }
+  });
+  it("a dash or a colon does not end the clause, and no page says it does", () => {
+    for (const sep of [" - ", " \u2013 ", ": "]) {
+      expect(isFreeTextOptOut(`stop texting me${sep}thanks`), JSON.stringify(sep)).toBe(false);
+    }
+    expect(isStopKeyword("stop texting me - thanks")).toBe(false);
+    const printed = PUBLIC_SMS_OPT_OUT_LINES.join(" ");
+    expect(printed).not.toMatch(/punctuation mark or line break/);
+    expect(printed).not.toMatch(/\b(dash|hyphen|colon)\b/);
+    expect(read("lib/sms/twilio.ts")).toContain("body.split(FREE_TEXT_CLAUSE_SPLIT, 1)");
+  });
+});
+
 describe("the printed replies are the replies the route sends", () => {
   it("the public lines quote the reply constants", () => {
     const optOut = PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ");
     expect(optOut).toContain(`"${FREE_TEXT_STOP_REPLY}"`);
-    expect(optOut).toContain(`"${FREE_TEXT_STOP_EMAIL_REPLY}"`);
+    expect(optOut).toContain(`If a later START could not lift that opt-out, Hone's reply to the plain request is instead: "${FREE_TEXT_STOP_EMAIL_REPLY}"`);
     expect(optOut).toContain("Hone does not send a reply of its own");
     const start = PUBLIC_SMS_START_LINES.join(" ");
     expect(start).toContain(`"${START_RESUMED_REPLY}"`);
@@ -132,6 +159,8 @@ describe("the shared-sender pilot wording (Sam, 5 Dec 2026) and Privacy's review
       "This stops texts from Hone's shared number to that phone, for every studio that uses it, including for client or waitlist records added later and any reminder already queued.",
     );
     expect(PUBLIC_SMS_START_LINES.join(" ")).toContain("to Hone's shared number");
+    // START does not lift a waitlist row's stamp (lib/sms/phone-suppression-lookup.ts: "START does not restore waitlist texts").
+    expect(PUBLIC_SMS_START_LINES.join(" ")).toContain("It turns back on only appointment texts you had already agreed to");
     const t = flat("app/privacy/page.tsx");
     expect(t).toContain("Reply STOP at any time to opt out. {PUBLIC_SMS_STOP_SCOPE} Email may still be used for appointment messages. See section 9 for what we keep so that we can honour it.");
   });

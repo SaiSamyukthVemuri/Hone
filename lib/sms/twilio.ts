@@ -1,6 +1,12 @@
 import crypto from "node:crypto";
 import { normalizePhoneForMatch, normalizePhoneForSms } from "./phone";
-import { FREE_TEXT_STOP_PHRASES, SMS_HELP_KEYWORDS, SMS_OPT_OUT_KEYWORDS, SMS_START_KEYWORDS } from "./keywords";
+import {
+  FREE_TEXT_CLAUSE_BREAKS,
+  FREE_TEXT_STOP_PHRASES,
+  SMS_HELP_KEYWORDS,
+  SMS_OPT_OUT_KEYWORDS,
+  SMS_START_KEYWORDS,
+} from "./keywords";
 
 // Twilio SMS helpers used by the booking, reschedule, reminder cron,
 // and inbound STOP webhook paths. Implementation deliberately avoids
@@ -363,6 +369,10 @@ function keywordOf(body: string | null | undefined): string | null {
 
 // FREE-TEXT OPT-OUTS (Sam, 4 Dec 2026): the phrase list and its matching rule are documented in ./keywords.
 const FREE_TEXT_STOP_SET = new Set(FREE_TEXT_STOP_PHRASES);
+// The first clause ends at the first of FREE_TEXT_CLAUSE_BREAKS (the pages print the same list), each escaped for a character class.
+const FREE_TEXT_CLAUSE_SPLIT = new RegExp(
+  `[${FREE_TEXT_CLAUSE_BREAKS.map((b) => b.char.replace(/[\\\]\[^-]/g, "\\$&")).join("")}]`,
+);
 
 function plainWords(text: string): string {
   return text
@@ -377,7 +387,7 @@ function plainWords(text: string): string {
 export function isFreeTextOptOut(body: string | null | undefined): boolean {
   if (typeof body !== "string") return false;
   const whole = plainWords(body);
-  const firstClause = plainWords(body.split(/[.!?,;\n]/, 1)[0] ?? "");
+  const firstClause = plainWords(body.split(FREE_TEXT_CLAUSE_SPLIT, 1)[0] ?? "");
   return FREE_TEXT_STOP_SET.has(whole) || FREE_TEXT_STOP_SET.has(firstClause);
 }
 
