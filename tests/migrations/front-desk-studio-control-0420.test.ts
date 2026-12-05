@@ -72,14 +72,29 @@ describe("lock order and what each branch may touch", () => {
       expect(ON.indexOf(w), w).toBeGreaterThan(refuse);
     }
   });
-  it("OFF takes no seat lock and claims, grants or revokes no seat (it would cycle with the accept path)", () => {
+  it("OFF claims, grants or revokes no seat and touches no receptionist row", () => {
     expect(OFF).toContain("remove_platform_rollout_studio('front_desk', p_studio_id");
-    for (const banned of ["pg_advisory_xact_lock", "front_desk_seat_claim", "admin_grant_front_desk_seats", "admin_revoke_front_desk_seats", "studio_receptionists set", "update public.studio_receptionists"]) {
+    for (const banned of ["front_desk_seat_claim", "admin_grant_front_desk_seats", "admin_revoke_front_desk_seats", "studio_receptionists set", "update public.studio_receptionists"]) {
       expect(OFF, banned).not.toContain(banned);
     }
   });
+  // Codex P2 on 0420: an invitation that passed the 0390 guard (which holds the seat lock until it commits) before the listing was removed must
+  // not stay pending. OFF cancels, waits for the SAME seat lock, and cancels again; the first cancel runs before the lock so an in-flight accept
+  // (invitation row, then seat lock) cannot deadlock with it. Behaviour: the two-connection tests in tests/db/front-desk-studio-control.db.test.ts.
+  it("OFF cancels, then takes the studio's seat lock, then cancels again: the lock sits between the two cancels and is the only lock it takes", () => {
+    const CANCEL = /update public\.pending_invitations pi\s+set status = 'revoked'\s+where pi\.studio_id = p_studio_id and pi\.role = 'receptionist' and pi\.status = 'pending';/g;
+    const cancels = [...OFF.matchAll(CANCEL)].map((m) => m.index ?? -1);
+    expect(cancels).toHaveLength(2);
+    const seat = OFF.indexOf("pg_advisory_xact_lock(hashtextextended('hone:front-desk-seats:' || p_studio_id::text, 0))");
+    expect(seat).toBeGreaterThan(cancels[0]);
+    expect(seat).toBeLessThan(cancels[1]);
+    expect(OFF.match(/pg_advisory_xact_lock/g)).toHaveLength(1);
+    expect(OFF.indexOf("remove_platform_rollout_studio(")).toBeLessThan(cancels[0]);
+    expect(OFF).toMatch(/v_revoked := v_revoked \+ v_late;/);
+  });
   it("OFF cancels only this studio's PENDING RECEPTIONIST invitations", () => {
     expect(OFF).toMatch(/update public\.pending_invitations pi\s+set status = 'revoked'\s+where pi\.studio_id = p_studio_id and pi\.role = 'receptionist' and pi\.status = 'pending';/);
+    expect(OFF).not.toMatch(/update public\.pending_invitations[^;]*role = 'practitioner'/);
   });
 });
 

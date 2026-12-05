@@ -28,10 +28,16 @@
 -- not_found with nothing written.
 --
 -- LOCK ORDER. The 'front_desk' platform_rollouts row FOR UPDATE first (the 0362 commands take the same row lock, so it is re-entrant). ON then
--- takes the per-studio seat lock hone:front-desk-seats:<studio> (0390), and reads the current limit only under it. OFF takes NO seat lock: the
--- accept path takes the membership-kind lock and then the seat lock and never the rollout row, so an OFF holding the rollout row while waiting
--- for the seat lock could cycle with it. OFF only removes the listing and updates invitation rows; the invitation guard trigger claims a seat
--- only for a row entering 'pending', so a revoke never reaches the seat lock.
+-- takes the per-studio seat lock hone:front-desk-seats:<studio> (0390), and reads the current limit only under it. OFF takes the rollout row,
+-- then the rows of the invitations it cancels, then the SAME seat lock, and cancels a second time under it:
+--   - Every receptionist invitation entering 'pending' passes the 0390 guard while holding the seat lock until it commits, and the guard reads
+--     the listing. An invitation that passed the guard before this command removed the listing is not visible to the first cancel; waiting for
+--     the seat lock lets it commit, and the second cancel revokes it. Once this command holds the seat lock, a new invitation waits for it and
+--     then sees the studio off. So no receptionist invitation is left pending by a switch-off (Codex P2 on 0420).
+--   - The first cancel runs BEFORE the seat lock on purpose. An accept holds its invitation row (0141, FOR UPDATE) and then waits for the seat
+--     lock (link_invited_membership), so cancelling those rows while holding the seat lock could deadlock with an accept in flight; here the
+--     accept finishes first (or is refused) and the cancel then skips or revokes the row.
+--   The cancel is a revoke, so the guard trigger (which claims only for a row entering 'pending') never takes the seat lock for it.
 --
 -- STARTS AS IT IS. No row is written by this migration: every studio keeps its current state until an admin changes it.
 begin;
@@ -92,6 +98,7 @@ declare
   v_active       integer;
   v_reserved     integer;
   v_revoked      integer := 0;
+  v_late         integer := 0;
   v_changed      boolean := false;
   v_grant        record;
   v_out          text;
@@ -180,7 +187,7 @@ begin
                               'seat_limit', v_limit_after, 'seats_active', v_active, 'seats_reserved', v_reserved, 'invitations_revoked', 0);
   end if;
 
-  -- OFF. No seat lock (see LOCK ORDER above).
+  -- OFF. LOCK ORDER (see the header): the rollout row (taken above), the invitation rows of the first cancel, then the seat lock.
   if v_listed then
     perform public.remove_platform_rollout_studio('front_desk', p_studio_id, p_actor_user_id, p_actor_email);
   end if;
@@ -188,6 +195,13 @@ begin
      set status = 'revoked'
    where pi.studio_id = p_studio_id and pi.role = 'receptionist' and pi.status = 'pending';
   get diagnostics v_revoked = row_count;
+  -- An invitation that passed the guard before the listing was removed holds the seat lock until it commits: wait for it, then cancel again.
+  perform pg_advisory_xact_lock(hashtextextended('hone:front-desk-seats:' || p_studio_id::text, 0));
+  update public.pending_invitations pi
+     set status = 'revoked'
+   where pi.studio_id = p_studio_id and pi.role = 'receptionist' and pi.status = 'pending';
+  get diagnostics v_late = row_count;
+  v_revoked := v_revoked + v_late;
 
   v_limit_after := public.front_desk_seat_limit(p_studio_id);
   select count(*) into v_active from public.studio_receptionists sr where sr.studio_id = p_studio_id and sr.active;
