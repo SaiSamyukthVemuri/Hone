@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 import { addDays, todayInTz } from "@/lib/booking/tz";
 import { UNAVAILABLE_PUBLIC_BOOKING_MESSAGE } from "@/lib/booking/readiness";
@@ -56,6 +57,9 @@ type Rpc = { fn: string; args: Record<string, unknown> };
 const reads: Read[] = [];
 const rpcs: Rpc[] = [];
 const emails: Array<{ kind: string; to: string }> = [];
+// HON-48: the practitioner row the post-commit lookup reads, and the confirmation payloads it produced.
+const practitionerRow: { display_name: string | null; email: string } = { display_name: "Chloe", email: "chloe@studio.test" };
+const confirmationPayloads: Array<{ practitionerDisplayName: string | null }> = [];
 const notifications: Array<{ clientId: string; appointmentId: string }> = [];
 /** Every date string handed to the slot generator, as the action derived it. */
 const slotCalls: Array<{ dateStr: string; durationMinutes: number }> = [];
@@ -220,8 +224,8 @@ function resolveRow(table: string, f: Record<string, unknown>) {
     return {
       data: {
         id: PRACTITIONER_ID,
-        display_name: "Chloe",
-        email: "chloe@studio.test",
+        display_name: practitionerRow.display_name,
+        email: practitionerRow.email,
       },
       error: null,
     };
@@ -410,8 +414,9 @@ vi.mock("@/lib/treatment-time/queries", () => ({
   getTreatmentTimeContextForEmail: async () => ({ sessionCount: 0, totalMinutes: 0 }),
 }));
 vi.mock("@/lib/email/send-appointment", () => ({
-  sendBookingConfirmationToClient: async (p: { clientEmail: string }) => {
+  sendBookingConfirmationToClient: async (p: { clientEmail: string; practitionerDisplayName: string | null }) => {
     if (throwIn.has("confirmation_email")) throw new TypeError("sender blew up");
+    confirmationPayloads.push({ practitionerDisplayName: p.practitionerDisplayName });
     emails.push({ kind: "client_confirmation", to: p.clientEmail });
     return scenario.confirmationEmailOk
       ? { ok: true }
@@ -467,6 +472,9 @@ const commits = () => rpcs.filter((r) => r.fn === "create_public_appointment");
 
 beforeEach(() => {
   reads.length = 0;
+  confirmationPayloads.length = 0;
+  practitionerRow.display_name = "Chloe";
+  practitionerRow.email = "chloe@studio.test";
   rpcs.length = 0;
   emails.length = 0;
   notifications.length = 0;
@@ -1628,5 +1636,24 @@ describe("9844333201179 advisory read failures defer only to the locked command"
     expect(next).toMatchObject({ ok: false, code: "unavailable" });
     expect("slots" in day).toBe(false); expect("date" in next).toBe(false);
     expect(slotCalls).toHaveLength(0); expect(commits()).toHaveLength(0);
+  });
+});
+
+// HON-48. A blank (or email-shaped) display name never sends the practitioner's
+// email address to the client; the confirmation says "your practitioner".
+describe("HON-48 portal rebook: the client confirmation never names the practitioner by email", () => {
+  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+    practitionerRow.display_name = displayName;
+    practitionerRow.email = PRACTITIONER_EMAIL;
+    const r = await bookAnotherAppointmentAction(form());
+    expect(r.ok).toBe(true);
+    expect(confirmationPayloads).toHaveLength(1);
+    expect(confirmationPayloads[0].practitionerDisplayName).toBe(CLIENT_FALLBACK);
+    expectNoPractitionerEmail(renderClientConfirmation(confirmationPayloads[0].practitionerDisplayName));
+  });
+
+  it("a set display name is still used", async () => {
+    await bookAnotherAppointmentAction(form());
+    expect(confirmationPayloads[0].practitionerDisplayName).toBe("Chloe");
   });
 });
