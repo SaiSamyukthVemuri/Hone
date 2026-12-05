@@ -133,7 +133,7 @@ describe("subscription mail worker", () => {
     expect(rpc.mock.calls[1][1]).toEqual({ p_studio: studio, p_lease: "lease-1", p_sent: true });
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({ to: ["oncall@hone.test"], subject: "New paid Hone studio (Solo, 2026-12-05 14:00 UTC)", text: expect.stringContaining("https://hone.example.test/admin/studios/" + studio) }),
+      expect.objectContaining({ to: ["oncall@hone.test"], subject: "Paid Hone studio created (Solo, 2026-12-05 14:00 UTC)", text: expect.stringContaining("https://hone.example.test/admin/studios") }),
       { idempotencyKey: "hone-paid-studio-created-" + studio },
     );
   });

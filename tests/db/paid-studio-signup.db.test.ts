@@ -395,7 +395,8 @@ describe("sandbox paid signup", () => {
     expect(await deliverPaidStudioAlert(attempt, deps)).toBe("none");
     expect(sends).toHaveLength(1);
     expect(sends[0]).toMatchObject({ key: paidStudioAlertKey(owner.studio_id), to: ["oncall@hone.test"] });
-    expect(sends[0].text).toContain("https://console.hone.test/admin/studios/" + owner.studio_id);
+    expect(sends[0].text).toContain("https://console.hone.test/admin/studios");
+    expect(sends[0].text).not.toContain(owner.studio_id);
     expect((await rows())[0].sent_at).not.toBeNull();
   });
 

@@ -56,12 +56,18 @@ const deps = (store: PaidStudioAlertStore, t: ReturnType<typeof transport> | nul
   ({ store, transport: t, env: e, origin: ORIGIN, from: "Hone <hello@hone.test>", retry: fast });
 
 describe("the paid-studio operator alert", () => {
-  it("links to that studio in Admin on the configured origin, with the plan and amount and nothing else", () => {
+  it("links to the Admin studio list on the configured origin (no record id, G-24), with the plan and amount and nothing else", () => {
     const m = renderPaidStudioAlert({ studio: STUDIO, plan: "studio", created: row.created }, ORIGIN);
-    expect(m.text).toContain(`${ORIGIN}/admin/studios/${STUDIO}`);
+    expect(m.text).toContain(`${ORIGIN}/admin/studios`);
+    expect(m.text + m.subject + m.html).not.toContain(STUDIO);
+    expect(m.text + m.subject + m.html).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+    // It says "paid studio created", never "new owner signed up" (the owner-activation alert is a different email).
+    expect(m.subject).toMatch(/^Paid Hone studio created/);
+    expect(m.text).toMatch(/^Paid studio created/);
+    expect(m.text + m.subject).not.toMatch(/signed up|sign-up|new owner|activated/i);
     expect(m.text).toContain("Studio");
     expect(m.text).toContain("$99.00");
-    expect(m.subject).toBe("New paid Hone studio (Studio, 2026-12-05 14:00 UTC)");
+    expect(m.subject).toBe("Paid Hone studio created (Studio, 2026-12-05 14:00 UTC)");
     // No owner, studio name, email, Stripe or invoice data: the record has none of it, and the subject names no studio.
     expect(m.text).not.toMatch(/@|cus_|sub_|in_|pi_|cs_|card|4242/);
     expect(renderPaidStudioAlert({ studio: STUDIO, plan: "solo", created: row.created }, ORIGIN).text).toContain("$49.00");

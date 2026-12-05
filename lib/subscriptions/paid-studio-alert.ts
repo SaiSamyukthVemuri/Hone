@@ -9,9 +9,9 @@
 // * ONE KEY per studio, the same bytes every time (a pure function of the row and the configured origin), through the bounded
 //   in-call retry. A replayed invoice.paid, a second Checkout event or a reloaded return page finds the row already sent and
 //   sends nothing. A row left unsent (provider down, list not configured) is retried by the scheduled subscription-emails worker.
-// * CONTENT: the plan, its monthly amount, the creation time and ONE link to the studio in Admin (sign-in required). No owner,
-//   studio name, address, client data or Stripe ids. The link carries the studio's id: an exception to #828 G-24, which keeps
-//   record ids out of the critical ops email, raised for the operator's acceptance.
+// * CONTENT: "paid studio created" (a different email from the owner-activation alert), the plan, its monthly amount, the
+//   creation time and ONE link to the Admin studio list (sign-in required). No record id (#828 G-24: operator email carries no
+//   studio UUID), owner, studio name, address, client data or Stripe ids.
 // * NEVER THROWS, and never changes the webhook's answer to Stripe.
 // ===========================================================================
 
@@ -61,19 +61,20 @@ export function renderPaidStudioAlert(alert: { studio: string; plan: string; cre
   const created = new Date(alert.created).toISOString();
   let base = origin;
   while (base.endsWith("/")) base = base.slice(0, -1);
-  const link = base + "/admin/studios/" + encodeURIComponent(alert.studio);
+  // #828 G-24: the list, never the studio's own page, so the email carries no record id.
+  const link = base + "/admin/studios";
   const lines = [
-    "A verified paid signup created a new Hone studio.",
+    "Paid studio created: payment was confirmed for a verified paid signup and its Hone studio was created.",
     "",
     `Plan: ${plan?.label ?? "Unknown"}, ${amount}`,
     `Created: ${created} (UTC)`,
     "",
-    "Open the studio in Admin (sign-in required):",
+    "Find it in Admin, Studios (sign-in required):",
     link,
   ];
   const html = lines.filter((l) => l !== "").map((l) => (l === link ? `<p><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>` : `<p>${escapeHtml(l)}</p>`)).join("");
   // One subject per studio (plan and creation minute), so separate studios never collapse into one mail thread.
-  const subject = `New paid Hone studio (${plan?.label ?? "Unknown"}, ${created.slice(0, 16).replace("T", " ")} UTC)`;
+  const subject = `Paid Hone studio created (${plan?.label ?? "Unknown"}, ${created.slice(0, 16).replace("T", " ")} UTC)`;
   return { subject, text: lines.join("\n"), html };
 }
 
