@@ -152,6 +152,26 @@ describe("a prospect-only phone is suppressed", () => {
   });
 });
 
+// HON-93 (Privacy field review, 5 Dec 2026): a new STOP audit row carries no fragment of the person's number. entity_id already points
+// at the row that holds it, and a masked "from" would outlive that row after erasure. Old rows are not rewritten (audit_logs is
+// append-only); this pins new rows only.
+describe("a STOP audit row keeps no part of the person's number", () => {
+  it("neither the client nor the prospect audit row has a from field, or any digits of the sender", async () => {
+    h.clients = [P("c1", "s1", "+16475551234")];
+    h.prospects = [P("e1", "s1", "647-555-1234")];
+    const res = await stop("+16475551234");
+    expect(res.status).toBe(200);
+    const rows = h.audits.filter((a) => a.entity_id === "c1" || a.entity_id === "e1");
+    expect(rows.map((a) => a.entity_type).sort()).toEqual(["client", "new_client_waitlist_entry"]);
+    for (const row of rows) {
+      expect(row.metadata, row.entity_type).not.toHaveProperty("from");
+      expect(JSON.stringify(row.metadata), row.entity_type).not.toMatch(/34\b|\*\*\*34/);
+      expect(row.metadata.twilio_message_sid, row.entity_type).toBeDefined();
+      expect(row.metadata.suppression_scope, row.entity_type).toBe("phone_wide");
+    }
+  });
+});
+
 describe("the client path is unchanged", () => {
   it("a client-only phone still suppresses exactly as before", async () => {
     h.clients = [P("c1", "s1", "+16475551234")];
