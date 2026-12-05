@@ -195,27 +195,10 @@ so local expectations cannot drift from CI behaviour.
 
 ### Browser coverage is selected, not blanket
 
-Measured: `browser e2e (local stack)` was **15.9–16.8 min**, of which **14.2 min
-was the single test step** — 53 specs running serially (`workers: 1`). Setup was
-only ~2.6 min, so caching setup was never the win.
-
-Now: a PR runs only the browser **groups** its diff can affect (plus `smoke`),
-and genuinely broad runs are **sharded across four separate jobs** (~45 specs
-each) — separate runners mean separate Supabase stacks, preserving the
-isolation the single-worker config protects.
-
-Playwright browsers are cached in **every** browser-driving job, keyed to
-runner OS + the exact resolved `@playwright/test` version + the lockfile hash.
-On a cache hit only `playwright install-deps` runs; the ~150MB browser download
-is skipped.
-
-Shared paths (`e2e/helpers/**`, `playwright.config.*`, `lib/supabase/**`,
-`middleware.*`, app shell, `package.json`, `.github/workflows/**`) force
-**extended** coverage. Unattributable application code **fails safe to extended**
-— never to a narrow group.
-
-The required check is the stable `browser e2e (local stack)` **aggregator**.
-Branch protection must never point at a dynamic shard name.
+A PR runs only the browser **groups** its diff can affect (plus `smoke`); broad runs are sharded across separate jobs,
+each with its own Supabase stack. The map is `scripts/browser-groups.mjs` with `scripts/classify-changes.mjs`: shared
+paths and unattributable application code fail safe to **extended**, never to a narrow group. The required check is the
+stable `browser e2e (local stack)` **aggregator**; branch protection never points at a dynamic shard name.
 
 ### Local testing by migration risk class
 
