@@ -19,7 +19,12 @@ export async function getDeskAppointmentContactAction(input: {
     if (error || !Array.isArray(data) || data.length !== 1 || !data[0]) return unavailable;
     const { phone, email } = data[0];
     if ((phone !== null && typeof phone !== "string") || (email !== null && typeof email !== "string")) return unavailable;
-    return { ok: true, phone: phone?.trim() || null, email: email?.trim() || null };
+    // Older databases may still return raw values. Do not send them to the browser.
+    return {
+      ok: true,
+      phone: phone === null || /^•••[0-9]{4}$/.test(phone) ? phone : null,
+      email: email === null || /^•••@[^@]{0,2}…[^@]{0,3}$/.test(email) ? email : null,
+    };
   } catch {
     return unavailable;
   }

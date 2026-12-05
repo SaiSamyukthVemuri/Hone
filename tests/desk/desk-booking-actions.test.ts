@@ -26,10 +26,10 @@ describe("receptionist booking", () => {
   it("reads only the permitted booking options and validated studio clock", async () => {
     rpc.mockImplementation(async (name: string) => ({ error: null, data: name === "receptionist_studio_timezone"
       ? "America/Toronto" : [{ id: serviceId, name: "Electrolysis", duration_minutes: 45, kind: "service", price: "SECRET" },
-        { id: practitionerId, name: "Maya", kind: "practitioner", email: "PRIVATE" }] }));
+        { id: practitionerId, name: "Maya", kind: "practitioner", color: "teal", email: "PRIVATE" }] }));
     expect(await getDeskBookingOptionsAction()).toEqual({
       ok: true, studioId, timezone: "America/Toronto", services: [{ id: serviceId, name: "Electrolysis", durationMinutes: 45 }],
-      practitioners: [{ id: practitionerId, name: "Maya" }],
+      practitioners: [{ id: practitionerId, name: "Maya", color: "teal" }],
     });
     expect(rpc).toHaveBeenCalledWith("receptionist_booking_options", { p_studio_id: studioId });
     expect(rpc).toHaveBeenCalledWith("receptionist_studio_timezone", { p_studio_id: studioId });

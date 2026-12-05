@@ -4,6 +4,7 @@ import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio, seedOperatorAuthUser, sql } from "./helpers/seed";
+import { FRONT_DESK_FULL_MESSAGE, FRONT_DESK_OFF_MESSAGE } from "../lib/team-seats/errors";
 
 // The Front Desk is available to a studio only where the platform has switched it on AND the studio holds a seat for the receptionist (0390). Proved in a
 // real browser, on the project's phone and desktop sizes, with synthetic data on the local stack:
@@ -125,14 +126,17 @@ test.describe("Team page: the ?seats notice", () => {
   test("shows the fixed sentence for the two codes the reactivation action sends, and nothing for anything else", async ({ page }) => {
     const seed = await seedE2eStudio();
     await loginAsOwner(page, seed);
+    // The exact sentences the page renders for each code (lib/team-seats/errors), so a wording change cannot leave this test asserting old copy.
     await page.goto("/settings/team?seats=full");
-    await expect(page.getByRole("alert").filter({ hasText: /no free front-desk seats/i })).toBeVisible({ timeout: T });
+    await expect(page.getByRole("alert").filter({ hasText: FRONT_DESK_FULL_MESSAGE })).toBeVisible({ timeout: T });
     await page.goto("/settings/team?seats=off");
-    await expect(page.getByRole("alert").filter({ hasText: /not switched on for this studio/i })).toBeVisible({ timeout: T });
+    await expect(page.getByRole("alert").filter({ hasText: FRONT_DESK_OFF_MESSAGE })).toBeVisible({ timeout: T });
     await page.goto("/settings/team?seats=%3Cb%3Ex%3C%2Fb%3E");
     await expect(page.getByRole("heading", { name: /^Practitioners$/ })).toBeVisible({ timeout: T });
     // (Next's own route announcer is also role="alert", so look for OUR sentences, not for any alert.)
-    await expect(page.getByRole("alert").filter({ hasText: /front-desk seats|front desk is not|not switched on/i })).toHaveCount(0);
+    for (const sentence of [FRONT_DESK_FULL_MESSAGE, FRONT_DESK_OFF_MESSAGE]) {
+      await expect(page.getByRole("alert").filter({ hasText: sentence })).toHaveCount(0);
+    }
     await expect(page.getByText("<b>x</b>")).toHaveCount(0);
   });
 });

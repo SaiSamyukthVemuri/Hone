@@ -33,10 +33,10 @@ beforeAll(async () => {
 afterAll(closePool);
 
 describe("desk appointment contact", () => {
-  it("returns the selected client's two contact fields only", async () => {
+  it("returns the selected client's masked contact hints only", async () => {
     const visit = await asUser(desk, q => q(read, [studio.studioId, appointment]));
     expect(visit.fields.map(field => field.name)).toEqual(["phone", "email"]);
-    expect(visit.rows).toEqual([{ phone, email }]);
+    expect(visit.rows).toEqual([{ phone: "•••0188", email: "•••@ex…est" }]);
   });
 
   it("requires active desk membership in the requested studio", async () => {

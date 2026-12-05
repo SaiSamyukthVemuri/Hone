@@ -92,6 +92,7 @@ export async function seedDeskFixture(): Promise<DeskFixture> {
   const member = await seedE2eMember(studio);
   const ownerId = await getOwnerPractitionerId(studio.studioId);
   const serviceId = await getE2eServiceId(studio.studioId);
+  await sql("update public.practitioners set color=case when id=$2 then 'emerald' else 'indigo' end where studio_id=$1 and id in ($2,$3)", [studio.studioId, ownerId, member.practitionerId]);
   const { clientId } = await seedE2eClient(studio);
   await sql("update public.clients set name='Ari Account', preferred_name='Ari Rowan' where id=$1", [clientId]);
   const { clientId: returningClientId } = await seedE2eClient(studio);
