@@ -178,6 +178,9 @@ export const BROWSER_GROUPS = {
       // (token save, token submit, owner review, notes); client and studio
       // never move and the form is never hidden.
       "intake-identity-journey.spec.ts",
+      // HON-44: a practitioner requests a missing intake from a visit they can open (the existing Send a new intake form card),
+      // desktop and iPad portrait; a visit with an intake on file does not offer it.
+      "visit-request-intake.spec.ts",
     ],
   },
   portal: {
