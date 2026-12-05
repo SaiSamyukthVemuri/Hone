@@ -1,5 +1,6 @@
 import type { Client, Studio, SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./twilio";
+import { STUDIO_NOT_ALLOWLISTED, studioMaySendSms } from "./studio-allowlist";
 
 // ---------------------------------------------------------------------------
 // Shared consent gate
@@ -40,6 +41,9 @@ type ConsentGateResult =
  */
 export function passesConsentGate(input: ConsentGateInput): ConsentGateResult {
   const { studio, client, smsType } = input;
+
+  // HON-93: only a studio named in HONE_SMS_STUDIO_ALLOWLIST may send on the shared sender (fail closed; lib/sms/studio-allowlist.ts).
+  if (!studioMaySendSms(studio.id)) return { ok: false, reason: STUDIO_NOT_ALLOWLISTED };
 
   const toggleOn =
     smsType === "confirmation"

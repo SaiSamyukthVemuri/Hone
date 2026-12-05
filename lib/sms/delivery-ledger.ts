@@ -52,6 +52,8 @@ export const SMS_SKIP_REASONS = [
   "provider_not_configured",
   // 0208: the phone-wide STOP check could not be read, so the text is not sent.
   "suppression_check_failed",
+  // HON-93: the studio is not in HONE_SMS_STUDIO_ALLOWLIST (lib/sms/studio-allowlist.ts), so nothing is sent on the shared sender.
+  "studio_not_allowlisted",
 ] as const;
 export type SmsSkipReason = (typeof SMS_SKIP_REASONS)[number];
 

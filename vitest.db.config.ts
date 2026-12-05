@@ -28,6 +28,8 @@ export default defineConfig({
     // The suites share one local database; run files serially so
     // seeded fixtures and pool teardown cannot interleave.
     fileParallelism: false,
+    // HON-93: opens the fail-closed SMS studio allowlist for DB suites that drive a send path (see the file).
+    setupFiles: ["./tests/setup/sms-studio-allowlist-open.ts"],
     testTimeout: 20_000,
     hookTimeout: 30_000,
     // CI also writes a JUnit report (per-test names and durations) for the timing record; which tests run is unchanged.
