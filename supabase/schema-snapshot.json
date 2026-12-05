@@ -3,7 +3,7 @@
   "migrations": {
     "count": 303,
     "last": "0415_practitioner_handover_and_ready_for_checkout.sql",
-    "sha256": "3b2b89ef3f223a03730234278009365dd5a7a57bcebf5c4a680c13bbf7e34856"
+    "sha256": "125539cfc0292827e0ea578b09540a2b8224547d2c599bdf29b128c8835bc7a3"
   },
   "public": {
     "tables": [

@@ -144,6 +144,22 @@ describe("handover: who may hand over, and to whom", () => {
     expect(n[0].body).not.toMatch(/@/);
   });
 
+  it("the booking time is unchanged by a handover", async () => {
+    const a = await seedAppt(p1().practitionerId);
+    const before = (await adminQuery(`select starts_at, ends_at, duration_minutes from public.appointments where id = $1`, [a])).rows[0];
+    expect((await handOver(p1().userId, a, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
+    const after = (await adminQuery(`select starts_at, ends_at, duration_minutes from public.appointments where id = $1`, [a])).rows[0];
+    expect(after).toEqual(before);
+  });
+
+  it("before any chart exists, and with the original practitioner's chart open, both hand over", async () => {
+    const noChart = await seedAppt(p1().practitionerId, { tomorrowAt: "09:00" });
+    expect((await handOver(p1().userId, noChart, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
+    const started = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 1);
+    await asUser(p1().userId, (q) => q(`select * from public.start_session($1,'electrolysis',$2,90,$3)`, [S.clientId, started, S.studioId]));
+    expect((await handOver(p1().userId, started, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
+  });
+
   it("an owner may hand over a teammate's appointment", async () => {
     const a = await seedAppt(p1().practitionerId);
     expect((await handOver(owner().userId, a, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
@@ -414,6 +430,27 @@ describe("Ready for checkout", () => {
 });
 
 describe("privileges and the owner-only log", () => {
+  it("another studio's owner reads none of the log, the Ready marks or the notifications", async () => {
+    other = await seedSynthStudioB();
+    created.push(other);
+    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 1);
+    expect((await handOver(p1().userId, a, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
+    await complete(a, p2().practitionerId);
+    expect(
+      (await asUser(p2().userId, (q) => q(`select public.mark_appointment_ready_for_checkout($1,$2) r`, [a, S.studioId]))).rows[0].r,
+    ).toBe("marked");
+    const outsider = other.practitioners[0].userId;
+    const count = async (sql: string) => (await asUser(outsider, (q) => q(sql, [a]))).rows[0].n as number;
+    expect(await count(`select count(*)::int n from public.appointment_handovers where appointment_id = $1`)).toBe(0);
+    expect(await count(`select count(*)::int n from public.appointment_checkout_ready where appointment_id = $1`)).toBe(0);
+    expect(await count(`select count(*)::int n from public.practitioner_notifications where appointment_id = $1`)).toBe(0);
+    // ...while this studio's owner sees both notifications.
+    const mine = await asUser(owner().userId, (q) =>
+      q(`select event_type from public.practitioner_notifications where appointment_id = $1 order by event_type`, [a]),
+    );
+    expect(mine.rows.map((r) => r.event_type)).toEqual(["appointment_handed_over", "appointment_ready_for_checkout"]);
+  });
+
   it("only owners read the handover log", async () => {
     const a = await seedAppt(p1().practitionerId);
     expect((await handOver(p1().userId, a, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");

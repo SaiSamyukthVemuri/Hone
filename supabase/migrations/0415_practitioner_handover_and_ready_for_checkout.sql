@@ -36,17 +36,27 @@ set local lock_timeout = '5s';
 -- ---------------------------------------------------------------------------
 -- Tables
 -- ---------------------------------------------------------------------------
--- The studio and appointment FKs cascade: every handover also writes an appointment_audit row, whose
--- RESTRICT FKs (0174) already stop a studio or appointment with history from being deleted.
+-- Every reference is a composite same-studio FK (the 0094 convention), so a row can never name another studio's
+-- appointment or practitioner. The log is history: its appointment and practitioner FKs are NO ACTION (checked
+-- at the end of the statement), so an appointment or practitioner with handovers cannot be deleted on its own,
+-- while deleting the whole studio (which appointment_audit's RESTRICT FKs already guard) still cascades.
 create table if not exists public.appointment_handovers (
   id                       uuid primary key default gen_random_uuid(),
   studio_id                uuid not null references public.studios(id) on delete cascade,
-  appointment_id           uuid not null references public.appointments(id) on delete cascade,
-  actor_practitioner_id    uuid not null references public.practitioners(id),
-  previous_practitioner_id uuid references public.practitioners(id),
-  new_practitioner_id      uuid not null references public.practitioners(id),
+  appointment_id           uuid not null,
+  actor_practitioner_id    uuid not null,
+  previous_practitioner_id uuid,
+  new_practitioner_id      uuid not null,
   request_key              uuid not null,
   created_at               timestamptz not null default now(),
+  constraint appointment_handovers_appointment_same_studio_fk foreign key (appointment_id, studio_id)
+    references public.appointments (id, studio_id),
+  constraint appointment_handovers_actor_same_studio_fk foreign key (actor_practitioner_id, studio_id)
+    references public.practitioners (id, studio_id),
+  constraint appointment_handovers_previous_same_studio_fk foreign key (previous_practitioner_id, studio_id)
+    references public.practitioners (id, studio_id),
+  constraint appointment_handovers_new_same_studio_fk foreign key (new_practitioner_id, studio_id)
+    references public.practitioners (id, studio_id),
   constraint appointment_handovers_changes_practitioner
     check (previous_practitioner_id is distinct from new_practitioner_id),
   constraint appointment_handovers_request_key_uniq unique (studio_id, request_key)
@@ -59,10 +69,14 @@ comment on table public.appointment_handovers is
   '0415. Append-only log of practitioner handovers. Written only by hand_over_appointment, in the same transaction as the reassignment. Owners read it.';
 
 create table if not exists public.appointment_checkout_ready (
-  appointment_id            uuid primary key references public.appointments(id) on delete cascade,
+  appointment_id            uuid primary key,
   studio_id                 uuid not null references public.studios(id) on delete cascade,
-  marked_by_practitioner_id uuid not null references public.practitioners(id),
-  marked_at                 timestamptz not null default now()
+  marked_by_practitioner_id uuid not null,
+  marked_at                 timestamptz not null default now(),
+  constraint appointment_checkout_ready_appointment_same_studio_fk foreign key (appointment_id, studio_id)
+    references public.appointments (id, studio_id) on delete cascade,
+  constraint appointment_checkout_ready_marker_same_studio_fk foreign key (marked_by_practitioner_id, studio_id)
+    references public.practitioners (id, studio_id)
 );
 create index if not exists appointment_checkout_ready_studio_idx
   on public.appointment_checkout_ready (studio_id, marked_at desc);
