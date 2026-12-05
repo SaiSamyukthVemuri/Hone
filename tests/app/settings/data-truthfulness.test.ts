@@ -223,6 +223,8 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
       "app/signup/actions.ts",
       "app/signup/page.tsx",
       // The neutral staff text for the billing lock (the database refuses only NEW bookings and sessions).
+      // HON-84 one-email contract: the signup alert reads the paid wording for a paid studio (read-only, no payment writes).
+      "lib/platform-alerts/signup-alert-server.ts",
       "lib/sessions/session-command-errors.ts",
       "lib/settings/nav-registry.ts",
     ];
