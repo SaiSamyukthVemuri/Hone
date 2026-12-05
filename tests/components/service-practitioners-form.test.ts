@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ServicePractitionersForm } from "@/app/(app)/settings/services/ServicePractitionersForm";
 import { ServiceOrderList } from "@/app/(app)/settings/services/ServiceOrderList";
+import type { ActionResult } from "@/lib/actions/action-result";
 
 // HON-48 A1. The per-service list of the studio's active practitioners, with a
 // checkbox each, in the Services settings editor. Synthetic data only.
@@ -31,7 +32,7 @@ const PRACTITIONERS = [
   { id: "bea-id", name: "Bea", owner: false },
 ];
 
-function renderForm(action = vi.fn(async (_fd: FormData) => ({ ok: true as const }))) {
+function renderForm(action: (fd: FormData) => Promise<ActionResult> = vi.fn(async (fd: FormData) => { void fd; return { ok: true as const }; })) {
   return act(async () => root.render(createElement(ServicePractitionersForm, {
     action, serviceId: "svc-id", serviceName: "Electrolysis 30", practitioners: PRACTITIONERS, eligibleIds: ["owner-id", "ana-id"],
   })));
@@ -57,7 +58,7 @@ it("the owner stays on every service: checked, not editable, and still submitted
 });
 
 it("submits the service id and the chosen practitioners, then confirms", async () => {
-  const action = vi.fn(async (_fd: FormData) => ({ ok: true as const }));
+  const action = vi.fn(async (fd: FormData) => { void fd; return { ok: true as const }; });
   await renderForm(action);
   await act(async () => box("bea-id").click());
   await act(async () => box("ana-id").click());

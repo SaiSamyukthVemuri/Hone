@@ -355,6 +355,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
+    path: "app/(app)/settings/services/practitioner-actions.ts",
+    purpose: "HON-48 A1: the owner chooses which practitioners offer each service, through the locked set_service_practitioner_eligibility_locked command (0150).",
+    why: "setServicePractitionersAction refuses a non-owner, then checks with the signed-in client that the service is the session studio's and every chosen id is an active practitioner of it, and only then calls the service-role-only RPC with the server-derived studio + actor ids; the RPC re-validates active owner, same-studio service and practitioner under the studio lock.",
+    scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
     path: "app/(app)/settings/team/actions.ts",
     purpose: "Owner team management — practitioner deactivation via the locked set_practitioner_active_locked command (Part 4 Item 2).",
     why: "removePractitionerAction resolves the owner + studio server-side (assertOwner → getCurrentPractitionerWithStudio) then calls the service-role-only locked RPC with the server-derived studio + actor ids; the RPC re-validates active-owner and same-studio target.",

@@ -21,6 +21,8 @@ export type OrderRow = {
   colorKey: ServiceColorKey | null;
   editor: React.ReactNode;
   visibility: React.ReactNode;
+  // HON-48 A1: who offers this service. Its own form, so it sits after the service form, never inside it.
+  practitioners?: React.ReactNode;
 };
 
 type MenuGroup = { label: string; ids: string[] };
@@ -312,6 +314,7 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
                 {(isCurrent || visited.has(id)) && (
                   <div key={formKeys[id] ?? 0}>
                     {row ? row.editor : createEditor}
+                    {row?.practitioners}
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
                       {row && <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs text-fg-muted">{row.active ? "Visible in booking" : "Hidden from booking"}</span>

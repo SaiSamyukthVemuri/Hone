@@ -79,7 +79,7 @@ function form(serviceId: string, ids: string[], extra: Record<string, string> = 
 }
 
 function rpcCalls() {
-  return s.rpc.mock.calls.map(([fn, args]) => ({ fn, ...(args as Record<string, unknown>) }));
+  return (s.rpc.mock.calls as unknown as Array<[string, Record<string, unknown>]>).map(([fn, args]): Record<string, unknown> => ({ fn, ...args }));
 }
 
 beforeEach(() => {
