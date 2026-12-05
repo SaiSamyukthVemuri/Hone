@@ -4,7 +4,8 @@ import { PostgrestClient } from "@supabase/postgrest-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-import { getPublicSlots, publicSlotEngineStudio, type PublicSlotStudio } from "@/lib/booking/public-slots";
+import { getPublicSlots, publicRangeContext, publicSlotEngineStudio, type PublicSlotStudio } from "@/lib/booking/public-slots";
+import { loadSlotsForAuthorizedDates } from "@/lib/booking/public-slot-range";
 import { getAvailableSlots } from "@/lib/booking/slots";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "../../e2e/helpers/local-env";
 
@@ -184,6 +185,20 @@ describe("HON-48 — the public booking page shows exactly what the command acce
     // No preference stays studio-wide (HON-146 changes it).
     const any = await expectParity(null, DATE, false, true);
     expect(any).toContain("09:00");
+
+    // "Next available" walks the same context: p1's day off has nothing, and
+    // the working day offers exactly the day list's times.
+    const range = await loadSlotsForAuthorizedDates(
+      supabase,
+      publicRangeContext({ ...studio(false, true), public_booking_horizon_months: 12 }, DURATION, p1()),
+      [DATE, DAY_OFF],
+      new Date(),
+    );
+    expect(range.ok).toBe(true);
+    if (!range.ok) return;
+    const byDate = new Map(range.byDate.map((d) => [d.date, d.slots.map((x) => hhmm(x.start)).sort()]));
+    expect(byDate.get(DATE)).toEqual(named);
+    expect(byDate.get(DAY_OFF) ?? []).toEqual([]);
 
     // Turning the switch off again: the studio's hours, the day off dormant.
     await setSwitch(false);
