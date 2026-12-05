@@ -540,7 +540,10 @@ async function bookedViewOnReopen(
     }
     const studio = await loadStudioContext(row.studio_id, row.service_id);
     const at = new Date(row.starts_at);
-    if (!studio || Number.isNaN(at.getTime())) {
+    // HON-83: a suspended studio shows no booked view, time or studio detail. The honest
+    // "already used, contact the studio" state stands in (studio_unavailable would say the
+    // invitation is unused). Restore brings the booked view back.
+    if (!studio || studio.suspended || Number.isNaN(at.getTime())) {
       return { kind: "closed", reason: "used_contact_studio", presentation: null };
     }
     const tz = studio.presentation.studioTimezone;
