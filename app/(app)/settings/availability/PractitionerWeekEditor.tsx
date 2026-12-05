@@ -207,8 +207,9 @@ export function PractitionerWeekEditor({
               : `${conflicts.length} booked appointments are now outside ${practitionerName}’s hours.`}
           </p>
           <p className="mt-1">
-            They are still booked. Nothing was moved or cancelled. Reschedule them
-            from the calendar if they should change.
+            {conflicts.length === 1
+              ? "It is still booked. Nothing was moved or cancelled. Reschedule it from the calendar if it should change."
+              : "They are still booked. Nothing was moved or cancelled. Reschedule them from the calendar if they should change."}
           </p>
           <ul className="mt-2 list-disc pl-5">
             {conflicts.map((c) => (

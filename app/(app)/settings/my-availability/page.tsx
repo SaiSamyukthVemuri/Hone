@@ -29,8 +29,8 @@ export default async function MyAvailabilityPage() {
         My availability
       </h2>
       <p className="mt-1 text-sm text-neutral-500">
-        Your regular hours, days off, one-off changes and repeating breaks. Calendar
-        Day, staff booking and online booking all use these hours.
+        Your regular hours, days off, one-off changes and repeating breaks. The
+        calendar and staff booking use these hours.
       </p>
     </div>
   );
