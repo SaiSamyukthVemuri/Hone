@@ -141,3 +141,31 @@ describe("reading the provider's answer", () => {
     expect(attemptVerdict(o)).toBe("retry");
   });
 });
+
+describe("an SDK-level transport failure is ambiguous, never a refusal (Codex P2 on #1948)", () => {
+  // resend's fetchRequest RETURNS (does not throw) { name: "application_error", statusCode: null } when fetch itself fails, and an
+  // application_error with the HTTP status when the response body cannot be read. Either way the request may have been accepted.
+  const fetchFailed = { data: null, error: { name: "application_error", statusCode: null, message: "Unable to fetch data." } };
+  const unreadable = { data: null, error: { name: "application_error", statusCode: 502, message: "Internal server error." } };
+  const refusal = { data: null, error: { name: "validation_error", statusCode: 422 } };
+
+  it("reads both application_error shapes as ambiguous", () => {
+    expect(outcomeFromProviderResult(fetchFailed).status).toBe("ambiguous");
+    expect(outcomeFromProviderResult(unreadable).status).toBe("ambiguous");
+  });
+
+  async function runRaw(answers: unknown[]) {
+    let i = 0;
+    const pending = sendWithBoundedRetry(async () => outcomeFromProviderResult(answers[i++] as never));
+    await vi.runAllTimersAsync();
+    return pending;
+  }
+
+  it("application_error, then a final refusal: may have been sent, not refused", async () => {
+    expect(await runRaw([fetchFailed, refusal])).toEqual({ status: "may_have_been_sent", attempts: 2 });
+  });
+
+  it("application_error on every attempt: may have been sent after exhaustion, not refused", async () => {
+    expect(await runRaw([fetchFailed, unreadable, fetchFailed])).toEqual({ status: "may_have_been_sent", attempts: 3 });
+  });
+});

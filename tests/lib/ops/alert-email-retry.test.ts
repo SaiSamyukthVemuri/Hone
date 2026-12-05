@@ -103,6 +103,18 @@ describe("one key per alert, bounded retries", () => {
   });
 });
 
+describe("an SDK transport failure keeps the alert's status truthful (Codex P2 on #1948)", () => {
+  it("a returned application_error, then a final refusal: two sends under one key, logged as may-have-been-sent", async () => {
+    answers = [{ data: null, error: { name: "application_error" } }, invalid];
+    await notify();
+    expect(calls).toHaveLength(2);
+    expect(new Set(calls.map((c) => c.options?.idempotencyKey)).size).toBe(1);
+    const failed = events().filter((e) => e.event === "ops_alert_email_send_failed");
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({ outcome: "may_have_been_sent", code: null, attempts: 2 });
+  });
+});
+
 describe("recipients come from the validated ops list", () => {
   it("a bad or duplicate entry does not silence the alert: the valid addresses still get it, the drop is counted, no address logged", async () => {
     process.env.OPS_ALERT_EMAILS = "OnCall@Hone.test, oncall@hone.test, Ops <ops@hone.test>, backup@hone.test";
