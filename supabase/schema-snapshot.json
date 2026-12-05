@@ -3,7 +3,7 @@
   "migrations": {
     "count": 307,
     "last": "0422_receptionist_mask_appointment_contact.sql",
-    "sha256": "98628470439d7383b1a99ea28be94bed71f0e9db6ddb3a87a506e335d2ed12e4"
+    "sha256": "8fcbb70c8c5afa444d925573d9f9efc8a7f683efceb9d5554dd38d26c3c887e3"
   },
   "public": {
     "tables": [

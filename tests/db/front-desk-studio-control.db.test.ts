@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, asRole, asUser, closePool, resolveLocalDbUrl, seedStudio, type SeededStudio } from "./helpers/harness";
@@ -330,41 +331,61 @@ describe("turning Front Desk off", () => {
   });
 });
 
-// Codex P2 on 0420: switch-off and a receptionist invitation, each in its own connection, in both orders. The invitation guard (0390) holds the
-// per-studio seat lock until its transaction commits; the switch-off must serialize on that same lock so no receptionist invitation is left
-// pending once Front Desk is off.
-describe("turning Front Desk off while a receptionist invitation is being created (two connections)", () => {
-  const INSERT_INVITE = `insert into public.pending_invitations (studio_id, email, invited_by, role, display_name, status)
-                         values ($1, $2, $3, 'receptionist', 'Fixture', 'pending') returning id`;
-  const pendingReceptionistInvites = (studio: string) =>
-    adminQuery(`select count(*)::int as n from public.pending_invitations where studio_id = $1 and role = 'receptionist' and status = 'pending'`, [studio]).then(
-      (r) => r.rows[0].n as number,
+// 0420 LOCK ORDER (the architecture review of the 0420 concurrency family, after two Codex P2s). Every path, each in its own connection:
+//   switch-off: the front_desk rollout row FOR UPDATE -> the studio's listing row (delete) -> the rows of the invitations it cancels; NEVER the seat lock.
+//   inviter (a receptionist invitation ENTERING 'pending'): the rollout row FOR SHARE -> the listing row FOR SHARE -> the seat lock (0390, last).
+//   accept: its invitation row FOR UPDATE (0141) -> the seat lock (0390, last); it never locks the rollout or listing row.
+// So the switch-off waits for an in-flight inviter, a later inviter waits for the switch-off and is refused, and an accept never waits for anything the
+// switch-off holds while the switch-off waits for its row: no cycle.
+const INSERT_INVITE = `insert into public.pending_invitations (studio_id, email, invited_by, role, display_name, status)
+                       values ($1, $2, $3, 'receptionist', 'Fixture', 'pending') returning id`;
+const SEAT_LOCK = `select pg_advisory_xact_lock(hashtextextended('hone:front-desk-seats:' || $1::text, 0))`;
+const pendingReceptionistInvites = (studio: string) =>
+  adminQuery(`select count(*)::int as n from public.pending_invitations where studio_id = $1 and role = 'receptionist' and status = 'pending'`, [studio]).then(
+    (r) => r.rows[0].n as number,
+  );
+const receptionistRows = (studio: string, userId: string) =>
+  adminQuery(`select count(*)::int as n from public.studio_receptionists where studio_id = $1 and user_id = $2`, [studio, userId]).then((r) => r.rows[0].n as number);
+/**
+ * Resolves "blocked" once another backend whose query matches `like` waits on a lock (any heavyweight lock; `advisory` narrows it to the seat lock),
+ * "settled" once `p` has settled, or "timeout" (bounded).
+ */
+const blockedOrSettled = async (p: Promise<unknown>, like: string, waitEvent: "any" | "advisory" = "any") => {
+  let settled = false;
+  p.then(() => (settled = true), () => (settled = true));
+  const deadline = Date.now() + 10_000;
+  while (!settled && Date.now() < deadline) {
+    const waiting = await adminQuery(
+      `select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and ($2 = 'any' or wait_event = $2) and query like $1`,
+      [like, waitEvent],
     );
-  /** Resolves once `p` has settled OR another backend whose query matches `like` is waiting on an advisory lock (bounded). */
-  const blockedOrSettled = async (p: Promise<unknown>, like: string) => {
-    let settled = false;
-    p.then(() => (settled = true), () => (settled = true));
-    const deadline = Date.now() + 10_000;
-    while (!settled && Date.now() < deadline) {
-      const waiting = await adminQuery(
-        `select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and wait_event = 'advisory' and query like $1`,
-        [like],
-      );
-      if (waiting.rows[0].n > 0) return "blocked";
-      await new Promise((r) => setTimeout(r, 25));
-    }
-    return settled ? "settled" : "timeout";
-  };
+    if (waiting.rows[0].n > 0) return "blocked";
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return settled ? "settled" : "timeout";
+};
+const connect = async () => {
+  const c = new Client({ connectionString: resolveLocalDbUrl() });
+  await c.connect();
+  return c;
+};
+const closeAll = async (cs: Client[]) => {
+  for (const c of cs) {
+    await c.query("rollback").catch(() => undefined);
+    await c.end().catch(() => undefined);
+  }
+};
+const settle = <T>(p: Promise<T>) => p.then((value) => ({ ok: true as const, value }), (error) => ({ ok: false as const, error }));
 
+describe("turning Front Desk off while a receptionist invitation is being created (two connections)", () => {
   it("an invitation that passed the guard BEFORE the switch-off committed is cancelled too: the switch-off waits for it", async () => {
     await clean();
     await svc(B.studioId, true, 2);
     const u = await authUser("inflight");
-    const inviter = new Client({ connectionString: resolveLocalDbUrl() });
-    await inviter.connect();
+    const inviter = await connect();
     try {
       await inviter.query("begin");
-      // Passed the guard: it saw Front Desk on and now holds the studio's seat lock until it commits.
+      // Passed the guard: it saw Front Desk on and now holds the studio's rollout and listing rows (FOR SHARE) and its seat lock until it commits.
       const inviteId = (await inviter.query(INSERT_INVITE, [B.studioId, u.email, B.practitionerId])).rows[0].id as string;
       const off = svc(B.studioId, false, null);
       expect(await blockedOrSettled(off, "%admin_set_studio_front_desk%")).toBe("blocked");
@@ -375,8 +396,7 @@ describe("turning Front Desk off while a receptionist invitation is being create
       expect(await pendingReceptionistInvites(B.studioId)).toBe(0);
       expect(await isOn(B.studioId)).toBe(false);
     } finally {
-      await inviter.query("rollback").catch(() => undefined);
-      await inviter.end();
+      await closeAll([inviter]);
     }
   });
 
@@ -384,10 +404,9 @@ describe("turning Front Desk off while a receptionist invitation is being create
     await clean();
     await svc(B.studioId, true, 2);
     const u = await authUser("during");
-    const admin = new Client({ connectionString: resolveLocalDbUrl() });
-    await admin.connect();
+    const admin = await connect();
     try {
-      // The switch-off has run but not committed: it holds the rollout row and the studio's seat lock.
+      // The switch-off has run but not committed: it holds the rollout row and has deleted the studio's listing row.
       await admin.query("begin");
       await admin.query("set local role service_role");
       const answer = (await admin.query(`select public.admin_set_studio_front_desk($1,false,null,$2,$3) as r`, [B.studioId, ACTOR.id, ACTOR.email])).rows[0]
@@ -399,8 +418,164 @@ describe("turning Front Desk off while a receptionist invitation is being create
       await expect(invite).rejects.toMatchObject({ code: "P0001", message: "front_desk_not_enabled" });
       expect(await pendingReceptionistInvites(B.studioId)).toBe(0);
     } finally {
-      await admin.query("rollback").catch(() => undefined);
-      await admin.end();
+      await closeAll([admin]);
+    }
+  });
+});
+
+describe("0420 lock order: switch-off, inviter and accept never form a cycle", () => {
+  it("the switch-off never requests the seat lock: it completes while another transaction holds that lock", async () => {
+    await clean();
+    await svc(B.studioId, true, 2);
+    const holder = await connect();
+    try {
+      await holder.query("begin");
+      await holder.query(SEAT_LOCK, [B.studioId]);
+      const off = svc(B.studioId, false, null);
+      expect(await blockedOrSettled(off, "%admin_set_studio_front_desk%", "advisory")).toBe("settled");
+      expect(await off).toMatchObject({ status: "disabled" });
+      expect(await isOn(B.studioId)).toBe(false);
+    } finally {
+      await closeAll([holder]);
+    }
+  });
+
+  it("an accept of a late-committed invitation and a switch-off waiting behind the seat lock never deadlock, and nothing is left pending", async () => {
+    await clean();
+    await svc(B.studioId, true, 2);
+    const u = await authUser("cycle");
+    const [inviter, queued, admin, accepter] = await Promise.all([connect(), connect(), connect(), connect()]);
+    try {
+      // 1. The inviter passes the guard and holds the seat lock until it commits.
+      await inviter.query("begin");
+      const inviteId = (await inviter.query(INSERT_INVITE, [B.studioId, u.email, B.practitionerId])).rows[0].id as string;
+      // 2. A third transaction queues for the seat lock behind it.
+      await queued.query("begin");
+      const queuedLock = settle(queued.query(SEAT_LOCK, [B.studioId]));
+      expect(await blockedOrSettled(queuedLock, "%hone:front-desk-seats:%")).toBe("blocked");
+      // 3. The switch-off starts and waits (behind the inviter).
+      await admin.query("begin");
+      await admin.query("set local role service_role");
+      const off = settle(admin.query(`select public.admin_set_studio_front_desk($1,false,null,$2,$3) as r`, [B.studioId, ACTOR.id, ACTOR.email]));
+      expect(await blockedOrSettled(off, "%admin_set_studio_front_desk%")).toBe("blocked");
+      // 4. The inviter commits: the invitation is now visible. The queued transaction takes the seat lock. The switch-off then either finishes
+      //    its statement (0420's order: it never asks for the seat lock) or, in the earlier order, waits for the seat lock after its first cancel.
+      //    Wait for one of the two, so the accept below always starts after the switch-off has reached the invitation.
+      await inviter.query("commit");
+      expect((await queuedLock).ok).toBe(true);
+      expect(await blockedOrSettled(off, "%admin_set_studio_front_desk%", "advisory")).not.toBe("timeout");
+      // 5. The invitee accepts: the accept takes its invitation row, then needs the seat lock.
+      const acc = settle(accepter.query(`select public.admin_accept_pending_invitation($1) as r`, [u.id]));
+      await blockedOrSettled(acc, "%admin_accept_pending_invitation%");
+      // 6. The queued transaction releases the seat lock.
+      await queued.query("commit");
+      const offResult = await off;
+      if (offResult.ok) await admin.query("commit");
+      else await admin.query("rollback");
+      const accResult = await acc;
+      for (const r of [offResult, accResult]) if (!r.ok) expect((r.error as { code?: string }).code, String((r.error as Error).message)).not.toBe("40P01");
+      expect(offResult.ok).toBe(true);
+      expect(offResult.ok && (offResult.value.rows[0].r as Answer)).toMatchObject({ status: "disabled", invitations_revoked: 1 });
+      expect(accResult.ok && accResult.value.rows[0].r).toMatchObject({ status: "no_invitation" });
+      expect(await inviteStatus(inviteId)).toBe("revoked");
+      expect(await pendingReceptionistInvites(B.studioId)).toBe(0);
+      expect(await receptionistRows(B.studioId, u.id)).toBe(0);
+      expect(await access(u.id)).toEqual([]);
+    } finally {
+      await closeAll([inviter, queued, admin, accepter]);
+    }
+  });
+
+  it("an accept that commits just BEFORE the switch-off cancels leaves a receptionist the switch-off then shuts out, and nothing pending", async () => {
+    await clean();
+    await svc(B.studioId, true, 2);
+    const u = await authUser("first");
+    const inviteId = await inviteAs(B, u.email, "receptionist");
+    const accepter = await connect();
+    try {
+      await accepter.query("begin");
+      expect((await accepter.query(`select public.admin_accept_pending_invitation($1) as r`, [u.id])).rows[0].r).toMatchObject({ status: "linked" });
+      // The switch-off reaches the accepted (uncommitted) invitation row and waits for it; the accept never waits for the switch-off.
+      const off = svc(B.studioId, false, null);
+      expect(await blockedOrSettled(off, "%admin_set_studio_front_desk%")).toBe("blocked");
+      await accepter.query("commit");
+      expect(await off).toMatchObject({ status: "disabled", invitations_revoked: 0 });
+      expect(await inviteStatus(inviteId)).toBe("accepted");
+      expect(await pendingReceptionistInvites(B.studioId)).toBe(0);
+      // What the desk gate reads (lib/desk/entry.ts receptionistRefusal): an ACTIVE receptionist row, no studio in front_desk_access(), and the switch
+      // read false for the studio, which is the "front_desk_off" reason ("Front Desk is off for this studio", tests/app/no-access-front-desk-off.test.ts).
+      expect((await adminQuery(`select active from public.studio_receptionists where studio_id = $1 and user_id = $2`, [B.studioId, u.id])).rows).toEqual([
+        { active: true },
+      ]);
+      expect(await access(u.id)).toEqual([]);
+      expect(await isOn(B.studioId)).toBe(false);
+      await expect(calendar(u.id, B.studioId)).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await closeAll([accepter]);
+    }
+  });
+});
+
+// Front Desk is also off for every studio when the KEY leaves pilot (0362 set_platform_rollout_mode, the platform-wide pause). 0390 refuses mode 'all'
+// for this key, so "on" is always "pilot AND listed", and the listing row always exists for a studio that is on.
+describe("0420 lock order: the key's mode changing while a receptionist invitation is being created", () => {
+  const setModeAs = (q: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>, m: string) =>
+    q(`select public.set_platform_rollout_mode('front_desk', $1, $2, $3) as r`, [m, ACTOR.id, ACTOR.email]);
+
+  it("the key can never be put in mode 'all'", async () => {
+    await clean();
+    await expect(
+      adminTx(async (q) => {
+        await q(`set local role service_role`);
+        return setModeAs(q, "all");
+      }),
+    ).rejects.toMatchObject({ code: "23514", constraint: "platform_rollouts_front_desk_mode_check" });
+    expect(await mode()).toBe("off");
+  });
+
+  it("an invitation attempted WHILE the key is being paused waits for the pause, then is refused front_desk_not_enabled", async () => {
+    await clean();
+    await svc(B.studioId, true, 2);
+    const u = await authUser("pause");
+    const admin = await connect();
+    try {
+      await admin.query("begin");
+      await admin.query("set local role service_role");
+      expect((await setModeAs((sql, params) => admin.query(sql, params), "off")).rows[0].r).toBe("changed");
+      const invite = adminQuery(INSERT_INVITE, [B.studioId, u.email, B.practitionerId]);
+      expect(await blockedOrSettled(invite, "%insert into public.pending_invitations%")).toBe("blocked");
+      await admin.query("commit");
+      await expect(invite).rejects.toMatchObject({ code: "P0001", message: "front_desk_not_enabled" });
+      expect(await pendingReceptionistInvites(B.studioId)).toBe(0);
+    } finally {
+      await closeAll([admin]);
+    }
+  });
+
+  it("a pause waits for an in-flight invitation; an invitation pending at the pause cannot be accepted while the key is paused", async () => {
+    await clean();
+    await svc(B.studioId, true, 2);
+    const u = await authUser("paused");
+    const inviter = await connect();
+    try {
+      await inviter.query("begin");
+      const inviteId = (await inviter.query(INSERT_INVITE, [B.studioId, u.email, B.practitionerId])).rows[0].id as string;
+      const pause = adminTx(async (q) => {
+        await q(`set local role service_role`);
+        return setModeAs(q, "off");
+      });
+      expect(await blockedOrSettled(pause, "%set_platform_rollout_mode%")).toBe("blocked");
+      await inviter.query("commit");
+      expect((await pause).rows[0].r).toBe("changed");
+      expect(await mode()).toBe("off");
+      // The platform-wide pause (0362) has never cancelled invitations: it closes every desk and refuses every accept until the key is back in pilot.
+      expect(await inviteStatus(inviteId)).toBe("pending");
+      await expect(accept(u.id)).resolves.toMatchObject({ status: "front_desk_off" });
+      expect(await inviteStatus(inviteId)).toBe("pending");
+      expect(await receptionistRows(B.studioId, u.id)).toBe(0);
+      expect(await access(u.id)).toEqual([]);
+    } finally {
+      await closeAll([inviter]);
     }
   });
 });
@@ -415,5 +590,40 @@ describe("who can call it", () => {
          from unnest(array['anon','authenticated','service_role']) r order by r`,
     );
     expect(can.rows).toEqual([{ r: "anon", x: false }, { r: "authenticated", x: false }, { r: "service_role", x: true }]);
+  });
+});
+
+// The down and the up again, on the real database, inside ONE transaction that is always rolled back (nothing is left behind). The files' own
+// begin/commit are removed so they run inside it; every other statement runs as written.
+describe("the down restores the 0390 guard byte for byte, and the up applies again", () => {
+  it("down: the guard's md5 is 0390's and the command is gone; up again: the 0420 guard and command are back", async () => {
+    const inTx = (f: string) => readFileSync(f, "utf8").replace(/^begin;$/m, "").replace(/^commit;$/m, "");
+    const c = await connect();
+    const guardMd5 = async () =>
+      (await c.query(`select md5(p.prosrc) as m from pg_proc p where p.oid = 'public.pending_invitations_front_desk_guard()'::regprocedure`)).rows[0].m as string;
+    const command = async () =>
+      (await c.query(`select to_regprocedure('public.admin_set_studio_front_desk(uuid,boolean,integer,uuid,text)') is not null as present`)).rows[0].present as boolean;
+    const triggerUsesGuard = async () =>
+      (
+        await c.query(`select count(*)::int as n from pg_trigger t where t.tgname = 'pending_invitations_front_desk_guard_trg'
+                         and t.tgrelid = 'public.pending_invitations'::regclass and t.tgfoid = 'public.pending_invitations_front_desk_guard()'::regprocedure`)
+      ).rows[0].n as number;
+    try {
+      await c.query("begin");
+      const md5Up = await guardMd5();
+      expect(md5Up).not.toBe("aeb1bd787b424712cbde73f83c87cff4");
+      expect(await command()).toBe(true);
+      await c.query(inTx("supabase/rollbacks/0420_front_desk_studio_control.down.sql"));
+      expect(await guardMd5()).toBe("aeb1bd787b424712cbde73f83c87cff4");
+      expect(await command()).toBe(false);
+      expect(await triggerUsesGuard()).toBe(1);
+      await c.query(inTx("supabase/migrations/0420_front_desk_studio_control.sql"));
+      expect(await guardMd5()).toBe(md5Up);
+      expect(await command()).toBe(true);
+      expect(await triggerUsesGuard()).toBe(1);
+    } finally {
+      await c.query("rollback").catch(() => undefined);
+      await c.end().catch(() => undefined);
+    }
   });
 });
