@@ -13,6 +13,8 @@
 // A consent given before this wording shipped was given under V1 and is NOT widened: it is provably earlier by its
 // `sms_consent_at` timestamp. New wording applies only to consents given from now on.
 
+import { FREE_TEXT_STOP_PHRASES, SMS_HELP_KEYWORDS, SMS_OPT_OUT_KEYWORDS, SMS_START_KEYWORDS } from "./keywords";
+
 /** The wording shown with the checkbox from the release that introduced this file. */
 export const APPOINTMENT_SMS_CONSENT_VERSION = "appointment_sms_consent_v2";
 
@@ -101,3 +103,74 @@ export const START_STILL_BLOCKED_REPLY = "We can't turn texts back on from here 
 export const APPOINTMENT_SMS_HELP_REPLY =
   `${APPOINTMENT_SMS_PROGRAM_NAME}: sent by Hone on behalf of your studio. ` +
   `Msg & data rates may apply. Reply STOP to opt out. Help: ${APPOINTMENT_SMS_SUPPORT_EMAIL}`;
+
+// ---------------------------------------------------------------------------
+// PUBLIC DESCRIPTION OF THE REPLIES (HON-93). /privacy, /terms, /sms-terms and /sms-consent print these, and they are BUILT from the
+// arrays the inbound route matches on (./keywords) and the reply constants above that it sends, so a page cannot list a word the route
+// ignores or quote a reply it does not send. Every sentence describes only what app/api/twilio/inbound-sms/route.ts does and what the
+// staging pilot can show. tests/lib/sms/public-sms-reply-copy.test.ts pins the pages to these constants and the constants to the matchers.
+// ---------------------------------------------------------------------------
+
+/** "A, B or C" over a list of words or quoted phrases. */
+function orList(items: ReadonlyArray<string>): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}
+
+/** The opt-out keywords as printed: "STOP, STOPALL, ... or REVOKE". */
+export const PUBLIC_SMS_OPT_OUT_WORDS = orList(SMS_OPT_OUT_KEYWORDS);
+
+/** START and UNSTOP as printed. */
+export const PUBLIC_SMS_START_WORDS = orList(SMS_START_KEYWORDS);
+
+/** HELP and INFO as printed. */
+export const PUBLIC_SMS_HELP_WORDS = orList(SMS_HELP_KEYWORDS);
+
+/** The plain-language opt-outs as printed, each in quotes. */
+export const PUBLIC_SMS_PLAIN_OPT_OUTS = orList(FREE_TEXT_STOP_PHRASES.map((p) => `"${p}"`));
+
+/**
+ * What a STOP blocks, for the SHARED-SENDER pilot (Sam, 5 Dec 2026, on Privacy's 4c). Every public page states STOP's scope with THIS
+ * sentence, and nothing here describes per-number behaviour, because none is live.
+ *
+ * SHARED-SENDER DEPENDENCY. True only while every text leaves from ONE Hone-wide sender (lib/sms/twilio.ts sendSmsSafely; lib/sms/
+ * consent-ledger.ts currentSmsSender). BEFORE studio-specific numbers go live (the per-studio senders PR, migration 0423) this sentence, the
+ * START lines below and /privacy's opt-out record paragraph MUST be rewritten for per-number behaviour, with tests proving that behaviour,
+ * and re-reviewed by Privacy. tests/lib/sms/public-sms-reply-copy.test.ts fails as soon as a send path resolves a studio's own sender.
+ */
+export const PUBLIC_SMS_STOP_SCOPE =
+  "This stops texts from Hone's shared number to that phone, for every studio that uses it, including for client or waitlist records " +
+  "added later and any reminder already queued.";
+
+/** The short form for /terms and /sms-terms (privacy prints Privacy's 4c paragraph, which carries the same scope sentence). */
+export const PUBLIC_SMS_STOP_SUMMARY =
+  `Reply STOP at any time to opt out. ${PUBLIC_SMS_STOP_SCOPE} Email may still be used for appointment messages. The other opt-out ` +
+  `words and plain requests Hone recognises, and START, are described at ${SMS_TERMS_PATH}.`;
+
+/** How an opt-out is recognised: the keywords, then the plain requests. */
+export const PUBLIC_SMS_OPT_OUT_LINES: ReadonlyArray<string> = [
+  `Reply ${PUBLIC_SMS_OPT_OUT_WORDS} to opt out. The message must be just that word; capital letters and punctuation at the end do ` +
+    "not matter.",
+  `Hone also treats these plain requests as an opt-out when they are the whole message, or the part before its first punctuation ` +
+    `mark or line break: ${PUBLIC_SMS_PLAIN_OPT_OUTS}. Capital letters, punctuation and apostrophes do not matter.`,
+  `${PUBLIC_SMS_STOP_SCOPE} Email may still be used for appointment messages.`,
+];
+
+/** What is sent back after an opt-out: nothing from Hone for a keyword, Hone's own line for a plain request. */
+export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
+  "After an opt-out word, Hone does not send a reply of its own; your mobile carrier or our provider, Twilio, may send a standard " +
+    "confirmation.",
+  `After a plain request, Hone replies: "${FREE_TEXT_STOP_REPLY}" If a START could not turn texts back on, it replies instead: ` +
+    `"${FREE_TEXT_STOP_EMAIL_REPLY}"`,
+];
+
+/** START / UNSTOP: what it does and every reply Hone can send to it. */
+export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
+  `Reply ${PUBLIC_SMS_START_WORDS} to Hone's shared number to ask for texts to resume. It turns back on only texts you had already ` +
+    "agreed to with a studio; it never signs you up for anything new. Replying YES does not turn texts back on.",
+  `When texts are back on, Hone replies: "${START_RESUMED_REPLY}" When another opt-out still stands, Hone replies: ` +
+    `"${START_STILL_BLOCKED_REPLY}" Otherwise Hone sends no reply. Your carrier or Twilio may also send a standard confirmation.`,
+];
+
+/** HELP / INFO. */
+export const PUBLIC_SMS_HELP_LINE = `Reply ${PUBLIC_SMS_HELP_WORDS} and Hone replies: "${APPOINTMENT_SMS_HELP_REPLY}"`;
