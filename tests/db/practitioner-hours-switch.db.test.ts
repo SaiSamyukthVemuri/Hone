@@ -1,0 +1,141 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { adminQuery, closePool } from "./helpers/harness";
+import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
+
+// HON-48 slice 1b (0417): the owner's practitioner-hours switch. With capacity
+// OFF and the switch ON, every SQL reader that decides a practitioner's window
+// uses that practitioner's own hours, and every reader agrees on the bookable
+// times. Reservations stay keyed to the studio (no parallel bookings), and
+// blocks and breaks stay studio-wide. The TypeScript readers are proved on the
+// same rows in tests/lib/booking/practitioner-hours-switch.test.ts.
+
+let B: SynthStudio;
+let serviceId: string;
+const owner = () => B.practitioners[0].practitionerId;
+const p1 = () => B.practitioners[1].practitionerId;
+const p2 = () => B.practitioners[2].practitionerId;
+const DATE = "2031-09-15"; // a Monday
+const DOW = 1;
+const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
+const plus30 = (hhmm: string) => new Date(Date.parse(T(hhmm)) + 30 * 60000).toISOString();
+const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
+
+beforeEach(async () => {
+  B = await seedSynthStudioB();
+  // Capacity OFF (the default), UTC, no buffer.
+  await adminQuery(`update public.studios set timezone = 'UTC', buffer_minutes = 0 where id = $1`, [B.studioId]);
+  const svc = await adminQuery(
+    `insert into public.services (id, studio_id, name, default_duration_minutes, price_cents, active)
+     values ($1,$2,'Consult',30,0,true) returning id`,
+    [randomUUID(), B.studioId],
+  );
+  serviceId = svc.rows[0].id as string;
+  await seedStudioWideOpenAllWeek(B.studioId, "09:00", "17:00");
+});
+afterEach(async () => {
+  if (B) await dropSynthStudio(B);
+});
+afterAll(async () => {
+  await closePool();
+});
+
+const one = (sql: string, args: unknown[]) => adminQuery(sql, args).then((r) => r.rows[0].r as string);
+const setSwitch = (actor: string, enabled: boolean) =>
+  one(`select public.set_practitioner_hours_enabled($1,$2,$3) r`, [B.studioId, actor, enabled]);
+const myHours = (actor: string, scope: string, open = "10:00", close = "14:00") =>
+  one(`select public.upsert_availability_day_locked($1,$2,$3,$4,true,$5::time,$6::time) r`, [B.studioId, actor, scope, DOW, open, close]);
+const internal = (target: string, hhmm: string) =>
+  one(`select public.validate_appointment_availability($1,$2,$3,$4::timestamptz,$5::timestamptz) r`, [B.studioId, target, serviceId, T(hhmm), plus30(hhmm)]);
+const publicV2 = (target: string, hhmm: string) =>
+  one(`select public.validate_public_booking_slot_v2($1,$2,$3,$4::timestamptz,$5::timestamptz) r`, [B.studioId, target, serviceId, T(hhmm), plus30(hhmm)]);
+const reschedule = (target: string, hhmm: string) =>
+  one(`select public.validate_public_reschedule_slot($1,$2,$3,$4::timestamptz,$5::timestamptz,null) r`, [B.studioId, target, serviceId, T(hhmm), plus30(hhmm)]);
+const candidates = (target: string) =>
+  adminQuery(
+    `select to_char(c at time zone 'UTC','HH24:MI') t from public.public_booking_slot_candidates_for_practitioner($1,$2::date,30,$3) c order by c`,
+    [B.studioId, DATE, target],
+  ).then((r) => r.rows.map((x) => x.t as string));
+const book = (target: string, hhmm: string) =>
+  adminQuery(
+    `select result from public.create_internal_appointment_v2($1,$2,$3,$4,$5,$6::timestamptz,$7,null,null,false)`,
+    [B.studioId, owner(), target, B.clientId, serviceId, T(hhmm), hash64()],
+  ).then((r) => r.rows[0].result as string, (e: { code?: string }) => `error:${e.code}`);
+
+const HALF_HOURS = Array.from({ length: 24 }, (_, i) => `${String(7 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+
+describe("0417 — the owner's practitioner-hours switch", () => {
+  it("is OFF by default; only the owner can turn it on; with it off a practitioner's hours cannot be saved", async () => {
+    const flag = await adminQuery(`select practitioner_hours_enabled f from public.studios where id=$1`, [B.studioId]);
+    expect(flag.rows[0].f).toBe(false);
+    expect(await myHours(p1(), p1())).toBe("capacity_disabled");
+    expect(await setSwitch(p1(), true)).toBe("not_authorized");
+    expect(await setSwitch(owner(), true)).toBe("ok");
+    expect(await myHours(p1(), p1())).toBe("ok");
+    // The 0414 rule still holds: not a colleague's.
+    expect(await myHours(p1(), p2())).toBe("not_authorized");
+  });
+
+  it("parity: staff booking, the public practitioner path and public reschedule accept exactly the practitioner's own hours", async () => {
+    expect(await setSwitch(owner(), true)).toBe("ok");
+    expect(await myHours(p1(), p1())).toBe("ok");
+    const offered = await candidates(p1());
+    expect(offered[0]).toBe("10:00");
+    expect(offered.at(-1)).toBe("13:30");
+    for (const hhmm of HALF_HOURS) {
+      const inside = offered.includes(hhmm);
+      expect(inside, `candidates ${hhmm}`).toBe(hhmm >= "10:00" && hhmm <= "13:30");
+      expect((await internal(p1(), hhmm)) === "ok", `internal ${hhmm}`).toBe(inside);
+      expect((await publicV2(p1(), hhmm)) === "ok", `public v2 ${hhmm}`).toBe(inside);
+      expect((await reschedule(p1(), hhmm)) === "ok", `reschedule ${hhmm}`).toBe(inside);
+    }
+    // A practitioner with no own rows inherits the studio's hours everywhere.
+    const p2Offered = await candidates(p2());
+    expect([p2Offered[0], p2Offered.at(-1)]).toEqual(["09:00", "16:30"]);
+    expect(await internal(p2(), "09:00")).toBe("ok");
+  });
+
+  it("bookings stay studio-wide: no parallel bookings while capacity is off", async () => {
+    expect(await setSwitch(owner(), true)).toBe("ok");
+    expect(await book(p1(), "10:00")).toBe("created");
+    expect(await book(p2(), "10:00")).not.toBe("created");
+    // And the window is enforced for the booked practitioner.
+    expect(await book(p1(), "09:00")).toBe("created"); // p1 has no own rows yet: studio hours
+    expect(await myHours(p1(), p1(), "12:00", "16:00")).toBe("ok");
+    expect(await book(p1(), "11:00")).not.toBe("created");
+  });
+
+  it("blocks and breaks stay studio-wide: a practitioner-scoped break is still refused without capacity", async () => {
+    expect(await setSwitch(owner(), true)).toBe("ok");
+    await expect(
+      adminQuery(
+        `select public.create_recurring_break_rule_as($1,$2,'Lunch',array[1],'12:00'::time,'12:30'::time,true,(current_date + 30),$2)`,
+        [B.studioId, p1()],
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("turning the switch OFF keeps the saved hours but every reader ignores them again", async () => {
+    expect(await setSwitch(owner(), true)).toBe("ok");
+    expect(await myHours(p1(), p1())).toBe("ok");
+    expect(await setSwitch(owner(), false)).toBe("ok");
+    const kept = await adminQuery(`select count(*)::int n from public.studio_availability_default where studio_id=$1 and practitioner_id=$2`, [B.studioId, p1()]);
+    expect(kept.rows[0].n).toBe(1);
+    const offered = await candidates(p1());
+    expect([offered[0], offered.at(-1)]).toEqual(["09:00", "16:30"]);
+    expect(await publicV2(p1(), "09:00")).toBe("ok");
+    expect(await reschedule(p1(), "09:00")).toBe("ok");
+    // Capacity-off staff booking has no DB window check, exactly as before 0417.
+    expect(await internal(p1(), "07:00")).toBe("ok");
+  });
+
+  it("new functions are service_role only", async () => {
+    for (const fn of ["public.studio_practitioner_hours_on(uuid)", "public.set_practitioner_hours_enabled(uuid, uuid, boolean)"]) {
+      const r = await adminQuery(
+        `select has_function_privilege('anon', $1, 'execute') a, has_function_privilege('authenticated', $1, 'execute') u, has_function_privilege('service_role', $1, 'execute') s`,
+        [fn],
+      );
+      expect(r.rows[0], fn).toEqual({ a: false, u: false, s: true });
+    }
+  });
+});
