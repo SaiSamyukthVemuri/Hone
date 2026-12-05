@@ -1,5 +1,6 @@
 "use server";
 
+import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { notificationClientName } from "@/lib/notifications/client-name";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
@@ -739,10 +740,9 @@ export async function bookAnotherAppointmentAction(
         },
       )
     : null;
+  // Client-facing: never the practitioner's email (HON-48).
   const practitionerDisplayName =
-    assignedPractitioner?.display_name?.trim() ||
-    assignedPractitioner?.email ||
-    studio.name;
+    clientFacingPractitionerName(assignedPractitioner) ?? studio.name;
 
   // The notification names the client by their DISPLAY name (the calendar's field: preferred where set), never the legal identity.
   const notificationName = notificationClientName({ name: clientName, preferred_name: clientPreferredName });
