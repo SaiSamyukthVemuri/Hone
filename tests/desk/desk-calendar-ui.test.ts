@@ -79,32 +79,31 @@ describe("receptionist calendar interactions", () => {
     expect(buttons().some(b => b.title.includes("Former practitioner"))).toBe(true);
     expect(buttons().some(b => b.getAttribute("aria-label")?.startsWith("Find an opening with Former"))).toBe(false);
   });
-  it("offers no time that has already passed, by quarter or by touch cell", () => {
-    // 14:20Z is 10:20 in Toronto: 9 AM and 10:00-10:15 have passed; 10:30 is the first quarter ahead.
+  it("offers only whole-hour cells still ahead of now, because the desk books only the server's on-the-hour candidate starts", () => {
+    // 14:20Z is 10:20 in Toronto: 9 AM and 10 AM have started, so 11 AM is the first cell.
     render("day", [], { nowIso: date + "T14:20:00Z" });
-    const quarters = labels("button[data-desk-slot]:not([data-desk-hour-cell])").filter(l => l?.includes("Maya"));
-    expect(quarters).not.toContain(`Find an opening with Maya on ${date} from 9:00 AM`);
-    expect(quarters).not.toContain(`Find an opening with Maya on ${date} from 10:15 AM`);
-    expect(quarters[0]).toBe(`Find an opening with Maya on ${date} from 10:30 AM`);
-    expect(labels("button[data-desk-hour-cell]").filter(l => l?.includes("Maya"))[0]).toBe(`Find an opening with Maya on ${date} from 10:30 AM`);
+    const maya = labels("button[data-desk-slot]").filter(l => l?.includes("Maya"));
+    expect(maya[0]).toBe(`Find an opening with Maya on ${date} from 11:00 AM`);
+    expect(maya).not.toContain(`Find an opening with Maya on ${date} from 10:00 AM`);
+    // Every offered cell maps to a candidate start: on the hour (public_booking_slot_candidates_for_practitioner anchors hourly) and in the future.
+    for (const label of labels("button[data-desk-slot]")) expect(label).toMatch(/ from (1[1-2]|[1-9]):00 (AM|PM)$/);
     render("day", [], { date: "2099-06-14", nowIso: date + "T14:20:00Z" });
     expect(labels("button[data-desk-slot]")).toEqual([]);
     render("day", [], { date: "2099-06-16", nowIso: date + "T14:20:00Z" });
-    expect(labels("button[data-desk-hour-cell]")[0]).toBe("Find an opening with Maya on 2099-06-16 from 9:00 AM");
+    expect(labels("button[data-desk-slot]")[0]).toBe("Find an opening with Maya on 2099-06-16 from 9:00 AM");
   });
-  it("gives a touch screen one marked 60px cell per hour that books its first free quarter", () => {
+  it("gives each hour one 60px cell, marked + Book on a touch screen, and skips an hour whose start is taken", () => {
     render("day", [visit, adjacent], { booking: { ...booking, services: [{ id: "svc", name: "Electrolysis", durationMinutes: 15 }] } });
-    // Maya is busy 10:00-10:30; her 10 AM touch cell books 10:30. The quarter cells are mouse-only, the hour cell touch-only (CSS pointer media).
-    const cell = el.querySelector<HTMLButtonElement>(`button[data-desk-hour-cell][aria-label="Find an opening with Maya on ${date} from 10:30 AM"]`)!;
-    expect(cell.className).toMatch(/\bhidden\b.*pointer-coarse:block|pointer-coarse:block.*\bhidden\b/);
-    expect(cell.className).toContain("row-span-4");
+    // Maya is busy from 10:00, so her 10 AM hour offers no cell; Chloe's does.
+    expect(labels("button[data-desk-slot]")).not.toContain(`Find an opening with Maya on ${date} from 10:00 AM`);
+    const cell = el.querySelector<HTMLButtonElement>(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 10:00 AM"]`)!;
     expect(cell.parentElement!.className).toContain("h-[60px]");
+    expect(cell.className).toContain("h-full");
     expect(cell.textContent).toBe("+ Book");
-    for (const quarter of el.querySelectorAll("button[data-desk-slot]:not([data-desk-hour-cell])")) expect(quarter.className).toContain("pointer-coarse:hidden");
+    expect(cell.querySelector("span")!.className).toContain("pointer-coarse:inline-block");
     act(() => cell.click());
-    // The tap opens the booking panel in its exact-time mode for Maya at 10:30 (the same path a quarter click takes).
     expect(el.querySelector('section[aria-label="Desk booking"] h2')?.textContent).toBe("Book appointment");
-    expect(el.querySelector('section[aria-label="Desk booking"]')?.textContent).toContain(`Maya · ${date} · 10:30`);
+    expect(el.querySelector('section[aria-label="Desk booking"]')?.textContent).toContain(`Chloe · ${date} · 10:00`);
   });
   describe("drag to book", () => {
     // jsdom has no layout: every rectangle is at 0, so a pointer's clientY is its minute offset from the grid's first hour (9 AM).
@@ -114,7 +113,7 @@ describe("receptionist calendar interactions", () => {
       act(() => { target.dispatchEvent(event); });
     };
     const withService = { ...booking, services: [{ id: "short", name: "Short", durationMinutes: 15 }, { id: "svc", name: "Long visit", durationMinutes: 45 }] };
-    const chloeCell = () => el.querySelector(`button[data-desk-hour-cell][aria-label^="Find an opening with Chloe"]`)!;
+    const chloeCell = () => el.querySelector(`button[data-desk-slot][aria-label^="Find an opening with Chloe"]`)!;
     const panelText = () => el.querySelector('section[aria-label="Desk booking"]')?.textContent ?? "";
     beforeEach(() => {
       Element.prototype.setPointerCapture = vi.fn();
@@ -136,21 +135,22 @@ describe("receptionist calendar interactions", () => {
     it("books the dragged range with a finger after a long press, and keeps a quick tap a tap", () => {
       vi.useFakeTimers();
       render("day", [], { booking: withService });
-      // Press at 1:15 PM (the hour cell's own tap would book 1:00), hold, drag to 1:45.
+      // Press at 1:15 PM, hold, drag to 1:30: the range runs 1:00-1:45, 45 minutes, so the 45-minute service is chosen (a tap keeps "Short").
       pointer(chloeCell(), "pointerdown", { y: 255, pointerType: "touch" });
       act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS - 1); });
       expect(el.querySelector(".bg-sky-200\\/70"), "no drag before the hold completes").toBeNull();
       act(() => { vi.advanceTimersByTime(1); });
       expect(el.querySelector(".bg-sky-200\\/70"), "the hold starts a drag").not.toBeNull();
-      pointer(chloeCell(), "pointermove", { y: 285, pointerType: "touch" });
-      pointer(chloeCell(), "pointerup", { y: 285, pointerType: "touch" });
+      pointer(chloeCell(), "pointermove", { y: 270, pointerType: "touch" });
+      pointer(chloeCell(), "pointerup", { y: 270, pointerType: "touch" });
       act(() => (chloeCell() as HTMLButtonElement).click()); // the browser's click after the lift must not book a second time
-      expect(panelText()).toContain(`Chloe · ${date} · 13:15`);
+      expect(panelText()).toContain(`Chloe · ${date} · 13:00`);
       expect(el.querySelector<HTMLSelectElement>('section[aria-label="Desk booking"] select')?.value).toBe("svc");
-      // A quick tap later is still a tap: it books the hour's first free quarter with the default service.
+      // A quick tap later is still a tap: it books that hour with the default service.
       act(() => { vi.advanceTimersByTime(1000); });
-      act(() => (el.querySelector(`button[data-desk-hour-cell][aria-label="Find an opening with Chloe on ${date} from 3:00 PM"]`) as HTMLButtonElement).click());
+      act(() => (el.querySelector(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 3:00 PM"]`) as HTMLButtonElement).click());
       expect(panelText()).toContain(`Chloe · ${date} · 15:00`);
+      expect(el.querySelector<HTMLSelectElement>('section[aria-label="Desk booking"] select')?.value).toBe("short");
     });
 
     it("lets a finger that moves before the hold scroll the page, and books nothing", () => {
@@ -183,8 +183,8 @@ describe("receptionist calendar interactions", () => {
 
     it("refuses a drag that reaches into time already past", () => {
       render("day", [], { booking: withService, nowIso: date + "T15:20:00Z" }); // 11:20 in Toronto
-      const cell = el.querySelector(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 11:30 AM"]`)!;
-      pointer(cell, "pointerdown", { y: 150, pointerType: "mouse" });
+      const cell = el.querySelector(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 12:00 PM"]`)!;
+      pointer(cell, "pointerdown", { y: 180, pointerType: "mouse" });
       pointer(cell, "pointerup", { y: 90, pointerType: "mouse" }); // up to 10:30, before now
       expect(el.querySelector('section[aria-label="Desk booking"]')).toBeNull();
     });

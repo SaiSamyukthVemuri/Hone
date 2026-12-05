@@ -18,6 +18,13 @@ export function studioNow(nowIso: string, timezone: string): { date: string; min
 export const TOUCH_HOLD_MS = 450;
 export const TOUCH_SLOP_PX = 10;
 
+/** A dragged range starts on the hour of its earlier end (the desk books only candidate starts, which anchor on the hour) and runs to the end of
+ * the later quarter, so its length picks the service. */
+export function dragRange(a: number, b: number): { from: number; to: number } {
+  const from = Math.floor(Math.min(a, b) / 60) * 60;
+  return { from, to: Math.max(Math.max(a, b) + 15, from + 15) };
+}
+
 /** A quarter can start a booking only if it begins after now in the studio's zone (an opening must start in the future). */
 export function quarterAhead(date: string, start: number, now: { date: string; minutes: number }): boolean {
   return date > now.date || (date === now.date && start > now.minutes);
@@ -110,7 +117,8 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, on
               drag.current = { key, start, pointerId };
               touchDragging.current = true;
               try { column.setPointerCapture(pointerId); } catch { /* the finger already lifted */ }
-              setSelection(occupied(start, start + 15) ? null : { key, from: start, to: start + 15 });
+              const range = dragRange(start, start);
+              setSelection(occupied(range.from, range.to) ? null : { key, ...range });
             }, TOUCH_HOLD_MS) };
           }}
           onPointerMove={event => {
@@ -120,7 +128,7 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, on
             const current = drag.current;
             if (current?.key !== key || current.pointerId !== event.pointerId) return;
             const end = point(event, firstHour, lastHour);
-            const from = Math.min(current.start, end), to = Math.max(current.start, end) + 15;
+            const { from, to } = dragRange(current.start, end);
             setSelection(occupied(from, to) ? null : { key, from, to });
           }}
           onPointerCancel={() => { cancelHold(); endDrag(); }}
@@ -137,39 +145,30 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, on
             }
             endDrag();
             const end = point(event, firstHour, lastHour);
-            const from = Math.min(current.start, end), to = Math.max(current.start, end) + 15;
+            const { from, to } = dragRange(current.start, end);
             if (!occupied(from, to)) onBook(date, person.id, minutesToHHMM(from), end === current.start ? undefined : to - from);
           }}>
           {hours.map(h => {
-            // A touch screen (coarse pointer) gets ONE 60px cell per hour that books its first free future quarter, with a visible mark, since a
-            // 15px quarter is below the 44px touch floor and a finger has no hover. A mouse or trackpad keeps the quarter cells and the drag.
-            const firstFree = bookable ? [0, 15, 30, 45].map(offset => h * 60 + offset).find(start => !occupied(start, start + 15)) : undefined;
-            return <div key={h} className="grid h-[60px] grid-rows-4 border-t border-line">
-            {bookable && [0, 15, 30, 45].map(offset => {
-              const start = h * 60 + offset;
-              // A quarter already past has no control at all (a disabled button would still read as a time the desk could offer).
-              if (!quarterAhead(date, start, now)) return <span key={start} aria-hidden="true" className="pointer-coarse:hidden" />;
-              return <button key={start} type="button" data-desk-slot disabled={occupied(start, start + 15)}
-                className="block w-full pointer-coarse:hidden enabled:hover:bg-sky-100 focus-visible:bg-sky-100"
+            // ONE 60px cell per hour, for every pointer: the desk books only the server's candidate starts (receptionist_book_opening checks them
+            // against public_booking_slot_candidates_for_practitioner, which anchors on the hour from opening), so a quarter-hour cell would mostly
+            // answer "unavailable". The cell is offered only if its hour is still ahead of now and free at its start. It clears the 44px touch floor
+            // and shows a visible "+ Book" on a touch screen (no hover there) or on hover.
+            const start = h * 60;
+            const offered = bookable && !occupied(start, start + 15);
+            return <div key={h} className="h-[60px] border-t border-line">
+              {offered && <button type="button" data-desk-slot
+                className="group block h-full w-full text-left hover:bg-sky-100 focus-visible:bg-sky-100"
                 aria-label={`Find an opening with ${person.name} on ${date} from ${formatClockLabel(minutesToHHMM(start), "12h")}`}
                 onClick={event => {
                   if (suppressClick.current) { suppressClick.current = false; return; }
-                  // Mouse gestures are handled by pointer capture; touch and keyboard use the native click.
+                  // A mouse press is handled by the pointer gesture (a click or a drag); touch and keyboard use the native click.
                   if (typeof PointerEvent === "undefined" || !(event.nativeEvent instanceof PointerEvent) || event.nativeEvent.pointerType !== "mouse" || event.detail === 0) {
                     onBook(date, person.id, minutesToHHMM(start));
                   }
-                }} />;
-            })}
-            {firstFree !== undefined && <button type="button" data-desk-slot data-desk-hour-cell
-              className="row-span-4 hidden w-full text-left pointer-coarse:block focus-visible:bg-sky-100"
-              aria-label={`Find an opening with ${person.name} on ${date} from ${formatClockLabel(minutesToHHMM(firstFree), "12h")}`}
-              onClick={() => {
-                if (suppressClick.current) { suppressClick.current = false; return; }
-                onBook(date, person.id, minutesToHHMM(firstFree));
-              }}>
-              <span aria-hidden="true" className="px-2 text-xs text-fg-muted">+ Book</span>
-            </button>}
-          </div>;
+                }}>
+                <span aria-hidden="true" className="hidden px-2 pt-1 text-xs text-fg-muted pointer-coarse:inline-block group-hover:inline-block">+ Book</span>
+              </button>}
+            </div>;
           })}
           {selection?.key === key && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bg-sky-200/70"
             style={{ top: selection.from - firstHour * 60, height: selection.to - selection.from }} />}
