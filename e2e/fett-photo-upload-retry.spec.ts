@@ -8,7 +8,9 @@ import { E2E_SUPABASE_URL } from "./helpers/local-env";
 // connection drops before the server sees it) stays selected; "Retry failed
 // upload" stores it exactly once, on the visit chosen before the failure, and
 // the gallery shows it through a short-lived signed URL, never a public one.
-// Runs at phone width (390px, touch) and on desktop.
+// Second case (Codex P2 on #1951): the response is lost AFTER the server
+// stored the photo; Retry resends the same upload id and still leaves exactly
+// one row. Runs at phone width (390px, touch) and on desktop.
 //
 // NEEDS REAL STORAGE (it uploads). CI's ordinary browser jobs start Supabase
 // WITHOUT storage-api, so this spec SELF-SKIPS there; it runs in the
@@ -110,6 +112,53 @@ for (const device of [
       // A second submit cannot store the photo again: nothing is selected.
       await expect(page.getByRole("button", { name: "Attach image" })).toBeDisabled();
       expect(await storedForSession(previousSessionId)).toBe(1);
+    });
+
+    test("a response lost after the server stored the photo: Retry still leaves exactly one photo", async ({ page }) => {
+      test.setTimeout(240_000);
+      const seed = await seedE2eStudio();
+      const { clientId, previousSessionId } = await seedE2eClientWithPreviousAreas(seed);
+      await loginAsOwner(page, seed);
+
+      await page.goto(`/clients/${clientId}/images`);
+      await page.getByRole("radio", { name: "Session photo" }).check();
+      await page.locator("main select").first().selectOption(previousSessionId);
+      await page
+        .getByLabel("Choose treatment images", { exact: true })
+        .setInputFiles({ name: "synthetic-lost-response.png", mimeType: "image/png", buffer: await syntheticPng() });
+
+      // Let the first upload REACH the server, then drop its response.
+      let delivered = 0;
+      await page.route(`**/clients/${clientId}/images`, async (route) => {
+        const req = route.request();
+        if (req.method() === "POST" && req.headers()["next-action"] && delivered === 0) {
+          delivered += 1;
+          await route.fetch();
+          await route.abort("internetdisconnected");
+          return;
+        }
+        await route.fallback();
+      });
+
+      await page.getByRole("button", { name: "Attach image" }).click();
+      await expect(page.getByText("✗ Upload failed. Please try again.")).toBeVisible({ timeout: 120_000 });
+      expect(delivered).toBe(1);
+      // The server stored it; the browser does not know that.
+      await expect.poll(() => storedForSession(previousSessionId), { timeout: T }).toBe(1);
+      await shot(page, `${device.name}-3-response-lost`);
+
+      await page.getByRole("button", { name: "Retry failed upload" }).click();
+      await expect(page.getByText("✓ Uploaded")).toBeVisible({ timeout: 120_000 });
+      expect(await storedForSession(previousSessionId)).toBe(1);
+      const objects = await sql<{ n: number }>(
+        `select count(*)::int as n from storage.objects o
+           join public.treatment_images i on o.name = i.storage_path
+          where i.session_id = $1`,
+        [previousSessionId],
+      );
+      expect(objects[0].n).toBe(1);
+      await expect(page.locator("main img")).toHaveCount(1, { timeout: T });
+      await shot(page, `${device.name}-4-retried-once`);
     });
   });
 }

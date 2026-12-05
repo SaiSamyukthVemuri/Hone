@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runUploadBatch, type UploadBatchFile } from "@/lib/images/upload-batch";
+import { runUploadBatch, selectUploads, type UploadBatchFile } from "@/lib/images/upload-batch";
 import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
 
 // HON-43 "upload/progress/retry": a treatment photo whose upload fails on a bad
@@ -97,5 +97,34 @@ describe("runUploadBatch", () => {
       status: "uploaded",
       note: "label not saved; set it on the photo",
     });
+  });
+});
+
+// Codex P2 on #1951: a retry must resend the SAME upload id, so the server can
+// recognise a photo it already stored when only the response was lost.
+describe("selectUploads", () => {
+  it("gives each picked file one id at selection, and a retry resends that same id", async () => {
+    let n = 0;
+    const picked = selectUploads([file("a.jpg"), file("b.jpg")], () => `id-${++n}`);
+    expect(picked.map((p) => p.uploadId)).toEqual(["id-1", "id-2"]);
+    const sent: string[] = [];
+    const first = await runUploadBatch({
+      files: picked,
+      validate: validateTreatmentImageUpload,
+      upload: async (f) => {
+        sent.push(f.uploadId);
+        return f.uploadId === "id-2" ? { ok: false, error: "lost" } : { ok: true };
+      },
+    });
+    await runUploadBatch({
+      files: first.retry,
+      validate: validateTreatmentImageUpload,
+      upload: async (f) => {
+        sent.push(f.uploadId);
+        return { ok: true };
+      },
+    });
+    expect(sent).toEqual(["id-1", "id-2", "id-2"]);
+    expect(n).toBe(2);
   });
 });
