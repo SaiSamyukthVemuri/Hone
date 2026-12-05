@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeskCalendar } from "@/app/(desk)/desk/DeskCalendar";
 import { DeskTimeGrid, TOUCH_HOLD_MS, TOUCH_SLOP_PX } from "@/app/(desk)/desk/DeskTimeGrid";
-import { findDeskOpeningsAction } from "@/app/(desk)/desk/booking-actions";
+import { bookDeskOpeningAction, findDeskOpeningsAction, searchDeskBookingClientsAction } from "@/app/(desk)/desk/booking-actions";
 import type { DeskScheduleRow } from "@/lib/desk/read";
 import type { DeskBookingOptions } from "@/lib/desk/booking";
 
@@ -151,7 +151,7 @@ describe("receptionist calendar interactions", () => {
     await render("day", [], { date: "2099-06-16" });
     expect(el.querySelector('[role="status"]')?.textContent).toBe("Some bookable times are not shown here. Use Find time to see them all.");
   });
-  it("gives each start a cell of at least 44px, marked + Book on a touch screen, and skips a start that is taken", async () => {
+  it("gives an hour-long slot a 60px cell, marked + Book on a touch screen, and skips a start that is taken", async () => {
     await render("day", [visit, adjacent], { booking: { ...booking, services: [{ id: "svc", name: "Electrolysis", durationMinutes: 15 }] } });
     // Maya is busy from 10:00, so her 10 AM start offers no cell; Chloe's does.
     expect(labels("button[data-desk-slot]")).not.toContain(`Find an opening with Maya on ${date} from 10:00 AM`);
@@ -162,10 +162,23 @@ describe("receptionist calendar interactions", () => {
     act(() => cell.click());
     expect(el.querySelector('section[aria-label="Desk booking"] h2')?.textContent).toBe("Book appointment");
     expect(el.querySelector('section[aria-label="Desk booking"]')?.textContent).toContain(`Chloe · ${date} · 10:00`);
-    serveOpenings({ chloe: ["13:00", "13:15"] });
-    await render("day", [], { date: "2099-06-16" });
-    // Starts 15 minutes apart still get the 44px floor each (the later one sits above the earlier one's lower part).
-    expect(el.querySelector<HTMLButtonElement>('button[data-desk-slot][aria-label="Find an opening with Chloe on 2099-06-16 from 1:00 PM"]')!.style.height).toBe("44px");
+  });
+  it("gives starts 15 minutes apart each their own band, with no overlap, and each books its own start", async () => {
+    serveOpenings({ chloe: ["09:00", "09:15", "11:45", "12:00", "16:45"] });
+    await render("day", [{ ...visit, practitionerId: chloe.id, practitionerName: chloe.name, startsAt: date + "T16:30:00Z", endsAt: date + "T16:45:00Z" }]);
+    const cells = [...el.querySelectorAll<HTMLButtonElement>(`button[data-desk-slot][aria-label^="Find an opening with Chloe"]`)];
+    const bands = cells.map(c => ({ start: Number(c.dataset.deskStart), top: parseFloat(c.style.top), bottom: parseFloat(c.style.top) + parseFloat(c.style.height) }));
+    expect(bands.map(b => b.start)).toEqual([540, 555, 705, 720, 1005]);
+    // Each band ends where the next start begins (9:00 at 9:15, 11:45 at 12:00), or at the appointment card that starts first (12:00 at 12:30).
+    expect(bands.map(b => b.bottom - b.top)).toEqual([15, 60, 15, 30, 60]);
+    for (let i = 1; i < bands.length; i += 1) expect(bands[i - 1].bottom, `band ${i - 1} stops before band ${i}`).toBeLessThanOrEqual(bands[i].top);
+    // A band too short for the words still shows a visible "+".
+    expect(cells[0].textContent).toBe("+");
+    expect(cells[1].textContent).toBe("+ Book");
+    for (const [index, time] of [[0, "09:00"], [1, "09:15"]] as const) {
+      act(() => cells[index].click());
+      expect(el.querySelector('section[aria-label="Desk booking"]')?.textContent).toContain(`Chloe · ${date} · ${time}`);
+    }
   });
   describe("drag to book", () => {
     // jsdom has no layout: every rectangle is at 0, so a pointer's clientY is its minute offset from the grid's first hour (9 AM).
@@ -315,6 +328,74 @@ describe("receptionist calendar interactions", () => {
     });
   });
 
+  it("reads the starts again after a booking, so a start that booking created appears", async () => {
+    // Before: Chloe's starts are on the hour. After booking 9:00-9:30 (zero buffer) the server also offers 9:30, right after it.
+    let booked = false;
+    findOpenings.mockImplementation(async input => ({ ok: true as const, openings: (booked ? ["09:30", "10:00"] : ["09:00", "10:00"]).map(t => ({
+      date: input.fromDate, localTime: t, start: `${input.fromDate}T${t}:00Z`, end: `${input.fromDate}T${t}:00Z`,
+      practitionerId: chloe.id, practitionerName: "Chloe", serviceId: input.serviceId })) }));
+    vi.mocked(searchDeskBookingClientsAction).mockResolvedValue({ ok: true, clients: [{ id: "c1", displayName: "Name on file", contactHint: "•••1234" }] });
+    vi.mocked(bookDeskOpeningAction).mockImplementation(async () => { booked = true; return { ok: true }; });
+    await render("day", []);
+    expect(labels("button[data-desk-slot]")).not.toContain(`Find an opening with Chloe on ${date} from 9:30 AM`);
+    await act(async () => el.querySelector<HTMLButtonElement>(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 9:00 AM"]`)!.click());
+    const panel = () => el.querySelector('section[aria-label="Desk booking"]')!;
+    const press = async (text: RegExp) => { await act(async () => [...panel().querySelectorAll("button")].find(b => text.test(b.textContent ?? ""))!.click()); };
+    await press(/^Check selected time$/);
+    const input = panel().querySelector<HTMLInputElement>("input")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "1234");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press(/^Find client$/);
+    await press(/^Name on file · •••1234$/);
+    await press(/^Book appointment for/);
+    expect(bookDeskOpeningAction).toHaveBeenCalledOnce();
+    expect(labels("button[data-desk-slot]")).toContain(`Find an opening with Chloe on ${date} from 9:30 AM`);
+  });
+  it("reads the starts again when the schedule changes", async () => {
+    await render("day", []);
+    expect(findOpenings).toHaveBeenCalledTimes(1);
+    await render("day", [{ ...visit, practitionerId: chloe.id, practitionerName: chloe.name }]);
+    expect(findOpenings).toHaveBeenCalledTimes(2);
+  });
+  it("keeps an appointment above a booking cell that overlaps it, even while the cell is hovered or focused", async () => {
+    // A 15-minute service and a 10:15-10:30 visit: Chloe's 10:00 cell runs 44-60px and covers the card's top.
+    serveOpenings({ chloe: ["10:00"] });
+    const short = { ...visit, appointmentId: "short", practitionerId: chloe.id, practitionerName: chloe.name, startsAt: date + "T14:15:00Z", endsAt: date + "T14:30:00Z" };
+    await render("day", [short], { booking: { ...booking, services: [{ id: "svc", name: "Electrolysis", durationMinutes: 15 }] } });
+    const cell = el.querySelector<HTMLButtonElement>(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 10:00 AM"]`)!;
+    contact.mockResolvedValue({ ok: true, phone: "•••0100", email: "•••@ex…com" });
+    const card = buttons().find(b => b.getAttribute("aria-label")?.includes("Sam Rowan") && b.closest('[aria-label="Appointment time grid"]'))!;
+    const z = (className: string, prefix = "") => Math.max(0, ...[...className.matchAll(new RegExp(`(?:^|\\s)${prefix}z-\\[?(\\d+)\\]?(?=\\s|$)`, "g"))].map(m => Number(m[1])));
+    const cellTop = Math.max(z(cell.className), z(cell.className, "hover:"), z(cell.className, "focus-visible:"), z(cell.className, "focus:"));
+    expect(z(card.className), "the card's resting stack order").toBeGreaterThan(cellTop);
+    await act(async () => card.click());
+    expect(el.querySelector('dialog[aria-labelledby="desk-visit-title"]')).not.toBeNull();
+    expect(el.querySelector('section[aria-label="Desk booking"]')).toBeNull();
+  });
+  it("offers two practitioners the same start, and each cell books its own practitioner, when the server offers both", async () => {
+    // A capacity-ON studio: the server offers 10:00 to both, even though Maya already has a visit from 10:00 in her own column.
+    serveOpenings({ maya: ["10:00", "11:00"], chloe: ["10:00", "11:00"] });
+    await render("day", [visit]);
+    expect(labels("button[data-desk-slot]")).not.toContain(`Find an opening with Maya on ${date} from 10:00 AM`);
+    const chloeTen = el.querySelector<HTMLButtonElement>(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 10:00 AM"]`);
+    expect(chloeTen, "Maya's 10:00 visit does not take Chloe's 10:00").not.toBeNull();
+    act(() => chloeTen!.click());
+    expect(el.querySelector('section[aria-label="Desk booking"]')?.textContent).toContain(`Chloe · ${date} · 10:00`);
+    await render("day", []);
+    for (const who of ["Maya", "Chloe"]) {
+      act(() => el.querySelector<HTMLButtonElement>(`button[data-desk-slot][aria-label="Find an opening with ${who} on ${date} from 10:00 AM"]`)!.click());
+      expect(el.querySelector('section[aria-label="Desk booking"]')?.textContent).toContain(`${who} · ${date} · 10:00`);
+    }
+  });
+  it("offers no start the server withholds for a shared constraint, even with nothing in that practitioner's column", async () => {
+    // A capacity-OFF studio is one resource: Maya's 10:00 visit makes the server withhold 10:00 from Chloe too.
+    serveOpenings({ maya: ["11:00"], chloe: ["11:00"] });
+    await render("day", [visit]);
+    expect(labels("button[data-desk-slot]").filter(l => l?.includes("10:00 AM"))).toEqual([]);
+    expect(labels("button[data-desk-slot]")).toContain(`Find an opening with Chloe on ${date} from 11:00 AM`);
+  });
   it("colours each card by its own practitioner and draws no dot for a colour the desk was not given", async () => {
     await render("day", [visit, { ...adjacent, practitionerId: chloe.id, practitionerName: chloe.name, practitionerColor: "rose" }],
       { booking: { ...booking, practitioners: [{ ...maya, color: "teal" }, chloe, { id: "nova", name: "Nova" }] } });

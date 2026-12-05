@@ -80,14 +80,17 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
   const personById = new Map(people.map(person => [person.id, person]));
   const bookableIds = (booking?.practitioners ?? []).filter(p => !hidden.includes(p.id)).map(p => p.id);
   // The time grid offers only the server's candidate starts, read ONCE per (view, dates, practitioners, default service): Day reads its day, the
-  // Week time grid its seven. Days already past need no read. A response for a key the view has left is dropped.
+  // Week time grid its seven. Days already past need no read. A response for a key the view has left is dropped. A booking made here, or any
+  // change to the schedule shown, reads again: the starts next to a booking change with it (a 9:00-9:30 visit makes 9:30 a start).
   const gridDates = (view === "day" ? [date] : view === "week" && weekGrid ? days : []).filter(day => day >= today);
   const defaultService = booking?.services[0]?.id ?? null;
-  const readKey = gridDates.length && bookableIds.length ? JSON.stringify([view, gridDates, bookableIds, defaultService]) : "";
+  const [bookedEpoch, setBookedEpoch] = useState(0);
+  const schedule = rows.map(r => `${r.appointmentId}@${r.startsAt}-${r.endsAt}:${r.status}`).sort().join(",");
+  const readKey = gridDates.length && bookableIds.length ? JSON.stringify([view, gridDates, bookableIds, defaultService, bookedEpoch, schedule]) : "";
   const [gridRead, setGridRead] = useState<{ key: string; value: GridStarts } | null>(null);
   useEffect(() => {
     if (!readKey) return;
-    const [, dates, practitionerIds, serviceId] = JSON.parse(readKey) as [DeskView, string[], string[], string | null];
+    const [, dates, practitionerIds, serviceId] = JSON.parse(readKey) as [DeskView, string[], string[], string | null, number, string];
     if (!serviceId) return;
     let live = true;
     const failed: GridStarts = { status: "failed", starts: {} };
@@ -134,6 +137,7 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
     setBookingStart(old => ({ p, time, duration, sequence: (old?.sequence ?? 0) + 1 }));
   }
   function onBooked(day: string) {
+    setBookedEpoch(n => n + 1);
     if (days.includes(day) && selectedDate !== day) {
       setBookingStart(null);
       setBooked({ period, date: day });
