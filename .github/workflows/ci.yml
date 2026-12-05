@@ -234,9 +234,10 @@ jobs:
               const extended = r.extended || fullSuite;
               // Extended runs the whole suite, which is never fewer files than
               // shards. Targeted is capped at what it actually selected.
-              const shardTotal = extended
-                ? 4
-                : Math.max(1, Math.min(3, specs.length));
+              // A targeted selection past 75 specs gets a 4th shard (#1563,
+              // run 47455959776: 111 specs on three cut shard 1 at 19 min with
+              // zero failures). See browserShardTotal.
+              const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });
               const out = [
                 `browser_run=${r.groups.length > 0}`,
                 `browser_extended=${extended}`,
@@ -989,7 +990,7 @@ jobs:
     # minutes is still too slow and still worth investigating; it now reports
     # its own result instead of being cut mid-run and misread as a test failure.
     #
-    #   targeted  : target <10 min per shard, hard timeout 19 min  (3 shards)
+    #   targeted  : target <10 min per shard, hard timeout 19 min  (3 shards, 4 past 75 specs; see browserShardTotal)
     #   extended  : target <10 min per shard, hard timeout 35 min  (4 shards; they also run the native 3G proof, see AUGMENTED 35 below)
     #
     # NEITHER CEILING MOVED WHEN TARGETED WAS SPLIT. The targeted lane was the

@@ -216,10 +216,14 @@ describe("acceptance matrix — authorization", () => {
       ["your name", "Your name"],
       ["calendar color", "Calendar color"],
       ["calendar feed", "Calendar feed"],
-      ["intake form preview", "Intake form preview"],
     ] as Array<[string, string]>) {
       expect(top(query, PRACTITIONER)?.title, query).toBe(title);
     }
+  });
+
+  it("HON-44: the studio-wide intake form preview is owner-managed in search", () => {
+    expect(top("intake form preview", PRACTITIONER)?.title).not.toBe("Intake form preview");
+    expect(top("intake form preview", OWNER)?.title).toBe("Intake form preview");
   });
 
   // WS-D: the launch checklist is owner-only, so search never advertises it to a practitioner.
