@@ -56,8 +56,9 @@ const NEVER = [
 type Hit = { status?: number; body?: unknown; headers?: Record<string, string> } | "THROW";
 type Fixtures = Record<string, Hit>;
 
-function job(name: string, conclusion = "success") {
-  return { name, conclusion, started_at: "2026-12-04T20:10:00Z", completed_at: "2026-12-04T20:20:00Z" };
+function job(name: string, conclusion = "success", stepName = tested()) {
+  const steps = name === "changed-path detection" ? [{ name: "Checkout repository" }, { name: stepName }] : [];
+  return { name, conclusion, started_at: "2026-12-04T20:10:00Z", completed_at: "2026-12-04T20:20:00Z", steps };
 }
 
 /** The #1947 world: a complete proof. Each test flips exactly one link. */
@@ -73,7 +74,6 @@ function world(): Fixtures {
     ["/git/trees/a1"]: tree([["workflows", "wf1"]]),
     ["/git/trees/b1"]: tree([["ci", "sc1"]]),
     [`/compare/${BEFORE}...${H}`]: { body: { status: "ahead" } },
-    ["/issues/1947/events?per_page=100"]: { body: [{ event: "committed", created_at: "2026-12-04T19:00:00Z" }] },
     [`/actions/runs?head_sha=${H}&event=pull_request&per_page=100`]: {
       body: {
         workflow_runs: [
@@ -86,6 +86,10 @@ function world(): Fixtures {
     },
   };
 }
+
+/** The step the PR run's changed-path detection job renders: what that run actually tested. */
+const tested = (o: Partial<{ pr: string; base: string; base_sha: string; head: string; tree: string }> = {}) =>
+  `PR tested merge pr=${o.pr ?? "1947"} base=${o.base ?? BRANCH} base_sha=${o.base_sha ?? "c".repeat(40)} head=${o.head ?? H} tree=${o.tree ?? TREE}`;
 
 type Candidate = { job: string; proven: boolean; reason: string; pr_head_seconds: number | null };
 type ProofRecord = {
@@ -219,6 +223,24 @@ describe("HON-73 post-merge proof job: shape (shadow mode)", () => {
   });
 });
 
+describe("HON-73 post-merge proof: every PR run states what it tested", () => {
+  const steps = (jobs.changes.steps ?? []) as Step[];
+  it("the changed-path detection job records the merge it tested, on pull requests only", () => {
+    const rec = steps.find((s) => s.id === "tested")!;
+    expect(rec.if).toBe("${{ github.event_name == 'pull_request' }}");
+    expect(rec.run).toContain("git rev-parse HEAD^1");
+    expect(rec.run).toContain("git rev-parse HEAD^2");
+    expect(rec.run).toContain("git rev-parse 'HEAD^{tree}'");
+    const shown = steps.find((s) => (s.name ?? "").startsWith("PR tested merge "))!;
+    expect(shown.name).toBe(
+      "PR tested merge pr=${{ github.event.pull_request.number }} base=${{ github.event.pull_request.base.ref }} base_sha=${{ steps.tested.outputs.base_sha }} head=${{ steps.tested.outputs.head }} tree=${{ steps.tested.outputs.tree }}",
+    );
+    expect(shown.if).toBe("${{ github.event_name == 'pull_request' }}");
+    expect(shown.run).toBe("true");
+    expect(steps.indexOf(rec)).toBeLessThan(steps.indexOf(shown));
+  });
+});
+
 describe("HON-73 post-merge proof: behaviour", () => {
   it("a complete proof (the real #1947 merge) would skip every heavy job, and says so", () => {
     const r = runProof(world());
@@ -325,19 +347,27 @@ describe("HON-73 post-merge proof: behaviour", () => {
     runAll(fx, /GET \/compare\/.* -> -1/);
   });
 
-  it("RUN_ALL: a PR history too long to certify its base", () => {
-    const fx = world();
-    fx["/issues/1947/events?per_page=100"] = { body: Array.from({ length: 100 }, () => ({ event: "labeled", created_at: "2026-12-04T19:00:00Z" })) };
-    runAll(fx, /event history too long/);
-  });
-
-  it("ignores a run created before the PR's last base change (it tested another base)", () => {
-    for (const event of ["base_ref_changed", "automatic_base_change_succeeded", "automatic_base_change_failed"]) {
+  it("RUN_ALL: a run that does not say what it tested, or tested another PR, base, head or tree (Codex P2: two PRs can share a head)", () => {
+    for (const stepName of [
+      "Checkout repository",
+      tested({ pr: "2000" }),
+      tested({ base: "feat/stack" }),
+      tested({ head: BEFORE }),
+      tested({ tree: "0".repeat(40) }),
+      tested({ base_sha: "not-a-sha" }),
+    ]) {
       const fx = world();
-      fx["/issues/1947/events?per_page=100"] = { body: [{ event, created_at: "2026-12-04T20:30:00Z" }] };
-      const r = runAll(fx, /no heavy job passed at the PR head/);
+      fx[`/actions/runs/${RUN}/jobs?per_page=100`] = {
+        body: { total_count: 15, jobs: [...NEVER, ...EXTENDED, ...LANES].map((n) => job(n, "success", stepName)) },
+      };
+      const r = runAll(fx, /no PR run at the head is bound to PR #1947 into claude\/build-hone-saas-hOex7 on the pushed tree/);
       expect(r.record.runs[0].used).toBe(false);
     }
+  });
+
+  it("records the base the bound run tested", () => {
+    const r = runProof(world());
+    expect(r.record.runs[0]).toMatchObject({ id: RUN, used: true, tested_base: "c".repeat(40) });
   });
 
   it("ignores runs of another workflow, another event, another repository or still in progress", () => {
@@ -345,7 +375,7 @@ describe("HON-73 post-merge proof: behaviour", () => {
     for (const flip of [{ path: ".github/workflows/nightly.yml" }, { event: "push" }, { head_repository: { full_name: "someone/Hone" } }, { status: "in_progress" }, { head_sha: BEFORE }]) {
       const fx = world();
       fx[`/actions/runs?head_sha=${H}&event=pull_request&per_page=100`] = { body: { workflow_runs: [{ ...base, ...flip }] } };
-      runAll(fx, /no heavy job passed at the PR head/);
+      runAll(fx, /no PR run at the head is bound/);
     }
   });
 

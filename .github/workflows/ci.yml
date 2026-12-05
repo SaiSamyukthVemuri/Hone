@@ -291,6 +291,28 @@ jobs:
       - name: Plan summary
         run: node scripts/ci-plan.mjs --files "$(paste -sd, changed.txt)" || true
 
+      # HON-73 post-merge proof: say what this PR run ACTUALLY tested, in a step
+      # name the jobs API returns. A pull_request run tests GitHub's merge of the
+      # head into the base tip of that moment (HEAD here, parents base then head),
+      # so this binds the run's results to one PR, one base branch, one base sha
+      # and one tree. The push-side proof counts a run only when that line names
+      # the merged PR, the production branch, its head and the pushed tree (Codex
+      # P2 on #1967: two PRs can share a head sha while targeting other bases).
+      - name: Record the tested merge (HON-73 post-merge proof)
+        id: tested
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          set -euo pipefail
+          {
+            echo "base_sha=$(git rev-parse HEAD^1)"
+            echo "head=$(git rev-parse HEAD^2)"
+            echo "tree=$(git rev-parse 'HEAD^{tree}')"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: PR tested merge pr=${{ github.event.pull_request.number }} base=${{ github.event.pull_request.base.ref }} base_sha=${{ steps.tested.outputs.base_sha }} head=${{ steps.tested.outputs.head }} tree=${{ steps.tested.outputs.tree }}
+        if: ${{ github.event_name == 'pull_request' }}
+        run: "true"
+
 
   validate:
     name: typecheck / lint / build / test / safety gates
@@ -644,7 +666,8 @@ jobs:
   #     an ancestor of `before`, hence of the head, and that merge's tree IS the
   #     head's tree;
   #   * only completed `pull_request` runs of THIS workflow at that head, from this
-  #     repo, created after the PR's last base change, count; and each candidate
+  #     repo, whose changed-path detection job states it tested THIS PR into THIS
+  #     branch on the pushed tree (step "PR tested merge ..."), count; and each candidate
   #     job's latest attempt concluded `success` (a skip is not a pass). A targeted
   #     shard is proven only by all four extended shards: selections can differ.
   # Never candidates: changed-path detection, validate (it carries the push-only
@@ -653,7 +676,7 @@ jobs:
   #
   # CREDENTIAL. The workflow's own GITHUB_TOKEN, scoped at JOB level to three READ
   # permissions; the GitHub App permission table places every endpoint used here
-  # under one of them (commits/{sha}/pulls, issues/{n}/events: pull-requests;
+  # under one of them (commits/{sha}/pulls: pull-requests;
   # git/commits, git/trees, compare: contents; actions/runs, runs/{id}/jobs:
   # actions). It reaches ONE step through one env entry. No checkout, no
   # repository code: the script is inline, GET-only, always exits 0, and logs
@@ -696,7 +719,7 @@ jobs:
           const LANES = ["db integration (local supabase)", "payment browser e2e (fake stripe)", "mobile completion e2e (chromium iphone-profile)", "google browser e2e (fake google)", "storage photos (not required)", "webkit time inputs (HON-62, not required)"];
           const EXTENDED = [1, 2, 3, 4].map((k) => `browser shard ${k} (extended)`);
           const TARGETED = [1, 2, 3].map((k) => `browser shard ${k} (targeted)`);
-          const BASE_CHANGES = new Set(["base_ref_changed", "automatic_base_change_succeeded", "automatic_base_change_failed"]);
+          const TESTED = /^PR tested merge pr=(\d+) base=(\S+) base_sha=([0-9a-f]{40}) head=([0-9a-f]{40}) tree=([0-9a-f]{40})$/;
           const record = { mode: "shadow", repo: REPO, sha: SHA, before: BEFORE, ref: REF, decision: "RUN_ALL", reason: "", pr: null, head: null, tree: {}, inputs: {}, runs: [], candidates: [], never: NEVER, requests: [] };
           class Unproven extends Error {}
           const isSha = (s) => /^[0-9a-f]{40}$/.test(s);
@@ -750,23 +773,27 @@ jobs:
             }
             const cmp = await get(`/compare/${BEFORE}...${H}`);
             if (cmp.status !== "ahead" && cmp.status !== "identical") throw new Unproven(`before is not an ancestor of the PR head (compare: ${cmp.status})`);
-            const events = await get(`/issues/${pr.number}/events?per_page=100`);
-            if (!Array.isArray(events) || events.length >= 100) throw new Unproven("PR event history too long to certify its base");
-            const lastBase = events.filter((e) => BASE_CHANGES.has(e.event)).map((e) => e.created_at).sort().pop() || "";
             const runs = (await get(`/actions/runs?head_sha=${H}&event=pull_request&per_page=100`)).workflow_runs || [];
             const passed = new Map();
             for (const r of runs) {
-              const used = r.event === "pull_request" && r.path === WORKFLOW && r.head_sha === H && r.status === "completed" && r.head_repository?.full_name === REPO && r.created_at > lastBase;
-              record.runs.push({ id: r.id, attempt: r.run_attempt, created_at: r.created_at, used });
-              if (!used) continue;
+              const entry = { id: r.id, attempt: r.run_attempt, created_at: r.created_at, used: false, tested_base: null };
+              record.runs.push(entry);
+              if (!(r.event === "pull_request" && r.path === WORKFLOW && r.head_sha === H && r.status === "completed" && r.head_repository?.full_name === REPO)) continue;
               const page = await get(`/actions/runs/${r.id}/jobs?per_page=100`);
               const listed = page.jobs || [];
               if ((page.total_count ?? 0) > listed.length) throw new Unproven(`run ${r.id} has more jobs than one page`);
+              // Bind the run to what it tested: this PR, into this branch, at this head, on the pushed tree.
+              const detect = listed.find((j) => j.name === "changed-path detection");
+              const line = ((detect && detect.steps) || []).map((st) => TESTED.exec(st.name || "")).find(Boolean);
+              if (!line || Number(line[1]) !== pr.number || line[2] !== REF || line[4] !== H || line[5] !== record.tree.push) continue;
+              entry.used = true;
+              entry.tested_base = line[3];
               for (const j of listed) {
                 if (j.conclusion !== "success" || !j.started_at || !j.completed_at) continue;
                 passed.set(j.name, { run: r.id, seconds: Math.round((Date.parse(j.completed_at) - Date.parse(j.started_at)) / 1000) });
               }
             }
+            if (!record.runs.some((x) => x.used)) throw new Unproven(`no PR run at the head is bound to PR #${pr.number} into ${REF} on the pushed tree`);
             const allExtended = EXTENDED.every((n) => passed.has(n));
             for (const job of [...EXTENDED, ...TARGETED, ...LANES]) {
               const targeted = TARGETED.includes(job);
