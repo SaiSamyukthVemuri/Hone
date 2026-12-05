@@ -125,6 +125,6 @@ async function expectNoOverflow(page: Page, check: boolean) {
 // The Team page offers the receptionist role only while Front Desk is switched on for the studio (HON-44), as the platform admin would do it.
 // Idempotent, and it touches only this fixture studio: the rollout row is created if this stack lacks it and moved from off to pilot.
 async function switchOnFrontDesk(studioId: string): Promise<void> {
-  await sql(`insert into public.platform_rollouts (key, mode) values ('front_desk', 'pilot') on conflict (key) do update set mode = 'pilot', updated_at = now() where public.platform_rollouts.mode = 'off'`);
+  await sql(`insert into public.platform_rollouts as r (key, mode) values ('front_desk', 'pilot') on conflict (key) do update set mode = 'pilot', updated_at = now() where r.mode = 'off'`);
   await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [studioId]);
 }
