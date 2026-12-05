@@ -9,6 +9,7 @@ import {
   type SignupAlertDeps,
   type SignupAlertMessage,
   type SignupAlertStore,
+  type SignupAlertSummary,
 } from "./signup-alert";
 
 // HON-84: the server wiring of the one-per-studio signup email (signup-alert.ts). The 0413 commands are service-role only;
@@ -66,11 +67,19 @@ export function scheduleOwnerSignupAlerts(userId: string): void {
   afterResponse(async () => deliverOwnerSignupAlerts(userId, serverDeps()));
 }
 
-/** Paid path (#1878): the studio was just provisioned, or a replay found it provisioned. Awaitable for a webhook or worker. */
-export async function sendStudioSignupAlert(studioId: string, render?: () => SignupAlertMessage) {
+/**
+ * Paid path (#1878): the studio was just provisioned, or a replay found it provisioned. Awaitable for a webhook or worker.
+ *
+ * DONE RULE for a caller that keeps its own retry state: the studio's signup email is settled when the result is `sent: 1`, or
+ * `claimed: 0` with no `skipped` (already announced by either path, or never owed). Anything else (`skipped` set, or claimed
+ * but not sent) is NOT settled: call again later. A final 0413 row (unconfirmed, failed) is never claimed again, so calling
+ * again can never send twice.
+ */
+export async function sendStudioSignupAlert(studioId: string, render?: () => SignupAlertMessage): Promise<SignupAlertSummary> {
   try {
     return await deliverStudioSignupAlert(studioId, serverDeps(), render);
   } catch {
-    return { claimed: 0, sent: 0 } as const;
+    // The admin client could not be built (missing service key): unavailable, never "already announced".
+    return { claimed: 0, sent: 0, skipped: "store_unavailable" };
   }
 }
