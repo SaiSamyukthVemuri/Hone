@@ -3,7 +3,7 @@
   "migrations": {
     "count": 303,
     "last": "0413_studio_signup_alerts.sql",
-    "sha256": "c2f700cdd5be1861f4094603f4a61fa29c9a4fca15f2aa2ff15d5978b3562183"
+    "sha256": "f0fe3a2a6afdd0b70a198022d5b0961cf2d1248b219a36f3fef816217ce3abb8"
   },
   "public": {
     "tables": [
@@ -235,6 +235,7 @@
       "check_claimed_payment_method_cleanup_safety",
       "claim_calendar_sync_op",
       "claim_conversion_delivery",
+      "claim_due_signup_alerts",
       "claim_email_provider_events",
       "claim_email_send",
       "claim_manual_fee_charge_attempt",

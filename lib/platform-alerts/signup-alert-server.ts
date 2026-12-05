@@ -5,6 +5,7 @@ import { FROM_ADDRESS, getResendTransport } from "@/lib/email/client";
 import {
   deliverOwnerSignupAlerts,
   deliverStudioSignupAlert,
+  sweepSignupAlerts,
   type SignupAlertClaim,
   type SignupAlertDeps,
   type SignupAlertMessage,
@@ -31,6 +32,11 @@ export function signupAlertStore(admin: ReturnType<typeof createAdminClient>): S
       if (error) throw new Error("signup_alert_store_unavailable");
       const row = ((data ?? []) as Row[])[0];
       return row ? toClaim(row) : null;
+    },
+    async claimDue(limit) {
+      const { data, error } = await admin.rpc("claim_due_signup_alerts", { p_limit: limit });
+      if (error) throw new Error("signup_alert_store_unavailable");
+      return ((data ?? []) as Row[]).map(toClaim);
     },
     async finish(claim, result) {
       const { error } = await admin.rpc("record_studio_signup_alert_result", {
@@ -59,6 +65,18 @@ function afterResponse(work: () => Promise<unknown>): void {
     after(run);
   } catch {
     void run();
+  }
+}
+
+/** At most this many owed alerts per recovery run (the 0413 command caps it at 50 too). */
+export const SIGNUP_ALERT_SWEEP_LIMIT = 25;
+
+/** Recovery path: the daily cron sends whatever is still owed. Awaited; never throws. */
+export async function sweepOwedSignupAlerts(): Promise<SignupAlertSummary> {
+  try {
+    return await sweepSignupAlerts(serverDeps(), SIGNUP_ALERT_SWEEP_LIMIT);
+  } catch {
+    return { claimed: 0, sent: 0, skipped: "store_unavailable" };
   }
 }
 

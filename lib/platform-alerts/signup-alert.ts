@@ -46,6 +46,8 @@ export type SignupAlertStore = {
   claimForOwner(userId: string): Promise<SignupAlertClaim[]>;
   /** Paid path: this studio's owed alert, or null when it is already claimed, sent or not owed. */
   claimForStudio(studioId: string): Promise<SignupAlertClaim | null>;
+  /** Recovery sweep: up to `limit` owed alerts of any studio (Codex P2 on #1955: an owed alert must not stay owed forever). */
+  claimDue(limit: number): Promise<SignupAlertClaim[]>;
   finish(claim: SignupAlertClaim, result: SignupAlertResult): Promise<void>;
 };
 
@@ -163,6 +165,27 @@ export async function deliverOwnerSignupAlerts(userId: string, deps: SignupAlert
   let claims: SignupAlertClaim[];
   try {
     claims = await deps.store.claimForOwner(userId);
+  } catch {
+    return { claimed: 0, sent: 0, skipped: "store_unavailable" };
+  }
+  let sent = 0;
+  for (const claim of claims) {
+    if (await sendOne(claim, () => renderOwnerActivationAlert(deps.env), r, deps)) sent += 1;
+  }
+  return { claimed: claims.length, sent };
+}
+
+/**
+ * Recovery sweep (the daily /api/cron/lead-alerts run): send every owed signup alert it can claim, up to `limit`. This sends an
+ * alert left owed at activation (rate limited, list not yet configured, store unreachable). Same route, key and outcome rules
+ * as the other paths, and the same per-studio record, so it can never add a second email for a studio. Never throws.
+ */
+export async function sweepSignupAlerts(deps: SignupAlertDeps, limit: number): Promise<SignupAlertSummary> {
+  const r = ready("owner_verified", deps);
+  if (!r.ok) return { claimed: 0, sent: 0, skipped: r.skipped };
+  let claims: SignupAlertClaim[];
+  try {
+    claims = await deps.store.claimDue(limit);
   } catch {
     return { claimed: 0, sent: 0, skipped: "store_unavailable" };
   }
