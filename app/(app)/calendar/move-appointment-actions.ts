@@ -96,6 +96,7 @@ function studioRow(studio: {
   default_appointment_duration_minutes: number;
   buffer_minutes: number;
   practitioner_capacity_enabled?: boolean;
+  practitioner_hours_enabled?: boolean;
 }) {
   return {
     id: studio.id,
@@ -105,6 +106,8 @@ function studioRow(studio: {
     // Part 4: needed so getAvailableSlots computes PER-PRACTITIONER slots for the
     // move target. Undefined/false keeps today's studio-wide behaviour (Legacy).
     practitioner_capacity_enabled: studio.practitioner_capacity_enabled,
+    // 0417: the practitioner-hours switch makes the move target's own hours apply.
+    practitioner_hours_enabled: studio.practitioner_hours_enabled,
   };
 }
 

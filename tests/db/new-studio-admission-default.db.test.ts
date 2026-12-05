@@ -234,6 +234,10 @@ describe("the shipped column comments are what the catalog actually holds", () =
   // HON-47 / 0234 adds the two client self-service switches, BY NAME, because
   // both carry a COMMENT and this pin is the exact set.
   //
+  // HON-48 / 0417 adds practitioner_hours_enabled, BY NAME, for the same
+  // reason: 0417 comments the new owner switch. Its digest was read back from
+  // an isolated stack reset to 0417 with the pinned CLI.
+  //
   // READ BACK FROM A LIVE CATALOG, not derived: an isolated stack reset to
   // 0234 with the pinned CLI (233 migrations, head 0234) returns all TEN
   // digests below, these two included, byte-exact. They were first derived
@@ -270,6 +274,8 @@ describe("the shipped column comments are what the catalog actually holds", () =
       "5e70664789cc588e33701109d5207987be65b259fb353def5be192f6340f5f6f",
     postcare_delivery_mode:
       "d857913bed26e5c61ec91162bf59d1a8680edd88605ba179861df3bcf0e0af56",
+    practitioner_hours_enabled:
+      "9c84e350d1551ea494e848104c93f73d66c22158f8bbe1a059c1ee46df198e3c",
     send_intake_reminders:
       "8b925c11f89dd93809b01711a25199fa3526ee61ac9ffeeb2c38d6fe5d616cf6",
     time_format_preference:
