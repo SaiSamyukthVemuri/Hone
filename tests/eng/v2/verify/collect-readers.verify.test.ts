@@ -42,7 +42,7 @@ const spy = (answer: (req: any) => any = () => ({ ok: false, reason: "read_faile
 
 describe("§5.1 readers: the reader set and the policy", () => {
   it("the policy carries the spec's production ref, target repository and workflow", () => {
-    expect(POLICY).toMatchObject({ owner: OWNER, name: NAME, repoId: TARGET_REPO_ID, productionRef: PRODUCTION_REF, workflowId: WORKFLOW_ID });
+    expect(POLICY).toMatchObject({ owner: OWNER, name: NAME, repoId: TARGET_REPO_ID, productionRefs: [PRODUCTION_REF, "main"], workflowId: WORKFLOW_ID });
   });
 
   it("createReaders returns exactly the eleven §5.1 readers, frozen", () => {
@@ -102,12 +102,14 @@ describe("§5.1 readers: exactly one request, on the table's route, for the valu
     ["readPrContext", [810, H], (q) => (selection(q.graphql) === SPEC_QUERIES.context && canon(q.variables) === canon({ owner: OWNER, name: NAME, n: 810, h: H }) ? "" : canon(q.variables))],
     ["readHeadBranchPrs", ["feat/eng-loop-v1-05a"], (q) => (q.rest === `${PREFIX}pulls?head=${encodeURIComponent(`${OWNER}:feat/eng-loop-v1-05a`)}&state=all&per_page=100` ? "" : q.rest)],
     ["readHeadBranchPrs", ["feat/a&state=open#x"], (q) => (q.rest === `${PREFIX}pulls?head=${encodeURIComponent(`${OWNER}:feat/a&state=open#x`)}&state=all&per_page=100` ? "" : q.rest)],
-    ["readBranchRules", [], (q) => (q.rest === `${PREFIX}rules/branches/${PRODUCTION_REF}` ? "" : q.rest)],
+    ["readBranchRules", [PRODUCTION_REF], (q) => (q.rest === `${PREFIX}rules/branches/${PRODUCTION_REF}` ? "" : q.rest)],
+    ["readBranchRules", ["main"], (q) => (q.rest === `${PREFIX}rules/branches/main` ? "" : q.rest)],
     ...["force_push", "branch_deletion", "branch_creation"].map((t): [string, any[], (req: any) => string] => [
       "readActivity",
-      [t],
+      [t, PRODUCTION_REF],
       (q) => (q.rest === `${PREFIX}activity?ref=${encodeURIComponent(PROD_REF_FULL)}&activity_type=${t}&time_period=year&per_page=100` ? "" : q.rest),
     ]),
+    ["readActivity", ["force_push", "main"], (q) => (q.rest === `${PREFIX}activity?ref=${encodeURIComponent("refs/heads/main")}&activity_type=force_push&time_period=year&per_page=100` ? "" : q.rest)],
     ["readCandidateRuns", [H], (q) => (q.rest === `${PREFIX}actions/workflows/${WORKFLOW_ID}/runs?head_sha=${H}&event=pull_request&per_page=100` ? "" : q.rest)],
     ["readRunJobs", [RUN_810], (q) => (q.rest === `${PREFIX}actions/runs/${RUN_810}/jobs?filter=latest&per_page=100` ? "" : q.rest)],
     ["readReviewEvidence", [810], (q) => (selection(q.graphql) === SPEC_QUERIES.review && canon(q.variables) === canon({ owner: OWNER, name: NAME, n: 810 }) ? "" : canon(q.variables))],
@@ -138,7 +140,9 @@ describe("§5.1 readers: typed scalars only — anything else is refused before 
     ["readPrContext", [810, "main"]],
     ["readPrContext", [810]],
     ...["", 5, null, undefined, {}].map((x): [string, any[]] => ["readHeadBranchPrs", [x]]),
-    ...["push", "pr_merge", "FORCE_PUSH", "", undefined, 1].map((x): [string, any[]] => ["readActivity", [x]]),
+    ...["push", "pr_merge", "FORCE_PUSH", "", undefined, 1].map((x): [string, any[]] => ["readActivity", [x, PRODUCTION_REF]]),
+    ...["feat/eng-loop-v1-05a", "", undefined, "main?x=1"].map((x): [string, any[]] => ["readActivity", ["force_push", x]]),
+    ...["feat/eng-loop-v1-05a", "", undefined].map((x): [string, any[]] => ["readBranchRules", [x]]),
     ...["main", H.toUpperCase(), H.slice(1), undefined].map((x): [string, any[]] => ["readCandidateRuns", [x]]),
     ...[0, -1, "37680787947", 1.5, null, undefined].map((x): [string, any[]] => ["readRunJobs", [x]]),
     ...["810", 0, undefined].map((x): [string, any[]] => ["readReviewEvidence", [x]]),
@@ -175,8 +179,8 @@ describe("§5.1 readers: a transport failure passes through unchanged", () => {
     ["readCompare", [P0, H810]],
     ["readPrContext", [810, H810]],
     ["readHeadBranchPrs", ["feat/x"]],
-    ["readBranchRules", []],
-    ["readActivity", ["branch_creation"]],
+    ["readBranchRules", [PRODUCTION_REF]],
+    ["readActivity", ["branch_creation", PRODUCTION_REF]],
     ["readCandidateRuns", [H810]],
     ["readRunJobs", [RUN_810]],
     ["readReviewEvidence", [810]],
@@ -204,7 +208,7 @@ describe("§5.1 readers: each returns its parser's result for the request it mad
     expect(spy(ok(REAL.verify("blob-classify-changes.mjs-6cdd830b.json"))).readers.readFileBlob(BLOB_CLASSIFY, P0)).toEqual({ ok: true, record: { path: BLOB_CLASSIFY, sha: PROD_BLOBS[BLOB_CLASSIFY] } });
     expect(spy(ok(REAL.builder("review-809.json"))).readers.readReviewEvidence(809).ok).toBe(true);
     expect(spy(ok(REAL.builder("rollup-810.json"))).readers.readCommitRollup(H810).ok).toBe(true);
-    expect(spy(ok(REAL.verify("activity-branch-creation-year.json"))).readers.readActivity("branch_creation").ok).toBe(true);
+    expect(spy(ok(REAL.verify("activity-branch-creation-year.json"))).readers.readActivity("branch_creation", PRODUCTION_REF).ok).toBe(true);
   });
 
   it("an answer for another request is malformed: base, number, branch, type, run, commit, path", () => {
@@ -218,7 +222,7 @@ describe("§5.1 readers: each returns its parser's result for the request it mad
       ["review evidence for another PR", () => spy(ok(REAL.builder("review-809.json"))).readers.readReviewEvidence(810)],
       ["a rollup for another commit", () => spy(ok(rollup)).readers.readCommitRollup("2".repeat(40))],
       ["jobs for another run", () => spy(ok(REAL.verify("jobs-810-run-latest.json"))).readers.readRunJobs(RUN_810 + 1)],
-      ["creation events read as force pushes", () => spy(ok(REAL.verify("activity-branch-creation-year.json"))).readers.readActivity("force_push")],
+      ["creation events read as force pushes", () => spy(ok(REAL.verify("activity-branch-creation-year.json"))).readers.readActivity("force_push", PRODUCTION_REF)],
       ["a blob answered for the other path", () => spy(ok(wrongBlob)).readers.readFileBlob(BLOB_CI, P0)],
       ["head-branch PRs for another branch", () => spy(ok(REAL.base("head-branch-prs-810.json"))).readers.readHeadBranchPrs("feat/other")],
     ];
@@ -272,9 +276,9 @@ describe("§5.1 readers: the policy every route is built from", () => {
   // README 'Parameters': "Each value comes from the coherent key (K0.headRef) or from fixed policy (productionRef),
   // never from a caller." §5.3 step 0 (18d541a5) pins collect's policy; §5.1 (14522609) pins the readers' too.
   const CALLS: Array<(r: any) => unknown> = [
-    (r) => r.readBranchRules(),
-    (r) => r.readActivity("force_push"),
-    (r) => r.readActivity("branch_creation"),
+    (r) => r.readBranchRules(PRODUCTION_REF),
+    (r) => r.readActivity("force_push", PRODUCTION_REF),
+    (r) => r.readActivity("branch_creation", PRODUCTION_REF),
     (r) => r.readCandidateRuns(H810),
     (r) => r.readCompare(P0, H810),
     (r) => r.readHeadBranchPrs("feat/eng-loop-v1-05a"),
@@ -307,10 +311,10 @@ describe("§5.1 readers: the policy every route is built from", () => {
   it("the reads cannot be pointed elsewhere after construction: a policy whose production ref changes later is not re-read", () => {
     let reads = 0;
     const shifting: any = { ...POLICY };
-    Object.defineProperty(shifting, "productionRef", { enumerable: true, get: () => (++reads > 3 ? "main" : POLICY.productionRef) });
+    Object.defineProperty(shifting, "productionRefs", { enumerable: true, get: () => (++reads > 3 ? ["elsewhere"] : POLICY.productionRefs) });
     const seen = requestsWith({ policy: shifting });
     const again = requestsWith({ policy: POLICY });
-    expect(seen.filter((q) => q.includes("main"))).toEqual([]);
+    expect(seen.filter((q) => q.includes("elsewhere"))).toEqual([]);
     expect(seen).toEqual(again);
   });
 
@@ -319,7 +323,7 @@ describe("§5.1 readers: the policy every route is built from", () => {
     ["another repository name", { ...POLICY, name: "Other" }],
     ["another repository id", { ...POLICY, repoId: 1 }],
     ["the repository id as a string", { ...POLICY, repoId: String(POLICY.repoId) }],
-    ["another production ref", { ...POLICY, productionRef: "main" }],
+    ["another production ref", { ...POLICY, productionRefs: ["main"] }],
     ["another workflow", { ...POLICY, workflowId: 1 }],
     ["an extra field", { ...POLICY, extra: 1 }],
     [
