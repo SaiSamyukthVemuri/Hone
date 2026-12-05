@@ -98,11 +98,16 @@ const scenario = {
   commandResult: "created" as string,
   // HON-146. Who the command assigned (the database decides; 0421).
   assignedPractitionerId: "44444444-4444-4444-8444-444444444444",
+  // HON-146. The studio's active owners (ids into PRACTITIONER_ROWS), and a failed owners read.
+  owners: [] as string[],
+  ownersReadFails: false,
 };
 // HON-146. The practitioner rows the post-commit lookup can find, by id.
-const PRACTITIONER_ROWS: Record<string, { id: string; display_name: string; email: string }> = {
-  "44444444-4444-4444-8444-444444444444": { id: "44444444-4444-4444-8444-444444444444", display_name: "Pract", email: "p@example.test" },
-  "77777777-7777-4777-8777-777777777777": { id: "77777777-7777-4777-8777-777777777777", display_name: "Pat Two", email: "p2@example.test" },
+const PRACTITIONER_ROWS: Record<string, { id: string; user_id: string; display_name: string; email: string }> = {
+  "44444444-4444-4444-8444-444444444444": { id: "44444444-4444-4444-8444-444444444444", user_id: "u-pract", display_name: "Pract", email: "p@example.test" },
+  "77777777-7777-4777-8777-777777777777": { id: "77777777-7777-4777-8777-777777777777", user_id: "u-pat-two", display_name: "Pat Two", email: "p2@example.test" },
+  "a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1": { id: "a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1", user_id: "u-olive", display_name: "Olive Owner", email: "owner@example.test" },
+  "b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2": { id: "b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2", user_id: "u-oscar", display_name: "Oscar Owner", email: "owner2@example.test" },
 };
 const slotCalls: unknown[][] = [];
 
@@ -124,6 +129,11 @@ function makeChain(table: string) {
       // Two shapes: the count/head probe in loadPublicReadiness, and the
       // single-service select. maybeSingle() below serves the latter.
       return { count: 3, data: [], error: null };
+    }
+    if (table === "practitioners" && eqs.role === "owner") {
+      // HON-146: the active-owners read behind the owner copy of the new-booking email.
+      if (scenario.ownersReadFails) return { data: null, error: { code: "42501" } };
+      return { data: scenario.owners.map((id) => PRACTITIONER_ROWS[id]), error: null };
     }
     if (table === "studio_availability_default") {
       return {
@@ -443,6 +453,8 @@ beforeEach(() => {
   scenario.offered = [];
   scenario.commandResult = "created";
   scenario.assignedPractitionerId = PRACTITIONER_ID;
+  scenario.owners = [];
+  scenario.ownersReadFails = false;
   slotCalls.length = 0;
   rangeCalls.length = 0;
   errSpy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
@@ -519,6 +531,92 @@ describe("HON-146: No preference names the practitioner the command assigned", (
       expect.objectContaining({ practitionerName: "Pat Two", practitionerEmail: "p2@example.test" }),
     ]);
     expect(JSON.stringify([confirmationEmails, practitionerNotifications, practitionerEmails])).not.toContain("Pract\"");
+  });
+});
+
+describe("HON-146: the owner copy of a No-preference booking (Sam, 5 Dec)", () => {
+  // "keep the owner notification and email without duplicating them when the
+  // owner is the assigned practitioner." The in-app notification is ONE row:
+  // new_booking rows are studio-wide (scopeNotificationsToViewer), so every owner
+  // and the assigned practitioner each see it once. The email goes to the
+  // assigned practitioner and to every active owner, one per person.
+  const OWNER = "a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1";
+  const OWNER2 = "b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2";
+  const sentTo = () =>
+    (practitionerEmails as Array<{ practitionerEmail: string; practitionerName: string }>).map((e) => [
+      e.practitionerEmail,
+      e.practitionerName,
+    ]);
+
+  beforeEach(() => {
+    scenario.notifyPractitioner = true;
+  });
+
+  it("assigned a practitioner: the owner gets 1 email and the practitioner 1; one in-app row", async () => {
+    scenario.assignedPractitionerId = OTHER_PRACTITIONER_ID;
+    scenario.owners = [OWNER];
+    const r = await book();
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(sentTo()).toEqual([
+      ["p2@example.test", "Pat Two"],
+      ["owner@example.test", "Olive Owner"],
+    ]);
+    expect(practitionerNotifications).toEqual([expect.objectContaining({ practitionerId: OTHER_PRACTITIONER_ID, eventType: "new_booking" })]);
+  });
+
+  it("assigned the owner: 1 email in total, one in-app row", async () => {
+    scenario.assignedPractitionerId = OWNER;
+    scenario.owners = [OWNER];
+    expect((await book()).ok).toBe(true);
+    expect(sentTo()).toEqual([["owner@example.test", "Olive Owner"]]);
+    expect(practitionerNotifications).toHaveLength(1);
+  });
+
+  it("two owners: 1 email each, plus the practitioner", async () => {
+    scenario.assignedPractitionerId = OTHER_PRACTITIONER_ID;
+    scenario.owners = [OWNER, OWNER2];
+    expect((await book()).ok).toBe(true);
+    expect(sentTo()).toEqual([
+      ["p2@example.test", "Pat Two"],
+      ["owner@example.test", "Olive Owner"],
+      ["owner2@example.test", "Oscar Owner"],
+    ]);
+    expect(practitionerNotifications).toHaveLength(1);
+  });
+
+  it("two owners, one of them assigned: each owner once", async () => {
+    scenario.assignedPractitionerId = OWNER2;
+    scenario.owners = [OWNER, OWNER2];
+    expect((await book()).ok).toBe(true);
+    expect(sentTo()).toEqual([
+      ["owner2@example.test", "Oscar Owner"],
+      ["owner@example.test", "Olive Owner"],
+    ]);
+  });
+
+  it("the studio's new-booking toggle off: no staff email at all", async () => {
+    scenario.notifyPractitioner = false;
+    scenario.assignedPractitionerId = OTHER_PRACTITIONER_ID;
+    scenario.owners = [OWNER];
+    expect((await book()).ok).toBe(true);
+    expect(practitionerEmails).toEqual([]);
+  });
+
+  it("a failed owners read still emails the assigned practitioner, and the booking stands", async () => {
+    scenario.assignedPractitionerId = OTHER_PRACTITIONER_ID;
+    scenario.owners = [OWNER];
+    scenario.ownersReadFails = true;
+    expect((await book()).ok).toBe(true);
+    expect(sentTo()).toEqual([["p2@example.test", "Pat Two"]]);
+  });
+
+  it("a NAMED practitioner booking emails only that practitioner, as before", async () => {
+    offerBoth();
+    scenario.assignedPractitionerId = OTHER_PRACTITIONER_ID;
+    scenario.owners = [OWNER];
+    const r = await book({ practitioner_id: OTHER_PRACTITIONER_ID });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(sentTo()).toEqual([["p2@example.test", "Pat Two"]]);
   });
 });
 

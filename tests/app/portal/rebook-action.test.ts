@@ -59,6 +59,8 @@ const rpcs: Rpc[] = [];
 const emails: Array<{ kind: string; to: string }> = [];
 // HON-48: the practitioner row the post-commit lookup reads, and the confirmation payloads it produced.
 const practitionerRow: { display_name: string | null; email: string } = { display_name: "Chloe", email: "chloe@studio.test" };
+// HON-146: the studio's active owners, for the owner copy of the new-booking email.
+let activeOwners: Array<{ id: string; user_id: string; display_name: string; email: string }> = [];
 const confirmationPayloads: Array<{ practitionerDisplayName: string | null }> = [];
 const notifications: Array<{ clientId: string; appointmentId: string }> = [];
 /** Every date string handed to the slot generator, as the action derived it. */
@@ -217,6 +219,10 @@ function resolveRow(table: string, f: Record<string, unknown>) {
       error: null,
     };
   }
+  if (table === "practitioners" && f.role === "owner") {
+    if (f.studio_id !== SESSION_STUDIO || f.active !== true) return { data: [], error: null };
+    return { data: activeOwners, error: null };
+  }
   if (table === "practitioners") {
     if (f.id !== PRACTITIONER_ID || f.studio_id !== SESSION_STUDIO) {
       return { data: null, error: null };
@@ -224,6 +230,7 @@ function resolveRow(table: string, f: Record<string, unknown>) {
     return {
       data: {
         id: PRACTITIONER_ID,
+        user_id: "u-chloe",
         display_name: practitionerRow.display_name,
         email: practitionerRow.email,
       },
@@ -475,6 +482,7 @@ beforeEach(() => {
   confirmationPayloads.length = 0;
   practitionerRow.display_name = "Chloe";
   practitionerRow.email = "chloe@studio.test";
+  activeOwners = [];
   rpcs.length = 0;
   emails.length = 0;
   notifications.length = 0;
@@ -1099,6 +1107,27 @@ describe("a committed booking survives every downstream failure", () => {
       kind: "practitioner_notification",
       to: "chloe@studio.test",
     });
+  });
+
+  // HON-146 (Sam, 5 Dec): a rebook is a No-preference booking, so every active
+  // owner gets a copy too, one per person, and the in-app row stays one.
+  it("emails the assigned practitioner AND each active owner once; one in-app row", async () => {
+    activeOwners = [
+      { id: "a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1", user_id: "u-olive", display_name: "Olive", email: "owner@studio.test" },
+    ];
+    await bookAnotherAppointmentAction(form());
+    expect(emails.filter((e) => e.kind === "practitioner_notification").map((e) => e.to)).toEqual([
+      "chloe@studio.test",
+      "owner@studio.test",
+    ]);
+    expect(notifications).toHaveLength(1);
+  });
+
+  it("an owner who is the assigned practitioner gets exactly one email", async () => {
+    // Same user id; a different address on the owner side proves the user id, not the address, is the key.
+    activeOwners = [{ id: PRACTITIONER_ID, user_id: "u-chloe", display_name: "Chloe", email: "chloe-owner@studio.test" }];
+    await bookAnotherAppointmentAction(form());
+    expect(emails.filter((e) => e.kind === "practitioner_notification").map((e) => e.to)).toEqual(["chloe@studio.test"]);
   });
 });
 

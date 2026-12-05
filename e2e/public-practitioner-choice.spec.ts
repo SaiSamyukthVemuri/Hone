@@ -8,6 +8,7 @@ import {
   getStudioTimezone,
   type E2eSeed,
 } from "./helpers/seed";
+import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
 
 // HON-48 -- the public "choose a practitioner" step, driven through the
 // RENDERED booking page against a synthetic studio that has NOT enabled
@@ -23,7 +24,10 @@ import {
 //     studio: attribution, not parallelism);
 //   * No preference books someone who offers the service and can take it
 //     (HON-146, 0421: the any-available resolver's pick; the exact pick is
-//     proved in tests/db/no-preference-availability.db.test.ts).
+//     proved in tests/db/no-preference-availability.db.test.ts), with ONE
+//     in-app new_booking row and one new-booking email each to the owner and
+//     to the assigned practitioner (one in total when that is the owner), read
+//     back from the database and the fake Resend ledger.
 //
 // Synthetic studio, never production; one studio per run.
 
@@ -151,6 +155,7 @@ test("No preference books someone who offers the service, and stamps them for th
   await setSwitch(true);
   await openForm(page);
   await waitForGrid(page);
+  const mark = markResendLedger();
   await submitFirstSlot(page, newClient("nopref"));
   await expect(page.getByText(/you.re booked|booking confirmed|confirmed/i).first()).toBeVisible({ timeout: 20_000 });
   const booked = await bookedPractitioners();
@@ -164,4 +169,38 @@ test("No preference books someone who offers the service, and stamps them for th
     [seed.studioId],
   );
   expect(stamped[0]?.ok, "the resolver's rotation records this assignment").toBe(true);
+
+  // Sam, 5 Dec: the owner keeps the notification and the email; the assigned
+  // practitioner gets them too; nobody gets two.
+  const appt = (
+    await sql<{ id: string }>(`select id::text from public.appointments where studio_id = $1 order by created_at desc limit 1`, [
+      seed.studioId,
+    ])
+  )[0]!.id;
+  const rows = await sql<{ n: string }>(
+    `select count(*)::text n from public.practitioner_notifications where appointment_id = $1 and event_type = 'new_booking'`,
+    [appt],
+  );
+  expect(rows[0]!.n, "one in-app new_booking row, seen by the owner and the assigned practitioner alike").toBe("1");
+  const emailOf: Record<string, string> = {
+    [ownerPractitionerId]: seed.ownerEmail,
+    [A.practitionerId]: A.email,
+    [B.practitionerId]: B.email,
+    [blank.practitionerId]: blank.email,
+  };
+  const expected = [...new Set([emailOf[assigned!]!, seed.ownerEmail].map((e) => e.toLowerCase()))].sort();
+  let staffMail: string[] = [];
+  await expect
+    .poll(
+      () => {
+        staffMail = readResendLedger(mark)
+          .filter((r) => r.subject.startsWith("New booking at"))
+          .map((r) => r.to.toLowerCase())
+          .sort();
+        return staffMail.length;
+      },
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThanOrEqual(expected.length);
+  expect(staffMail, "one new-booking email per person: the owner and the assigned practitioner").toEqual(expected);
 });
