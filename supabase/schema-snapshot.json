@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 302,
-    "last": "0408_portal_redesign_default.sql",
-    "sha256": "27e3f407895f08e4f921f958fd2a923b51a262e5042a3f9207e6d80c67ef9588"
+    "count": 303,
+    "last": "0414_practitioner_self_availability.sql",
+    "sha256": "0e83d64aa5f55556275f8445bd8f1335c4ded14d51556a6bbbdaaca1ac02efe4"
   },
   "public": {
     "tables": [
@@ -315,6 +315,7 @@
       "create_public_appointment_for_new_client_v2",
       "create_public_appointment_v2",
       "create_recurring_break_rule_and_materialize",
+      "create_recurring_break_rule_as",
       "create_session_block_with_areas",
       "create_treatment_image_metadata",
       "create_waitlist_invitation_batch",
@@ -330,6 +331,7 @@
       "delete_availability_day_locked",
       "delete_availability_override_locked",
       "delete_recurring_break_rule",
+      "delete_recurring_break_rule_as",
       "delivery_concerns_identity_guard",
       "delivery_concerns_server_defaults",
       "discard_client_note_draft",
@@ -422,6 +424,7 @@
       "lock_appointment_for_command",
       "lock_structural_calendar_source_mutation",
       "lock_studio_and_assert_owner",
+      "lock_studio_and_assert_schedule_editor",
       "log_refused_platform_rollout_attempt",
       "lookup_payment_recovery_token",
       "mark_appointment_complete",
@@ -610,6 +613,8 @@
       "save_client_card_on_file_ordered",
       "save_client_note_draft",
       "save_weekly_availability",
+      "save_weekly_availability_as",
+      "schedule_editor_allowed",
       "service_is_bookable_by_new_client",
       "session_actor_practitioner",
       "session_block_areas_derive_studio",
@@ -703,6 +708,7 @@
       "update_client_profile_if_unchanged",
       "update_own_practitioner_profile",
       "update_recurring_break_rule_and_rematerialize",
+      "update_recurring_break_rule_as",
       "update_session_block_with_areas",
       "upsert_availability_day_locked",
       "upsert_availability_override_locked",

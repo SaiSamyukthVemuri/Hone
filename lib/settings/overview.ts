@@ -16,7 +16,7 @@ const categories = [
   { name: "Studio & team", ids: ["studio-details", "team", "calendar-display", "launch"] },
   { name: "Services & machines", ids: ["services", "machines"] },
   { name: "Connections & data", ids: ["integrations-google", "integrations-marketing", "import", "data"] },
-  { name: "My profile", ids: ["profile-details", "settings-calendar-feed", "settings-google-calendar-own"] },
+  { name: "My profile", ids: ["profile-details", "profile-availability", "settings-calendar-feed", "settings-google-calendar-own"] },
 ];
 
 type OverviewDestination = { label: string; href: string; keywords: string };
