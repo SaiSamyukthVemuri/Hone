@@ -1,0 +1,175 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { PostgrestClient } from "@supabase/postgrest-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { adminQuery, closePool } from "./helpers/harness";
+import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
+import { getPublicSlots, type PublicSlotStudio } from "@/lib/booking/public-slots";
+import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "../../e2e/helpers/local-env";
+
+// HON-48 (Sam, 5 Dec): what the public booking page SHOWS must be what the
+// booking command ACCEPTS, for a named practitioner and for No preference.
+//
+// "Shown" is getPublicSlots, the one function the page's day list, "Next
+// available" context and the advisory recheck before submit are built from.
+// "Accepted" is the validator the booking command calls for that choice:
+//   - a named practitioner: validate_public_booking_slot_v2 (0222, via 0416's v2 commands);
+//   - No preference: the legacy validate_public_booking_slot (0170) with the sole
+//     active owner, exactly as create_public_appointment derives it.
+// Both are compared at EVERY quarter hour of the day, so a time that is shown
+// but refused, or accepted but hidden, fails by name.
+
+// PostgREST client, not supabase-js (see public-booking-slot-parity.db.test.ts).
+const supabase = new PostgrestClient(`${E2E_SUPABASE_URL}/rest/v1`, {
+  headers: { apikey: E2E_SERVICE_ROLE_KEY, Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}` },
+}) as unknown as SupabaseClient;
+
+let B: SynthStudio;
+let serviceId: string;
+const owner = () => B.practitioners[0].practitionerId;
+const p1 = () => B.practitioners[1].practitionerId;
+const p2 = () => B.practitioners[2].practitionerId;
+const DATE = "2031-09-15"; // a Monday
+const DAY_OFF = "2031-09-16"; // p1's personal day off
+const DOW = 1;
+const DURATION = 30;
+const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
+const QUARTERS = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`);
+
+beforeEach(async () => {
+  B = await seedSynthStudioB();
+  await adminQuery(
+    `update public.studios set timezone = 'UTC', buffer_minutes = 0, public_practitioner_choice_enabled = true where id = $1`,
+    [B.studioId],
+  );
+  const svc = await adminQuery(
+    `insert into public.services (id, studio_id, name, default_duration_minutes, price_cents, active)
+     values ($1,$2,'Consult',$3,0,true) returning id`,
+    [randomUUID(), B.studioId, DURATION],
+  );
+  serviceId = svc.rows[0].id as string;
+  await seedStudioWideOpenAllWeek(B.studioId, "09:00", "17:00");
+});
+afterEach(async () => {
+  if (B) await dropSynthStudio(B);
+});
+afterAll(async () => {
+  await closePool();
+});
+
+const setCapacity = (on: boolean) =>
+  adminQuery(
+    `update public.studios set practitioner_capacity_enabled = $2, practitioner_capacity_booking_enabled = $2 where id = $1`,
+    [B.studioId, on],
+  );
+
+/** p1's own Monday 12:00-15:00 and a personal day off. Scoped rows need capacity on to be written. */
+async function p1OwnHoursAndDayOff() {
+  await setCapacity(true);
+  await adminQuery(
+    `insert into public.studio_availability_default (id, studio_id, practitioner_id, day_of_week, is_open, open_time, close_time)
+     values (gen_random_uuid(),$1,$2,$3,true,'12:00','15:00')`,
+    [B.studioId, p1(), DOW],
+  );
+  await adminQuery(
+    `insert into public.studio_availability_overrides (id, studio_id, practitioner_id, effective_date, is_open, open_time, close_time)
+     values (gen_random_uuid(),$1,$2,$3,false,null,null)`,
+    [B.studioId, p1(), DAY_OFF],
+  );
+}
+
+const book = (target: string, date: string, hhmm: string) =>
+  adminQuery(
+    `select result from public.create_internal_appointment_v2($1,$2,$3,$4,$5,$6::timestamptz,$7,null,null,false)`,
+    [B.studioId, owner(), target, B.clientId, serviceId, `${date}T${hhmm}:00.000Z`, hash64()],
+  ).then((r) => r.rows[0].result as string);
+
+function studio(capacity: boolean): PublicSlotStudio {
+  return {
+    id: B.studioId,
+    timezone: "UTC",
+    default_appointment_duration_minutes: DURATION,
+    buffer_minutes: 0,
+    practitioner_capacity_enabled: capacity,
+  };
+}
+
+const hhmm = (iso: string) => new Date(iso).toISOString().slice(11, 16);
+
+/** Shown and accepted times (UTC HH:MM) for one choice on one date. */
+async function shownAndAccepted(practitionerId: string | null, date: string, capacity: boolean) {
+  const shown = (await getPublicSlots(supabase, studio(capacity), date, DURATION, practitionerId)).map((s) => hhmm(s.start));
+  const validator = practitionerId
+    ? `public.validate_public_booking_slot_v2($1,$2,$3,t,t + make_interval(mins => $4))`
+    : `public.validate_public_booking_slot($1,$2,$3,t,t + make_interval(mins => $4))`;
+  const r = await adminQuery(
+    `select to_char(t at time zone 'UTC','HH24:MI') hm, ${validator} res
+       from (select ($5::date::timestamp + g * interval '15 minutes') at time zone 'UTC' t from generate_series(0,95) g) x`,
+    [B.studioId, practitionerId ?? owner(), serviceId, DURATION, date],
+  );
+  const accepted = r.rows.filter((x) => x.res === "ok").map((x) => x.hm as string);
+  expect(r.rows).toHaveLength(QUARTERS.length);
+  return { shown: [...shown].sort(), accepted: accepted.sort() };
+}
+
+async function expectParity(practitionerId: string | null, date: string, capacity: boolean): Promise<string[]> {
+  const { shown, accepted } = await shownAndAccepted(practitionerId, date, capacity);
+  expect(shown, `${practitionerId ? "named" : "No preference"} ${date}: shown == accepted`).toEqual(accepted);
+  return shown;
+}
+
+describe("HON-48 — the public booking page shows exactly what the command accepts", () => {
+  it("capacity OFF: a named practitioner gets the studio's hours; saved personal hours and days off stay dormant", async () => {
+    await p1OwnHoursAndDayOff();
+    await setCapacity(false);
+    expect(await book(owner(), DATE, "10:00")).toBe("created");
+
+    const named = await expectParity(p1(), DATE, false);
+    expect(named).toContain("09:00"); // studio hours, not p1's 12:00 start
+    expect(named).toContain("16:00"); // the last offered time of the studio's 09:00-17:00
+    expect(named).not.toContain("10:00"); // bookings are studio-wide with capacity off
+    expect(named).not.toContain("17:00");
+
+    const dayOff = await expectParity(p1(), DAY_OFF, false);
+    expect(dayOff).toContain("09:00"); // the saved day off is not in force
+
+    const any = await expectParity(null, DATE, false);
+    expect(any).toEqual(named); // No preference: the studio's times
+  });
+
+  it("capacity ON: a named practitioner gets their own hours and day off; a time inside studio hours is not shown when it is outside theirs", async () => {
+    await p1OwnHoursAndDayOff();
+    expect(await book(p1(), DATE, "13:00")).toBe("created");
+
+    const named = await expectParity(p1(), DATE, true);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.every((t) => t >= "12:00" && t <= "14:30")).toBe(true);
+    expect(named).not.toContain("09:00");
+    expect(named).not.toContain("13:00");
+
+    expect(await expectParity(p1(), DAY_OFF, true)).toEqual([]);
+
+    const colleague = await expectParity(p2(), DATE, true);
+    expect(colleague).toContain("09:00");
+
+    // No preference stays on the legacy studio-wide path (0416 leaves it untouched);
+    // HON-146 changes this to "only when an eligible practitioner can take it".
+    const any = await expectParity(null, DATE, true);
+    expect(any).toContain("09:00");
+  });
+
+  it("an ineligible named practitioner is refused by the command and offered nothing by the action's gate", async () => {
+    // Every active practitioner is eligible by default (0134 trigger); the owner restricts by removing rows.
+    await adminQuery(`delete from public.service_practitioners where service_id = $1 and practitioner_id <> $2`, [serviceId, p2()]);
+    const r = await adminQuery(
+      `select public.validate_public_booking_slot_v2($1,$2,$3,$4::timestamptz,$5::timestamptz) r`,
+      [B.studioId, p1(), serviceId, `${DATE}T09:00:00.000Z`, `${DATE}T09:30:00.000Z`],
+    );
+    expect(r.rows[0].r).toBe("not_eligible");
+    const offered = await adminQuery(
+      `select practitioner_id from public.public_booking_practitioner_options_for_service($1,$2)`,
+      [B.studioId, serviceId],
+    );
+    expect(offered.rows.map((x) => x.practitioner_id)).toEqual([p2()]);
+  });
+});

@@ -23,9 +23,9 @@ import {
   parseChosenPractitionerId,
 } from "@/lib/booking/practitioner-choice";
 import { throwIfSlotReadFaulted } from "@/lib/booking/e2e-slot-read-fault";
+import { getPublicSlots, publicRangeContext } from "@/lib/booking/public-slots";
 import {
   filterFutureSlots,
-  getAvailableSlots,
   type Slot,
 } from "@/lib/booking/slots";
 import {
@@ -250,21 +250,14 @@ export async function fetchPublicSlotsAction(params: {
   // Discovery has a structured retryable refusal, never fabricated availability.
   try {
     throwIfSlotReadFaulted(params.slug);
-    const slots = await getAvailableSlots(
+    // HON-48: the one public description of the studio and the choice
+    // (lib/booking/public-slots.ts), shared with "Next available" and the
+    // advisory recheck before submit.
+    const slots = await getPublicSlots(
       admin,
-      {
-        id: studio.id,
-        timezone: studio.timezone,
-        default_appointment_duration_minutes:
-          studio.default_appointment_duration_minutes,
-        buffer_minutes: studio.buffer_minutes,
-        // Per-practitioner generation applies only while capacity is on (the
-        // engine ignores the practitioner otherwise: studio-wide times).
-        practitioner_capacity_enabled: studio.practitioner_capacity_enabled,
-      },
+      studio,
       params.date,
       service.default_duration_minutes,
-      undefined,
       chosen.id,
     );
     // Public-only past-time guard: never offer a slot whose start instant is
@@ -435,17 +428,9 @@ export async function fetchNextAvailableDateAction(params: {
 
   const range = await loadPublicSlotsByDate(
     admin,
-    {
-      studioId: studio.id,
-      timezone: studio.timezone,
-      publicBookingHorizonMonths: studio.public_booking_horizon_months,
-      bufferMinutes: studio.buffer_minutes,
-      serviceDurationMinutes: service.default_duration_minutes,
-      // Per-practitioner generation applies only while capacity is on, exactly
-      // as in fetchPublicSlotsAction; with capacity off the times are the studio's.
-      practitionerCapacityEnabled: studio.practitioner_capacity_enabled,
-      practitionerId: chosen.id,
-    },
+    // HON-48: built from the same studio fields as fetchPublicSlotsAction
+    // (lib/booking/public-slots.ts), so the two cannot disagree.
+    publicRangeContext(studio, service.default_duration_minutes, chosen.id),
     dates,
     nowRef,
     // Only the EARLIEST date is wanted, so generating candidates for the rest
@@ -889,19 +874,11 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   // Advisory only: a classified failed read defers to the locked command.
   // Discovery still fails closed; successful empty reads still refuse here.
   try {
-    const slots = await getAvailableSlots(
+    const slots = await getPublicSlots(
       admin,
-      {
-        id: studio.id,
-        timezone: studio.timezone,
-        default_appointment_duration_minutes:
-          studio.default_appointment_duration_minutes,
-        buffer_minutes: studio.buffer_minutes,
-        practitioner_capacity_enabled: studio.practitioner_capacity_enabled,
-      },
+      studio,
       dateStr,
       service.default_duration_minutes,
-      undefined,
       practitionerChoiceId,
     );
     const free = slots.some((s) => new Date(s.start).getTime() === start.getTime());

@@ -527,6 +527,11 @@ describe("BOOK-NEXT-FAST-01: the per-day loop is gone from the source", () => {
   it("the single-date action still uses the day loader — this slice did not widen", () => {
     // Anti-overreach: `fetchPublicSlotsAction` answers for ONE date, where a day
     // loader is exactly right. Rewriting it was not in scope and did not happen.
-    expect(actionBody("fetchPublicSlotsAction")).toContain("getAvailableSlots");
+    // HON-48: it reaches the day loader through getPublicSlots, which is the
+    // single getAvailableSlots call in lib/booking/public-slots.ts.
+    expect(actionBody("fetchPublicSlotsAction")).toContain("await getPublicSlots(");
+    const helper = readFileSync(join(process.cwd(), "lib/booking/public-slots.ts"), "utf8");
+    expect(helper).toMatch(/return getAvailableSlots\(/);
+    expect(helper).not.toMatch(/loadPublicSlotsByDate|loadSlotsForAuthorizedDates/);
   });
 });

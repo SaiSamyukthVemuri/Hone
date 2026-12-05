@@ -909,10 +909,13 @@ describe("display-vs-acceptance parity: public routes must NOT edge-pack", () =>
   const PUBLIC_BOOK = read("app/book/[slug]/actions.ts");
   const PUBLIC_RESCHEDULE = read("app/reschedule/[token]/actions.ts");
   const PUBLIC_RANGE = read("lib/booking/public-slot-range.ts");
+  // HON-48: the public booking route reads its day's slots through this helper.
+  const PUBLIC_SLOTS = read("lib/booking/public-slots.ts");
   const SLOTS = read("lib/booking/slots.ts");
 
   it("the public booking route never enables closing-edge packing", () => {
     expect(PUBLIC_BOOK).not.toMatch(/packAgainstClosingEdge/);
+    expect(PUBLIC_SLOTS).not.toMatch(/packAgainstClosingEdge/);
   });
 
   it("the public reschedule route never enables closing-edge packing", () => {
@@ -954,6 +957,7 @@ describe("display-vs-acceptance parity: public routes must NOT edge-pack", () =>
 
   it("neither public route imports the internal packing contract", () => {
     expect(PUBLIC_BOOK).not.toMatch(/INTERNAL_SLOT_PACKING/);
+    expect(PUBLIC_SLOTS).not.toMatch(/INTERNAL_SLOT_PACKING/);
     expect(PUBLIC_RESCHEDULE).not.toMatch(/INTERNAL_SLOT_PACKING/);
   });
 
@@ -961,8 +965,14 @@ describe("display-vs-acceptance parity: public routes must NOT edge-pack", () =>
     // Each route has a single-date loader and a bulk next-date loader. Guard
     // both paths, including the shared bulk implementation, rather than pinning
     // the obsolete count of per-day calls in a serial next-date scan.
+    // Public booking reaches the day loader through getPublicSlots (HON-48),
+    // whose only getAvailableSlots call passes no options argument at all.
+    expect(PUBLIC_BOOK).toMatch(/await getPublicSlots\(/);
+    const helperCalls = PUBLIC_SLOTS.match(/getAvailableSlots\(([^;]*?)\);/g) ?? [];
+    expect(helperCalls).toHaveLength(1);
+    expect(helperCalls[0]).toMatch(/serviceDurationMinutes,\s*undefined,\s*practitionerId,\s*\);$/);
+    expect(PUBLIC_RESCHEDULE).toMatch(/await getAvailableSlots\(/);
     for (const src of [PUBLIC_BOOK, PUBLIC_RESCHEDULE]) {
-      expect(src).toMatch(/await getAvailableSlots\(/);
       expect(src).toMatch(/await loadPublicSlotsByDate\(/);
       expect(src).not.toMatch(/packAgainstClosingEdge/);
     }
