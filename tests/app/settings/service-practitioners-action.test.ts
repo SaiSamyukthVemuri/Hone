@@ -100,44 +100,50 @@ beforeEach(() => {
 });
 
 describe("owner allowed", () => {
-  it("adds every chosen practitioner, then removes the active ones not chosen, with server-derived ids", async () => {
+  // 0418 (Codex P2 on #1961): the whole selection is ONE command under the studio lock, so two concurrent saves
+  // cannot interleave per-practitioner writes into a set nobody submitted.
+  it("replaces the whole set in one locked command, with server-derived ids", async () => {
     const r = await setServicePractitionersAction(form(SERVICE, [OWNER, ANA], { studio_id: OTHER_STUDIO, actor_practitioner_id: ANA }));
     expect(r).toEqual({ ok: true });
     expect(rpcCalls()).toEqual([
-      { fn: "set_service_practitioner_eligibility_locked", p_studio_id: STUDIO, p_actor_practitioner_id: OWNER, p_service_id: SERVICE, p_practitioner_id: OWNER, p_eligible: true },
-      { fn: "set_service_practitioner_eligibility_locked", p_studio_id: STUDIO, p_actor_practitioner_id: OWNER, p_service_id: SERVICE, p_practitioner_id: ANA, p_eligible: true },
-      { fn: "set_service_practitioner_eligibility_locked", p_studio_id: STUDIO, p_actor_practitioner_id: OWNER, p_service_id: SERVICE, p_practitioner_id: BEA, p_eligible: false },
+      { fn: "set_service_practitioners_locked", p_studio_id: STUDIO, p_actor_practitioner_id: OWNER, p_service_id: SERVICE, p_practitioner_ids: [OWNER, ANA] },
     ]);
     expect(s.revalidated).toContain("/settings/services");
   });
 
-  it("never touches an inactive practitioner's existing row", async () => {
+  it("never calls the per-practitioner writer", async () => {
     await setServicePractitionersAction(form(SERVICE, [OWNER, ANA, BEA]));
-    expect(rpcCalls().map((c) => c.p_practitioner_id)).not.toContain(INACTIVE);
-    expect(rpcCalls().every((c) => c.p_eligible === true)).toBe(true);
+    expect(rpcCalls().map((c) => c.fn)).toEqual(["set_service_practitioners_locked"]);
   });
 
-  it("a duplicated id is written once", async () => {
+  it("a duplicated id is sent once", async () => {
     await setServicePractitionersAction(form(SERVICE, [OWNER, ANA, ANA]));
-    expect(rpcCalls().filter((c) => c.p_practitioner_id === ANA)).toHaveLength(1);
+    expect(rpcCalls()[0].p_practitioner_ids).toEqual([OWNER, ANA]);
   });
 
-  it("a command refusal stops, says changes may be partial, and leaks no database text", async () => {
-    s.failOnCall = 1;
+  it("a database error saves nothing, says so, and leaks no database text", async () => {
+    s.failOnCall = 0;
     const r = await setServicePractitionersAction(form(SERVICE, [OWNER, ANA]));
     expect(r.ok).toBe(false);
     if (!r.ok) {
-      expect(r.error).toMatch(/some changes may not have saved/i);
+      expect(r.error).toMatch(/nothing was changed/i);
       expect(r.error).not.toContain("private detail");
     }
-    expect(s.rpc).toHaveBeenCalledTimes(2);
-    expect(s.revalidated).toContain("/settings/services");
+    expect(s.rpc).toHaveBeenCalledTimes(1);
   });
 
-  it("a non-ok command code is a refusal too", async () => {
-    s.rpcResult = "not_authorized";
+  it.each([
+    ["not_authorized", /only the studio owner/i],
+    ["invalid_service", /no longer available/i],
+    ["invalid_practitioner", /no longer active/i],
+    ["owner_required", /owner offers every service/i],
+    ["empty_selection", /at least one practitioner/i],
+    ["something_new", /nothing was changed/i],
+  ])("a %s refusal from the command is shown as fixed copy", async (code, copy) => {
+    s.rpcResult = code;
     const r = await setServicePractitionersAction(form(SERVICE, [OWNER, ANA]));
     expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(copy);
     expect(s.rpc).toHaveBeenCalledTimes(1);
   });
 });
