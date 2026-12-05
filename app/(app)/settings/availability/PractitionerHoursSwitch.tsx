@@ -8,14 +8,20 @@ import { setPractitionerHoursEnabledAction } from "./actions";
 export function PractitionerHoursSwitch({ enabled }: { enabled: boolean }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // Shown at once; put back if the save is refused.
+  const [on, setOn] = useState(enabled);
 
   function toggle(next: boolean) {
     setError(null);
+    setOn(next);
     startTransition(async () => {
       const fd = new FormData();
       fd.set("enabled", String(next));
       const r = await setPractitionerHoursEnabledAction(fd);
-      if (!r.ok) setError(r.error);
+      if (!r.ok) {
+        setOn(!next);
+        setError(r.error);
+      }
     });
   }
 
@@ -27,7 +33,7 @@ export function PractitionerHoursSwitch({ enabled }: { enabled: boolean }) {
       <label className="flex items-start gap-3">
         <input
           type="checkbox"
-          checked={enabled}
+          checked={on}
           disabled={pending}
           onChange={(e) => toggle(e.target.checked)}
           className="mt-1"
