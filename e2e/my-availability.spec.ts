@@ -18,8 +18,9 @@ import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 // practitioner is refused for a colleague's hours through the UI AND through a
 // direct server-action call; the owner edits a selected practitioner's hours;
 // an hours change that conflicts with a booking shows the conflict and leaves
-// the booking in place; and the saved hours are the hours Calendar Day and
-// staff booking use.
+// the booking in place; the saved hours are the hours Calendar Day and staff
+// booking use; the owner still edits the studio hours, which a practitioner
+// sees read only; and a practitioner's own day off shows in their Calendar.
 //
 // Synthetic studio on the LOCAL stack, per-practitioner scheduling on, UTC.
 // Runs at desktop and iPad-portrait sizes. Never Willow / production data.
@@ -45,6 +46,7 @@ for (const size of SIZES) {
     let seed: E2eSeed;
     let day: string;
     let dow: number;
+    let offDay: string;
     let clientId: string;
     let serviceId: string;
     let apptId: string;
@@ -59,6 +61,12 @@ for (const size of SIZES) {
         "select is_open, open_time::text as open, close_time::text as close from public.studio_availability_default " +
           "where studio_id=$1 and practitioner_id=$2 and day_of_week=$3",
         [seed.studioId, practitionerId, dow],
+      ))[0] ?? null;
+    const studioRow = async () =>
+      (await sql<{ is_open: boolean; open: string | null; close: string | null }>(
+        "select is_open, open_time::text as open, close_time::text as close from public.studio_availability_default " +
+          "where studio_id=$1 and practitioner_id is null and day_of_week=$2",
+        [seed.studioId, dow],
       ))[0] ?? null;
     const dayItem = (page: Page) =>
       page.locator("li").filter({ has: page.getByText(DAY_NAMES[dow], { exact: true }) }).first();
@@ -75,11 +83,12 @@ for (const size of SIZES) {
       await setStudioTimezone(seed.studioId, "UTC");
       await setStudioCapacityEnabled(seed.studioId, true);
       await setStudioCapacityBookingEnabled(seed.studioId, true);
-      const [d] = await sql<{ day: string; dow: number }>(
-        "select (current_date + 7)::text as day, extract(dow from current_date + 7)::int as dow",
+      const [d] = await sql<{ day: string; dow: number; off: string }>(
+        "select (current_date + 7)::text as day, extract(dow from current_date + 7)::int as dow, (current_date + 8)::text as off",
       );
       day = d.day;
       dow = d.dow;
+      offDay = d.off;
       for (let i = 0; i <= 6; i++) await seedStudioWideDefault(seed.studioId, i, true, "09:00", "17:00");
       pat = await seedE2eMember(seed);
       cole = await seedE2eMember(seed);
@@ -184,6 +193,48 @@ for (const size of SIZES) {
         await expect(slots.last()).toHaveText(last);
         if (p === pat) await shot(page, "staff-booking-slots");
       }
+    });
+
+    test("the owner still edits the studio hours while individual hours are on", async ({ page }) => {
+      await loginAsOwner(page, seed);
+      await page.goto("/settings/availability");
+      await page.getByRole("button", { name: `Edit ${DAY_NAMES[dow]}` }).click();
+      await page.getByLabel(`${DAY_NAMES[dow]} opens`).fill("08:00");
+      await page.getByLabel(`${DAY_NAMES[dow]} closes`).fill("18:00");
+      await page.getByRole("button", { name: /^Save$/ }).click();
+      await expect.poll(studioRow).toEqual({ is_open: true, open: "08:00:00", close: "18:00:00" });
+      // Pat's own hours for that weekday are untouched.
+      expect(await scopedRow(pat.practitionerId)).toEqual({ is_open: true, open: "10:00:00", close: "14:00:00" });
+    });
+
+    test("a practitioner sees the studio hours read only, takes a day off, and sees both in Calendar", async ({ page }) => {
+      await loginByMagicLink(page, pat.email);
+      await page.goto("/settings/my-availability");
+      const studio = page.getByTestId("studio-hours");
+      const studioDay = studio.locator("div").filter({ has: page.locator("dt", { hasText: new RegExp(`^${DAY_NAMES[dow]}$`) }) });
+      await expect(studioDay.locator("dd")).toHaveText("8:00 AM – 6:00 PM");
+      await expect(studio.getByRole("button")).toHaveCount(0);
+      await expect(studio.getByRole("textbox")).toHaveCount(0);
+
+      await page.getByLabel("Override date").fill(offDay);
+      await page.getByLabel("Open on this date").uncheck();
+      await page.getByRole("button", { name: `Save override for ${pat.displayName}` }).click();
+      await expect(page.getByRole("status").filter({ hasText: "Saved a date override" })).toBeVisible();
+      await expect(page.getByText(`Closed for ${pat.displayName}`)).toBeVisible();
+      await shot(page, "practitioner-day-off");
+      const [off] = await sql<{ is_open: boolean }>(
+        "select is_open from public.studio_availability_overrides where studio_id=$1 and practitioner_id=$2 and effective_date=$3",
+        [seed.studioId, pat.practitionerId, offDay],
+      );
+      expect(off).toEqual({ is_open: false });
+
+      const own = page.locator(`[data-testid="team-day-column-header"][data-practitioner-id="${pat.practitionerId}"]`);
+      await page.goto(`/calendar?view=day&day=${day}`);
+      await expect(own).toContainText("10:00 AM – 2:00 PM");
+      await shot(page, "practitioner-calendar-day");
+      await page.goto(`/calendar?view=day&day=${offDay}`);
+      await expect(own).toContainText("Off today");
+      await shot(page, "practitioner-calendar-day-off");
     });
   });
 }

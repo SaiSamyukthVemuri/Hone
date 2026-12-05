@@ -1,7 +1,11 @@
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { SettingsViewHeading } from "@/components/settings/view-heading";
 import { createClient } from "@/lib/supabase/server";
-import { loadScopedAvailability } from "@/lib/booking/practitioner-availability";
+import {
+  computeEffectiveWeek,
+  loadScopedAvailability,
+  studioWideDefaults,
+} from "@/lib/booking/practitioner-availability";
 import {
   getPractitionerDirectory,
   getScopedRecurringBreakRulesSafe,
@@ -10,6 +14,7 @@ import { addDays, resolveTimeFormat, todayInTz } from "@/lib/booking/tz";
 import { PractitionerWeekEditor } from "../availability/PractitionerWeekEditor";
 import { RecurringBreaksSection } from "../availability/RecurringBreaksSection";
 import type { ScopeDirectory } from "../availability/ScopeField";
+import { StudioHours } from "./StudioHours";
 
 // HON-48: "My availability". Every practitioner (and the owner, for their own
 // schedule) edits their OWN regular hours, days off, one-off changes and
@@ -22,6 +27,10 @@ import type { ScopeDirectory } from "../availability/ScopeField";
 // scheduling is on. Otherwise the studio has one shared set of hours, set by
 // the owner, and this page says so instead of offering an editor whose saves
 // the booking engine would ignore.
+//
+// In both cases the studio's weekly hours are shown read only: with shared
+// hours they are the hours that apply, and with individual hours they are what
+// an uncustomized day follows. Only the owner edits them, under Availability.
 export default async function MyAvailabilityPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   const heading = (
@@ -31,7 +40,11 @@ export default async function MyAvailabilityPage() {
     </SettingsViewHeading>
   );
 
+  const supabase = await createClient();
+  const timeFormat = resolveTimeFormat(studio);
+
   if (studio.practitioner_capacity_enabled !== true) {
+    const studioWeek = computeEffectiveWeek(await studioWideDefaults(supabase, studio.id), null);
     return (
       <section className="flex flex-col gap-6">
         {heading}
@@ -41,13 +54,15 @@ export default async function MyAvailabilityPage() {
             ? " Change them under Availability."
             : " The studio owner sets them."}
         </p>
+        <StudioHours week={studioWeek} timeFormat={timeFormat}>
+          These shared hours apply to everyone, you included.
+        </StudioHours>
       </section>
     );
   }
 
-  const supabase = await createClient();
   const today = todayInTz(studio.timezone);
-  const [{ week, overrides }, recurringRules, dir] = await Promise.all([
+  const [{ week, overrides }, studioRows, recurringRules, dir] = await Promise.all([
     loadScopedAvailability(
       supabase,
       studio.id,
@@ -55,6 +70,7 @@ export default async function MyAvailabilityPage() {
       today,
       addDays(today, 90),
     ),
+    studioWideDefaults(supabase, studio.id),
     getScopedRecurringBreakRulesSafe(supabase, studio.id, {
       mode: "practitioner",
       practitionerId: practitioner.id,
@@ -74,13 +90,16 @@ export default async function MyAvailabilityPage() {
         practitionerId={practitioner.id}
         practitionerName={name}
         practitionerColor={practitioner.color}
-        timeFormat={resolveTimeFormat(studio)}
+        timeFormat={timeFormat}
         week={week}
         overrides={overrides}
       />
+      <StudioHours week={computeEffectiveWeek(studioRows, null)} timeFormat={timeFormat}>
+        Set by the studio owner. Days you have not customized use these hours.
+      </StudioHours>
       <RecurringBreaksSection
         rules={recurringRules}
-        timeFormat={resolveTimeFormat(studio)}
+        timeFormat={timeFormat}
         capacityOn
         selfOnly
         viewScope={{ kind: "practitioner", practitionerId: practitioner.id }}
