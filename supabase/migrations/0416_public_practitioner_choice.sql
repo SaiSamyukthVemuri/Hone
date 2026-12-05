@@ -15,7 +15,14 @@
 --      operator's pause still binds while capacity is on.
 --   3. public_booking_practitioner_options_for_service: active owner/treating
 --      practitioners who are eligible for the service AND have a non-blank
---      display name. No email is returned. Empty while the gate is closed.
+--      display name that is not an email address. No email is returned. Empty
+--      while the gate is closed.
+--   4. Both commands refuse a named practitioner whose display name is an
+--      email address (invalid_practitioner). 0081, 0141 and 0218 seed
+--      display_name from the sign-in email when an invite has no name, and no
+--      practitioner email may reach a client. The shape is the application's
+--      (lib/email/client-facing-practitioner-name.ts, EMAIL_SHAPE):
+--        [^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+  (anywhere in the name)
 -- Both commands are carried VERBATIM from 0222/0225 except the gate lines
 -- marked 0416. v_booking_on is unchanged everywhere else, so capacity-on
 -- behaviour and the capacity-off "No preference" legacy path are untouched.
@@ -57,6 +64,8 @@ as $$
      and p.active
      and p.role in ('owner', 'practitioner')
      and nullif(btrim(p.display_name), '') is not null
+     -- 0416: an email-valued name is never a public name (see header item 4).
+     and p.display_name !~ '[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+'
      and (   not exists (select 1 from public.service_practitioners sp where sp.service_id = p_service_id)
           or exists (select 1 from public.service_practitioners sp
                       where sp.service_id = p_service_id and sp.practitioner_id = p.id))
@@ -276,6 +285,8 @@ begin
          and pr.studio_id = p_studio_id
          and pr.active
          and pr.role in ('owner', 'practitioner')
+         -- 0416: a practitioner whose name is an email address cannot be chosen.
+         and coalesce(pr.display_name, '') !~ '[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+'
     ) then
       return query select 'invalid_practitioner'::text, null::uuid, null::timestamptz,
                           null::timestamptz, null::integer, null::uuid, null::timestamptz;
@@ -712,6 +723,8 @@ begin
        where pr.id = p_practitioner_id
          and pr.studio_id = p_studio_id
          and pr.active = true
+         -- 0416: refused before any client row is written (see header item 4).
+         and coalesce(pr.display_name, '') !~ '[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+'
     ) then
       return query select 'invalid_practitioner'::text,
                           null::uuid, null::timestamptz, null::timestamptz,
