@@ -27,6 +27,16 @@ describe("toPractitionerChoices", () => {
     expect(out).toEqual([{ id: ID, name: "Pat One" }]);
     expect(JSON.stringify(out)).not.toContain("example.test");
   });
+  it("drops a practitioner whose display name is an email address (sign-up seeds it), and does not substitute a fallback label", () => {
+    const rows = [
+      { practitioner_id: ID, public_name: "Pat One" },
+      { practitioner_id: "77777777-7777-4777-8777-777777777777", public_name: "pat.two@example.test" },
+      { practitioner_id: "88888888-8888-4888-8888-888888888888", public_name: " Dr Lee (lee@example.test) " },
+    ];
+    const out = toPractitionerChoices(rows);
+    expect(out).toEqual([{ id: ID, name: "Pat One" }]);
+    expect(JSON.stringify(out)).not.toMatch(/example\.test|your practitioner/i);
+  });
   it("treats a non-array as nobody", () => {
     for (const v of [null, undefined, {}, "x"]) expect(toPractitionerChoices(v)).toEqual([]);
   });

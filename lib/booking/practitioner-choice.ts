@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isEmailShapedName } from "@/lib/email/client-facing-practitioner-name";
 
 // HON-48. The public "choose a practitioner" step.
 //
@@ -44,6 +45,9 @@ export function toPractitionerChoices(data: unknown): PractitionerChoice[] {
     if (typeof r.practitioner_id !== "string" || typeof r.public_name !== "string") continue;
     const name = r.public_name.trim();
     if (name === "") continue;
+    // Sign-up seeds display_name from the sign-in email. An address is not a public name: hide the
+    // practitioner here (No preference still reaches them) rather than show a fallback label.
+    if (isEmailShapedName(name)) continue;
     out.push({ id: r.practitioner_id.toLowerCase(), name });
   }
   return out;
