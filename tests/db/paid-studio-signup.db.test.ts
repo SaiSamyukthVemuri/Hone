@@ -314,6 +314,28 @@ describe("sandbox paid signup", () => {
     expect((await adminQuery("select count(*) as n from public.hone_subscription_notices where invoice_id=$1 and kind='receipt'",[f.invoice.id])).rows[0].n).toBe("1");
   });
 
+  // Codex P2 (settings/subscription/actions.ts:134): a restart intent that never reached Stripe is replaced once it is two minutes
+  // old, so the retry gets a fresh claim time (Stripe needs an expiry 30+ minutes away). Never sooner, and only the current intent.
+  it("replaces a restart intent only after two minutes, once, and only when the server names the current intent", async () => {
+    const f = await fixture("studio");
+    await f.receive("evt_" + randomUUID());
+    const [owner] = await f.memberships();
+    await adminQuery("select public.record_hone_subscription_canceled($1,$2,$3,$4)", [f.sub.id, f.sub.customer, f.sub.metadata.hone_attempt_id, f.user]);
+    const claim = async (expired: string | null = null) =>
+      (await adminQuery("select public.claim_hone_restart($1,$2,$3) as r", [owner.studio_id, f.user, expired])).rows[0].r as { id: string; created: number };
+    const age = (seconds: number) => adminQuery("update public.hone_signup_attempts set restart_started_at = now() - make_interval(secs => $2) where id=$1", [f.sub.metadata.hone_attempt_id, seconds]);
+    const first = await claim();
+    await age(90);
+    expect((await claim(first.id)).id).toBe(first.id); // under two minutes: a create may still be in flight
+    await age(121);
+    const [x, y] = await Promise.all([claim(first.id), claim(first.id)]);
+    expect(x.id).not.toBe(first.id);
+    expect(y.id).toBe(x.id); // two overlapping retries replace it once
+    expect(Math.abs(x.created - Date.now() / 1000)).toBeLessThan(30);
+    await age(600);
+    expect((await claim(first.id)).id).toBe(x.id); // a stale intent id never replaces the current one
+  });
+
   it("Stripe redelivering the SAME collected-invoice event, now and later, leaves one studio, one owner and one event row", async () => {
     const f = await fixture("studio");
     const event = "evt_" + randomUUID();
