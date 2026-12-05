@@ -22,7 +22,10 @@ const visitCount = (n: number) => `${n} ${n === 1 ? "visit" : "visits"}`;
 const navStyle = "inline-flex min-h-11 items-center justify-center rounded-md border border-line px-3 text-sm hover:bg-surface-sunken aria-[current=page]:bg-fg aria-[current=page]:text-surface";
 
 function Swatch({ person }: { person: DeskPerson }) {
-  return <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${resolvePractitionerColor(person.color).bg}`} />;
+  // A colour the desk has not been told draws nothing, never a guessed (near-black fallback) one.
+  if (person.color === undefined) return null;
+  const color = resolvePractitionerColor(person.color);
+  return <span aria-hidden="true" data-practitioner-color={color.token} className={`inline-block h-2 w-2 shrink-0 rounded-full ${color.bg}`} />;
 }
 
 type CalendarProps = {
@@ -110,10 +113,10 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
   function visitButton(row: DeskScheduleRow) {
     const person = personById.get(row.practitionerId ?? UNASSIGNED);
     const description = `${formatStudioTime(row.startsAt, timezone)}–${formatStudioTime(row.endsAt, timezone)} · ${row.clientName} · ${row.serviceName} · ${row.practitionerName}`;
-    const color = resolvePractitionerColor(person?.color);
+    const color = resolvePractitionerColor(row.practitionerColor ?? person?.color);
     return <button key={row.appointmentId} type="button" aria-label={description} title={description} onClick={() => setVisit(row.appointmentId)}
       className="relative block min-h-11 w-full overflow-hidden rounded-md border border-line bg-surface-sunken py-2.5 pl-3 pr-2 text-left text-xs hover:border-fg-muted">
-      <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${color.bg}`} />
+      <span aria-hidden="true" data-practitioner-color={color.token} className={`absolute inset-y-0 left-0 w-1 ${color.bg}`} />
       <span className="block tabular-nums">{formatStudioTime(row.startsAt, timezone)}–{formatStudioTime(row.endsAt, timezone)}</span>
       <strong className="my-0.5 block break-words text-sm">{row.clientName}</strong>
       <span className="flex items-center gap-1 break-words">{person && <Swatch person={person} />}{row.practitionerName}</span>

@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeskCalendar } from "@/app/(desk)/desk/DeskCalendar";
+import { TOUCH_HOLD_MS, TOUCH_SLOP_PX } from "@/app/(desk)/desk/DeskTimeGrid";
 import type { DeskScheduleRow } from "@/lib/desk/read";
 import type { DeskBookingOptions } from "@/lib/desk/booking";
 
@@ -104,5 +105,99 @@ describe("receptionist calendar interactions", () => {
     // The tap opens the booking panel in its exact-time mode for Maya at 10:30 (the same path a quarter click takes).
     expect(el.querySelector('section[aria-label="Desk booking"] h2')?.textContent).toBe("Book appointment");
     expect(el.querySelector('section[aria-label="Desk booking"]')?.textContent).toContain(`Maya · ${date} · 10:30`);
+  });
+  describe("drag to book", () => {
+    // jsdom has no layout: every rectangle is at 0, so a pointer's clientY is its minute offset from the grid's first hour (9 AM).
+    const pointer = (target: Element, type: string, init: { y: number; x?: number; pointerType: string; pointerId?: number }) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: init.x ?? 5, clientY: init.y, button: 0 });
+      Object.defineProperties(event, { pointerType: { value: init.pointerType }, pointerId: { value: init.pointerId ?? 1 } });
+      act(() => { target.dispatchEvent(event); });
+    };
+    const withService = { ...booking, services: [{ id: "short", name: "Short", durationMinutes: 15 }, { id: "svc", name: "Long visit", durationMinutes: 45 }] };
+    const chloeCell = () => el.querySelector(`button[data-desk-hour-cell][aria-label^="Find an opening with Chloe"]`)!;
+    const panelText = () => el.querySelector('section[aria-label="Desk booking"]')?.textContent ?? "";
+    beforeEach(() => {
+      Element.prototype.setPointerCapture = vi.fn();
+      Element.prototype.releasePointerCapture = vi.fn();
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("books the dragged range with a mouse, choosing the service of that length", () => {
+      render("day", [], { booking: withService });
+      const cell = el.querySelector(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 1:00 PM"]`)!;
+      pointer(cell, "pointerdown", { y: 240, pointerType: "mouse" });
+      pointer(cell, "pointermove", { y: 270, pointerType: "mouse" });
+      expect(el.querySelector(".bg-sky-200\\/70"), "the dragged range is drawn").not.toBeNull();
+      pointer(cell, "pointerup", { y: 270, pointerType: "mouse" });
+      expect(panelText()).toContain(`Chloe · ${date} · 13:00`);
+      expect(el.querySelector<HTMLSelectElement>('section[aria-label="Desk booking"] select')?.value).toBe("svc");
+    });
+
+    it("books the dragged range with a finger after a long press, and keeps a quick tap a tap", () => {
+      vi.useFakeTimers();
+      render("day", [], { booking: withService });
+      // Press at 1:15 PM (the hour cell's own tap would book 1:00), hold, drag to 1:45.
+      pointer(chloeCell(), "pointerdown", { y: 255, pointerType: "touch" });
+      act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS - 1); });
+      expect(el.querySelector(".bg-sky-200\\/70"), "no drag before the hold completes").toBeNull();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(el.querySelector(".bg-sky-200\\/70"), "the hold starts a drag").not.toBeNull();
+      pointer(chloeCell(), "pointermove", { y: 285, pointerType: "touch" });
+      pointer(chloeCell(), "pointerup", { y: 285, pointerType: "touch" });
+      act(() => (chloeCell() as HTMLButtonElement).click()); // the browser's click after the lift must not book a second time
+      expect(panelText()).toContain(`Chloe · ${date} · 13:15`);
+      expect(el.querySelector<HTMLSelectElement>('section[aria-label="Desk booking"] select')?.value).toBe("svc");
+      // A quick tap later is still a tap: it books the hour's first free quarter with the default service.
+      act(() => { vi.advanceTimersByTime(1000); });
+      act(() => (el.querySelector(`button[data-desk-hour-cell][aria-label="Find an opening with Chloe on ${date} from 3:00 PM"]`) as HTMLButtonElement).click());
+      expect(panelText()).toContain(`Chloe · ${date} · 15:00`);
+    });
+
+    it("lets a finger that moves before the hold scroll the page, and books nothing", () => {
+      vi.useFakeTimers();
+      render("day", [], { booking: withService });
+      const touchmove = new Event("touchmove", { bubbles: true, cancelable: true });
+      pointer(chloeCell(), "pointerdown", { y: 240, pointerType: "touch" });
+      pointer(chloeCell(), "pointermove", { y: 240 + TOUCH_SLOP_PX + 5, pointerType: "touch" });
+      act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS * 2); });
+      chloeCell().dispatchEvent(touchmove);
+      expect(touchmove.defaultPrevented, "the page keeps its scroll").toBe(false);
+      expect(el.querySelector(".bg-sky-200\\/70")).toBeNull();
+      pointer(chloeCell(), "pointerup", { y: 300, pointerType: "touch" });
+      expect(el.querySelector('section[aria-label="Desk booking"]')).toBeNull();
+    });
+
+    it("takes the page's touch scroll only while a held drag is in progress", () => {
+      vi.useFakeTimers();
+      render("day", [], { booking: withService });
+      pointer(chloeCell(), "pointerdown", { y: 240, pointerType: "touch" });
+      act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS); });
+      const during = new Event("touchmove", { bubbles: true, cancelable: true });
+      chloeCell().dispatchEvent(during);
+      expect(during.defaultPrevented).toBe(true);
+      pointer(chloeCell(), "pointerup", { y: 240, pointerType: "touch" });
+      const after = new Event("touchmove", { bubbles: true, cancelable: true });
+      chloeCell().dispatchEvent(after);
+      expect(after.defaultPrevented).toBe(false);
+    });
+
+    it("refuses a drag that reaches into time already past", () => {
+      render("day", [], { booking: withService, nowIso: date + "T15:20:00Z" }); // 11:20 in Toronto
+      const cell = el.querySelector(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 11:30 AM"]`)!;
+      pointer(cell, "pointerdown", { y: 150, pointerType: "mouse" });
+      pointer(cell, "pointerup", { y: 90, pointerType: "mouse" }); // up to 10:30, before now
+      expect(el.querySelector('section[aria-label="Desk booking"]')).toBeNull();
+    });
+  });
+
+  it("colours each card by its own practitioner and draws no dot for a colour the desk was not given", () => {
+    render("day", [visit, { ...adjacent, practitionerId: chloe.id, practitionerName: chloe.name, practitionerColor: "rose" }],
+      { booking: { ...booking, practitioners: [{ ...maya, color: "teal" }, chloe, { id: "nova", name: "Nova" }] } });
+    const cards = buttons().filter(b => b.title.includes("Short visit"));
+    expect(cards.map(b => b.querySelector("[data-practitioner-color]")?.getAttribute("data-practitioner-color"))).toEqual(["teal", "rose"]);
+    expect(cards.map(b => b.getAttribute("aria-label")?.split(" · ").at(-1))).toEqual(["Maya", "Chloe"]);
+    const filter = (name: string) => Array.from(el.querySelectorAll("label")).find(l => l.textContent?.includes(name));
+    expect(filter("Nova")?.querySelector("[data-practitioner-color]"), "unknown colour: no dot").toBeNull();
+    expect(filter("Maya")?.querySelector("[data-practitioner-color]")?.getAttribute("data-practitioner-color")).toBe("teal");
   });
 });

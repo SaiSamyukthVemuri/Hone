@@ -3,7 +3,8 @@ import { addDays, startOfWeek } from "@/lib/booking/tz";
 import type { DeskScheduleRow } from "@/lib/desk/read";
 
 export type DeskView = "day" | "week" | "month";
-export type DeskPerson = { id: string; name: string; color: string | null };
+/** `color` is undefined until the desk has been told it (booking options or a visit in the period), null when the practitioner set none. */
+export type DeskPerson = { id: string; name: string; color: string | null | undefined };
 export const UNASSIGNED = "unassigned";
 
 export function deskDays(date: string, view: DeskView): string[] {
@@ -27,7 +28,7 @@ export function deskDateLabel(date: string, options: Intl.DateTimeFormatOptions)
 }
 
 export function deskRoster(active: { id: string; name: string; color?: string | null }[], rows: DeskScheduleRow[]): DeskPerson[] {
-  const people = new Map<string, DeskPerson>(active.map(p => [p.id, { ...p, color: p.color ?? null }]));
+  const people = new Map<string, DeskPerson>(active.map(p => [p.id, { ...p, color: p.color }]));
   for (const row of rows) {
     const id = row.practitionerId ?? UNASSIGNED;
     const person = people.get(id);
