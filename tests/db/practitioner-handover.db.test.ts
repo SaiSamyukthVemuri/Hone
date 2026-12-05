@@ -430,6 +430,46 @@ describe("Ready for checkout", () => {
     expect(n[0]).toMatchObject({ practitioner_id: null, href: `/calendar/${a}`, title: "Ready for checkout" });
   });
 
+  // 0415's rule in one place (OPS, 5 Dec): on a visit assigned to p1, a same-studio practitioner who is NOT
+  // assigned (p2) is refused both completion and Ready for checkout; the assigned practitioner and an owner
+  // are accepted. The authority is the database, not the app's gate.
+  it("a same-studio practitioner who is not assigned is refused; the assigned practitioner and the owner are accepted", async () => {
+    const byAssignee = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 15);
+    const byOwner = await seedAppt(p1().practitionerId, { startedMinutesAgo: 20 }, 15);
+    // Completion: mark_appointment_complete.
+    for (const a of [byAssignee, byOwner]) {
+      await expect(complete(a, p2().practitionerId)).rejects.toMatchObject({ code: "42501" });
+    }
+    await complete(byAssignee, p1().practitionerId);
+    await complete(byOwner, owner().practitionerId);
+    const completedBy = await adminQuery(
+      `select appointment_id, actor_id from public.appointment_audit
+        where appointment_id = any($1::uuid[]) and action = 'marked_complete'`,
+      [[byAssignee, byOwner]],
+    );
+    expect(new Map(completedBy.rows.map((r) => [r.appointment_id, r.actor_id]))).toEqual(
+      new Map([
+        [byAssignee, p1().practitionerId],
+        [byOwner, owner().practitionerId],
+      ]),
+    );
+    // Ready for checkout: mark_appointment_ready_for_checkout.
+    for (const a of [byAssignee, byOwner]) expect(await markReady(p2().userId, a)).toBe("not_authorized");
+    expect(await markReady(p1().userId, byAssignee)).toBe("marked");
+    expect(await markReady(owner().userId, byOwner)).toBe("marked");
+    const marks = await adminQuery(
+      `select appointment_id, marked_by_practitioner_id from public.appointment_checkout_ready
+        where appointment_id = any($1::uuid[])`,
+      [[byAssignee, byOwner]],
+    );
+    expect(new Map(marks.rows.map((r) => [r.appointment_id, r.marked_by_practitioner_id]))).toEqual(
+      new Map([
+        [byAssignee, p1().practitionerId],
+        [byOwner, owner().practitionerId],
+      ]),
+    );
+  });
+
   // Codex P2 on #1976: a reversed completion must not leave a stale "ready". The mark is removed in the same
   // transaction as any change that takes the appointment out of `completed` (the owner's revert is the one path).
   it("reverting the completion removes the Ready for checkout mark; a failed revert keeps it", async () => {
