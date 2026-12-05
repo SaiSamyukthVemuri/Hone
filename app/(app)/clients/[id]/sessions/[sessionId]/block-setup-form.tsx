@@ -233,6 +233,8 @@ type Props = {
   defaultMachineFrequency?: string | null;
   /** MultiPlex is offered to this studio, read with the page. Null = not offered. */
   multiplexOffer?: { deviceId: string } | null;
+  /** The owner's machine switches apply: a NEW area opens its machine panel at once (on the studio default) instead of waiting for a click. */
+  openMachineForNewArea?: boolean;
   /** HON-8: the MultiPlex route for an EXISTING area, used only by the explicit switch of a saved legacy area (see multiplexConvertOffer in session-blocks-view). */
   multiplexConvertOffer?: { deviceId: string } | null;
   // Feature A (reliability): most recent lot/batch per probe in this studio,
@@ -482,6 +484,7 @@ export function BlockSetupForm({
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
+  openMachineForNewArea = false,
   multiplexConvertOffer = null,
   priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
@@ -2176,6 +2179,7 @@ export function BlockSetupForm({
         // A studio-default frequency is prefilled, not typed: it does not count as entered work.
         // A persisted frequency counts even when it equals the default (autoSelectHeld).
         holdAutoSelect={autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
+        openOnMount={!block && openMachineForNewArea}
         // THE SAVED CHOICE of this area (the record), not a preference.
         savedIdentity={
           block

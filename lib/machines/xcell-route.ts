@@ -2,7 +2,6 @@ import { currentProfile, type MachineProfile } from "./profile-contract";
 import { XCELL_PUR_PROFILE_ID } from "./xcell-pur";
 import type { StudioDevice } from "./selection";
 import { unspecifiedDeviceFor } from "./unspecified-machine";
-import type { XcellModelSwitch } from "./xcell-switch-seam";
 
 /**
  * MULTIPLEX ON THE EXISTING CHART FOR EVERY STUDIO (widened to every studio).
@@ -64,30 +63,21 @@ export function xcellMultiplexRoute(input: {
 }
 
 /**
- * THE OWNER'S SWITCH (isolated here so it can be removed in one place). MultiPlex itself is ALWAYS offered, with the placeholder as the default.
- * The switch governs ONLY the registered-unit path:
- *  - not available (its migration is absent): exactly the route above, nothing changes;
+ * THE OWNER'S XCELL PUR SWITCH, read from the studio's machine switches (0419). Unavailable (rollout off, a failed read) changes nothing.
+ * MultiPlex itself is offered under the xCell choice whatever the switch says; the switch governs ONLY the registered-unit path:
+ *  - not available: exactly the route above;
  *  - available and OFF: the registered unit is never the route (the placeholder is);
- *  - available and ON: a live registered unit binds (the client's last-used live unit, else the lowest id); a studio that has NEVER had a unit
- *    keeps the placeholder route and `createAtFirstSave` is true (the database command creates the real unit inside the first successful
- *    MultiPlex save; app code creates nothing). A studio whose only units are retired keeps the placeholder: a retired unit is never recreated.
+ *  - available and ON: a live registered unit binds (the client's last-used live unit, else the lowest id), else the placeholder.
  */
-export type XcellMultiplexOffer = {
-  route: XcellMultiplexRoute | null;
-  createAtFirstSave: boolean;
-};
+export type XcellModelSwitch = { available: false } | { available: true; enabled: boolean };
 
 export function resolveXcellMultiplexOffer(input: {
   switchState: XcellModelSwitch;
   clientLastUnitId: string | null;
-  /** Every xCell Pur unit of the studio including RETIRED ones (the retired are never a route; they only mean 'a unit existed'). */
-  allPurUnits: readonly StudioDevice[];
   route: Omit<Parameters<typeof xcellMultiplexRoute>[0], "preferredUnitId">;
-}): XcellMultiplexOffer {
+}): XcellMultiplexRoute | null {
   const sw = input.switchState;
-  if (!sw.available) return { route: xcellMultiplexRoute(input.route), createAtFirstSave: false };
-  if (!sw.enabled) return { route: xcellMultiplexRoute({ ...input.route, registeredUnitAllowed: false }), createAtFirstSave: false };
-  const route = xcellMultiplexRoute({ ...input.route, preferredUnitId: input.clientLastUnitId });
-  const everHadUnit = input.allPurUnits.some((d) => d.isUnspecified !== true);
-  return { route, createAtFirstSave: route !== null && route.unspecified && !everHadUnit };
+  if (!sw.available) return xcellMultiplexRoute(input.route);
+  if (!sw.enabled) return xcellMultiplexRoute({ ...input.route, registeredUnitAllowed: false });
+  return xcellMultiplexRoute({ ...input.route, preferredUnitId: input.clientLastUnitId });
 }

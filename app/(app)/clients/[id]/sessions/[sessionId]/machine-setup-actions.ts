@@ -33,8 +33,10 @@ import {
 } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
-import { resolveXcellMultiplexOffer, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
-import { readXcellModelSwitch, type XcellModelSwitch } from "@/lib/machines/xcell-switch-seam";
+import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
+import { readStudioMachineSettings, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
+import { applyEnabledMachines } from "@/lib/machines/enabled-machines";
+import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
 import {
   restoreSelectionFromRecordedSetup,
@@ -82,7 +84,7 @@ import {
 } from "@/lib/machines/studio-devices";
 import { xcellRegistrationState } from "@/lib/machines/xcell-registration-gate";
 import { readChartingRollout, ROLLOUT_UNAVAILABLE_MESSAGE, xcellRouteDecision } from "@/lib/rollouts/charting-rollout";
-import { listRetiredUnitsOfProfile, listStudioMachines, machinesByIds, recordBlockMachineIdentity } from "@/lib/machines/machine-queries";
+import { listStudioMachines, machinesByIds, recordBlockMachineIdentity } from "@/lib/machines/machine-queries";
 import {
   assertSessionForClient,
   SessionLineageError,
@@ -243,8 +245,8 @@ export type MachineSetupContext = {
   legacyMachine: LegacyMachineOffer | null;
   /** MultiPlex as a mode of the one xCell choice: the xCell Pur unit to route it through, or null (nothing changes). */
   multiplexRoute: XcellMultiplexRoute | null;
-  /** The owner's switch is on and the studio has no unit yet: the database command will create it at the first successful MultiPlex save. Carried only; app code creates nothing. */
-  multiplexCreateAtFirstSave: boolean;
+  /** The studio's default machine for a NEW area while the owner's switches apply (0419). The lowest-priority preselect. */
+  defaultMachine: Preselect;
 };
 
 const ANONYMOUS: MachineSetupContext = {
@@ -267,19 +269,10 @@ const ANONYMOUS: MachineSetupContext = {
   restoredSelection: null,
   legacyMachine: null,
   multiplexRoute: null,
-  multiplexCreateAtFirstSave: false,
+  defaultMachine: null,
 };
 
 /** Everything the panel needs, derived entirely on the server. */
-async function retiredPurUnits(db: Parameters<typeof listRetiredUnitsOfProfile>[0], studioId: string) {
-  try {
-    const r = await listRetiredUnitsOfProfile(db, studioId, XCELL_PUR_PROFILE_ID);
-    return r.ok ? r.value : [];
-  } catch {
-    return [];
-  }
-}
-
 export async function loadMachineSetupContext(input: {
   /** Route values. Authorized below against the server-derived studio. */
   clientId: string;
@@ -485,15 +478,16 @@ export async function loadMachineSetupContext(input: {
   // MULTIPLEX AS A MODE OF THE ONE xCELL CHOICE (HON-71). A route only where the existing choice is offered, the contract row is
   // PUBLISHED and the studio has a usable unit; a failed read means no route, and the studio's form is exactly what it was.
   let multiplexRoute: XcellMultiplexRoute | null = null;
-  let multiplexCreateAtFirstSave = false;
-  // THE OWNER'S SWITCH. Unavailable until its migration exists, and then nothing below changes. When it is available and on, the
-  // xCell choice is offered by the switch even for a studio with no xCell history.
-  let xcellSwitch: XcellModelSwitch = { available: false };
+  // THE OWNER'S SWITCHES (0419), read once. Null (the machine_switches rollout is off for this studio, or the read failed) changes nothing
+  // below. When XCell Pur is on, the xCell choice is offered by the switch even for a studio with no xCell history.
+  let switches: StudioMachineSettings | null = null;
   try {
-    xcellSwitch = await readXcellModelSwitch(scope.studioId);
+    const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
+    switches = await readStudioMachineSettings(scope.studioId, studioMachineRpc);
   } catch {
-    xcellSwitch = { available: false };
+    switches = null;
   }
+  const xcellSwitch: XcellModelSwitch = switches ? { available: true, enabled: switches.enabled.includes(XCELL_PUR_PROFILE_ID) } : { available: false };
   if (xcellSwitch.available && xcellSwitch.enabled && !legacyMachine) legacyMachine = legacyMachineOffer(catalogue);
   // THE SWITCH OFF APPLIES TO A NEW AREA: history alone must not keep offering the existing xCell choice (and with it MultiPlex) once the owner
   // switched the xCell off. An EXISTING area keeps the machine it was charted with, so this is for a new area only.
@@ -546,11 +540,9 @@ export async function loadMachineSetupContext(input: {
         clientLastUnitId = null;
       }
     }
-    const offer = resolveXcellMultiplexOffer({
+    multiplexRoute = resolveXcellMultiplexOffer({
       switchState: xcellSwitch,
       clientLastUnitId,
-      // RETIRED xCell Pur UNITS ARE READ APART (never a route): they only say that a unit once existed, so nothing is created at the first save.
-      allPurUnits: xcellSwitch.available && xcellSwitch.enabled ? [...inventory.devices, ...(await retiredPurUnits(db, scope.studioId))] : [],
       route: {
         savedUnitId,
         legacyOffered: legacyMachine !== null,
@@ -562,11 +554,8 @@ export async function loadMachineSetupContext(input: {
         publishedModes: published && published.ok ? published.value : null,
       },
     });
-    multiplexRoute = offer.route;
-    multiplexCreateAtFirstSave = offer.createAtFirstSave;
   } catch {
     multiplexRoute = null;
-    multiplexCreateAtFirstSave = false;
   }
   // The placeholder travels as a DEVICE of this context only so the panel can resolve it by id; no list built from `devices` shows it.
   const routeUnit =
@@ -619,12 +608,28 @@ export async function loadMachineSetupContext(input: {
   // while it is unknown whether this studio may use it. Every selection that could point at such a unit is withheld with it.
   const offered = withholdXcellUnits({ rollout: rolloutUnavailable ? "unavailable" : rolloutOff || xcellOffForNewArea ? "off" : "available", devices: inventory.devices, remembered, suggestedMachine, restoredSelection, clientLastMachine });
 
+  // THE OWNER'S SWITCHES ON A NEW AREA'S PICKER: only enabled models are listed, and the studio default is the lowest-priority preselect. An
+  // EXISTING area keeps every machine it was charted with, so a saved treatment on a model now off still reopens with its readings.
+  const selectableIds = new Set(selectableDevices(scope, offered.devices, catalogue).map((x) => x.device.deviceId));
+  const enabledOnly = applyEnabledMachines({
+    settings: switches,
+    creating: !input.blockId,
+    devices: offered.devices,
+    legacyOffered: legacyMachine !== null,
+    remembered: offered.remembered,
+    suggestedMachine: offered.suggestedMachine,
+    clientLastMachine: offered.clientLastMachine,
+    isSelectable: (d) => selectableIds.has(d.deviceId),
+  });
+  // XCell Pur off withdraws the existing xCell entry (above, for a new area); MultiPlex keeps its own placeholder route, as before the switches.
+  if (!enabledOnly.legacyOffered) legacyMachine = null;
+
   return {
     scope,
-    devices: routeUnit ? [...offered.devices, routeUnit] : offered.devices,
+    devices: routeUnit ? [...enabledOnly.devices, routeUnit] : enabledOnly.devices,
     inventoryReason: rolloutUnavailable ? ROLLOUT_UNAVAILABLE_MESSAGE : inventory.reason,
     rolloutNotice: rolloutUnavailable ? ROLLOUT_UNAVAILABLE_MESSAGE : null,
-    remembered: offered.remembered,
+    remembered: enabledOnly.remembered,
     rememberedUnavailable,
     persistence,
     catalogue,
@@ -634,12 +639,12 @@ export async function loadMachineSetupContext(input: {
     priorSetupUnavailable,
     recordedSetupUnavailable,
     unitNames,
-    suggestedMachine: offered.suggestedMachine,
+    suggestedMachine: enabledOnly.suggestedMachine,
     restoredSelection: offered.restoredSelection,
     legacyMachine,
     multiplexRoute,
-    multiplexCreateAtFirstSave,
-    clientLastMachine: offered.clientLastMachine,
+    clientLastMachine: enabledOnly.clientLastMachine,
+    defaultMachine: enabledOnly.defaultMachine,
   };
 }
 

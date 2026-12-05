@@ -113,6 +113,8 @@ export type MachineFirstSetupConnectedProps = {
    * remembered or restored machine), because a native pick clears those values.
    */
   holdAutoSelect?: boolean;
+  /** A NEW area in a studio whose machine switches apply (0419): open the machine panel at once, so the studio default is shown without a click. */
+  openOnMount?: boolean;
   onSettingDraft?: NonNullable<
     Parameters<typeof MachineFirstSetupPanel>[0]["onSettingDraft"]
   >;
@@ -231,6 +233,7 @@ export function MachineFirstSetupConnected({
   settingDraftFrozen = false,
   onIdentityWritePending,
   holdAutoSelect = false,
+  openOnMount = false,
   savedIdentity: savedIdentityProp = null,
   onKindChange,
   onSavedDeviceChange,
@@ -339,6 +342,11 @@ export function MachineFirstSetupConnected({
     if (hasSavedIdentity && state === "idle" && ctx === null) void open();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasSavedIdentity]);
+  // THE STUDIO'S MACHINE SWITCHES APPLY (the page read them): a NEW area opens its panel once, on mount, so the default machine is shown at once.
+  useEffect(() => {
+    if (openOnMount && !blockId && state === "idle" && ctx === null) void open();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   if (!ctx) {
     return (
       <section
@@ -686,9 +694,14 @@ export function MachineFirstSetupConnected({
   // THE ONE-CHOICE PRESELECT: New view only, a NEW area only, and only when nothing else would choose (no saved unit, no client-last, no
   // remembered machine, nothing held; the panel also ignores it when a restored or remembered-unavailable selection exists). Read once at mount by the panel's initial state, so a
   // later view switch or re-render never changes a selection. A display default: it saves nothing.
+  // THE STUDIO DEFAULT (owner's switches, 0419) is the lowest-priority preselect for the same NEW area, in either view; null when the switches
+  // do not apply, so a studio without them opens exactly as before.
+  const freshArea = !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered;
   const onlyChoice =
-    isNewView && !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered && ctx.scope
-      ? preselectOnlyChoice(selectableDevices(ctx.scope, ctx.devices, ctx.catalogue.length > 0 ? ctx.catalogue : undefined), ctx.legacyMachine !== null, ctx.multiplexRoute !== null && ctx.legacyMachine !== null)
+    freshArea && ctx.scope
+      ? ((isNewView ? preselectOnlyChoice(selectableDevices(ctx.scope, ctx.devices, ctx.catalogue.length > 0 ? ctx.catalogue : undefined), ctx.legacyMachine !== null, ctx.multiplexRoute !== null && ctx.legacyMachine !== null) : null) ??
+        ctx.defaultMachine ??
+        null)
       : null;
 
   if (refusedAfterSave) {
@@ -743,7 +756,6 @@ export function MachineFirstSetupConnected({
       multiplexRoute={ctx.multiplexRoute}
       // THE PANEL ACTS ON A REQUEST ONLY ONCE THE CONTEXT CARRIES A ROUTE. A route-less context (a failed read of the contract) is not a reason to refuse
       // the request: the host retries the load and the request is applied when the context that has a route arrives, under the same token.
-      multiplexCreateAtFirstSave={ctx.multiplexCreateAtFirstSave}
       multiplexRequest={ctx.multiplexRoute ? multiplexRequest : null}
       applyRequestOnMount={multiplexLoadToken !== null && multiplexLoadToken === multiplexRequest?.seq}
       onMultiplexOutcome={onMultiplexOutcome}

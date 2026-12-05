@@ -114,6 +114,8 @@ type Props = {
   defaultMachineFrequency?: string | null;
   /** MultiPlex is offered to this studio (read with the page). Null = not offered. */
   multiplexOffer?: { deviceId: string } | null;
+  /** The owner's machine switches apply to this studio: a NEW area opens its machine at once, on the studio default. */
+  openMachineForNewArea?: boolean;
   // PR #279 (Chloe charting feedback): latest lot/batch per probe (probe_key) from the
   // studio's session blocks, auto-populated per selected probe (never auto-confirmed).
   probeLotSuggestions?: ProbeLotSuggestions;
@@ -137,6 +139,7 @@ export function SessionBlocksView({
   defaultPrimaryArea = null,
   defaultMachineFrequency = null,
   multiplexOffer = null,
+  openMachineForNewArea = false,
   priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
@@ -226,6 +229,7 @@ export function SessionBlocksView({
           // applies to EVERY new area; the machine rarely changes.
           defaultMachineFrequency={defaultMachineFrequency ?? null}
           multiplexOffer={multiplexOffer}
+          openMachineForNewArea={openMachineForNewArea}
           onCancel={() => setAdding(false)}
         />
       ) : (

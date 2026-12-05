@@ -2157,14 +2157,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     ticket: "TRUTH-01B",
     tier: 2,
     reason:
-      "Introduced by migration 0366 (machine switches). One row per studio and supported machine model: whether the OWNER has switched that model on for the studio's charting. It is studio-owned configuration, not a treatment record, and nothing in a client's record depends on it (a treatment keeps the machine it was charted with whatever this says). Not exported yet; a studio leaving would want its machine choices listed with the registered machines, which is a later field review.",
+      "Introduced by migration 0419 (machine switches). One row per studio and supported machine model: whether the OWNER has switched that model on for the studio's charting. It is studio-owned configuration, not a treatment record, and nothing in a client's record depends on it (a treatment keeps the machine it was charted with whatever this says). Not exported yet; a studio leaving would want its machine choices listed with the registered machines, which is a later field review.",
   },
   studio_machine_default: {
     kind: "pending",
     ticket: "TRUTH-01B",
     tier: 2,
     reason:
-      "Introduced by migration 0366 (machine switches). One row per studio: which switched-on model a new treatment area starts on, or that the studio asks each visit. Studio-owned configuration, a starting point rather than a record of what was used (what was used is on the treatment). Not exported yet; it belongs with the machine choices in the same later field review.",
+      "Introduced by migration 0419 (machine switches). One row per studio: which switched-on model a new treatment area starts on (always one, always switched on). Studio-owned configuration, a starting point rather than a record of what was used (what was used is on the treatment). Not exported yet; it belongs with the machine choices in the same later field review.",
   },
   studio_machine_setting_events: {
     kind: "pending",
@@ -2172,7 +2172,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 2,
     fieldReviewRequired: true,
     reason:
-      "Introduced by migration 0366 (machine switches). An append-only audit log of changes to a studio's machine choices: which model or default changed, the new value, the practitioner account that did it and when, and the first creation of a studio's xCell unit. It carries a user id and a free-form value object, so it must be reviewed field by field before it is dumped raw, which is why it is not exported yet.",
+      "Introduced by migration 0419 (machine switches). An append-only audit log of changes to a studio's machine choices: which model or default changed, the new value, the practitioner account that did it and when, and the creation of a Senior 3G or Junior 3G unit when the owner switches that model on. It carries a user id and a free-form value object, so it must be reviewed field by field before it is dumped raw, which is why it is not exported yet.",
   },
 };
 

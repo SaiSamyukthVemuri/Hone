@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 
 // The placeholder is NEVER "switched off". The DB case proves the behaviour; this pins the POLARITY of the exemption in the source, because the
 // census only sees that the token is present (an inverted `coalesce(...)` would exempt every REAL unit and refuse the placeholder, and still contain it).
-const SQL = readFileSync("supabase/migrations/0366_machine_switches.sql", "utf8");
+const SQL = readFileSync("supabase/migrations/0419_machine_switches.sql", "utf8");
 
-describe("0366 switched-off refusal: the exemption is for the placeholder only", () => {
+describe("0419 switched-off refusal: the exemption is for the placeholder only", () => {
   const start = SQL.indexOf("-- THE PLACEHOLDER IS NEVER \"SWITCHED OFF\"");
   const end = SQL.indexOf("raise exception 'That machine is switched off for this studio.'", start);
   const guard = SQL.slice(start, end);

@@ -1,77 +1,84 @@
--- MACHINE SWITCHES. Forward migration.
--- Depends on the platform rollout control (platform_rollout_enabled_for).
+-- 0419 MACHINE SWITCHES (HON-81). Forward migration. Renumbered from #1780's unapplied 0366, which sat below the hosted max.
+-- Depends on the platform rollout control (0362) and the unspecified-machine placeholder (0385).
 --
--- ONE SETTING PER STUDIO: which machine models are ON, and the default (a model or "Ask at each visit"). Turning a model on creates NO machine
--- record; a unit is made lazily, inside a real block save, by ensure_studio_machine_for_save. Every studio is seeded ONCE (here for existing
--- studios, by an AFTER INSERT trigger for new ones); nothing re-seeds, and nothing reads "absent row = enabled".
--- Also amends apply_block_machine_identity (frozen) so the xCell Pur model can be recorded with a legacy-column mode.
+-- THE DATA SHAPE. One switch per studio and MODEL, and one studio DEFAULT that is always an enabled model.
+--   * A model id names what the owner switches on and what a treatment records. The application's registry (lib/machines/offered-models.ts)
+--     maps each model to the chart-field definition it uses. Pur, Senior 3G and Junior 3G use their own profile ids as their model ids;
+--     XCell Pro is a model with no definition of its own yet, seeded OFF.
+--   * THE DEFAULT RULE IS "REFUSE". The default row holds a NOT NULL model and a composite foreign key to (studio, model, enabled = true),
+--     so the database cannot hold a default that names a switched-off model, and a studio always has exactly one default. Switching off the
+--     current default is refused (the owner chooses another default first); nothing ever re-picks a default silently. One consequence,
+--     pinned by tests: at least one model is always on.
+--   * Switching Senior 3G or Junior 3G on makes sure the studio has a live unit of that model (reusing one, or creating one from the newest
+--     PUBLISHED contract). A model with no published contract cannot be switched on: publication stays the activation gate.
+--   * Switching a model off never retires a unit and never touches a saved treatment: it only changes what a NEW area is offered.
+--   * The switches are dormant unless the `machine_switches` platform rollout is on for the studio (off or pilot only). They are independent
+--     of `charting_new_view_xcell`, so turning them on for a studio does not change its xCell route or its session view.
+-- Also amends apply_block_machine_identity (frozen) so the xCell Pur model can be recorded with a legacy-column mode, and so a NEW binding to a
+-- switched-off model is refused in the database.
 
 begin;
 set local lock_timeout = '5s';
 
--- The unspecified-machine placeholder column (also added, idempotently, by the placeholder migration): this migration must be correct in either
--- order. A placeholder is NOT a registered unit, so every rule below that counts, seeds from or looks up a unit excludes it.
-alter table public.studio_machines
-  add column if not exists is_unspecified boolean not null default false;
-
--- The lazy-unit rule assumes at most one live xCell Pur unit per studio. Two or more is a product decision, never worked around.
+-- ---------------------------------------------------------------------------
+-- THE ROLLOUT KEY (reuses 0362). The keys 0394 left in the list are kept; machine_switches runs off or pilot only.
+-- ---------------------------------------------------------------------------
 do $$
-declare v_n integer;
 begin
-  select count(*) into v_n from (
-    select studio_id from public.studio_machines
-     where machine_profile_id = 'dectro-apilus:xcell-pur' and retired_at is null and not is_unspecified
-     group by studio_id having count(*) >= 2) s;
-  if v_n > 0 then
-    raise exception 'machine switches: % studio(s) hold two or more live xCell Pur units; this needs a product decision before the migration can apply', v_n
-      using errcode = 'check_violation';
+  if to_regclass('public.platform_rollouts') is null then
+    raise exception '0419: platform_rollouts (0362) is missing; refusing' using errcode = '55000';
   end if;
 end $$;
+alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
+alter table public.platform_rollouts
+  add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments', 'machine_switches'));
+alter table public.platform_rollouts
+  add constraint platform_rollouts_machine_switches_mode_check check (key <> 'machine_switches' or mode in ('off', 'pilot'));
+insert into public.platform_rollouts (key) values ('machine_switches');
 
--- AT MOST ONE LIVE xCell Pur UNIT PER STUDIO, enforced by the database. The owner registration path takes no advisory lock, so only a unique
--- index closes the race between two registrations (and the lazy unit command, which relies on this rule).
-create unique index if not exists studio_machines_one_live_xcell_pur
-  on public.studio_machines (studio_id)
-  where machine_profile_id = 'dectro-apilus:xcell-pur' and retired_at is null and not is_unspecified;
-
-create table if not exists public.studio_machine_models (
+-- ---------------------------------------------------------------------------
+-- TABLES
+-- ---------------------------------------------------------------------------
+create table public.studio_machine_models (
   studio_id  uuid not null references public.studios (id) on delete cascade,
-  profile_id text not null,
+  model_id   text not null,
   enabled    boolean not null,
   updated_by uuid,
   updated_at timestamptz not null default now(),
-  primary key (studio_id, profile_id),
-  constraint studio_machine_models_profile_check
-    check (profile_id in ('dectro-apilus:xcell-pur', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g'))
+  primary key (studio_id, model_id),
+  -- the target of the default's foreign key: (studio, model, enabled) is unique because (studio, model) is
+  constraint studio_machine_models_enabled_key unique (studio_id, model_id, enabled),
+  constraint studio_machine_models_model_check
+    check (model_id in ('dectro-apilus:xcell-pur', 'dectro-apilus:xcell-pro', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g'))
 );
-create table if not exists public.studio_machine_default (
-  studio_id          uuid primary key references public.studios (id) on delete cascade,
-  default_profile_id text,
-  ask_each_visit     boolean not null,
-  seeded_at          timestamptz not null default now(),
-  updated_by         uuid,
-  updated_at         timestamptz not null default now(),
-  constraint studio_machine_default_profile_check
-    check (default_profile_id is null or default_profile_id in ('dectro-apilus:xcell-pur', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g')),
-  constraint studio_machine_default_ask_check check (ask_each_visit = (default_profile_id is null))
+create table public.studio_machine_default (
+  studio_id     uuid primary key references public.studios (id) on delete cascade,
+  model_id      text not null,
+  model_enabled boolean not null default true,
+  updated_by    uuid,
+  updated_at    timestamptz not null default now(),
+  constraint studio_machine_default_enabled_check check (model_enabled),
+  -- THE DEFAULT IS AN ENABLED MODEL, by construction: the referenced row must be (studio, model, true). Switching that row off is refused
+  -- by this key (NO ACTION), so the commands' own check is a friendlier answer, never the only guard.
+  constraint studio_machine_default_model_fkey foreign key (studio_id, model_id, model_enabled)
+    references public.studio_machine_models (studio_id, model_id, enabled) on delete cascade
 );
-create table if not exists public.studio_machine_setting_events (
+create table public.studio_machine_setting_events (
   id            bigint generated always as identity primary key,
   studio_id     uuid not null references public.studios (id) on delete cascade,
   kind          text not null,
-  profile_id    text,
+  model_id      text not null,
   value         jsonb not null,
   actor_user_id uuid,
   occurred_at   timestamptz not null default now(),
   constraint studio_machine_setting_events_kind_check check (kind in ('model_set', 'default_set', 'unit_created')),
-  constraint studio_machine_setting_events_profile_check
-    check (profile_id is null or profile_id in ('dectro-apilus:xcell-pur', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g')),
-  -- Closed shapes, never free text: one boolean, or one closed value, or the constant.
+  constraint studio_machine_setting_events_model_check
+    check (model_id in ('dectro-apilus:xcell-pur', 'dectro-apilus:xcell-pro', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g')),
+  -- Closed shapes, never free text: one boolean, or the constant.
   constraint studio_machine_setting_events_value_shape check (
     pg_column_size(value) < 200 and (
       (kind = 'model_set' and value - 'enabled' = '{}'::jsonb and coalesce(jsonb_typeof(value -> 'enabled'), '') = 'boolean')
-      or (kind = 'default_set' and value - 'default' = '{}'::jsonb
-          and coalesce(value ->> 'default', '') in ('ask', 'dectro-apilus:xcell-pur', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g'))
+      or (kind = 'default_set' and value = '{"default": true}'::jsonb)
       or (kind = 'unit_created' and value = '{"created": true}'::jsonb)))
 );
 
@@ -84,13 +91,11 @@ begin
   end if;
   raise exception 'studio_machine_setting_events is append-only' using errcode = 'check_violation';
 end $$;
-drop trigger if exists studio_machine_setting_events_row_guard on public.studio_machine_setting_events;
 create trigger studio_machine_setting_events_row_guard before update or delete on public.studio_machine_setting_events
   for each row execute function public.studio_machine_setting_events_guard();
 create or replace function public.studio_machine_setting_events_truncate_guard()
 returns trigger language plpgsql set search_path = pg_catalog, pg_temp as $$
 begin raise exception 'studio_machine_setting_events is append-only' using errcode = 'check_violation'; end $$;
-drop trigger if exists studio_machine_setting_events_truncate_guard on public.studio_machine_setting_events;
 create trigger studio_machine_setting_events_truncate_guard before truncate on public.studio_machine_setting_events
   for each statement execute function public.studio_machine_setting_events_truncate_guard();
 
@@ -105,34 +110,28 @@ revoke all on public.studio_machine_default from public, anon, authenticated, se
 revoke all on public.studio_machine_setting_events from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
--- THE SEED, applied once. xCell Pur is ON for every studio and is the DEFAULT for every studio that has no explicit default (product decision,
--- 24 Nov 2026, superseding 21 Nov): that is every studio at the moment this runs, and every new studio. Senior/Junior are ON exactly where the
--- studio has a live unit of that model, so a studio's configured machines are kept. Nothing here is a choice an owner made, so nothing an owner
--- chose is overwritten: ON CONFLICT DO NOTHING is the idempotence, and a studio that later turns xCell off (or picks another default) keeps its
--- explicit row. This changes only what NEW chart entries are offered; machines already recorded on historical visits are not touched.
+-- THE SEED, applied once per studio (here for existing studios, by an AFTER INSERT trigger for new ones). It reproduces what a studio is
+-- offered today: the xCell Pur (the studio's existing xCell workflow) is ON and is the DEFAULT for every studio (product decision, 24 Nov
+-- 2026); Senior 3G and Junior 3G are ON exactly where the studio has a live unit of that model, so its configured machines stay offered;
+-- XCell Pro is OFF everywhere. Nothing here is an owner's choice and nothing reads "absent row = enabled". ON CONFLICT DO NOTHING keeps
+-- any row already present. Per-practitioner defaults (practitioners.default_machine_id and default_machine_mode) are not read or written,
+-- and no session block, reading or unit is touched.
 -- ---------------------------------------------------------------------------
 create or replace function public.seed_studio_machine_settings(p_studio_id uuid)
 returns void language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 begin
-  insert into public.studio_machine_models (studio_id, profile_id, enabled)
-  select p_studio_id, p.profile_id,
-         case when p.profile_id = 'dectro-apilus:xcell-pur' then true
-              else exists (select 1 from public.studio_machines m
-                            where m.studio_id = p_studio_id and m.machine_profile_id = p.profile_id and m.retired_at is null
-                                and not m.is_unspecified) end
-    from (values ('dectro-apilus:xcell-pur'), ('dectro-apilus:senior-3g'), ('dectro-apilus:junior-3g')) as p(profile_id)
-  on conflict (studio_id, profile_id) do nothing;
-  insert into public.studio_machine_default (studio_id, default_profile_id, ask_each_visit)
-  -- OPTION (a): a studio that already has a Senior 3G or Junior 3G unit in service defaults to the model of its EARLIEST such unit (created_at,
-  -- then id); every other studio defaults to the xCell Pur, as before. A studio with both an xCell Pur unit and a Senior or Junior unit gets the
-  -- Senior or Junior default under this variant: that is the case to confirm.
-  values (p_studio_id,
-          coalesce((select m.machine_profile_id from public.studio_machines m
-                     where m.studio_id = p_studio_id and m.retired_at is null and not m.is_unspecified
-                       and m.machine_profile_id in ('dectro-apilus:senior-3g', 'dectro-apilus:junior-3g')
-                     order by m.created_at, m.id limit 1),
-                   'dectro-apilus:xcell-pur'),
-          false)
+  insert into public.studio_machine_models (studio_id, model_id, enabled)
+  select p_studio_id, m.model_id,
+         case m.model_id
+           when 'dectro-apilus:xcell-pur' then true
+           when 'dectro-apilus:xcell-pro' then false
+           else exists (select 1 from public.studio_machines u
+                         where u.studio_id = p_studio_id and u.machine_profile_id = m.model_id and u.retired_at is null
+                           and not u.is_unspecified) end
+    from (values ('dectro-apilus:xcell-pur'), ('dectro-apilus:xcell-pro'), ('dectro-apilus:senior-3g'), ('dectro-apilus:junior-3g')) as m(model_id)
+  on conflict (studio_id, model_id) do nothing;
+  insert into public.studio_machine_default (studio_id, model_id)
+  values (p_studio_id, 'dectro-apilus:xcell-pur')
   on conflict (studio_id) do nothing;
 end $$;
 
@@ -142,209 +141,167 @@ begin
   perform public.seed_studio_machine_settings(new.id);
   return null;
 end $$;
-drop trigger if exists studios_seed_machine_settings on public.studios;
 create trigger studios_seed_machine_settings after insert on public.studios
   for each row execute function public.studios_seed_machine_settings_trigger();
 
 select public.seed_studio_machine_settings(s.id) from public.studios s;
 
--- REGISTERING A SENIOR OR JUNIOR UNIT TURNS THAT MODEL ON when nobody has ever decided otherwise (what an owner expects of registering a machine). "Decided"
--- is the change log: any model_set event for the studio and model (the owner's switch, in either direction, or an earlier registration) means the
--- switch is a recorded choice and a unit never overrides it. No event means the model is off only because the seed found no live unit (a studio whose
--- only unit was retired before this migration seeds off), so a replacement unit turns it on. xCell Pur is not touched here: its registration has its
--- own gate and its switch is the owner's. One event row, by the registering practitioner.
+-- REGISTERING A SENIOR OR JUNIOR UNIT TURNS THAT MODEL ON when nobody has ever decided otherwise (what an owner expects of registering a
+-- machine). "Decided" is the change log: any model_set event for the studio and model (the owner's switch, in either direction, or an earlier
+-- registration) means the switch is a recorded choice and a unit never overrides it. Switching a model on through the owner command records
+-- its event BEFORE it creates a unit, so that unit never re-enters here as a registration. One event row, by the registering user.
 create or replace function public.studio_machines_enable_model_trigger()
 returns trigger language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
   v_changed integer;
 begin
   -- The placeholder is not a registered machine: it never switches a model on.
-  if new.is_unspecified then
+  if new.is_unspecified or new.machine_profile_id not in ('dectro-apilus:senior-3g', 'dectro-apilus:junior-3g') then
     return null;
   end if;
-  if new.machine_profile_id in ('dectro-apilus:senior-3g', 'dectro-apilus:junior-3g') then
-    -- THE SAME ROW LOCK THE OWNER COMMAND TAKES, BEFORE the recorded-choice check: a registration that races an owner's switch waits for that commit and
-    -- then sees its event (the check below is a new statement, so it reads what the owner committed), and never switches the model on against it.
-    -- LOCK ORDER IS THE OWNER COMMAND'S: the default row first, then the model row, never the reverse (no deadlock between the two).
-    perform 1 from public.studio_machine_default d where d.studio_id = new.studio_id for update;
-    perform 1 from public.studio_machine_models m
-     where m.studio_id = new.studio_id and m.profile_id = new.machine_profile_id for update;
-  end if;
-  if new.machine_profile_id in ('dectro-apilus:senior-3g', 'dectro-apilus:junior-3g')
-     and not exists (select 1 from public.studio_machine_setting_events e
-                      where e.studio_id = new.studio_id and e.profile_id = new.machine_profile_id and e.kind = 'model_set') then
+  -- THE SAME ROW LOCKS THE OWNER COMMANDS TAKE, IN THE SAME ORDER (the default row, then the model row), BEFORE the recorded-choice check: a
+  -- registration that races an owner's switch waits for that commit and then sees its event, and never switches the model on against it.
+  perform 1 from public.studio_machine_default d where d.studio_id = new.studio_id for update;
+  perform 1 from public.studio_machine_models m where m.studio_id = new.studio_id and m.model_id = new.machine_profile_id for update;
+  if not exists (select 1 from public.studio_machine_setting_events e
+                  where e.studio_id = new.studio_id and e.model_id = new.machine_profile_id and e.kind = 'model_set') then
     update public.studio_machine_models m
        set enabled = true, updated_by = auth.uid(), updated_at = now()
-     where m.studio_id = new.studio_id and m.profile_id = new.machine_profile_id and not m.enabled;
+     where m.studio_id = new.studio_id and m.model_id = new.machine_profile_id and not m.enabled;
     get diagnostics v_changed = row_count;
     if v_changed > 0 then
-      insert into public.studio_machine_setting_events (studio_id, kind, profile_id, value, actor_user_id)
+      insert into public.studio_machine_setting_events (studio_id, kind, model_id, value, actor_user_id)
       values (new.studio_id, 'model_set', new.machine_profile_id, '{"enabled": true}'::jsonb, auth.uid());
     end if;
   end if;
   return null;
 end $$;
-drop trigger if exists studio_machines_enable_model on public.studio_machines;
 create trigger studio_machines_enable_model after insert on public.studio_machines
   for each row execute function public.studio_machines_enable_model_trigger();
 
 -- ---------------------------------------------------------------------------
 -- COMMANDS. Owner writes run as the signed-in user. A studio argument is NEVER trusted: the caller must be an active owner of THAT studio
--- (a database fact), and another studio's id gets the same generic refusal as a nonexistent one (no existence oracle).
+-- (a database fact), and another studio's id gets the same generic refusal as a nonexistent one (no existence oracle). Every command takes
+-- the default row first, then the model row (one lock order everywhere, so two commands never deadlock).
+-- Answers: 'changed' | 'unchanged' | 'is_default' (that model is the default: choose another default first) | 'unpublished' (no published
+-- contract for that model, so it cannot be switched on) | 'not_enabled' (a default must be a switched-on model).
 -- ---------------------------------------------------------------------------
-create or replace function public.set_studio_machine_model(p_studio uuid, p_profile text, p_enabled boolean)
+create or replace function public.set_studio_machine_model(p_studio uuid, p_model text, p_enabled boolean)
 returns text language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
   v_uid uuid := auth.uid();
   v_prev boolean;
-  v_def text;
-  v_new_def text;
+  v_default text;
+  v_version integer;
+  v_label text;
 begin
-  if v_uid is null or p_studio is null or p_profile is null or p_enabled is null
+  if v_uid is null or p_studio is null or p_model is null or p_enabled is null
      or not exists (select 1 from public.practitioners pr
                      where pr.studio_id = p_studio and pr.user_id = v_uid and pr.active and pr.role = 'owner')
-     or p_profile not in ('dectro-apilus:xcell-pur', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g') then
+     or p_model not in ('dectro-apilus:xcell-pur', 'dectro-apilus:xcell-pro', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g') then
     raise exception 'Not available.' using errcode = '42501';
   end if;
-  if not public.platform_rollout_enabled_for('charting_new_view_xcell', p_studio) then
+  if not public.platform_rollout_enabled_for('machine_switches', p_studio) then
     raise exception 'Machine switches are not available yet.' using errcode = 'check_violation';
   end if;
-  -- the default row first (the same lock order in every command), then the model row
-  select d.default_profile_id into v_def from public.studio_machine_default d where d.studio_id = p_studio for update;
-  select m.enabled into v_prev from public.studio_machine_models m where m.studio_id = p_studio and m.profile_id = p_profile for update;
-  if not found then raise exception 'Not available.' using errcode = '42501'; end if;
+  select d.model_id into v_default from public.studio_machine_default d where d.studio_id = p_studio for update;
+  select m.enabled into v_prev from public.studio_machine_models m where m.studio_id = p_studio and m.model_id = p_model for update;
+  if not found or v_default is null then raise exception 'Not available.' using errcode = '42501'; end if;
   if v_prev = p_enabled then
-    -- AN EXPLICIT OWNER SET IS ALWAYS A RECORDED CHOICE, even when it changes nothing (a model seeded off that the owner switches off): the registration
-    -- trigger reads the change log to know whether anyone decided, so a no-op set must leave its event or a later registration would switch the model on.
-    -- Only when no choice is on record yet (an append-only table must not grow with every repeated click).
+    -- AN EXPLICIT OWNER SET IS ALWAYS A RECORDED CHOICE, even when it changes nothing (a model seeded off that the owner switches off): the
+    -- registration trigger reads the change log to know whether anyone decided, so a no-op set leaves its event when no choice is on record
+    -- yet (and only then: an append-only table must not grow with every repeated click).
     if not exists (select 1 from public.studio_machine_setting_events e
-                    where e.studio_id = p_studio and e.profile_id = p_profile and e.kind = 'model_set') then
-      insert into public.studio_machine_setting_events (studio_id, kind, profile_id, value, actor_user_id)
-      values (p_studio, 'model_set', p_profile, jsonb_build_object('enabled', p_enabled), v_uid);
+                    where e.studio_id = p_studio and e.model_id = p_model and e.kind = 'model_set') then
+      insert into public.studio_machine_setting_events (studio_id, kind, model_id, value, actor_user_id)
+      values (p_studio, 'model_set', p_model, jsonb_build_object('enabled', p_enabled), v_uid);
     end if;
     return 'unchanged';
   end if;
-  update public.studio_machine_models set enabled = p_enabled, updated_by = v_uid, updated_at = now()
-   where studio_id = p_studio and profile_id = p_profile;
-  insert into public.studio_machine_setting_events (studio_id, kind, profile_id, value, actor_user_id)
-  values (p_studio, 'model_set', p_profile, jsonb_build_object('enabled', p_enabled), v_uid);
-  if not p_enabled and v_def = p_profile then
-    -- the default may never name a model that is off: the next enabled model in the fixed order, else Ask
-    select m.profile_id into v_new_def from public.studio_machine_models m
-     where m.studio_id = p_studio and m.enabled
-     order by array_position(array['dectro-apilus:xcell-pur', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g'], m.profile_id) limit 1;
-    update public.studio_machine_default
-       set default_profile_id = v_new_def, ask_each_visit = (v_new_def is null), updated_by = v_uid, updated_at = now()
-     where studio_id = p_studio;
-    insert into public.studio_machine_setting_events (studio_id, kind, profile_id, value, actor_user_id)
-    values (p_studio, 'default_set', v_new_def, jsonb_build_object('default', coalesce(v_new_def, 'ask')), v_uid);
+  if not p_enabled and v_default = p_model then
+    return 'is_default';
   end if;
+  -- XCELL PRO SHARES THE xCELL FIELDS but nothing can chart it until its own contract is published, so it cannot be switched on before then
+  -- (a studio must never be left with only a machine that charts nothing).
+  if p_enabled and p_model = 'dectro-apilus:xcell-pro'
+     and not exists (select 1 from public.machine_profile_mode_contract c where c.machine_profile_id = p_model) then
+    return 'unpublished';
+  end if;
+  if p_enabled and p_model in ('dectro-apilus:senior-3g', 'dectro-apilus:junior-3g') then
+    -- A NATIVE MODEL IS CHARTED ON A UNIT. Reuse a live registered unit; otherwise create one from the newest PUBLISHED contract, after the
+    -- event (so the registration trigger reads a recorded choice and stays out). No published contract: nothing changes.
+    perform pg_advisory_xact_lock(hashtextextended(p_studio::text || '|' || p_model, 0));
+    if not exists (select 1 from public.studio_machines u
+                    where u.studio_id = p_studio and u.machine_profile_id = p_model and u.retired_at is null and not u.is_unspecified) then
+      select max(c.machine_profile_version) into v_version from public.machine_profile_mode_contract c where c.machine_profile_id = p_model;
+      if v_version is null then
+        return 'unpublished';
+      end if;
+      insert into public.studio_machine_setting_events (studio_id, kind, model_id, value, actor_user_id)
+      values (p_studio, 'model_set', p_model, '{"enabled": true}'::jsonb, v_uid);
+      v_label := case p_model when 'dectro-apilus:senior-3g' then 'Apilus Senior 3G' else 'Apilus Junior 3G' end;
+      -- the display name is unique per studio (any unit, live or retired): a taken name gets the first free numbered suffix
+      if exists (select 1 from public.studio_machines u where u.studio_id = p_studio and lower(btrim(u.display_name)) = lower(v_label)) then
+        select v_label || ' (' || n || ')' into v_label
+          from generate_series(2, 99) as n
+         where not exists (select 1 from public.studio_machines u
+                            where u.studio_id = p_studio and lower(btrim(u.display_name)) = lower(v_label || ' (' || n || ')'))
+         order by n limit 1;
+      end if;
+      insert into public.studio_machines (studio_id, machine_profile_id, machine_profile_version, display_name, installed_options)
+      values (p_studio, p_model, v_version, v_label, '{}');
+      insert into public.studio_machine_setting_events (studio_id, kind, model_id, value, actor_user_id)
+      values (p_studio, 'unit_created', p_model, '{"created": true}'::jsonb, v_uid);
+      update public.studio_machine_models set enabled = true, updated_by = v_uid, updated_at = now()
+       where studio_id = p_studio and model_id = p_model;
+      return 'changed';
+    end if;
+  end if;
+  update public.studio_machine_models set enabled = p_enabled, updated_by = v_uid, updated_at = now()
+   where studio_id = p_studio and model_id = p_model;
+  insert into public.studio_machine_setting_events (studio_id, kind, model_id, value, actor_user_id)
+  values (p_studio, 'model_set', p_model, jsonb_build_object('enabled', p_enabled), v_uid);
   return 'changed';
 end $$;
 
-create or replace function public.set_studio_machine_default(p_studio uuid, p_profile text, p_ask boolean)
+create or replace function public.set_studio_machine_default(p_studio uuid, p_model text)
 returns text language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
   v_uid uuid := auth.uid();
   v_cur text;
 begin
-  if v_uid is null or p_studio is null or p_ask is null
+  if v_uid is null or p_studio is null or p_model is null
      or not exists (select 1 from public.practitioners pr
                      where pr.studio_id = p_studio and pr.user_id = v_uid and pr.active and pr.role = 'owner')
-     or (p_ask and p_profile is not null) or (not p_ask and p_profile is null)
-     or (p_profile is not null and p_profile not in ('dectro-apilus:xcell-pur', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g')) then
+     or p_model not in ('dectro-apilus:xcell-pur', 'dectro-apilus:xcell-pro', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g') then
     raise exception 'Not available.' using errcode = '42501';
   end if;
-  if not public.platform_rollout_enabled_for('charting_new_view_xcell', p_studio) then
+  if not public.platform_rollout_enabled_for('machine_switches', p_studio) then
     raise exception 'Machine switches are not available yet.' using errcode = 'check_violation';
   end if;
-  select d.default_profile_id into v_cur from public.studio_machine_default d where d.studio_id = p_studio for update;
+  select d.model_id into v_cur from public.studio_machine_default d where d.studio_id = p_studio for update;
   if not found then raise exception 'Not available.' using errcode = '42501'; end if;
-  if p_profile is not null and not exists (select 1 from public.studio_machine_models m
-                                            where m.studio_id = p_studio and m.profile_id = p_profile and m.enabled) then
-    raise exception 'The default must be a machine that is switched on.' using errcode = 'check_violation';
-  end if;
-  if v_cur is not distinct from p_profile then return 'unchanged'; end if;
-  update public.studio_machine_default
-     set default_profile_id = p_profile, ask_each_visit = p_ask, updated_by = v_uid, updated_at = now()
-   where studio_id = p_studio;
-  insert into public.studio_machine_setting_events (studio_id, kind, profile_id, value, actor_user_id)
-  values (p_studio, 'default_set', p_profile, jsonb_build_object('default', coalesce(p_profile, 'ask')), v_uid);
+  perform 1 from public.studio_machine_models m where m.studio_id = p_studio and m.model_id = p_model and m.enabled for update;
+  if not found then return 'not_enabled'; end if;
+  if v_cur = p_model then return 'unchanged'; end if;
+  update public.studio_machine_default set model_id = p_model, updated_by = v_uid, updated_at = now() where studio_id = p_studio;
+  insert into public.studio_machine_setting_events (studio_id, kind, model_id, value, actor_user_id)
+  values (p_studio, 'default_set', p_model, '{"default": true}'::jsonb, v_uid);
   return 'changed';
 end $$;
 
--- The caller's own studios only (an active practitioner row; a receptionist has none), no argument, the minimum: EVERY model's switch (so
--- 'nothing is switched on' is a set of rows that are all off, never an empty answer that reads as 'unavailable'), the default (or ask), and each
--- model's LIVE unit id if one exists. Nothing is returned while the rollout is off for the studio.
+-- The caller's own studios only (an active owner or practitioner row; a receptionist has none), no argument, the minimum: EVERY model's
+-- switch and whether it is the default. Nothing is returned while the rollout is off for the studio, which is how the application tells
+-- "the switches do not apply here" from a real answer (a real answer always has an enabled default).
 create or replace function public.get_studio_machine_choices()
-returns table (studio_id uuid, profile_id text, is_default boolean, ask_each_visit boolean, live_unit_id uuid, enabled boolean)
+returns table (studio_id uuid, model_id text, enabled boolean, is_default boolean)
 language sql stable security definer set search_path = pg_catalog, pg_temp as $$
-  select m.studio_id, m.profile_id,
-         coalesce(d.default_profile_id = m.profile_id, false) as is_default,
-         d.ask_each_visit,
-         (select u.id from public.studio_machines u
-           where u.studio_id = m.studio_id and u.machine_profile_id = m.profile_id and u.retired_at is null and not u.is_unspecified
-           order by u.id limit 1) as live_unit_id,
-         m.enabled
+  select m.studio_id, m.model_id, m.enabled, (d.model_id = m.model_id) as is_default
     from public.studio_machine_models m
     join public.studio_machine_default d on d.studio_id = m.studio_id
    where exists (select 1 from public.practitioners pr where pr.studio_id = m.studio_id and pr.user_id = auth.uid() and pr.active and pr.role in ('owner', 'practitioner'))
-     and public.platform_rollout_enabled_for('charting_new_view_xcell', m.studio_id)
+     and public.platform_rollout_enabled_for('machine_switches', m.studio_id)
 $$;
-
--- LAZY UNIT. The studio comes from the BLOCK (a session the caller may write), never from an argument. Reuses the live unit; never recreates
--- a unit the studio's owner retired (decided from THIS studio's history only); one event row per creation.
-create or replace function public.ensure_studio_machine_for_save(p_block_id uuid, p_profile text)
-returns text language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
-declare
-  v_uid uuid := auth.uid();
-  v_studio uuid;
-  v_unit uuid;
-  v_version integer;
-  v_label text;
-  v_session uuid;
-  v_client uuid;
-begin
-  if v_uid is null or p_block_id is null or p_profile is null or p_profile = ''
-     or p_profile not in ('dectro-apilus:xcell-pur', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g') then
-    raise exception 'Not available.' using errcode = '42501';
-  end if;
-  select b.studio_id, s.id, s.client_id into v_studio, v_session, v_client
-    from public.session_blocks b join public.sessions s on s.id = b.session_id and s.studio_id = b.studio_id
-   where b.id = p_block_id and b.deleted_at is null and s.deleted_at is null
-     and s.record_status not in ('finalized', 'void');
-  if v_studio is null
-     or not exists (select 1 from public.practitioners pr where pr.studio_id = v_studio and pr.user_id = v_uid and pr.active and pr.role in ('owner', 'practitioner')) then
-    raise exception 'Not available.' using errcode = '42501';
-  end if;
-  -- the same writability guard every block write uses (an active practitioner of the session's studio, the session belonging to its client)
-  perform public.assert_session_writable(v_session, v_client);
-  if not public.platform_rollout_enabled_for('charting_new_view_xcell', v_studio) then
-    raise exception 'Machine switches are not available yet.' using errcode = 'check_violation';
-  end if;
-  if not exists (select 1 from public.studio_machine_models m where m.studio_id = v_studio and m.profile_id = p_profile and m.enabled) then
-    raise exception 'That machine is not switched on for this studio.' using errcode = 'check_violation';
-  end if;
-  perform pg_advisory_xact_lock(hashtextextended(v_studio::text || '|' || p_profile, 0));
-  select u.id into v_unit from public.studio_machines u
-   where u.studio_id = v_studio and u.machine_profile_id = p_profile and u.retired_at is null and not u.is_unspecified order by u.id limit 1;
-  if v_unit is not null then return v_unit::text; end if;
-  if exists (select 1 from public.studio_machines u where u.studio_id = v_studio and u.machine_profile_id = p_profile and u.retired_at is not null and not u.is_unspecified) then
-    return 'retired';
-  end if;
-  select max(c.machine_profile_version) into v_version from public.machine_profile_mode_contract c where c.machine_profile_id = p_profile;
-  if v_version is null then return 'unpublished'; end if;
-  v_label := case p_profile when 'dectro-apilus:xcell-pur' then 'Dectro xCell'
-                            when 'dectro-apilus:senior-3g' then 'Apilus Senior 3G' else 'Apilus Junior 3G' end;
-  insert into public.studio_machines (studio_id, machine_profile_id, machine_profile_version, display_name, installed_options)
-  values (v_studio, p_profile, v_version, v_label, '{}')
-  on conflict do nothing
-  returning id into v_unit;
-  if v_unit is null then return 'name_taken'; end if;
-  insert into public.studio_machine_setting_events (studio_id, kind, profile_id, value, actor_user_id)
-  values (v_studio, 'unit_created', p_profile, '{"created": true}'::jsonb, v_uid);
-  return v_unit::text;
-end $$;
 
 -- PILOT ORDER: migration A (the amended apply_block_machine_identity below) is part of THIS apply. Until it is applied a pilot studio cannot save
 -- xCell Pur Thermolysis, Blend or Galvanic (the application refuses it by design), so the pilot starts only after this migration is applied.
@@ -629,7 +586,7 @@ begin
                     or v_cur_mode is distinct from v_mode;
   if v_pur_legacy and v_new_identity then
     if not exists (select 1 from public.studio_machine_models sm
-                    where sm.studio_id = p_studio_id and sm.profile_id = 'dectro-apilus:xcell-pur' and sm.enabled)
+                    where sm.studio_id = p_studio_id and sm.model_id = 'dectro-apilus:xcell-pur' and sm.enabled)
        or not public.platform_rollout_enabled_for('charting_new_view_xcell', p_studio_id) then
       raise exception 'That machine is not available for new settings in this studio.'
         using errcode = 'check_violation';
@@ -646,7 +603,7 @@ begin
      and v_profile in ('dectro-apilus:xcell-pur', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g', 'dectro-apilus:xcell')
      and exists (select 1 from public.studio_machine_models sm
                   where sm.studio_id = p_studio_id and not sm.enabled
-                    and sm.profile_id = case v_profile when 'dectro-apilus:xcell' then 'dectro-apilus:xcell-pur' else v_profile end)
+                    and sm.model_id = case v_profile when 'dectro-apilus:xcell' then 'dectro-apilus:xcell-pur' else v_profile end)
      -- NOT A NEW BINDING: an area that holds legacy READINGS (block_holds_legacy_readings: the readings, never the mode selection or the sticky
      -- frequency, which a save writes with nothing touched) and has no identity yet, created BEFORE the owner switched the xCell off, being recorded as
      -- the legacy xCell it already is. Both halves are needed: readings alone could be forged into a new area after the switch, and the date alone
@@ -654,11 +611,11 @@ begin
      and not (v_profile = 'dectro-apilus:xcell' and v_cur_profile is null and v_cur_unit is null
               and public.block_holds_legacy_readings(p_block_id)
               and exists (select 1 from public.session_blocks lb
-                            join public.studio_machine_models xm on xm.studio_id = lb.studio_id and xm.profile_id = 'dectro-apilus:xcell-pur' and not xm.enabled
+                            join public.studio_machine_models xm on xm.studio_id = lb.studio_id and xm.model_id = 'dectro-apilus:xcell-pur' and not xm.enabled
                            where lb.id = p_block_id and lb.created_at < xm.updated_at
                              -- a block created by THIS transaction (the create wrapper writes the legacy content first, then calls this) is never old
                              and lb.created_at < pg_catalog.transaction_timestamp()))
-     and public.platform_rollout_enabled_for('charting_new_view_xcell', p_studio_id) then
+     and public.platform_rollout_enabled_for('machine_switches', p_studio_id) then
     raise exception 'That machine is switched off for this studio.' using errcode = 'check_violation';
   end if;
 
@@ -713,16 +670,14 @@ revoke all on function public.studios_seed_machine_settings_trigger() from publi
 revoke all on function public.studio_machine_setting_events_guard() from public, anon, authenticated, service_role;
 revoke all on function public.studio_machine_setting_events_truncate_guard() from public, anon, authenticated, service_role;
 revoke all on function public.set_studio_machine_model(uuid, text, boolean) from public, anon, authenticated, service_role;
-revoke all on function public.set_studio_machine_default(uuid, text, boolean) from public, anon, authenticated, service_role;
+revoke all on function public.set_studio_machine_default(uuid, text) from public, anon, authenticated, service_role;
 revoke all on function public.get_studio_machine_choices() from public, anon, authenticated, service_role;
-revoke all on function public.ensure_studio_machine_for_save(uuid, text) from public, anon, authenticated, service_role;
 grant execute on function public.set_studio_machine_model(uuid, text, boolean) to authenticated;
-grant execute on function public.set_studio_machine_default(uuid, text, boolean) to authenticated;
+grant execute on function public.set_studio_machine_default(uuid, text) to authenticated;
 grant execute on function public.get_studio_machine_choices() to authenticated;
-grant execute on function public.ensure_studio_machine_for_save(uuid, text) to authenticated;
 
 comment on table public.studio_machine_models is 'Machine switches. One row per studio and model; written only by set_studio_machine_model (owner of that studio). No policy: no direct access.';
-comment on table public.studio_machine_default is 'Machine switches. The studio default (a model or Ask at each visit); written only by the owner commands.';
+comment on table public.studio_machine_default is 'Machine switches. The studio default: always one enabled model (composite foreign key to the enabled switch row); written only by the owner commands.';
 comment on table public.studio_machine_setting_events is 'Machine switches. Append-only, studio-scoped, by user id only; closed value shapes.';
 
 commit;

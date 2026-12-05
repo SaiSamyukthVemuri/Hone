@@ -88,9 +88,19 @@ vi.mock("@/lib/rollouts/charting-rollout", async (orig) => {
 // The client's last machine is its own query (a chain this fake does not model, which answered null before); here it is a controlled value.
 const CLIENT_LAST = vi.hoisted(() => ({ value: null as { profileId: string | null; deviceId: string | null; modeKey: string | null } | null }));
 vi.mock("@/lib/sessions/client-last-machine", () => ({ readClientLastMachine: async () => CLIENT_LAST.value }));
-// The owner's xCell switch (a database read as the signed-in user); here a controlled value. The default is "unavailable", which is the old behaviour.
+// The owner's machine switches (a database read as the signed-in user); here a controlled value for the XCell Pur switch, with Senior on and the
+// default an enabled model. The default is "unavailable" (no settings), which is the old behaviour.
 const SWITCH = vi.hoisted(() => ({ value: { available: false } as { available: false } | { available: true; enabled: boolean } }));
-vi.mock("@/lib/machines/xcell-switch-seam", () => ({ readXcellModelSwitch: async () => SWITCH.value }));
+vi.mock("@/lib/machines/studio-machine-settings", async (orig) => ({
+  ...(await orig<typeof import("@/lib/machines/studio-machine-settings")>()),
+  readStudioMachineSettings: async () =>
+    SWITCH.value.available
+      ? SWITCH.value.enabled
+        ? { enabled: ["dectro-apilus:xcell-pur", "dectro-apilus:senior-3g"], defaultModel: "dectro-apilus:xcell-pur" }
+        : { enabled: ["dectro-apilus:senior-3g"], defaultModel: "dectro-apilus:senior-3g" }
+      : null,
+}));
+vi.mock("@/lib/machines/studio-machine-rpc", () => ({ studioMachineRpc: async () => ({ data: null, error: null }) }));
 const revalidatePathMock = vi.hoisted(() => vi.fn());
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -2806,20 +2816,28 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     expect(existing.devices.map((d) => d.deviceId)).toContain(PUR_UNIT_ID);
   });
 
-  it("with ONLY a RETIRED xCell unit MultiPlex still routes to the placeholder (no refusal, nothing created), and a studio with no unit at all creates at the first save", async () => {
+  it("with ONLY a RETIRED xCell unit, or none, MultiPlex still routes to the placeholder (no refusal; nothing is created by a save)", async () => {
     signIn("studio-fett", "pract-owner-a");
     HISTORY.value = true; ROLLOUT.value = "on";
     DB.rowsFor.machine_profile_mode_contract = [{ mode_key: "multiplex", machine_profile_version: 1 }];
     SWITCH.value = { available: true, enabled: true };
     DB.filterRetired = true;
     DB.rowsFor.studio_machines = [purRow({ retired_at: "2026-11-01T00:00:00Z" })];
-    const retired = await actions.loadMachineSetupContext(NEW_SETUP);
-    expect(retired.multiplexCreateAtFirstSave).toBe(false);
-    expect(retired.multiplexRoute?.unspecified).toBe(true);
+    expect((await actions.loadMachineSetupContext(NEW_SETUP)).multiplexRoute?.unspecified).toBe(true);
     DB.rowsFor.studio_machines = [];
-    const none = await actions.loadMachineSetupContext(NEW_SETUP);
-    expect(none.multiplexCreateAtFirstSave).toBe(true);
-    expect(none.multiplexRoute?.unspecified).toBe(true);
+    expect((await actions.loadMachineSetupContext(NEW_SETUP)).multiplexRoute?.unspecified).toBe(true);
+  });
+
+  it("THE STUDIO DEFAULT is the new area's lowest-priority preselect, and an EXISTING area has none", async () => {
+    signIn("studio-fett", "pract-owner-a");
+    HISTORY.value = true; ROLLOUT.value = "on";
+    DB.rowsFor.machine_profile_mode_contract = [{ mode_key: "multiplex", machine_profile_version: 1 }];
+    DB.rowsFor.studio_machines = [purRow()];
+    SWITCH.value = { available: true, enabled: true };
+    expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toEqual({ kind: "legacy" });
+    expect((await actions.loadMachineSetupContext(EXISTING)).defaultMachine).toBeNull();
+    SWITCH.value = { available: false };
+    expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "no switches: no default").toBeNull();
   });
 
   it("a FAILED rollout read for a studio with legacy history gives no route, withholds the legacy offer and returns the retryable message", async () => {

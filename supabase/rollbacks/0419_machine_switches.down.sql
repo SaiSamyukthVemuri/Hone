@@ -1,6 +1,6 @@
 -- DOWN for the machine switches migration. REFUSES while any block holds an xCell Pur identity (dropping the amended identity command would
--- strand records that name a model the old command refuses), while any owner change or lazy unit is on record, or while the rollout is on.
--- Set the rollout Off first. Restores the previous apply_block_machine_identity byte for byte (md5 asserted by the test), then drops the objects.
+-- strand records that name a model the old command refuses), while any owner change or created unit is on record, or while the machine_switches
+-- rollout is on or lists a studio. Set it Off and empty its list first. Restores the previous apply_block_machine_identity byte for byte (md5 asserted by the test), then drops the objects.
 begin;
 set local lock_timeout = '5s';
 
@@ -11,14 +11,15 @@ begin
     raise exception 'machine switches down refused: blocks hold an xCell Pur identity recorded with a legacy mode' using errcode = 'check_violation';
   end if;
   if exists (select 1 from public.studio_machine_setting_events) then
-    raise exception 'machine switches down refused: owner changes or lazily created units are on record' using errcode = 'check_violation';
+    raise exception 'machine switches down refused: owner changes or created units are on record' using errcode = 'check_violation';
   end if;
-  if exists (select 1 from public.studio_machine_default where default_profile_id is distinct from 'dectro-apilus:xcell-pur' or ask_each_visit)
+  if exists (select 1 from public.studio_machine_default where model_id is distinct from 'dectro-apilus:xcell-pur')
      or exists (select 1 from public.studio_machine_models where updated_by is not null) then
     raise exception 'machine switches down refused: non-default switch rows exist' using errcode = 'check_violation';
   end if;
-  if exists (select 1 from public.platform_rollouts r where r.key = 'charting_new_view_xcell' and r.mode <> 'off') then
-    raise exception 'machine switches down refused: the rollout is not Off; set it Off first' using errcode = 'check_violation';
+  if exists (select 1 from public.platform_rollouts r where r.key = 'machine_switches' and r.mode <> 'off')
+     or exists (select 1 from public.platform_rollout_studios s where s.rollout_key = 'machine_switches') then
+    raise exception 'machine switches down refused: the machine_switches rollout is not Off or still lists a studio; clear it first' using errcode = 'check_violation';
   end if;
 end $$;
 
@@ -26,7 +27,6 @@ end $$;
 -- would fail with a missing relation.
 drop trigger if exists studio_machines_enable_model on public.studio_machines;
 drop function if exists public.studio_machines_enable_model_trigger();
-drop index if exists public.studio_machines_one_live_xcell_pur;
 drop trigger if exists treatment_setup_readings_share_lock_block on public.treatment_setup_readings;
 drop trigger if exists electrolysis_entries_share_lock_block on public.electrolysis_entries;
 drop trigger if exists session_blocks_machine_identity_freeze on public.session_blocks;
@@ -35,9 +35,8 @@ drop function if exists public.session_blocks_machine_identity_freeze();
 drop function if exists public.block_holds_legacy_readings(uuid);
 drop trigger if exists studios_seed_machine_settings on public.studios;
 drop function if exists public.studios_seed_machine_settings_trigger();
-drop function if exists public.ensure_studio_machine_for_save(uuid, text);
 drop function if exists public.get_studio_machine_choices();
-drop function if exists public.set_studio_machine_default(uuid, text, boolean);
+drop function if exists public.set_studio_machine_default(uuid, text);
 drop function if exists public.set_studio_machine_model(uuid, text, boolean);
 drop function if exists public.seed_studio_machine_settings(uuid);
 drop table if exists public.studio_machine_setting_events;
@@ -45,6 +44,11 @@ drop function if exists public.studio_machine_setting_events_guard();
 drop function if exists public.studio_machine_setting_events_truncate_guard();
 drop table if exists public.studio_machine_default;
 drop table if exists public.studio_machine_models;
+delete from public.platform_rollouts where key = 'machine_switches';
+alter table public.platform_rollouts drop constraint platform_rollouts_machine_switches_mode_check;
+alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
+alter table public.platform_rollouts
+  add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments'));
 
 create or replace function public.apply_block_machine_identity(
   p_block_id           uuid,

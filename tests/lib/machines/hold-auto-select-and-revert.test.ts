@@ -47,17 +47,20 @@ describe("auto-resolution is held while legacy values are entered", () => {
       [
         // automatic: gated by `hold`
         "clientLastMachine", "remembered", "rememberedUnavailable", "restoredSelection",
+        // automatic, lowest priority: the studio default, read once and only for a fresh area (gated by `hold` with the one-choice preselect)
+        "defaultMachine",
         // button-only: `multiplexRoute` carries a unit id, but it is only ever used when the practitioner picks MultiPlex under the xCell
         // choice (an explicit chooseDevice); it never selects anything on its own, so it is not gated by `hold`.
         "suggestedMachine", "multiplexRoute",
         // no unit choice
-        "canManageMachines", "catalogue", "devices", "inventoryReason", "legacyMachine", "multiplexCreateAtFirstSave", "persistence", "priorSetup", "rolloutNotice",
+        "canManageMachines", "catalogue", "devices", "inventoryReason", "legacyMachine", "persistence", "priorSetup", "rolloutNotice",
         "priorSetupUnavailable", "recordedSetup", "recordedSetupUnavailable", "scope", "unitNames",
       ].sort(),
     );
-    for (const f of ["clientLastMachine", "remembered", "rememberedUnavailable", "restoredSelection"]) {
+    for (const f of ["clientLastMachine", "remembered", "rememberedUnavailable", "restoredSelection", "defaultMachine"]) {
       expect((conn.match(new RegExp(`ctx\\.${f}\\b`, "g")) ?? []).length, `ctx.${f} is read exactly once`).toBe(1);
     }
+    expect(conn).toContain("const freshArea = !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered;");
     expect(conn.match(/ctx\.suggestedMachine\b/g)?.length, "suggested is offered, never selected: the panel renders a button").toBe(1);
   });
   it("autoSelectHeld: entered work holds; a prefilled default does not; a PERSISTED frequency always does", async () => {

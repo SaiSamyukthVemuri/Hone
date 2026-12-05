@@ -247,10 +247,10 @@ describe("NEGATIVE CONTROL: the same calls, made as a signed-in member, are ACCE
     const src = (await adminQuery(
       `select p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname='public' and p.proname='apply_block_machine_identity'`,
     )).rows[0].prosrc as string;
-    // THE NEWEST DEFINITION IN THE CHAIN is what the database runs: 0366 amends this function (the xCell Pur model recorded with a
+    // THE NEWEST DEFINITION IN THE CHAIN is what the database runs: 0419 amends this function (the xCell Pur model recorded with a
     // legacy-column mode), so once it is in the chain the live body is its body, and the control still swaps in the 0310 body to prove the
     // pre-0310 behaviour against a function it has itself installed.
-    const live = existsSync(join(root, "supabase/migrations/0366_machine_switches.sql")) ? coreFunctionSql("0366_machine_switches.sql") : BODY_0310;
+    const live = existsSync(join(root, "supabase/migrations/0419_machine_switches.sql")) ? coreFunctionSql("0419_machine_switches.sql") : BODY_0310;
     const inner = live.slice(live.indexOf("$$") + 2, live.lastIndexOf("$$"));
     expect(src).toBe(inner);
   });
