@@ -38,7 +38,8 @@ describe("UI: multi-select + per-file processing (no all-or-nothing, no silent l
     expect(MGR).toMatch(/type="file"[\s\S]*?multiple/);
   });
   it("onPick reads ALL chosen files", () => {
-    expect(MGR).toMatch(/setSelectedFiles\(Array\.from\(e\.target\.files \?\? \[\]\)\)/);
+    // Each picked file gets its upload id once, here (Codex P2 on #1951).
+    expect(MGR).toMatch(/setSelectedFiles\(selectUploads\(Array\.from\(e\.target\.files \?\? \[\]\), \(\) => crypto\.randomUUID\(\)\)\)/);
   });
   // The per-file loop moved to lib/images/upload-batch.ts (HON-43 retry); its
   // behaviour (per-file validation, one failure never blocks the rest, thrown
@@ -48,7 +49,8 @@ describe("UI: multi-select + per-file processing (no all-or-nothing, no silent l
   it("each file is validated per-file, then uploaded on its OWN action call (one file per call)", () => {
     expect(MGR).toMatch(/await runUploadBatch\(\{\s*files,\s*validate: validateTreatmentImageUpload,/);
     expect(MGR).toMatch(/return uploadTreatmentImageAction\(fd\)/);
-    expect(MGR).toMatch(/fd\.set\("file", file\)/);
+    expect(MGR).toMatch(/fd\.set\("file", file\.file\)/);
+    expect(MGR).toMatch(/fd\.set\("uploadId", file\.uploadId\)/);
   });
   it("per-file results stay visible, and failed files stay selected for retry", () => {
     expect(MGR).toMatch(/onProgress: setFileResults/);

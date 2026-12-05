@@ -41,6 +41,61 @@ export type SignedUrlResult =
   | { ok: true; url: string }
   | { ok: false; error: string };
 
+// Codex P2 on #1951: the browser picks each file's image id once, at selection,
+// and resends it on every retry. Only a canonical UUID is accepted; it becomes
+// the image id and the last segment of the server-built, studio/client-scoped
+// storage path, so it can never steer the path.
+const UPLOAD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+type ExistingUpload = {
+  client_id: string;
+  session_id: string | null;
+  session_block_id: string | null;
+  deleted_at: string | null;
+};
+
+// The row already recorded under this id IN THIS STUDIO, archived or not.
+// Service-role read, scoped to the caller's studio like every query here; it
+// must see archived rows so a retry can never touch an archived photo's object.
+async function findUploadInStudio(
+  admin: ReturnType<typeof createAdminClient>,
+  studioId: string,
+  id: string,
+): Promise<ExistingUpload | null> {
+  const { data, error } = await admin
+    .from("treatment_images")
+    .select("client_id, session_id, session_block_id, deleted_at")
+    .eq("id", id)
+    .eq("studio_id", studioId)
+    .maybeSingle();
+  if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
+  return (data as ExistingUpload | null) ?? null;
+}
+
+// The same photo, already stored: same client and visit context, not archived.
+function isSameUpload(
+  row: ExistingUpload,
+  clientId: string,
+  sessionId: string | null,
+  sessionBlockId: string | null,
+): boolean {
+  return (
+    row.deleted_at === null &&
+    row.client_id === clientId &&
+    row.session_id === sessionId &&
+    row.session_block_id === sessionBlockId
+  );
+}
+
+function isStorageConflict(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { statusCode?: unknown; status?: unknown; error?: unknown; message?: unknown };
+  return (
+    String(e.statusCode ?? e.status ?? "") === "409" ||
+    /duplicate|already exists/i.test(`${String(e.error ?? "")} ${String(e.message ?? "")}`)
+  );
+}
+
 export async function uploadTreatmentImageAction(
   formData: FormData,
 ): Promise<UploadImageResult> {
@@ -64,6 +119,11 @@ export async function uploadTreatmentImageAction(
   const requestedSessionBlockId = String(
     formData.get("sessionBlockId") ?? "",
   ).trim();
+  // Empty = a page from before upload ids; the server then mints one.
+  const requestedUploadId = String(formData.get("uploadId") ?? "").trim();
+  if (requestedUploadId && !UPLOAD_ID_RE.test(requestedUploadId)) {
+    return { ok: false, error: "Could not upload the image." };
+  }
 
   // Validate BEFORE any I/O. Server-authoritative MIME + size gate.
   const valid = validateTreatmentImageUpload({
@@ -168,9 +228,11 @@ export async function uploadTreatmentImageAction(
       return { ok: false, error: "Could not upload the image." };
     }
 
-    // Server-generated id + studio-prefixed path; client path is never trusted.
-    // Extension/content type come from the SANITIZED output, not the upload.
-    const id = randomUUID();
+    // Studio-prefixed path built here; a client path is never trusted. The id
+    // is the browser's validated upload id when sent (stable across retries),
+    // else server-generated. Extension/content type come from the SANITIZED
+    // output, not the upload.
+    const id = requestedUploadId || randomUUID();
     const storagePath = buildTreatmentImagePath({
       studioId: studio.id,
       clientId,
@@ -178,15 +240,41 @@ export async function uploadTreatmentImageAction(
       contentType: sanitized.contentType,
     });
 
+    const admin = createAdminClient();
+    // Idempotent retry: a photo already recorded under this id for the same
+    // client and visit is a success with nothing stored again. Any other row
+    // under this id (another client, another visit, archived) is refused
+    // before storage is touched.
+    if (requestedUploadId) {
+      const existing = await findUploadInStudio(admin, studio.id, id);
+      if (existing) {
+        if (!isSameUpload(existing, clientId, sessionId, sessionBlockId)) {
+          return { ok: false, error: "Could not upload the image." };
+        }
+        revalidatePath(`/clients/${clientId}/images`);
+        return { ok: true };
+      }
+    }
+
     // STORAGE plane: service-role upload of the SANITIZED bytes to the private
     // bucket.
-    const admin = createAdminClient();
-    const { error: upErr } = await admin.storage
+    let { error: upErr } = await admin.storage
       .from(TREATMENT_IMAGES_BUCKET)
       .upload(storagePath, sanitized.bytes, {
         contentType: sanitized.contentType,
         upsert: false,
       });
+    // An earlier attempt with this id stored the object but died before its
+    // row was recorded (no row was found above). Replace that unrecorded
+    // object, so the retry ends with one object and one row.
+    if (upErr && requestedUploadId && isStorageConflict(upErr)) {
+      ({ error: upErr } = await admin.storage
+        .from(TREATMENT_IMAGES_BUCKET)
+        .upload(storagePath, sanitized.bytes, {
+          contentType: sanitized.contentType,
+          upsert: true,
+        }));
+    }
     if (upErr) {
       await recordOpsAlert({
         severity: "warning",
@@ -225,6 +313,18 @@ export async function uploadTreatmentImageAction(
       p_content_type: sanitized.contentType,
       p_size_bytes: sanitized.bytes.length,
     });
+    if (insErr && requestedUploadId) {
+      // A concurrent attempt with the same id may have recorded the row first.
+      // Its photo IS this object, so it must never be removed here.
+      const winner = await findUploadInStudio(admin, studio.id, id);
+      if (winner) {
+        if (!isSameUpload(winner, clientId, sessionId, sessionBlockId)) {
+          return { ok: false, error: "Could not upload the image." };
+        }
+        revalidatePath(`/clients/${clientId}/images`);
+        return { ok: true };
+      }
+    }
     if (insErr) {
       // Cleanup so a failed insert does not orphan the object. If the cleanup
       // itself fails, surface a CRITICAL alert (the object is now orphaned).

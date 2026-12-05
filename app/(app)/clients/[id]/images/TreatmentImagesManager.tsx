@@ -28,7 +28,7 @@ import { CaptureStageControl } from "./CaptureStageControl";
 import {
   validateTreatmentImageUpload,
 } from "@/lib/images/treatment-images";
-import { runUploadBatch, type UploadFileResult } from "@/lib/images/upload-batch";
+import { runUploadBatch, selectUploads, type SelectedUpload, type UploadFileResult } from "@/lib/images/upload-batch";
 import { GridPhoto } from "./GridPhoto";
 
 // PR #271 / #272 / #273. Practitioner-only "Treatment Photos" UI.
@@ -232,7 +232,7 @@ export function TreatmentImagesManager({
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   // Multi-file upload: the files chosen for the next batch + per-file results.
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [selectedFiles, setSelectedFiles] = useState<SelectedUpload[]>([]);
   const [uploading, setUploading] = useState(false);
   const [fileResults, setFileResults] = useState<UploadFileResult[]>([]);
   // HON-43: true while the selection is the files a previous attempt failed to
@@ -296,7 +296,7 @@ export function TreatmentImagesManager({
     setError(null);
     setFileResults([]);
     setRetryPending(false);
-    setSelectedFiles(Array.from(e.target.files ?? []));
+    setSelectedFiles(selectUploads(Array.from(e.target.files ?? []), () => crypto.randomUUID()));
   }
 
   // Multi-file upload. Each selected file is uploaded on its OWN call to the
@@ -342,7 +342,10 @@ export function TreatmentImagesManager({
         const fd = new FormData();
         for (const [k, val] of Object.entries(context)) fd.set(k, val);
         if (canLabelUpload && captureStage) fd.set("captureStage", captureStage);
-        fd.set("file", file);
+        // The same id on every attempt: a retry after a lost response is
+        // recognised by the server instead of stored twice.
+        fd.set("uploadId", file.uploadId);
+        fd.set("file", file.file);
         return uploadTreatmentImageAction(fd);
       },
       onProgress: setFileResults,

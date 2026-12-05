@@ -22,6 +22,19 @@ export type UploadFileResult = {
 
 export type UploadBatchFile = { name: string; type: string; size: number };
 
+// A picked file plus the id it keeps for every attempt (Codex P2 on #1951). If
+// the response to an upload is lost after the server stored the photo, Retry
+// resends the SAME id and the server recognises the photo instead of storing a
+// duplicate. The id is made ONCE, at selection, never per attempt.
+export type SelectedUpload = UploadBatchFile & { file: File; uploadId: string };
+
+export function selectUploads<T extends UploadBatchFile>(
+  files: readonly T[],
+  makeId: () => string,
+): Array<{ name: string; type: string; size: number; file: T; uploadId: string }> {
+  return files.map((file) => ({ name: file.name, type: file.type, size: file.size, file, uploadId: makeId() }));
+}
+
 export type UploadCallResult = { ok: true; labelNotSaved?: true } | { ok: false; error: string };
 
 export type UploadBatchOutcome<F> = {
