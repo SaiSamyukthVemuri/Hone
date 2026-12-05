@@ -16,6 +16,7 @@ import {
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
 import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
+import { publicRangeContext } from "@/lib/booking/public-slots";
 import {
   horizonRangeInStudioTz,
   isWithinPublicBookingHorizon,
@@ -415,13 +416,9 @@ export async function loadPortalRebookSlotsAction(params: {
   // start either. Using it here makes both discovery paths failure-aware; the
   // next-available action already used it.
   const admin = createAdminClient();
-  const range = await loadPublicSlotsByDate(admin, {
-    studioId: studio.id,
-    timezone: studio.timezone,
-    publicBookingHorizonMonths: studio.public_booking_horizon_months,
-    bufferMinutes: studio.buffer_minutes,
-    serviceDurationMinutes: service.service.default_duration_minutes,
-  }, [params.date]);
+  // HON-146: rebook books through create_public_appointment with no practitioner,
+  // so it shows No preference's times, built by the same helper as the book page.
+  const range = await loadPublicSlotsByDate(admin, publicRangeContext(studio, service.service, null), [params.date]);
   if (!range.ok) {
     // A READ THAT FAILED IS NOT AN EMPTY DAY. Answering `slots: []` here would
     // tell the client this date is fully booked on the strength of a query that
@@ -477,13 +474,7 @@ export async function loadPortalRebookNextAvailableAction(params: {
 
   const range = await loadPublicSlotsByDate(
     admin,
-    {
-      studioId: studio.id,
-      timezone: studio.timezone,
-      publicBookingHorizonMonths: studio.public_booking_horizon_months,
-      bufferMinutes: studio.buffer_minutes,
-      serviceDurationMinutes: service.service.default_duration_minutes,
-    },
+    publicRangeContext(studio, service.service, null),
     dates,
     new Date(),
     { stopAfterFirstMatch: true },

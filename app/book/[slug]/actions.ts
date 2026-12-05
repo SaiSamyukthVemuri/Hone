@@ -257,7 +257,7 @@ export async function fetchPublicSlotsAction(params: {
       admin,
       studio,
       params.date,
-      service.default_duration_minutes,
+      { id: params.serviceId, default_duration_minutes: service.default_duration_minutes },
       chosen.id,
     );
     // Public-only past-time guard: never offer a slot whose start instant is
@@ -430,7 +430,11 @@ export async function fetchNextAvailableDateAction(params: {
     admin,
     // HON-48: built from the same studio fields as fetchPublicSlotsAction
     // (lib/booking/public-slots.ts), so the two cannot disagree.
-    publicRangeContext(studio, service.default_duration_minutes, chosen.id),
+    publicRangeContext(
+      studio,
+      { id: params.serviceId, default_duration_minutes: service.default_duration_minutes },
+      chosen.id,
+    ),
     dates,
     nowRef,
     // Only the EARLIEST date is wanted, so generating candidates for the rest
@@ -874,13 +878,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   // Advisory only: a classified failed read defers to the locked command.
   // Discovery still fails closed; successful empty reads still refuse here.
   try {
-    const slots = await getPublicSlots(
-      admin,
-      studio,
-      dateStr,
-      service.default_duration_minutes,
-      practitionerChoiceId,
-    );
+    const slots = await getPublicSlots(admin, studio, dateStr, service, practitionerChoiceId);
     const free = slots.some((s) => new Date(s.start).getTime() === start.getTime());
     if (!free) {
       // CODED, so the invitation screen can say the time was just taken. This is

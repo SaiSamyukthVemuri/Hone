@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 305,
-    "last": "0417_practitioner_hours_switch.sql",
-    "sha256": "ea15405420f051c50c6e8e1cae70a7c3f7b26326c1aa1a428228d6e1c486bfbf"
+    "count": 306,
+    "last": "0421_no_preference_eligible_availability.sql",
+    "sha256": "21bcb1aa6db2930bca7e3fef9c5ae6d1c51a6b8a5cc9086b396f38ed6d7f6751"
   },
   "public": {
     "tables": [
@@ -488,6 +488,7 @@
       "public_booking_slot_candidates_for_practitioner",
       "public_booking_tz_offset_minutes",
       "public_cancel_appointment_with_token",
+      "public_no_preference_slot_candidates",
       "public_reschedule_slot_candidates",
       "read_waitlist_admission_round_consumed",
       "read_waitlist_followup_status",

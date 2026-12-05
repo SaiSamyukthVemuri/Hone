@@ -20,6 +20,8 @@ import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
 import { fetchAllRows } from "@/lib/export/paginate";
 import { loadScopedAvailability } from "@/lib/booking/practitioner-availability";
+import { narrowToNoPreference } from "@/lib/booking/no-preference-slots";
+import { publicRangeContext } from "@/lib/booking/public-slots";
 
 // ===========================================================================
 // PUBLIC SLOTS FOR A RANGE OF DATES — loaded in bulk, throttled by the caller
@@ -118,7 +120,6 @@ export async function fetchPublicSlotsForDates(params: {
   if (!studio) return { ok: false, error: "Studio not found." };
 
   const admin = createAdminClient();
-  const tz = studio.timezone;
 
   // Same soft-gate the single-date action applies, asked ONCE: a studio that is
   // not publicly bookable is not bookable on any date.
@@ -177,15 +178,15 @@ export async function fetchPublicSlotsForDates(params: {
   // service — and everything below it is the DATA pass. BOOK-NEXT-FAST-01 split
   // them so a caller that has already done the authority pass can reach the data
   // pass without repeating it; see `loadPublicSlotsByDate`.
+  // Waitlist invitations book through create_public_appointment (0195) with no
+  // practitioner, so they show No preference's times (HON-146).
   const grouped = await loadPublicSlotsByDate(
     admin,
-    {
-      studioId: studio.id,
-      timezone: tz,
-      publicBookingHorizonMonths: studio.public_booking_horizon_months,
-      bufferMinutes: studio.buffer_minutes,
-      serviceDurationMinutes: service.default_duration_minutes as number,
-    },
+    publicRangeContext(
+      studio,
+      { id: params.serviceId, default_duration_minutes: service.default_duration_minutes as number },
+      null,
+    ),
     params.dates,
   );
   if (!grouped.ok) return grouped;
@@ -215,6 +216,18 @@ export type PublicRangeContext = {
   practitionerHoursEnabled?: boolean;
   practitionerId?: string | null;
   excludeReservation?: ReservationExclusion;
+  /**
+   * HON-146 (0421). The service, when the booking this list leads to goes through
+   * `create_public_appointment` with no practitioner chosen: the public page's
+   * No preference, portal rebook, and waitlist invitations. Its availability
+   * check (`validate_public_booking_slot`) then requires, on a capacity-off
+   * studio, that at least one eligible practitioner can take the whole
+   * service, so the list keeps only the times
+   * `public_no_preference_slot_candidates` returns. `null` for every other
+   * command (a named practitioner, public reschedule). Required, so a new
+   * caller has to say which command it shows times for.
+   */
+  noPreferenceServiceId: string | null;
 };
 
 export type PublicSlotsByDateResult =
@@ -304,16 +317,73 @@ export async function loadPublicSlotsByDate(
   }
 
   const sorted = [...scanned].sort();
+  if (ctx.noPreferenceServiceId != null) {
+    const kept = await loadNoPreferenceSlotsByDate(admin, ctx, ctx.noPreferenceServiceId, sorted, now, opts);
+    if (!kept.ok) return kept;
+    return { ...kept, scanned: sorted, skippedOutsideHorizon };
+  }
   const grouped = await loadSlotsForAuthorizedDates(admin, ctx, sorted, now, opts);
   if (!grouped.ok) return grouped;
   return { ...grouped, scanned: sorted, skippedOutsideHorizon };
+}
+
+// How many dates one pass covers when "Next available" looks past a first open
+// day that no eligible practitioner can take (see below).
+const NO_PREFERENCE_SCAN_WINDOW = 31;
+
+/**
+ * HON-146: the studio's slots (`buildDaySlots`, as for every other public list)
+ * narrowed by `narrowToNoPreference` to the times the database offers for No
+ * preference.
+ *
+ * A whole range is one slot pass and one database read. "Next available"
+ * (`stopAfterFirstMatch`) must not become a full 12-month slot pass
+ * (BOOK-NEXT-FAST-01 measured 1.5-2.3 s) or one database read per day, so it
+ * finds the studio's first open date with the existing fast pass (which also
+ * answers "nothing is open" without the database function), narrows that one
+ * day, and only when nobody eligible can take any of it moves on a window of
+ * dates at a time.
+ */
+async function loadNoPreferenceSlotsByDate(
+  admin: ReturnType<typeof createAdminClient>,
+  ctx: PublicRangeContext,
+  serviceId: string,
+  sorted: readonly string[],
+  now: Date,
+  opts: { stopAfterFirstMatch?: boolean },
+): Promise<{ ok: true; byDate: Array<{ date: string; slots: Slot[] }> } | { ok: false; error: string }> {
+  const narrow = (days: readonly { date: string; slots: Slot[] }[]) =>
+    narrowToNoPreference(admin, ctx.studioId, serviceId, ctx.serviceDurationMinutes, days);
+  try {
+    if (!opts.stopAfterFirstMatch) {
+      const grouped = await loadSlotsForAuthorizedDates(admin, ctx, sorted, now);
+      if (!grouped.ok) return grouped;
+      return { ok: true, byDate: await narrow(grouped.byDate) };
+    }
+    const firstOpen = await loadSlotsForAuthorizedDates(admin, ctx, sorted, now, { stopAfterFirstMatch: true });
+    if (!firstOpen.ok) return firstOpen;
+    const first = firstOpen.byDate[0];
+    if (!first) return { ok: true, byDate: [] };
+    const kept = await narrow([first]);
+    if (kept.length > 0) return { ok: true, byDate: kept };
+    for (let i = sorted.indexOf(first.date) + 1; i < sorted.length; i += NO_PREFERENCE_SCAN_WINDOW) {
+      const window = await loadSlotsForAuthorizedDates(admin, ctx, sorted.slice(i, i + NO_PREFERENCE_SCAN_WINDOW), now);
+      if (!window.ok) return window;
+      const found = (await narrow(window.byDate))[0];
+      if (found) return { ok: true, byDate: [found] };
+    }
+    return { ok: true, byDate: [] };
+  } catch (err) {
+    if (!(err instanceof Error) || !err.message.startsWith("availability_read_failed:")) throw err;
+    return { ok: false, error: "Availability could not be read." };
+  }
 }
 
 /** Bulk data read for one authorized timeline. Each caller supplies its own
  * request client, sorted local dates, booking policy, and resolved target. */
 export async function loadSlotsForAuthorizedDates(
   supabase: SupabaseClient,
-  ctx: Omit<PublicRangeContext, "publicBookingHorizonMonths">,
+  ctx: Omit<PublicRangeContext, "publicBookingHorizonMonths" | "noPreferenceServiceId">,
   sorted: readonly string[],
   now: Date,
   opts: { stopAfterFirstMatch?: boolean; packing?: SlotPackingOptions } = {},
