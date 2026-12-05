@@ -326,7 +326,8 @@ test.describe("emulated iPad", () => {
   test("emulated iPad: tap an hour cell, book, owner sees it", async ({ page, browser }, testInfo) => {
     await deskJourney(page, browser, testInfo, "emulated-ipad", "tap");
   });
-  test("emulated iPad: long-press and drag with a finger, book, owner sees it", async ({ page, browser }, testInfo) => {
+  test("emulated iPad: long-press and drag with a finger, book, owner sees it", async ({ page, browser, browserName }, testInfo) => {
+    test.skip(browserName !== "chromium", "the finger drag is driven through Chromium's DevTools touch input");
     await deskJourney(page, browser, testInfo, "emulated-ipad", "touch-drag");
   });
 });
