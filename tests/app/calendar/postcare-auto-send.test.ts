@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL } from "../../lib/email/practitioner-name-leak-helpers";
 import {
   shouldAutoSendPostcare,
   autoSendPostcareOnComplete,
@@ -285,5 +286,26 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
       sendPostcare: okSender() as never,
     });
     expect(calls.every((c) => c.fn.endsWith("_postcare_send"))).toBe(true);
+  });
+});
+
+// HON-48. The automatic aftercare email names the practitioner who performed the
+// visit. A blank (or email-shaped) display name says "Your practitioner".
+describe("HON-48 automatic postcare: the client email never names the practitioner by email", () => {
+  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+    const calls: RpcCall[] = [];
+    const send = okSender();
+    const row = { ...eligibleRow(), practitioner: { display_name: displayName } };
+    expect(await autoSendPostcareOnComplete(APPT, STUDIO, ACTOR, { admin: fakeAdmin({ row, calls }), sendPostcare: send as never })).toBe("sent");
+    const args = (send.mock.calls as unknown as Array<[Record<string, unknown>]>)[0][0];
+    expect(args.practitionerName).toBe(CLIENT_FALLBACK);
+    expect(JSON.stringify(args).toLowerCase()).not.toContain(PRACTITIONER_EMAIL);
+  });
+
+  it("a set display name is still used", async () => {
+    const calls: RpcCall[] = [];
+    const send = okSender();
+    await autoSendPostcareOnComplete(APPT, STUDIO, ACTOR, { admin: fakeAdmin({ calls }), sendPostcare: send as never });
+    expect((send.mock.calls as unknown as Array<[Record<string, unknown>]>)[0][0].practitionerName).toBe("Prac");
   });
 });

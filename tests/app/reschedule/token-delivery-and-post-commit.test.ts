@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 
 // ===========================================================================
 // 0171 AMENDMENT — behavioural proof of the two invariants that protect the
@@ -24,6 +25,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 const sentEmails: Array<Record<string, unknown>> = [];
+// HON-48: the practitioner row the post-commit lookup reads.
+const practitionerRow: { display_name: string | null; email: string } = { display_name: "Pract", email: "p@example.test" };
 const notifications: Array<Record<string, unknown>> = [];
 const emailAttempts: Array<{ appointmentId: string; ok: boolean }> = [];
 const smsCalls: Array<Record<string, unknown>> = [];
@@ -112,7 +115,7 @@ function makeQuery(table: string) {
       }
       if (table === "practitioners") {
         if (scenario.practitionerThrows) throw new Error("practitioner lookup exploded");
-        return { data: { display_name: "Pract", email: "p@example.test" }, error: null };
+        return { data: { ...practitionerRow }, error: null };
       }
       if (table === "services") {
         if (scenario.serviceThrows) throw new Error("service lookup exploded");
@@ -228,6 +231,8 @@ function form(overrides: Record<string, string> = {}): FormData {
 
 beforeEach(() => {
   rpcCalls.length = 0;
+  practitionerRow.display_name = "Pract";
+  practitionerRow.email = "p@example.test";
   sentEmails.length = 0;
   notifications.length = 0;
   emailAttempts.length = 0;
@@ -628,5 +633,24 @@ describe("0171 — the raw token never reaches a log", () => {
       // And no arbitrary thrown message, which could carry a URL or address.
       expect(line).not.toContain("exploded");
     }
+  });
+});
+
+// HON-48. A blank (or email-shaped) display name never sends the practitioner's
+// email address to the client; the reschedule confirmation says "Your practitioner".
+describe("HON-48 reschedule: the client confirmation never names the practitioner by email", () => {
+  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+    practitionerRow.display_name = displayName;
+    practitionerRow.email = PRACTITIONER_EMAIL;
+    const r = await rescheduleAppointmentViaTokenAction(form());
+    expect(r.ok).toBe(true);
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0].practitionerDisplayName).toBe(CLIENT_FALLBACK);
+    expectNoPractitionerEmail(renderClientConfirmation(sentEmails[0].practitionerDisplayName as string));
+  });
+
+  it("a set display name is still used", async () => {
+    await rescheduleAppointmentViaTokenAction(form());
+    expect(sentEmails[0].practitionerDisplayName).toBe("Pract");
   });
 });

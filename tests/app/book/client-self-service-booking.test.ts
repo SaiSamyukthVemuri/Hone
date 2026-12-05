@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { hashAppointmentToken } from "@/lib/booking/appointment-token";
+import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 
 // ===========================================================================
 // BOOK-01 Tranche 1 — behavioural proof that a COMMITTED public booking leaves
@@ -68,6 +69,8 @@ const practitionerEmails: unknown[] = [];
 const clientUpdates: unknown[] = [];
 
 const scenario = {
+  practitionerDisplayName: "Pract" as string | null,
+  practitionerEmail: "p@example.test",
   sendConfirmationEmails: true,
   emailOk: true,
   // BOOK-01 P2-A throw injection. Each flag makes one POST-COMMIT dependency
@@ -180,7 +183,7 @@ function makeChain(table: string) {
       }
       if (table === "practitioners") {
         return {
-          data: { id: "44444444-4444-4444-8444-444444444444", display_name: "Pract", email: "p@example.test" },
+          data: { id: "44444444-4444-4444-8444-444444444444", display_name: scenario.practitionerDisplayName, email: scenario.practitionerEmail },
           error: null,
         };
       }
@@ -387,6 +390,8 @@ beforeEach(() => {
   clientUpdates.length = 0;
   practitionerEmails.length = 0;
   scenario.sendConfirmationEmails = true;
+  scenario.practitionerDisplayName = "Pract";
+  scenario.practitionerEmail = "p@example.test";
   scenario.emailOk = true;
   scenario.originThrows = false;
   scenario.intakeThrows = false;
@@ -551,4 +556,24 @@ describe("studio-managed availability",()=>{
    expect(await fetchNextAvailableDateAction(input)).toEqual({ok:false,error:NEUTRAL});
    expect(rpcCalls).toEqual([]);
  });
+});
+
+// HON-48. A blank (or email-shaped) display name never sends the practitioner's
+// email address to the client; the confirmation says "Your practitioner".
+describe("HON-48 public booking: the client confirmation never names the practitioner by email", () => {
+  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+    scenario.practitionerDisplayName = displayName;
+    scenario.practitionerEmail = PRACTITIONER_EMAIL;
+    const r = await book();
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(confirmationEmails).toHaveLength(1);
+    const payload = confirmationEmails[0] as { practitionerDisplayName: string | null };
+    expect(payload.practitionerDisplayName).toBe(CLIENT_FALLBACK);
+    expectNoPractitionerEmail(renderClientConfirmation(payload.practitionerDisplayName));
+  });
+
+  it("a set display name is still used", async () => {
+    await book();
+    expect((confirmationEmails[0] as { practitionerDisplayName: string }).practitionerDisplayName).toBe("Pract");
+  });
 });
