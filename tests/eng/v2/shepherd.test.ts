@@ -382,7 +382,7 @@ describe("shepherd: a module that cannot load is still one report (Codex P2 on #
         humanMergeRequired: true,
         receipt: "none",
         blocking: { row: "internal" },
-        production: { ref: "claude/build-hone-saas-hOex7", tip: null },
+        production: { ref: null, tip: null },
       });
       expect(r.stderr.trim().split("\n")).toEqual(["shepherd: internal error: a module it needs could not load (SyntaxError)"]);
     } finally {
