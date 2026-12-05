@@ -73,7 +73,8 @@ test("an invited owner's first sign-in sends ONE signup email; a second sign-in 
   await expect.poll(() => signupMails(mark).length, { timeout: 20_000 }).toBe(1);
   const [mail] = signupMails(mark);
   expect(mail.mode).toBe("success");
-  expect(mail.subject).toBe("[Hone] New studio owner activated");
+  // The lane's origin is localhost, so the email is labelled as a non-production alert.
+  expect(mail.subject).toBe("[Hone STAGING TEST] New studio owner activated");
   await expect.poll(() => alertRow(slug), { timeout: 10_000 }).toEqual({ status: "sent", attempts: 1 });
 
   // 3. Retried requests: the used sign-in link again, and the acceptance page again. Nothing new is claimed or sent.
