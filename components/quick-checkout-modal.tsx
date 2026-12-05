@@ -371,6 +371,7 @@ export function QuickCheckoutModal({
               country={splitBill.currency === "usd" ? "US" : "CA"}
               state={split.state}
               collectionEnabled={!!split.enabled}
+              clientId={ctx?.clientId ?? null}
               onChanged={(next) => setSplit((prev) => ({ enabled: prev?.enabled ?? true, state: next ?? prev?.state ?? null }))}
             />
           </div>

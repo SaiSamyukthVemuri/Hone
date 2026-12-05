@@ -302,6 +302,7 @@ export const BROWSER_GROUPS = {
       "calendar-find-time-window.spec.ts",
       "desk-calendar.spec.ts",
       "desk-finder-and-isolation.spec.ts",
+      "receptionist-repeat-signin.spec.ts",
       // Owner review of practitioner assignments (#1330): reached from the Calendar toolbar and Team settings, real status
       // (date passed vs treatment recorded), owner-only, and read-only unless the owner presses Change practitioner.
       "review-assignments-navigation.spec.ts",
@@ -348,6 +349,9 @@ export const BROWSER_GROUPS = {
       "invite-only.spec.ts",
       // Connected practitioner journey (opt-in: self-skips unless MULTI_PRACTITIONER_JOURNEY_E2E=1, so a targeted lane lists it but runs nothing).
       "practitioner-journey.spec.ts",
+      // HON-44: a practitioner's Settings and navigation lack the owner-managed sections, each restricted URL is refused in place, intake
+      // review and a missing-form request still work from an assigned visit, and the owner keeps everything (desktop and iPad portrait).
+      "practitioner-settings-boundary.spec.ts",
       // FETT photos (HON-43): Photos-tab grid thumbnails survive a reload and
       // the 60 s signed-URL expiry. Here and not in `sessions` for UI-04's two
       // reasons: /clients/** has no PATH_TO_GROUP pattern (a photo diff already
@@ -680,6 +684,14 @@ export const PUBLIC_BOOKING_SPECS = [
   "ui03-blocked-reason.spec.ts",
 ];
 
+/**
+ * HON-73. A vitest file: it runs only in the unit lane, and no browser suite (e2e/, e2e-payment/, e2e-google/, e2e-mobile/) or Playwright
+ * config imports one; tests/ci/browser-selection.test.ts re-proves that against the tree. Before this, PATH_TO_GROUP matched words in the
+ * test's FILENAME ("admin", "calendar", "appointment", "import"), so #1563, fifteen unit-test files and a receipt, ran 111 of 188 browser
+ * specs on four targeted shards plus the WebKit and storage-photos lanes. Helpers under tests/ are NOT matched and keep their old selection.
+ */
+export const VITEST_TEST_FILE = /^tests\/.+\.test\.tsx?$/;
+
 /** Source paths that ARE the public booking surface: the action and the booking helpers. */
 export const PUBLIC_BOOKING_PATTERNS = [/^app\/book\//, /^lib\/booking\//];
 
@@ -763,6 +775,40 @@ export function specsForGroups(groups) {
 }
 
 /**
+ * Most selected spec files one TARGETED shard should carry.
+ *
+ * Measured on CI, 2-5 Dec 2026 (22 targeted runs): setup ~180-262s, the
+ * `next build` inside Playwright's webServer ~210-240s, then ~17s of tests per
+ * selected spec. #1563's run 47455959776 put 111 specs on three shards (~37
+ * each) and cut shard 1 at its 19 min ceiling on both attempts, with all 134
+ * of its tests passed and none failed; 97 specs on three took 17.1 min. Split
+ * four ways, the slowest shard of that same 111-spec selection projects to
+ * 16.7 min from its own per-file JUnit times (Playwright's own --list split).
+ */
+export const TARGETED_SPECS_PER_SHARD = 25;
+
+/** Extended runs the whole suite on this many shards. */
+export const EXTENDED_SHARDS = 4;
+
+/**
+ * Shard count for the browser lane. Extended is always EXTENDED_SHARDS.
+ * Targeted keeps its three for ordinary selections and adds a shard per
+ * TARGETED_SPECS_PER_SHARD specs for large ones, but:
+ *  - never more than EXTENDED_SHARDS: a targeted subset must not cost more
+ *    runners than the whole suite does;
+ *  - never more than the selected file count: `fullyParallel: false` shards
+ *    by file, and an empty shard fails "No tests found".
+ * Above EXTENDED_SHARDS * TARGETED_SPECS_PER_SHARD specs a shard again
+ * carries more than its budget; that is a selection-breadth problem, not a
+ * shard-count one.
+ */
+export function browserShardTotal({ extended, specCount }) {
+  if (extended) return EXTENDED_SHARDS;
+  const wanted = Math.max(3, Math.ceil(specCount / TARGETED_SPECS_PER_SHARD));
+  return Math.max(1, Math.min(specCount, EXTENDED_SHARDS, wanted));
+}
+
+/**
  * Decide which browser groups a diff affects.
  * Returns { groups, extended, reason }.
  */
@@ -816,10 +862,12 @@ export function selectBrowserGroups(files, opts = {}) {
   }
 
   // Docs / ledger / migration-only never need a browser.
-  const NON_BROWSER = [/^docs\//, /\.md$/, /^supabase\/migrations\//, /^tests\/(db|migrations|security|audits|scripts|ci)\//];
+  const NON_BROWSER = [/^docs\//, /\.md$/, /^supabase\/migrations\//, /^tests\/(db|migrations|security|audits|scripts|ci)\//, VITEST_TEST_FILE];
   if (list.every((f) => NON_BROWSER.some((re) => re.test(f)))) {
-    return { groups: [], extended: false, reason: "docs / ledger / migration-only, no browser coverage needed" };
+    return { groups: [], extended: false, reason: "docs / ledger / migration / unit-test-only, no browser coverage needed" };
   }
+  // A vitest file is never on a browser suite's import path, so its FILENAME must not pick groups for the rest of the diff either.
+  const pathList = list.filter((f) => !VITEST_TEST_FILE.test(f));
 
   const shared = list.filter((f) => SHARED_PATTERNS.some((re) => re.test(f)));
   if (shared.length > 0) {
@@ -832,7 +880,7 @@ export function selectBrowserGroups(files, opts = {}) {
 
   const groups = new Set();
   const why = [];
-  for (const f of list) {
+  for (const f of pathList) {
     for (const rule of PATH_TO_GROUP) {
       if (rule.patterns.some((re) => re.test(f))) {
         if (!groups.has(rule.group)) why.push(`${rule.group} <- ${f}`);
@@ -842,7 +890,7 @@ export function selectBrowserGroups(files, opts = {}) {
   }
 
   // PUBLIC BOOKING: every group that holds a spec booking through the form.
-  const publicBookingChanged = list.find((f) => PUBLIC_BOOKING_PATTERNS.some((re) => re.test(f)));
+  const publicBookingChanged = pathList.find((f) => PUBLIC_BOOKING_PATTERNS.some((re) => re.test(f)));
   if (publicBookingChanged) {
     for (const [g, def] of Object.entries(BROWSER_GROUPS)) {
       if (def.specs.some((spec) => PUBLIC_BOOKING_SPECS.includes(spec))) {

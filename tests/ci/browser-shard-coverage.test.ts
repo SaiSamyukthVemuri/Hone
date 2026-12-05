@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
-import { specsForGroups, BROWSER_GROUPS } from "../../scripts/browser-groups.mjs";
+import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GROUPS } from "../../scripts/browser-groups.mjs";
 
 // ===========================================================================
 // THE TARGETED BROWSER LANE IS SPLIT, AND THE SPLIT LOSES NOTHING
@@ -137,17 +137,49 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     // groups handed shard 3/3 nothing, which exits "No tests found", fails the
     // matrix child and blocks the REQUIRED aggregator for a reason unrelated to
     // the diff.
-    expect(CI_YML).toContain("Math.max(1, Math.min(3, specs.length))");
+    expect(CI_YML).toContain(
+      "const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });",
+    );
 
-    // Proved over EVERY group rather than the one that was reported.
-    const cap = (fileCount: number) => Math.max(1, Math.min(3, fileCount));
+    // Proved over EVERY group, and every union of groups up to the whole
+    // suite, rather than the one that was reported.
+    const shards = (specCount: number) => browserShardTotal({ extended: false, specCount });
     for (const group of Object.keys(BROWSER_GROUPS)) {
       const files = specsForGroups([group]).length;
       expect(files, `${group} selects no specs`).toBeGreaterThan(0);
       expect(
-        cap(files),
-        `${group} has ${files} spec file(s) but would launch ${cap(files)} shards`,
+        shards(files),
+        `${group} has ${files} spec file(s) but would launch ${shards(files)} shards`,
       ).toBeLessThanOrEqual(files);
+    }
+    for (let files = 1; files <= specsForGroups(Object.keys(BROWSER_GROUPS)).length; files++) {
+      expect(shards(files), `${files} spec file(s)`).toBeLessThanOrEqual(files);
+      expect(shards(files), `${files} spec file(s)`).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("a large targeted selection gets a fourth shard, never more than extended's four", () => {
+    // Run 47455959776 (#1563): 111 specs on three shards, ~37 each. Shard 1 was
+    // cut at its 19 min ceiling on both attempts with all 134 of its tests
+    // passed. The ceiling did not move; the work did.
+    const shards = (specCount: number) => browserShardTotal({ extended: false, specCount });
+    expect(shards(111)).toBe(4);
+    expect(shards(97)).toBe(4);
+    expect(shards(76)).toBe(4);
+    // Ordinary selections keep the three they had: no new runner for them.
+    for (const files of [3, 28, 52, 55, 75]) expect(shards(files)).toBe(3);
+    for (let files = 1; files <= 400; files++) {
+      // Never more runners than the whole suite gets.
+      expect(shards(files), `${files} specs`).toBeLessThanOrEqual(
+        browserShardTotal({ extended: true, specCount: files }),
+      );
+      // Within that cap, no shard carries more than its per-shard budget.
+      if (files <= 4 * TARGETED_SPECS_PER_SHARD) {
+        expect(
+          files / shards(files),
+          `${files} specs put more than ${TARGETED_SPECS_PER_SHARD} on a shard`,
+        ).toBeLessThanOrEqual(TARGETED_SPECS_PER_SHARD);
+      }
     }
   });
 
@@ -155,8 +187,10 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     // Extended runs the whole suite, which is never fewer files than shards, so
     // the cap cannot reduce it. Pinned so the repair to targeted cannot quietly
     // change the lane it was not about.
-    expect(CI_YML).toContain("const shardTotal = extended");
-    expect(CI_YML).toMatch(/extended\s*\n\s*\?\s*4/);
+    for (const specCount of [0, 1, 111, 500]) {
+      expect(browserShardTotal({ extended: true, specCount })).toBe(4);
+    }
+    expect(CI_YML).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/4/);
     expect(specsForGroups(Object.keys(BROWSER_GROUPS)).length).toBeGreaterThanOrEqual(4);
   });
 
@@ -282,7 +316,9 @@ describe("the step that emits the matrix actually RUNS", () => {
       expect(emitted, "targeted, not extended").toContain("browser_extended=false");
       // THE MATRIX THIS CHANGE IS ABOUT, read from what the step actually
       // produced rather than from what the file says it would produce.
-      expect(emitted).toContain("browser_shards=[1,2,3]");
+      // This diff selects well over 75 specs, so it gets the fourth shard.
+      expect(emitted).toContain("browser_shards=[1,2,3,4]");
+      expect(emitted).toContain("browser_shard_total=4");
       expect(emitted).toMatch(/browser_specs=e2e\/\S+/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

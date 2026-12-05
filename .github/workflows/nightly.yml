@@ -99,36 +99,43 @@ jobs:
             needs_supabase: true
             needs_browsers: true
             timeout: 35
+            timing_artifact: junit-nightly-playwright-shard-1
           - lane: "core browser e2e (shard 2/4)"
             command: "npx playwright test --shard=2/4"
             needs_supabase: true
             needs_browsers: true
             timeout: 35
+            timing_artifact: junit-nightly-playwright-shard-2
           - lane: "core browser e2e (shard 3/4)"
             command: "npx playwright test --shard=3/4"
             needs_supabase: true
             needs_browsers: true
             timeout: 35
+            timing_artifact: junit-nightly-playwright-shard-3
           - lane: "core browser e2e (shard 4/4)"
             command: "npx playwright test --shard=4/4"
             needs_supabase: true
             needs_browsers: true
             timeout: 35
+            timing_artifact: junit-nightly-playwright-shard-4
           - lane: "payment e2e (fake stripe)"
             command: "npm run test:e2e:payment"
             needs_supabase: true
             needs_browsers: true
             timeout: 23
+            timing_artifact: junit-nightly-playwright-payment
           - lane: "mobile completion e2e"
             command: "npm run test:e2e:mobile"
             needs_supabase: true
             needs_browsers: true
             timeout: 15
+            timing_artifact: junit-nightly-playwright-mobile
           - lane: "google e2e (fake google)"
             command: "npm run test:e2e:google"
             needs_supabase: true
             needs_browsers: true
             timeout: 18
+            timing_artifact: junit-nightly-playwright-google
 
     env:
       # TEST-PORT-01: pin the historical port so the nightly matrix is unaffected
@@ -388,3 +395,18 @@ jobs:
             playwright-report/
           retention-days: 7
           if-no-files-found: ignore
+
+      # HON-73: the browser lanes already write a JUnit report (each Playwright
+      # config adds one when CI is set), but only the failure-gated traces were
+      # kept. Keep the per-spec timings of EVERY run, passed or failed, under the
+      # same shape and 14-day retention as ci.yml's timing uploads. It holds test
+      # names, durations and the tests' own console lines from the local stack
+      # (the same text the job log prints); no token or secret.
+      - name: Upload test timing report (junit)
+        if: always() && matrix.needs_browsers
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ matrix.timing_artifact }}
+          path: junit-results/
+          if-no-files-found: ignore
+          retention-days: 14

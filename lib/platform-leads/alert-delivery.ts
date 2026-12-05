@@ -11,6 +11,7 @@ import {
 } from "@/lib/email/new-client-waitlist-send";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { TERMINAL_PROVIDER_REFUSALS } from "@/lib/platform-alerts/retry";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import {
   maskRecipient,
@@ -146,16 +147,7 @@ type Settlement = {
   providerError?: string;
 };
 
-// Provider refusals that the same request would meet again: final.
-const TERMINAL_PROVIDER_REFUSALS: ReadonlySet<string> = new Set([
-  "validation_error",
-  "invalid_to_address",
-  "missing_required_field",
-  "invalid_idempotency_key",
-  // The same key with a different payload. The message is frozen per
-  // generation, so this is not expected; the operator's retry starts a new key.
-  "invalid_idempotent_request",
-]);
+// Provider refusals that the same request would meet again: final. One list, shared with the in-call retry (HON-84).
 
 export function settlementFor(outcome: WaitlistSendOutcome): Settlement {
   if (outcome.status === "accepted") {
