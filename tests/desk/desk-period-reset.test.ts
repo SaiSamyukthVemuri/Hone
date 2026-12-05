@@ -33,7 +33,7 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); el.remove(); vi.unstubAllGlobals(); });
 
 function render(date: string) {
-  act(() => root.render(createElement(DeskCalendar, { studioId: "studio", today: "2099-01-01", date, view: "week", timezone: booking.timezone, booking, rows: [] })));
+  act(() => root.render(createElement(DeskCalendar, { studioId: "studio", today: "2099-01-01", nowIso: "2099-01-01T12:00:00Z", date, view: "week", timezone: booking.timezone, booking, rows: [] })));
 }
 const pressedDay = () => el.querySelectorAll<HTMLButtonElement>("button[aria-pressed='true']");
 const dayButton = (label: RegExp) => Array.from(el.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")).find(b => label.test(b.getAttribute("aria-label") ?? ""))!;

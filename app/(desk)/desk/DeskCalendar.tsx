@@ -7,14 +7,13 @@ import { Button } from "@/components/ui/button";
 import { localDateString } from "@/lib/booking/tz";
 import { monthYearLabel } from "@/lib/booking/month-grid";
 import { practitionerInitials } from "@/lib/calendar/practitioner-identity";
-import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import type { DeskBookingOptions } from "@/lib/desk/booking";
 import type { DeskScheduleRow } from "@/lib/desk/read";
 import { formatStudioTime } from "@/lib/desk/time";
 import { DeskBooking } from "./DeskBooking";
-import { DeskTimeGrid } from "./DeskTimeGrid";
+import { DeskTimeGrid, PractitionerStripe, PractitionerSwatch as Swatch } from "./DeskTimeGrid";
 import { DeskVisitDetails } from "./DeskVisitDetails";
-import { deskDays, deskDateLabel, deskHref, deskRoster, shiftDeskDate, UNASSIGNED, type DeskView, type DeskPerson } from "./desk-period";
+import { deskDays, deskDateLabel, deskHref, deskRoster, shiftDeskDate, UNASSIGNED, type DeskView } from "./desk-period";
 
 const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const fullDate = (date: string) => deskDateLabel(date, { dateStyle: "full" });
@@ -22,12 +21,8 @@ const shortDate = (date: string) => deskDateLabel(date, { month: "short", day: "
 const visitCount = (n: number) => `${n} ${n === 1 ? "visit" : "visits"}`;
 const navStyle = "inline-flex min-h-11 items-center justify-center rounded-md border border-line px-3 text-sm hover:bg-surface-sunken aria-[current=page]:bg-fg aria-[current=page]:text-surface";
 
-function Swatch({ person }: { person: DeskPerson }) {
-  return <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${resolvePractitionerColor(person.color).bg}`} />;
-}
-
 type CalendarProps = {
-  studioId: string; today: string; date: string; view: DeskView; timezone: string;
+  studioId: string; today: string; nowIso: string; date: string; view: DeskView; timezone: string;
   rows: DeskScheduleRow[]; booking: DeskBookingOptions | null;
 };
 export function DeskCalendar(props: CalendarProps) {
@@ -39,7 +34,7 @@ export function DeskCalendar(props: CalendarProps) {
   return <CalendarPeriod {...props} hidden={hidden} setHidden={setHidden} />;
 }
 
-function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, hidden, setHidden }: CalendarProps & {
+function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, booking, hidden, setHidden }: CalendarProps & {
   hidden: string[]; setHidden: (ids: string[]) => void;
 }) {
   const router = useRouter();
@@ -72,7 +67,6 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
   const days = deskDays(date, view);
   const roster = deskRoster(booking?.practitioners ?? [], rows);
   const people = roster.filter(p => !hidden.includes(p.id));
-  const personById = new Map(people.map(person => [person.id, person]));
   const bookableIds = (booking?.practitioners ?? []).filter(p => !hidden.includes(p.id)).map(p => p.id);
   const visible = rows.filter(r => r.status !== "cancelled" && !hidden.includes(r.practitionerId ?? UNASSIGNED));
   const byDate = new Map<string, DeskScheduleRow[]>();
@@ -107,11 +101,11 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
     if (!days.includes(day) || (view === "month" && day.slice(0, 7) !== date.slice(0, 7))) router.push(deskHref(day, view));
   }
   function visitButton(row: DeskScheduleRow, compact = false) {
-    const person = personById.get(row.practitionerId ?? UNASSIGNED);
     const description = `${formatStudioTime(row.startsAt, timezone)}–${formatStudioTime(row.endsAt, timezone)} · ${row.clientName} · ${row.serviceName} · ${row.practitionerName}`;
     return <button key={row.appointmentId} type="button" aria-label={description} title={description} onClick={() => setVisit(row.appointmentId)}
-      className={compact ? "block w-full rounded-md border border-line bg-surface p-1 text-left text-xs hover:bg-surface-sunken" : "grid min-h-11 w-full grid-cols-[5rem_minmax(0,1fr)] gap-2 border-b border-line p-3 text-left text-sm last:border-0 hover:bg-surface-sunken"}>
-      <span className="flex items-center gap-1 tabular-nums">{person && <Swatch person={person} />}{formatStudioTime(row.startsAt, timezone)}</span>
+      className={compact ? "relative block w-full overflow-hidden rounded-md border border-line bg-surface py-1 pl-2.5 pr-1 text-left text-xs hover:bg-surface-sunken" : "relative grid min-h-11 w-full grid-cols-[5rem_minmax(0,1fr)] gap-2 border-b border-line p-3 pl-4 text-left text-sm last:border-0 hover:bg-surface-sunken"}>
+      <PractitionerStripe color={row.practitionerColor} />
+      <span className="tabular-nums">{formatStudioTime(row.startsAt, timezone)}</span>
       <span className="block min-w-0"><strong className="block break-words">{row.clientName}</strong>
         <small className="block text-fg-muted">{row.serviceName}{!compact && ` · ${row.practitionerName}`}</small></span>
     </button>;
@@ -176,11 +170,11 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
           })}</div>
         </div>{agendaList}
       </div>}
-      {view === "day" && <DeskTimeGrid today={today} timezone={timezone} bookableIds={bookableIds}
+      {view === "day" && <DeskTimeGrid nowIso={nowIso} timezone={timezone} bookableIds={bookableIds}
         columns={people.map(person => ({ date, person, heading: person.name, visits: picked.filter(row => (row.practitionerId ?? UNASSIGNED) === person.id) }))}
         onBook={bookFromGrid} onVisit={row => setVisit(row.appointmentId)} />}
       {view==="week" && <>
-        {people.length === 1 ? <div className="hidden md:block"><DeskTimeGrid today={today} timezone={timezone} bookableIds={bookableIds}
+        {people.length === 1 ? <div className="hidden md:block"><DeskTimeGrid nowIso={nowIso} timezone={timezone} bookableIds={bookableIds}
           columns={days.map(day => ({ date: day, person: people[0], heading: deskDateLabel(day, { weekday: "short", day: "numeric" }), visits: byDate.get(day) ?? [] }))}
           onBook={bookFromGrid} onVisit={row => setVisit(row.appointmentId)} /></div> :
         <div className="hidden overflow-x-auto rounded-xl border border-line md:block"><table className="w-full table-fixed border-collapse text-left text-sm">

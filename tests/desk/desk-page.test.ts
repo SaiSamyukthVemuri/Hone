@@ -16,6 +16,9 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: asyn
 vi.mock("@/app/(desk)/desk/booking-actions", () => ({ getDeskBookingOptionsAction: async () => state.optionsOk ? { ...options, ok: true } : { ok: false } }));
 
 import DeskSchedulePage from "@/app/(desk)/desk/page";
+import { DeskCalendar } from "@/app/(desk)/desk/DeskCalendar";
+import { bookingClient } from "@/lib/desk/booking";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 const base = {
   appointment_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", starts_at: "2099-01-01T15:00:00Z", ends_at: "2099-01-01T16:00:00Z",
   status: "confirmed", practitioner_id: id, practitioner_display_name: "Practitioner One", service_name: "Consultation",
@@ -64,5 +67,30 @@ describe("receptionist schedule", () => {
   it("shows no partial schedule when a single day saturates the database cap", async () => {
     state.rows=Array.from({length:1000},()=>base);const out=await html("day");
     expect(out).toContain("Schedule incomplete");expect(out).not.toContain(PREFERRED);
+  });
+  // The props of a client component are serialised into the page payload the browser downloads, whether or not they are rendered. Contact
+  // details reach a receptionist only through the visit dialog's own request (tests/desk/desk-visit-contact.test.ts), never in this payload.
+  it.each(["day","week","month"])("sends the browser calendar no unmasked contact detail in %s", async view => {
+    state.rows = [base, { ...base, appointment_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab", client_email: base.email, client_phone: base.phone,
+      contact_hint: "•••6789", legal_name: "Legal Zeta" }];
+    const tree = await DeskSchedulePage({ searchParams: Promise.resolve({ date: "2099-01-01", view }) });
+    const find = (node: ReactNode): ReactElement<Record<string, unknown>> | null => {
+      if (Array.isArray(node)) return node.map(find).find(Boolean) ?? null;
+      if (!isValidElement<{ children?: ReactNode }>(node)) return null;
+      return node.type === DeskCalendar ? node as ReactElement<Record<string, unknown>> : find(node.props.children);
+    };
+    const calendar = find(tree);
+    expect(calendar, "the page renders the client calendar").not.toBeNull();
+    const payload = JSON.stringify(calendar!.props);
+    expect(payload).toContain(PREFERRED);
+    for (const secret of [base.email, base.phone, "6789", "Legal Zeta", base.client_id]) expect(payload).not.toContain(secret);
+    expect(Object.keys((calendar!.props.rows as object[])[0]).sort()).toEqual(["appointmentId", "clientName", "durationMinutes", "endsAt",
+      "practitionerColor", "practitionerId", "practitionerName", "serviceName", "startsAt", "status", "studioTimezone"]);
+  });
+  it("keeps only the database's masked hint when a client search row also carries contact details", () => {
+    const match = bookingClient({ client_id: base.client_id, display_name: PREFERRED, contact_hint: "•••@ex…com · •••6789",
+      email: base.email, phone: base.phone, client_email: base.email, client_phone: base.phone });
+    expect(match).toEqual({ id: base.client_id, displayName: PREFERRED, contactHint: "•••@ex…com · •••6789" });
+    expect(JSON.stringify(match)).not.toMatch(/private@example\.com|123456789/);
   });
 });
