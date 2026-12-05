@@ -280,6 +280,17 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 200,
   },
   {
+    // HON-48: each practitioner's own hours, days off and one-off changes.
+    id: "settings-my-availability",
+    title: "My availability",
+    category: "Settings",
+    href: "/settings/my-availability",
+    description: "Your own weekly hours, days off and one-off changes",
+    keywords: ["my availability", "my hours", "my schedule", "day off", "days off", "time off", "working hours", "when i work"],
+    visibility: "practitioner",
+    priority: 205,
+  },
+  {
     id: "settings-calendar-feed",
     title: "Calendar feed",
     category: "Settings",

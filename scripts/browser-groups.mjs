@@ -526,6 +526,9 @@ export const BROWSER_GROUPS = {
       "practitioner-reassignment-studio-b.spec.ts",
       "practitioner-schedule-owner.spec.ts",
       "practitioner-schedule-studio-b.spec.ts",
+      // HON-48: My availability (practitioner self-edit, owner management,
+      // conflict notice, Calendar Day and staff booking parity).
+      "my-availability.spec.ts",
     ],
   },
   marketing: {
