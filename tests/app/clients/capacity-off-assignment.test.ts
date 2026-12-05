@@ -64,10 +64,13 @@ describe("fetchEligiblePractitionersAction", () => {
 
 describe("slot search and booking keep collision studio-wide", () => {
   const read = (p: string) => readFileSync(path.resolve(__dirname, "../../..", p), "utf8");
-  it("the slot loader validates an owner's target in both modes but only passes it to the generator when capacity is ON", () => {
+  it("the slot loader validates an owner's target in both modes but only passes it to the generator when practitioner hours apply (capacity ON or the 0417 switch)", () => {
     const src = read("app/(app)/clients/[id]/booking-actions.ts");
     expect(src).toContain('if (practitioner.role === "owner" && params.practitionerId) {');
-    expect(src).toContain("capacityOn ? target : null,");
+    // 0417: the window follows practitionerHoursOn (capacity OR the owner's
+    // switch); the generator still keys reservations on capacity alone.
+    expect(src).toContain("practitionerHoursOn(studio) ? target : null,");
+    expect(src).toContain("practitioner_hours_enabled: studio.practitioner_hours_enabled,");
     // service eligibility is gated on capacity
     expect(src).toMatch(/if \(capacityOn\) \{\s*const \{ data: elig, error: eligErr \}/);
   });

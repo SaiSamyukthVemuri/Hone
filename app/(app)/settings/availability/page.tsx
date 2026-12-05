@@ -28,6 +28,8 @@ import type {
 } from "./ScopeField";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
+import { practitionerHoursOn } from "@/lib/booking/practitioner-hours";
+import { PractitionerHoursSwitch } from "./PractitionerHoursSwitch";
 
 // Flatten the loaded directory into the plain, RSC-serializable shapes the
 // client scope controls take (an array of selectable actives + a lookup record
@@ -102,11 +104,15 @@ export default async function AvailabilitySettingsPage({
   const ninetyDaysOut = addDays(today, 90);
   const nowIso = new Date().toISOString();
   const capacityOn = studio.practitioner_capacity_enabled === true;
+  // 0417: per-practitioner HOURS apply with capacity OR the owner's switch.
+  // Blocks and breaks stay capacity-only.
+  const hoursOn = practitionerHoursOn(studio);
+  const hoursSwitch = capacityOn ? null : <PractitionerHoursSwitch enabled={hoursOn} />;
 
   // ---- Flag OFF: byte-for-byte the existing studio-wide experience. This path
   // never queries practitioner_id / any 0135-only column (getAvailability* use
   // `select *` and no per-practitioner rows exist while the flag is off). ----
-  if (!capacityOn) {
+  if (!hoursOn) {
     // Rollback-safe: load ONLY studio-wide rows (practitioner_id IS NULL). A
     // studio that was enabled then disabled retains practitioner rows; those
     // must never leak into the studio-wide editor. The safe loader falls back
@@ -126,6 +132,7 @@ export default async function AvailabilitySettingsPage({
     return (
       <section className="flex flex-col gap-10">
         <Header />
+        {hoursSwitch}
         <AvailabilityClient
           studioSlug={studio.slug}
           appOrigin={getRequiredAppOrigin()}
@@ -167,7 +174,9 @@ export default async function AvailabilitySettingsPage({
     // the studio grid. Blocks + breaks, however, show EVERY source (studio-wide
     // + all practitioner-scoped, incl. inactive) each labelled with its scope,
     // so the owner has one place to see and manage them all.
-    const studioScopeLoad: ScopeLoad = { mode: "studio-default" };
+    // Hours-only (capacity off): blocks and breaks stay studio-wide, so the
+    // retained-scope-hiding legacy load applies to them.
+    const studioScopeLoad: ScopeLoad = capacityOn ? { mode: "studio-default" } : { mode: "legacy" };
     const [defaults, overrides, blockouts, recurringRules, timedBlocks, dir] =
       await Promise.all([
         studioWideDefaults(supabase, studio.id),
@@ -182,6 +191,7 @@ export default async function AvailabilitySettingsPage({
     return (
       <section className="flex flex-col gap-10">
         <Header />
+        {hoursSwitch}
         {scopeSelector}
         <AvailabilityClient
           studioSlug={studio.slug}
@@ -193,7 +203,7 @@ export default async function AvailabilitySettingsPage({
         <RecurringBreaksSection
           rules={recurringRules}
           timeFormat={resolveTimeFormat(studio)}
-          capacityOn
+          capacityOn={capacityOn}
           viewScope={viewScope}
           selectable={scopeProps.selectable}
           directory={scopeProps.directory}
@@ -203,7 +213,7 @@ export default async function AvailabilitySettingsPage({
           timeFormat={resolveTimeFormat(studio)}
           todayLocal={today}
           blocks={timedBlocks}
-          capacityOn
+          capacityOn={capacityOn}
           viewScope={viewScope}
           selectable={scopeProps.selectable}
           directory={scopeProps.directory}
@@ -234,18 +244,36 @@ export default async function AvailabilitySettingsPage({
     kind: "practitioner",
     practitionerId: current.id,
   };
+  const weekEditor = (
+    <PractitionerWeekEditor
+      practitionerId={current.id}
+      practitionerName={current.display_name}
+      practitionerColor={current.color}
+      timeFormat={resolveTimeFormat(studio)}
+      week={week}
+      overrides={overrides}
+    />
+  );
+  if (!capacityOn) {
+    // Hours-only (0417): this practitioner's hours and date overrides. Blocks
+    // and breaks stay studio-wide, managed under Studio default.
+    return (
+      <section className="flex flex-col gap-10">
+        <Header />
+        {hoursSwitch}
+        {scopeSelector}
+        {weekEditor}
+        <p data-testid="hours-only-blocks-note" className="text-sm text-neutral-500">
+          Repeating breaks and blocked time apply to the whole studio. Manage them under Studio default.
+        </p>
+      </section>
+    );
+  }
   return (
     <section className="flex flex-col gap-10">
       <Header />
       {scopeSelector}
-      <PractitionerWeekEditor
-        practitionerId={current.id}
-        practitionerName={current.display_name}
-        practitionerColor={current.color}
-        timeFormat={resolveTimeFormat(studio)}
-        week={week}
-        overrides={overrides}
-      />
+      {weekEditor}
       <RecurringBreaksSection
         rules={recurringRules}
         timeFormat={resolveTimeFormat(studio)}

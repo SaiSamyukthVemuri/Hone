@@ -534,6 +534,11 @@ export const BROWSER_GROUPS = {
       "practitioner-reassignment-studio-b.spec.ts",
       "practitioner-schedule-owner.spec.ts",
       "practitioner-schedule-studio-b.spec.ts",
+      // HON-48: My availability (practitioner self-edit, owner management,
+      // conflict notice, Calendar Day and staff booking parity).
+      "my-availability.spec.ts",
+      // HON-48 1b: the owner's practitioner-hours switch without capacity mode.
+      "practitioner-hours-switch.spec.ts",
     ],
   },
   marketing: {

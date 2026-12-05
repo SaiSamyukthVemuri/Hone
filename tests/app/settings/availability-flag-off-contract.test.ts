@@ -13,8 +13,11 @@ const PAGE = readFileSync(
   path.join(root, "app/(app)/settings/availability/page.tsx"),
   "utf8",
 );
+// 0417: "OFF" is neither capacity nor the owner's practitioner-hours switch
+// (practitionerHoursOn). Either one switches the page to per-practitioner hours.
+const OFF_GATE = "if (!hoursOn)";
 const off = PAGE.slice(
-  PAGE.indexOf("if (!capacityOn)"),
+  PAGE.indexOf(OFF_GATE),
   PAGE.indexOf("// ---- Flag ON"),
 );
 // Comment-stripped OFF slice: the code path must not QUERY practitioner_id

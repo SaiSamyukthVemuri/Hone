@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 306,
+    "count": 308,
     "last": "0420_front_desk_studio_control.sql",
-    "sha256": "75295aab4947ddb6aef4ee20a2d1ce0d5ac568015fb1b1b2e328e55643503720"
+    "sha256": "8ac71a34a102a036f8b351473adfde506c631eee420eed4495b14dff4b0c1487"
   },
   "public": {
     "tables": [
@@ -320,6 +320,7 @@
       "create_public_appointment_for_new_client_v2",
       "create_public_appointment_v2",
       "create_recurring_break_rule_and_materialize",
+      "create_recurring_break_rule_as",
       "create_session_block_with_areas",
       "create_treatment_image_metadata",
       "create_waitlist_invitation_batch",
@@ -335,6 +336,7 @@
       "delete_availability_day_locked",
       "delete_availability_override_locked",
       "delete_recurring_break_rule",
+      "delete_recurring_break_rule_as",
       "delivery_concerns_identity_guard",
       "delivery_concerns_server_defaults",
       "discard_client_note_draft",
@@ -431,6 +433,7 @@
       "lock_appointment_for_command",
       "lock_structural_calendar_source_mutation",
       "lock_studio_and_assert_owner",
+      "lock_studio_and_assert_schedule_editor",
       "log_refused_platform_rollout_attempt",
       "lookup_payment_recovery_token",
       "mark_appointment_complete",
@@ -622,6 +625,8 @@
       "save_client_card_on_file_ordered",
       "save_client_note_draft",
       "save_weekly_availability",
+      "save_weekly_availability_as",
+      "schedule_editor_allowed",
       "service_is_bookable_by_new_client",
       "session_actor_practitioner",
       "session_block_areas_derive_studio",
@@ -639,6 +644,7 @@
       "set_own_default_machine_frequency",
       "set_platform_rollout_mode",
       "set_practitioner_active_locked",
+      "set_practitioner_hours_enabled",
       "set_receptionist_legal_name_access",
       "set_reservation_resource_key_default",
       "set_service_practitioner_eligibility_locked",
@@ -683,6 +689,7 @@
       "studio_has_gone_live",
       "studio_membership_kind_lock",
       "studio_named_stripe_accounts",
+      "studio_practitioner_hours_on",
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_front_desk_guard",
       "studio_receptionists_membership_guard",
@@ -717,6 +724,7 @@
       "update_client_profile_if_unchanged",
       "update_own_practitioner_profile",
       "update_recurring_break_rule_and_rematerialize",
+      "update_recurring_break_rule_as",
       "update_session_block_with_areas",
       "upsert_availability_day_locked",
       "upsert_availability_override_locked",

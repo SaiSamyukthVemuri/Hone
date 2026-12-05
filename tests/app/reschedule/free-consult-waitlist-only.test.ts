@@ -638,7 +638,7 @@ describe("SCH-003 next reschedule date reuses one bounded range load", () => {
     expect(bulk.load).toHaveBeenCalledTimes(1);
     const [client, ctx, dates, now, opts] = bulk.load.mock.calls[0];
     expect(client).toBe(admin);
-    expect(ctx).toEqual({ studioId: ORIGINAL.studio_id, timezone: "UTC", publicBookingHorizonMonths: 3, bufferMinutes: 0, serviceDurationMinutes: 45, practitionerCapacityEnabled: true, practitionerId: ORIGINAL.practitioner_id, excludeReservation: { sourceKind: "appointment", sourceId: ORIGINAL.id } });
+    expect(ctx).toEqual({ studioId: ORIGINAL.studio_id, timezone: "UTC", publicBookingHorizonMonths: 3, bufferMinutes: 0, serviceDurationMinutes: 45, practitionerCapacityEnabled: true, practitionerHoursEnabled: false, practitionerId: ORIGINAL.practitioner_id, excludeReservation: { sourceKind: "appointment", sourceId: ORIGINAL.id } });
     expect(dates[0]).toBe(fromDate);
     expect(dates.length).toBeGreaterThan(1);
     expect(dates.length).toBeLessThanOrEqual(386);
