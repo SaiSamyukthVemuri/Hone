@@ -330,6 +330,81 @@ describe("turning Front Desk off", () => {
   });
 });
 
+// Codex P2 on 0420: switch-off and a receptionist invitation, each in its own connection, in both orders. The invitation guard (0390) holds the
+// per-studio seat lock until its transaction commits; the switch-off must serialize on that same lock so no receptionist invitation is left
+// pending once Front Desk is off.
+describe("turning Front Desk off while a receptionist invitation is being created (two connections)", () => {
+  const INSERT_INVITE = `insert into public.pending_invitations (studio_id, email, invited_by, role, display_name, status)
+                         values ($1, $2, $3, 'receptionist', 'Fixture', 'pending') returning id`;
+  const pendingReceptionistInvites = (studio: string) =>
+    adminQuery(`select count(*)::int as n from public.pending_invitations where studio_id = $1 and role = 'receptionist' and status = 'pending'`, [studio]).then(
+      (r) => r.rows[0].n as number,
+    );
+  /** Resolves once `p` has settled OR another backend whose query matches `like` is waiting on an advisory lock (bounded). */
+  const blockedOrSettled = async (p: Promise<unknown>, like: string) => {
+    let settled = false;
+    p.then(() => (settled = true), () => (settled = true));
+    const deadline = Date.now() + 10_000;
+    while (!settled && Date.now() < deadline) {
+      const waiting = await adminQuery(
+        `select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and wait_event = 'advisory' and query like $1`,
+        [like],
+      );
+      if (waiting.rows[0].n > 0) return "blocked";
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    return settled ? "settled" : "timeout";
+  };
+
+  it("an invitation that passed the guard BEFORE the switch-off committed is cancelled too: the switch-off waits for it", async () => {
+    await clean();
+    await svc(B.studioId, true, 2);
+    const u = await authUser("inflight");
+    const inviter = new Client({ connectionString: resolveLocalDbUrl() });
+    await inviter.connect();
+    try {
+      await inviter.query("begin");
+      // Passed the guard: it saw Front Desk on and now holds the studio's seat lock until it commits.
+      const inviteId = (await inviter.query(INSERT_INVITE, [B.studioId, u.email, B.practitionerId])).rows[0].id as string;
+      const off = svc(B.studioId, false, null);
+      expect(await blockedOrSettled(off, "%admin_set_studio_front_desk%")).toBe("blocked");
+      await inviter.query("commit");
+      const answer = await off;
+      expect(await inviteStatus(inviteId)).toBe("revoked");
+      expect(answer).toMatchObject({ status: "disabled", seats_reserved: 0, invitations_revoked: 1 });
+      expect(await pendingReceptionistInvites(B.studioId)).toBe(0);
+      expect(await isOn(B.studioId)).toBe(false);
+    } finally {
+      await inviter.query("rollback").catch(() => undefined);
+      await inviter.end();
+    }
+  });
+
+  it("an invitation attempted WHILE the switch-off is still open waits for it, then is refused front_desk_not_enabled", async () => {
+    await clean();
+    await svc(B.studioId, true, 2);
+    const u = await authUser("during");
+    const admin = new Client({ connectionString: resolveLocalDbUrl() });
+    await admin.connect();
+    try {
+      // The switch-off has run but not committed: it holds the rollout row and the studio's seat lock.
+      await admin.query("begin");
+      await admin.query("set local role service_role");
+      const answer = (await admin.query(`select public.admin_set_studio_front_desk($1,false,null,$2,$3) as r`, [B.studioId, ACTOR.id, ACTOR.email])).rows[0]
+        .r as Answer;
+      expect(answer.status).toBe("disabled");
+      const invite = adminQuery(INSERT_INVITE, [B.studioId, u.email, B.practitionerId]);
+      expect(await blockedOrSettled(invite, "%insert into public.pending_invitations%")).toBe("blocked");
+      await admin.query("commit");
+      await expect(invite).rejects.toMatchObject({ code: "P0001", message: "front_desk_not_enabled" });
+      expect(await pendingReceptionistInvites(B.studioId)).toBe(0);
+    } finally {
+      await admin.query("rollback").catch(() => undefined);
+      await admin.end();
+    }
+  });
+});
+
 describe("who can call it", () => {
   it("service_role only: anon and authenticated are refused with 42501", async () => {
     for (const role of ["anon", "authenticated"] as const) {

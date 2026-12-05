@@ -109,6 +109,14 @@ describe("the switch", () => {
     expect(files[2]).not.toMatch(/p_mode/);
     expect(files[2]).not.toMatch(/"(set_platform_rollout_mode|add_platform_rollout_studio|remove_platform_rollout_studio)"/);
   });
+  it("source: beside the switch-off button the page says what switching off does, with the pending invitation count", () => {
+    const page = readFileSync("app/admin/front-desk/page.tsx", "utf8");
+    const effect = page.slice(page.indexOf('data-testid="front-desk-switch-off-effect"'));
+    expect(page.indexOf('data-testid="front-desk-switch-off-effect"')).toBeGreaterThan(page.indexOf("Switch off for this studio"));
+    expect(effect).toMatch(/Switching off stops signed-in receptionists at their next action and cancels this studio/);
+    expect(effect.slice(0, 600)).toContain("listing.seatsReserved");
+    expect(effect.slice(0, 600)).toContain("No other studio changes.");
+  });
   it("a studio id that is not a uuid, and an on/off that is neither, are refused before any command", async () => {
     expect(await setStudioFrontDeskAction(form({ studioId: "not-a-uuid", on: "true" }))).toMatchObject({ ok: false });
     expect(await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "maybe" }))).toMatchObject({ ok: false });

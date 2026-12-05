@@ -433,6 +433,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "p_actor_user_id",
   },
   {
+    path: "lib/rollouts/front-desk-switch.ts",
+    purpose: "The /no-access page's one read of whether Front Desk is switched on for any of a signed-in receptionist's OWN studios, which tells a receptionist refused for want of a seat from one whose studio has Front Desk off.",
+    why: "A receptionist's session cannot read the switch: the platform rollout tables have no client grant and platform_rollout_enabled_for is service-role only. The studio ids come only from the caller's own receptionist rows read through row security (receptionistRefusal in lib/desk/entry.ts), never from a URL, cookie or form; it answers one boolean per studio and nothing else, is never cached, and a failed read is null.",
+    scopeGuard: "ownStudioIds",
+  },
+  {
     path: "lib/rollouts/charting-rollout.ts",
     purpose: "The server's per-request read of whether a studio is enabled for xCell MultiPlex and New view.",
     why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the CALLER derived from its own authenticated scope. It is read-only, never cached, and fails closed.",
