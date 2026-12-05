@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { listActiveStudioMemberships } from "@/lib/supabase/queries";
 import Link from "next/link";
-import { deskEntryAvailable, type EntrySupabase } from "@/lib/desk/entry";
+import { deskEntryAvailable, receptionistDeskIsOff, type EntrySupabase } from "@/lib/desk/entry";
+import { DESK_NOT_ENABLED_REASON } from "@/lib/desk/flag";
 import { signOutFromGate, switchStudioAction } from "./actions";
 
 // Invite-only "no studio access yet" gate (PR #253). Hone is invite-only
@@ -55,23 +56,33 @@ export default async function NoAccessPage({
   const multiple = memberships.length > 1;
   // The front desk, when it is switched on and this person is an active receptionist (no read at all while it is off).
   const deskOpen = memberships.length === 0 && (await deskEntryAvailable(supabase as unknown as EntrySupabase, user.id));
+  // A receptionist whose studio invited them while this deployment has the desk off: a plain explanation.
+  const deskOff =
+    memberships.length === 0 &&
+    (reason === DESK_NOT_ENABLED_REASON || (await receptionistDeskIsOff(supabase as unknown as EntrySupabase, user.id)));
   // Safe, self-scoped copy for the reconciliation edge cases (no DB/Auth text,
   // no cross-tenant information). These only apply to a 0-membership user.
   const inviteIssue =
     !multiple &&
-    (reason === "invite-conflict" || reason === "invite-ambiguous");
+    (reason === "invite-conflict" || reason === "invite-ambiguous" || reason === "front-desk-unavailable");
 
   const heading = multiple
     ? "Choose a studio"
-    : inviteIssue
+    : deskOff
+      ? "Front Desk isn't available yet"
+      : inviteIssue
       ? "We couldn't finish setting up your access"
       : "No studio access yet";
   const body = multiple
     ? "Your account is an active member of more than one studio. Choose which studio you want to work in. You can switch anytime from the account menu."
-    : reason === "invite-conflict"
+    : deskOff
+      ? "Your invitation was accepted, but the front desk isn't switched on here yet. Please check back soon, or ask the studio owner."
+      : reason === "invite-conflict"
       ? "This invitation couldn't be completed automatically. Please contact the studio or Hone support so it can be sorted out."
       : reason === "invite-ambiguous"
         ? "There is more than one pending invitation for your account. Please contact the studio or Hone support so it can be resolved."
+        : reason === "front-desk-unavailable"
+          ? "The front desk isn't available for this studio yet. Your invitation is still waiting. Please ask the studio owner, who can contact Hone."
         : "Hone is currently invite-only for supervised studios. Use the email address your studio invitation was sent to, or contact Hone if you believe you should have access.";
 
   return (

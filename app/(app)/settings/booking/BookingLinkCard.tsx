@@ -6,13 +6,13 @@ import { CopyButton } from "@/components/copy-button";
 
 type Props = {
   slug: string;
-  origin?: string;
+  origin: string;
   variant?: "inline" | "card";
 };
 
 export function BookingLinkCard({
   slug,
-  origin = "https://hone.care",
+  origin,
   variant = "card",
 }: Props) {
   const url = `${origin}/book/${slug}`;

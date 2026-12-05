@@ -403,6 +403,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAdmin",
   },
   {
+    path: "app/admin/front-desk/page.tsx",
+    purpose: "Operator-only Front Desk control page: reads one studio's switch and seat grants (with the grant reasons) and the studio NAMES for the picker.",
+    why: "No practitioner session; the switch and seat tables have no client grant at all, and the page is cross-studio by nature. Gated by the platform-admin check on the page (and the layout); it shows names only, never an id, owner email, client or clinical data. Grant reasons are shown to platform admins only.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/team-seats/summary.ts",
+    purpose: "The studio owner's own front desk entitlement summary: switch on or off and seat numbers, no reasons.",
+    why: "The summary command is a service-role-only database function that re-verifies the active OWNER of the studio in the database, so a forged studio or practitioner id gets not_authorized and never another studio's numbers. The only callers run after the server has resolved the owner.",
+    scopeGuard: "p_owner_practitioner_id",
+  },
+  {
     path: "app/admin/rollouts/page.tsx",
     purpose: "Operator-only rollout control page: reads the platform rollout mode and pilot studio NAMES, and operator display labels.",
     why: "No practitioner session; the platform tables have no client grant at all, and pilot studios are cross-studio by nature. Gated by the platform-admin check on the page (and the layout); it shows names only, never an id, owner email or clinical data.",
@@ -413,12 +425,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Operator-only platform rollout commands (set mode, add or remove a pilot studio, log a blocked attempt).",
     why: "The commands are service-role-only database functions that audit every change in the same transaction. The only callers are the admin server actions, which re-check isAdmin and pass the actor taken from the authenticated session.",
     scopeGuard: "p_actor_user_id",
-  },
-  {
-    path: "lib/team-seats/front-desk-rollout.ts",
-    purpose: "The Team page's per-request read of whether Front Desk is switched on for the owner's own studio, to decide whether to offer a receptionist invitation.",
-    why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the page derived from the signed-in owner. It is read-only, never cached, and decides only what to offer: the database guard still refuses the invitation itself.",
-    scopeGuard: "platform_rollout_enabled_for",
   },
   {
     path: "lib/rollouts/charting-rollout.ts",
