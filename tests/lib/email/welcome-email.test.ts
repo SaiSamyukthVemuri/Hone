@@ -6,6 +6,7 @@ const BASE = {
   ownerEmail: "alex@example.com",
   studioName: "Rivera Electrolysis",
   bookingUrl: "https://hone.care/book/rivera",
+  origin: "https://staging.example.test",
 };
 
 describe("buildWelcomeEmail — one truthful invitation email", () => {
@@ -33,7 +34,7 @@ describe("buildWelcomeEmail — one truthful invitation email", () => {
   });
 
   it("includes the sign-in CTA and the booking URL", () => {
-    expect(email.html).toContain("https://hone.care/login");
+    expect(email.html).toContain("https://staging.example.test/login");
     expect(email.html).toContain("https://hone.care/book/rivera");
     expect(email.text).toContain("https://hone.care/book/rivera");
   });
@@ -65,5 +66,15 @@ describe("buildWelcomeEmail — safety", () => {
   it("falls back to the email address when no display name is given", () => {
     const email = buildWelcomeEmail({ ...BASE, ownerDisplayName: null });
     expect(email.html).toContain("alex@example.com");
+  });
+});
+
+describe("buildWelcomeEmail: sign-in link", () => {
+  it("points at the app's own origin, not production", () => {
+    const e = buildWelcomeEmail({ ...BASE, bookingUrl: "" });
+    for (const b of [e.html, e.text]) {
+      expect(b).toContain("https://staging.example.test/login");
+      expect(b).not.toContain("https://hone.care/login");
+    }
   });
 });

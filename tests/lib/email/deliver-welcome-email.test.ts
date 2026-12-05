@@ -30,11 +30,13 @@ function setFake(mode: "success" | "reject" | "throw"): void {
 }
 
 beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example.test");
   claim.mockResolvedValue({ attemptId: "att-1", error: false });
   record.mockResolvedValue({ applied: true, error: false });
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   delete process.env.HONE_E2E_FAKE_RESEND;
   delete process.env.HONE_E2E_FAKE_RESEND_MODE;
   vi.restoreAllMocks();
@@ -101,5 +103,16 @@ describe("deliverWelcomeEmail — claim / stamp error handling (no false success
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await deliverWelcomeEmail(admin, PARAMS)).toBe("sent");
     expect(err).not.toHaveBeenCalled();
+  });
+});
+
+describe("deliverWelcomeEmail: the sign-in link is the app's own origin", () => {
+  it("with no app origin configured it sends nothing and claims nothing (never a production link from staging)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "");
+    vi.stubEnv("VERCEL_URL", "");
+    vi.stubEnv("NODE_ENV", "production");
+    setFake("success");
+    expect(await deliverWelcomeEmail(admin, PARAMS)).toBe("not_configured");
+    expect(claim).not.toHaveBeenCalled();
   });
 });

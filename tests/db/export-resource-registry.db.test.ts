@@ -918,8 +918,9 @@ describe("what is excluded, and on what grounds", () => {
       // derived from the two ledgers.
       // 7 -> 8 platform: waitlist_retention_runs (0326, HON-7), the cleanup job's run log: counts and times, no studio column.
       // 8 -> 10 platform: platform_rollouts and platform_rollout_studios (the platform rollout control): Hone's own release switch and pilot list, no studio content.
-      // 10 -> 11 platform: client_note_draft_enabled_studios (0399, HON-130), Hone's own switch for autosaved drafts: studio ids and an enable time, no studio content.
-      platform: 11,
+      // 10 -> 11 platform (production): client_note_draft_enabled_studios (0399, HON-130), Hone's own switch for autosaved drafts: studio ids and an enable time, no studio content.
+      // 11 -> 14 platform: the three Hone billing tables of this branch: studio_front_desk_seats (0390, Front Desk seat grants), hone_billing_events (0387, webhook idempotency ids only) and hone_subscription_notices (0387/0389, subscription email queue state). None holds studio, client or owner content, and no API role can read them.
+      platform: 14,
       // 7 -> 8 derived: dashboard_attention_events (0298, HELD), an owner's own dismiss/restore tidy-up of the Dashboard Needs
       // attention list. View state, not studio content; every reminder it hides is recomputed from records that ARE exported.
       // 8 -> 10 derived: waitlist_followups and waitlist_decline_owner_emails (0325, HON-7), the owner's follow-up queue and its

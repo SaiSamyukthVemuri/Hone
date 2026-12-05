@@ -19,6 +19,9 @@
 
 export const DESK_FLAG_ENV = "HONE_RECEPTIONIST_DESK_ENABLED";
 
+/** /no-access reason for a receptionist whose studio invited them while the desk is not enabled on this deployment. */
+export const DESK_NOT_ENABLED_REASON = "front-desk-not-enabled";
+
 export function isDeskEnabled(): boolean {
   return process.env[DESK_FLAG_ENV] === "true";
 }

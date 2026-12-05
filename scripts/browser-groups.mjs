@@ -302,6 +302,10 @@ export const BROWSER_GROUPS = {
       "calendar-find-time-window.spec.ts",
       "desk-calendar.spec.ts",
       "desk-finder-and-isolation.spec.ts",
+      // The Front Desk switch and seats (0390): revoke, expiry and switch-off close the desk on the next request; the owner Team page and the platform admin screen.
+      "front-desk-seats.spec.ts",
+      // The OTHER Front Desk switch, the deployment flag HONE_RECEPTIONIST_DESK_ENABLED: with it OFF (a second app server from the same build) the owner is not offered the Receptionist role and a receptionist is told the desk is not available, never shown the paid-signup page.
+      "desk-flag-off.spec.ts",
       "receptionist-repeat-signin.spec.ts",
       // Owner review of practitioner assignments (#1330): reached from the Calendar toolbar and Team settings, real status
       // (date passed vs treatment recorded), owner-only, and read-only unless the owner presses Change practitioner.

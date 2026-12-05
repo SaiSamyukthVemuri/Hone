@@ -5,6 +5,7 @@ import {
   claimWelcomeEmailAttempt,
   recordWelcomeEmailResult,
 } from "@/lib/onboarding/state";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 import type { createAdminClient } from "@/lib/supabase/admin-server";
 
 // Truthful application result, never claims success unless THIS invocation sent.
@@ -28,9 +29,18 @@ function markError(stage: string, code: string): void {
 // already_in_progress (it sends nothing) rather than a false "sent".
 export async function deliverWelcomeEmail(
   admin: ReturnType<typeof createAdminClient>,
-  params: { studioId: string } & WelcomeEmailParams,
+  params: { studioId: string } & Omit<WelcomeEmailParams, "origin">,
 ): Promise<WelcomeEmailResult> {
-  const { studioId, ...emailParams } = params;
+  const { studioId, ...rest } = params;
+
+  // No app origin: no send (a link to another deployment would be wrong), and nothing is claimed.
+  let origin: string;
+  try {
+    origin = getRequiredAppOrigin();
+  } catch {
+    return "not_configured";
+  }
+  const emailParams: WelcomeEmailParams = { ...rest, origin };
 
   // Attempt-id single-flight claim.
   const claim = await claimWelcomeEmailAttempt(admin, studioId);
