@@ -1,5 +1,6 @@
 "use server";
 
+import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { loadCommunicationName } from "@/lib/clients/communication-name-loader";
 import { notificationClientName } from "@/lib/notifications/client-name";
@@ -1853,12 +1854,11 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         },
       )
     : null;
-  // Client-facing practitioner label. Falls back to the studio name exactly as
-  // before when there is no assigned practitioner or the metadata read failed.
+  // Client-facing practitioner label. Never the practitioner's email (HON-48):
+  // a blank display name reads "Your practitioner". Falls back to the studio
+  // name when there is no assigned practitioner or the metadata read failed.
   const practitionerDisplayName =
-    assignedPractitioner?.display_name?.trim() ||
-    assignedPractitioner?.email ||
-    studio.name;
+    clientFacingPractitionerName(assignedPractitioner) ?? studio.name;
 
   // PR #164. Fire-and-forget practitioner notification. The
   // appointment row is committed at this point; a failure inside
