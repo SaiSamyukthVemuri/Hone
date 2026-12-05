@@ -17,7 +17,7 @@ import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { StudioMachinesForm } from "@/components/machines/studio-machines-form";
 import { readStudioMachineSwitches, STUDIO_MACHINE_MODELS } from "@/lib/machines/studio-machine-settings";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
-import { setStudioMachineDefaultAction, setStudioMachineModelAction } from "./studio-machine-actions";
+import { setStudioMachineDefaultAction, setStudioMachineModelAction } from "./switch-actions";
 
 export default async function MachineSettingsPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();

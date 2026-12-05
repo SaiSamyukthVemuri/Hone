@@ -12,7 +12,7 @@ vi.mock("@/lib/machines/studio-machine-rpc", () => ({
   },
 }));
 
-const actions = await import("@/app/(app)/settings/machines/studio-machine-actions");
+const actions = await import("@/app/(app)/settings/machines/switch-actions");
 const PUR = "dectro-apilus:xcell-pur";
 const SEN = "dectro-apilus:senior-3g";
 const row = (model_id: string, enabled: boolean, is_default = false) => ({ studio_id: "studio-1", model_id, enabled, is_default });
@@ -50,7 +50,7 @@ describe("the studio machine server actions (module scope: nothing captured from
     expect(page).toContain("setModel={setStudioMachineModelAction}");
     expect(page).toContain("setDefault={setStudioMachineDefaultAction}");
     expect((page.match(/"use server"/g) ?? []).length).toBe(1);
-    const src = readFileSync("app/(app)/settings/machines/studio-machine-actions.ts", "utf8");
+    const src = readFileSync("app/(app)/settings/machines/switch-actions.ts", "utf8");
     expect(src.startsWith('"use server";')).toBe(true);
     expect(src.match(/^export (?!async function)/gm)).toBeNull();
   });

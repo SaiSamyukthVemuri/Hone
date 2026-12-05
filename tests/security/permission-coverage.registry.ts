@@ -173,7 +173,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     areaPhotoCountAction: "staff",
     finishMultiplexSwitchAction: "staff",
   },
-  "app/(app)/settings/machines/studio-machine-actions.ts": {
+  "app/(app)/settings/machines/switch-actions.ts": {
     setStudioMachineModelAction: "owner(self)",
     setStudioMachineDefaultAction: "owner(self)",
   },
