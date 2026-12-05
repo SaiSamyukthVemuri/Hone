@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { APILUS_3G_TEXT_PROFILES } from "../../lib/machines/apilus-3g";
 import { listableProfiles } from "../../lib/machines/listable-profiles";
+import { offerPublishedModesOnly } from "../../lib/machines/published-offer";
 import { planContractPublication } from "../../lib/machines/contract-publication";
 import { activeModes, modeFields } from "../../lib/machines/profile-contract";
 import { asRole, closePool, RECORD_GROUP_SQL, seedSession, seedStudio } from "./helpers/harness";
@@ -79,13 +80,17 @@ describe("partial publication of dectro-apilus:senior-3g v3 (Privacy F5)", () =>
       expect(history, "one capture so far (history is per capture, not per reading)").toHaveLength(1);
       expect(history[0].mode_key).toBe("flash");
 
-      // 4. The OWNER LIST (app rule) does not offer the model while a mode is missing, and does once all active modes are published.
+      // 4. The OWNER LIST (app rule) offers a 3G model once ANY of its modes is published, and charting then offers ONLY the published modes
+      // (the publication gate, lib/machines/published-offer.ts). Before #1780's gate the list waited for every mode; the code naming a new
+      // mode is live before its contract, so that rule hid a machine whose other modes chart (Codex P2 on #1780). The refusal above is unchanged.
       const modesOf = async () => ({ [`${senior.profileId}@${senior.version}`]: await published() });
       const listed = async () => {
         const map = await modesOf();
         return listableProfiles([senior], (p) => map[`${p.profileId}@${p.version}`] ?? null).map((p) => p.profileId);
       };
-      expect(await listed(), "partly published: not offered to an owner").toEqual([]);
+      const offered = async () => activeModes(offerPublishedModesOnly([senior], new Map([[senior.profileId, await published()]]))[0]!).map((m) => m.key);
+      expect(await listed(), "partly published: offered to an owner").toEqual([senior.profileId]);
+      expect(await offered(), "and only the published mode is offered when charting").toEqual(["flash"]);
 
       // 5. Publishing the missing mode makes THAT mode work and leaves the first exactly as it was.
       // (publication is service_role only: step out of the owner's role for it, then back in)
@@ -99,8 +104,9 @@ describe("partial publication of dectro-apilus:senior-3g v3 (Privacy F5)", () =>
       expect(await stored("blend")).toBe(blend.length);
       const after = (await q("select public.setup_capture_history_for_block($1) as data", [visit.blockId])).rows[0].data;
       expect(after.map((h: { mode_key: string }) => h.mode_key).sort()).toEqual(["blend", "flash"]);
-      // (the model is listed only when EVERY active mode is published: not yet, two of seven)
-      expect(await listed()).toEqual([]);
+      // (still listed; charting offers the two published modes of seven)
+      expect(await listed()).toEqual([senior.profileId]);
+      expect(await offered()).toEqual(["flash", "blend"]);
     });
   });
 });

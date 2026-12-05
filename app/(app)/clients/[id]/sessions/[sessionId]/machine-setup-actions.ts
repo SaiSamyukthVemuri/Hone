@@ -23,6 +23,7 @@ import { guardXcellRollout, submissionReceiptLookup } from "@/lib/machines/xcell
 import { validateSubmittedReadings } from "@/lib/machines/validate-submitted-readings";
 import { catalogueForRuntime } from "@/lib/machines/synthetic-profile";
 import { gatedProfilesFor, offerPublishedModesOnly } from "@/lib/machines/published-offer";
+import { modesRequiredToRegister } from "@/lib/machines/listable-profiles";
 import {
   isMissingCommand,
   MACHINE_CHOICE_NOT_STORABLE_YET,
@@ -939,8 +940,10 @@ export async function registerMachineAction(input: {
   if (!published.ok) {
     return { ok: false, code: "rejected", error: published.error };
   }
-  const wanted = activeModes(profile).map((m) => m.key);
-  const missing = wanted.filter((m) => !published.value.includes(m));
+  // A 3G first-slice mode that is not yet published is withheld, not required (the same rule as the settings list), so a Junior still
+  // registers on its published modes while its newer ones wait for their contracts. Nothing published at all is still refused.
+  const wanted = modesRequiredToRegister(profile, published.value);
+  const missing = wanted.length === 0 ? activeModes(profile).map((m) => m.key) : wanted.filter((m) => !published.value.includes(m));
   if (missing.length > 0) {
     return {
       ok: false,

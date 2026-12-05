@@ -182,8 +182,8 @@ describe("owner page state: reviewed-active models without a published contract 
     expect(html).not.toContain("machine-register-none");
     expect(html).not.toContain("Senior 3G");
   });
-  it("a partly published model is not offered", async () => {
-    expect(await load(SENIOR_MODES.slice(1))).not.toContain("Senior 3G");
+  it("a partly published 3G model is still offered: the publication gate withholds only its unpublished modes when charting (lib/machines/published-offer.ts)", async () => {
+    expect(await load(SENIOR_MODES.slice(1))).toContain("Senior 3G");
   });
   it("fully published: only that model is offered (Junior stays absent)", async () => {
     const html = await load(SENIOR_MODES);
