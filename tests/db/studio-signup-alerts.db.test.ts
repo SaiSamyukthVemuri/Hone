@@ -376,10 +376,10 @@ describe("the recovery sweep claims owed alerts across studios (Codex P2 on #195
     await insertOwner(old, o3.id, o3.email);
     await adminQuery(`update public.studio_signup_alerts set status = 'preexisting' where studio_id = $1`, [old]);
 
+    // Oldest activation first: put all three far in the past, so a full database's other owed rows cannot crowd them out.
+    await adminQuery(`update public.studio_signup_alerts set activated_at = '2000-01-01T00:00:00Z' where studio_id = any($1::uuid[])`, [[owed, done, old]]);
     const mine = (rows: Claimed[]) => rows.map((x) => x.studio_id).filter((id) => [owed, done, old].includes(id));
-    const got: string[] = [];
-    for (let i = 0; i < 20 && !got.includes(owed); i++) got.push(...mine(await claimDue(50)));
-    expect(got).toEqual([owed]);
+    expect(mine(await claimDue(50))).toEqual([owed]);
     expect(mine(await claimDue(50))).toEqual([]);
   });
 
