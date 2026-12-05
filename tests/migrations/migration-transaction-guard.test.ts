@@ -48,15 +48,44 @@ export function stripSqlComments(sql: string, blankBodies = false): string {
 
 /** Why a migration's text breaks the rule, or null when it follows it. Pure. */
 export function transactionProblem(sql: string): string | null {
-  const code = stripSqlComments(sql, true).toLowerCase();
-  const begin = code.search(/(^|;)\s*begin(\s+transaction|\s+work)?\s*;/);
-  const commit = code.search(/(^|;)\s*commit(\s+transaction|\s+work)?\s*;\s*$/);
-  if (begin === -1) return "no `begin;` of its own";
-  if (commit === -1) return "does not end with `commit;`";
-  // A top-level statement of its own: at the start of the file or right after a `;`.
-  const lock = code.search(/(^|;)\s*set\s+local\s+lock_timeout\b/);
-  if (lock === -1) return "no `set local lock_timeout`";
-  if (lock < begin || lock > commit) return "`set local lock_timeout` is outside the transaction, so it never arms";
+  // Top-level statements only: comments are stripped and function bodies and string literals blanked first, so a
+  // `;`, `begin` or `commit` inside them never splits or ends anything.
+  const statements = stripSqlComments(sql, true)
+    .toLowerCase()
+    .split(";")
+    .map((st) => st.trim().replace(/\s+/g, " "))
+    .filter((st) => st !== "");
+  const isBegin = (st: string) => /^(begin|start transaction)\b/.test(st);
+  const isEnd = (st: string) => /^(commit|end|rollback|abort)\b/.test(st);
+  const isLock = (st: string) => /^set local lock_timeout\b/.test(st);
+  const isSetting = (st: string) => /^(set|reset)\b/.test(st);
+
+  if (!statements.some(isBegin)) return "no `begin;` of its own";
+  if (!/^(commit|end)\b/.test(statements[statements.length - 1])) return "does not end with `commit;`";
+  if (!statements.some(isLock)) return "no `set local lock_timeout`";
+
+  // Walk the statements. A transaction arms only after its own `set local lock_timeout`; ending it resets the setting.
+  let inTx = false;
+  let armed = false;
+  for (const st of statements) {
+    const shown = `\`${st.slice(0, 40)}\``;
+    if (isBegin(st)) {
+      if (inTx) return `${shown} opens a transaction inside another`;
+      inTx = true;
+      armed = false;
+    } else if (isEnd(st)) {
+      if (!inTx) return `${shown} is outside the transaction`;
+      inTx = false;
+      armed = false;
+    } else if (isLock(st)) {
+      if (!inTx) return "`set local lock_timeout` is outside the transaction, so it never arms";
+      armed = true;
+    } else if (!inTx) {
+      return `${shown} runs outside the transaction, with no lock timeout`;
+    } else if (!armed && !isSetting(st)) {
+      return `${shown} runs before \`set local lock_timeout\` arms in its transaction`;
+    }
+  }
   return null;
 }
 
@@ -86,6 +115,25 @@ describe("every migration after the historical set runs in its own transaction w
     expect(transactionProblem("begin;\ncreate table t (id int);\ncommit;\n")).toMatch(/no `set local lock_timeout`/);
     expect(transactionProblem("begin;\nset local lock_timeout = '5s';\ncreate table t (id int);\n")).toMatch(/commit/);
     expect(transactionProblem("begin;\nset local lock_timeout = '5s';\ncreate function f() returns int language sql as $$ select 1; commit; $$;\n")).toMatch(/commit/);
+  });
+
+  // Transaction state is tracked across top-level statements: work must run inside the transaction that armed the
+  // timeout. A `commit;` ends that transaction and resets the local setting (Codex P2 on #1957).
+  it("rejects work outside the transaction that holds the timeout", () => {
+    const afterCommit = "begin;\nset local lock_timeout = '5s';\ncommit;\nalter table t add column x int;\ncommit;\n";
+    expect(transactionProblem(afterCommit)).toMatch(/outside the transaction/);
+    const between =
+      "begin;\nset local lock_timeout = '5s';\ncreate table t (id int);\ncommit;\nset local lock_timeout = '5s';\nbegin;\nalter table t add column x int;\ncommit;\n";
+    expect(transactionProblem(between)).toMatch(/outside the transaction/);
+    const secondTx =
+      "begin;\nset local lock_timeout = '5s';\ncreate table t (id int);\ncommit;\nbegin;\nalter table t add column x int;\ncommit;\n";
+    expect(transactionProblem(secondTx)).toMatch(/before `set local lock_timeout`/);
+    const beforeArm = "begin;\nalter table t add column x int;\nset local lock_timeout = '5s';\ncommit;\n";
+    expect(transactionProblem(beforeArm)).toMatch(/before `set local lock_timeout`/);
+    const workFirst = "create table t (id int);\nbegin;\nset local lock_timeout = '5s';\ncommit;\n";
+    expect(transactionProblem(workFirst)).toMatch(/outside the transaction/);
+    const otherSettingsFirst = "begin;\nset local statement_timeout = '60s';\nset local lock_timeout = '5s';\ncreate table t (id int);\ncommit;\n";
+    expect(transactionProblem(otherSettingsFirst)).toBeNull();
   });
 
   // Only executable top-level statements count: text inside a function body, a string literal or a comment never arms
