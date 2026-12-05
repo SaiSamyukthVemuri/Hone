@@ -80,6 +80,7 @@ describe("appointmentsOutsideHours", () => {
 // were loaded for.
 import { findPractitionerAvailabilityConflicts, AVAILABILITY_CONFLICT_HORIZON_DAYS } from "@/lib/booking/availability-conflicts";
 import { addDays, todayInTz, utcInstantFromLocal } from "@/lib/booking/tz";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 function conflictClient(opts: {
   appointments: { starts_at: string; ends_at: string }[];
@@ -89,7 +90,6 @@ function conflictClient(opts: {
   const seen: { table: string; filters: Record<string, unknown>; range?: [number, number] }[] = [];
   return {
     seen,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     client: {
       from(table: string) {
         const rec: { table: string; filters: Record<string, unknown>; range?: [number, number] } = { table, filters: {} };
@@ -122,7 +122,7 @@ function conflictClient(opts: {
         b.then = (f: (v: unknown) => unknown, r?: (e: unknown) => unknown) => Promise.resolve(resolve()).then(f, r);
         return b;
       },
-    } as any,
+    } as unknown as SupabaseClient,
   };
 }
 
