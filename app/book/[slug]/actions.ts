@@ -58,6 +58,7 @@ import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
 import { normalizePhoneForMatch } from "@/lib/sms/twilio";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
+import { studioIsSuspended } from "@/lib/studios/suspension";
 import {
   getNewClientAdmissionMode,
   newClientAdmissionLegacyBridgeWaitlist,
@@ -183,7 +184,7 @@ export async function fetchPublicSlotsAction(params: {
 
   const studio = await getStudioBySlug(params.slug);
   if (!studio) return { ok: false, error: "Studio not found." };
-  if (studioManagesAppointments(studio)) return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
+  if (studioIsSuspended(studio) || studioManagesAppointments(studio)) return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
 
   const horizon = horizonRangeInStudioTz(
     studio.timezone,
@@ -333,7 +334,7 @@ export async function fetchNextAvailableDateAction(params: {
 
   const studio = await getStudioBySlug(params.slug);
   if (!studio) return { ok: false, error: "Studio not found." };
-  if (studioManagesAppointments(studio)) return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
+  if (studioIsSuspended(studio) || studioManagesAppointments(studio)) return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
 
   const admin = createAdminClient();
 
@@ -586,7 +587,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
 
   const studio = await getStudioBySlug(slug);
   if (!studio) return { ok: false, error: "Studio not found." };
-  if (studioManagesAppointments(studio)) return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
+  if (studioIsSuspended(studio) || studioManagesAppointments(studio)) return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
 
   // HON-47. RETURNING-CLIENT ONLINE BOOKING follows the studio's client portal
   // flag. It is NOT new-client admission: new_client_admission_mode below stays

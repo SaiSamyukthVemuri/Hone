@@ -17,6 +17,7 @@ vi.mock("@/lib/supabase/selected-studio", () => ({ readSelectedStudioId: async (
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: state.user } }) },
+    rpc: async () => ({ data: [], error: null }),
     from: (t: string) => {
       state.queries.push([`from:${t}`, null]);
       const q: Record<string, unknown> = {};

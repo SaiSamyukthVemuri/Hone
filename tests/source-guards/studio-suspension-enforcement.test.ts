@@ -13,7 +13,7 @@ describe("public booking refuses a suspended studio before any read or write", (
   it("the /book page renders the online-booking-unavailable state instead of the form", () => {
     const src = code("app/book/[slug]/page.tsx");
     expect(src).toMatch(/import \{[^}]*studioIsSuspended[^}]*\} from "@\/lib\/studios\/suspension"/);
-    const i = src.indexOf("studioIsSuspended(studioRow)");
+    const i = src.indexOf("studioIsSuspended(studio)");
     expect(i).toBeGreaterThan(-1);
     expect(i).toBeLessThan(src.indexOf("createAdminClient()"));
   });
@@ -35,7 +35,10 @@ describe("scheduled work skips a suspended studio before it claims anything", ()
       const body = src.slice(src.indexOf(fn));
       const skip = body.indexOf("studioIsSuspended(appt.studio)");
       expect(skip).toBeGreaterThan(-1);
-      expect(skip).toBeLessThan(body.search(/claim(EmailSendOutcome|SmsSend)\(|send(24h|2h)ReminderSmsToClient\(/));
+      // The email pass claims with claimEmailSendOutcome; the SMS pass claims inside sendFn (the send helper).
+      const claim = body.search(/await claimEmailSendOutcome\(|await sendFn\(/);
+      expect(claim).toBeGreaterThan(-1);
+      expect(skip).toBeLessThan(claim);
     }
   });
 
@@ -55,7 +58,8 @@ describe("staff surfaces that do not pass through row security", () => {
   });
 
   it("the desk guard drops suspended studios from the receptionist's rows", () => {
-    expect(code("lib/desk/guard.ts")).toMatch(/rpc\("my_suspended_studios"\)/);
+    expect(code("lib/desk/guard.ts")).toMatch(/loadMySuspendedStudios\(supabase\)/);
+    expect(code("lib/admin/studio-suspension.ts")).toMatch(/rpc\("my_suspended_studios"/);
   });
 
   it("/no-access explains a suspended studio instead of the invite-only copy", () => {

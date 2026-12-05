@@ -11,6 +11,8 @@ import {
 import { AdminModeBadge } from "@/app/admin/mode-badge";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { ResendWelcomeButton } from "./ResendWelcomeButton";
+import { StudioSuspensionSection } from "./suspension-section";
+import { loadStudioSuspension } from "@/lib/admin/studio-suspension";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { loadStudioActivity } from "@/lib/admin/studio-activity";
 import { loadStaffSignIns } from "@/lib/admin/staff-sign-in";
@@ -187,6 +189,7 @@ export default async function AdminStudioPage({
   const paymentReport = loadStudioPaymentStatus(admin, id);
   const activityReport = loadStudioActivity(admin, id);
   const signInReport = loadStaffSignIns(admin, id);
+  const suspension = await loadStudioSuspension(admin, id);
 
   const inviteLabel =
     studio.owner_invite_status === "accepted"
@@ -213,6 +216,8 @@ export default async function AdminStudioPage({
           <FormattedDateTime iso={studio.created_at} />
         </p>
       </header>
+
+      <StudioSuspensionSection studioId={studio.id} studioName={studio.name} view={suspension} />
 
       <section className="grid grid-cols-1 gap-3 rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800 sm:grid-cols-2">
         <Row label="Booking">

@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { after } from "next/server";
 import { getStudioBySlug } from "@/lib/booking/queries";
+import { studioIsSuspended } from "@/lib/studios/suspension";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
   getNewClientAdmissionMode,
@@ -655,6 +656,8 @@ export async function submitNewClientBookingWaitlistAction(
     return { ok: false, error: NEW_CLIENT_WAITLIST_SUBMIT_FAILED };
   }
   if (!studio) return { ok: false, error: NEW_CLIENT_WAITLIST_SUBMIT_FAILED };
+  // HON-83. A suspended studio takes no waitlist joins (0412 refuses the row as well).
+  if (studioIsSuspended(studio)) return { ok: false, error: NEW_CLIENT_WAITLIST_SUBMIT_FAILED };
 
   // 3. INDEPENDENT SERVER FEATURE VERIFICATION against the slug as stored on
   //    the row. A browser-claimed "waitlist is on" is not consulted and does not

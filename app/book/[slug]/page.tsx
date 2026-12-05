@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { clientSelfServicePolicyFromStudio, studioManagesAppointments, clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
 import { todayInTz } from "@/lib/booking/tz";
+import { studioIsSuspended } from "@/lib/studios/suspension";
 import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
@@ -45,6 +46,35 @@ export default async function PublicBookingPage({
   // no arrival instructions (email-only content). So neither can reach this
   // public page's HTML or the props it hands its client form (RSC payload).
   const studio = forPublicBookingPage(studioRow);
+  // HON-83. A suspended studio takes no online bookings or waitlist joins. Nothing else is read
+  // and no form is rendered; the copy is the same neutral sentence a studio-managed studio shows,
+  // so the public is not told why. Every booking action refuses again on the server.
+  if (studioIsSuspended(studio)) {
+    return (
+      <main
+        style={{ backgroundColor: PALETTE.bg, color: PALETTE.ink, fontFeatureSettings: '"cv11"' }}
+        className="min-h-screen font-[var(--font-inter)]"
+      >
+        <section className="px-6 py-20 md:px-12 lg:px-16">
+          <div className="mx-auto max-w-[760px] flex flex-col gap-10">
+            <div>
+              <EyebrowCaption>Book an appointment</EyebrowCaption>
+              <h1
+                className="font-[var(--font-fraunces)] mt-8 text-[44px] font-bold leading-[0.95] md:text-[64px]"
+                style={{ letterSpacing: "-0.03em" }}
+              >
+                {studio.name}
+              </h1>
+            </div>
+            <p className="text-[15px] leading-[1.6]" data-testid="booking-unavailable">
+              {clientOnlineBookingDisabledMessage(studio.name)}
+            </p>
+          </div>
+        </section>
+        <MarketingFooter />
+      </main>
+    );
+  }
 
   // Service-role read since this is public.
   const admin = createAdminClient();
