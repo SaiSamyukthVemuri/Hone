@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 305,
-    "last": "0416_public_practitioner_choice.sql",
-    "sha256": "7fc01a73d3e376800479259bdd5b39b4a75cca4292e831e44c684689f0665436"
+    "count": 306,
+    "last": "0420_front_desk_studio_control.sql",
+    "sha256": "75295aab4947ddb6aef4ee20a2d1ce0d5ac568015fb1b1b2e328e55643503720"
   },
   "public": {
     "tables": [
@@ -187,6 +187,7 @@
       "admin_list_front_desk",
       "admin_mark_onboarding_celebrated",
       "admin_revoke_front_desk_seats",
+      "admin_set_studio_front_desk",
       "admit_new_client_waitlist_entry",
       "advance_intake_revision",
       "amend_finalized_session",
