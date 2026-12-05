@@ -116,3 +116,51 @@ describe("grants", () => {
     expect((await asRole("service_role", (q) => q(sql, [A.studioId]))).rowCount).toBe(1);
   });
 });
+
+// HON-93 / 0423 -- stamp_explained: the STOP route stamps client rows phone-wide with the ledger STOP's own time. SQL says whether a ledger
+// STOP for this phone carries exactly that time (milliseconds). An unexplained stamp must stand (Privacy).
+describe("sms_send_permission_facts: stamp_explained", () => {
+  const PHONE = "+15555550391";
+  const OTHER_PHONE = "+15555550392";
+  const NUM_A = "+15555550311";
+  const NUM_B = "+15555550312";
+  const facts = async (phone: string, stamp: string | null) =>
+    (await adminQuery(`select public.sms_send_permission_facts($1, $2, $3::timestamptz) as f`, [A.studioId, phone, stamp])).rows[0]!.f as {
+      stamp_explained: boolean;
+    };
+  const stopTime = async (sender: string, phone: string, kind: string) =>
+    String(
+      (
+        await adminQuery(
+          `select date_trunc('milliseconds', occurred_at)::text as t from public.sms_keyword_events
+            where sender_e164 = $1 and phone_e164 = $2 and kind = $3 order by seq desc limit 1`,
+          [sender, phone, kind],
+        )
+      ).rows[0]!.t,
+    );
+
+  beforeAll(async () => {
+    await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', 'SMstampexplained1')`, [NUM_A, PHONE]);
+    await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', 'SMstampexplained2')`, [NUM_B, OTHER_PHONE]);
+  });
+
+  it("is true when a ledger STOP for this phone carries exactly the stamp's time, whichever number it was sent to", async () => {
+    expect((await facts(PHONE, await stopTime(NUM_A, PHONE, "stop"))).stamp_explained).toBe(true);
+  });
+  it("is false for a stamp the ledger holds no STOP at (the deploy window)", async () => {
+    const t = await stopTime(NUM_A, PHONE, "stop");
+    const later = String((await adminQuery(`select ($1::timestamptz + interval '5 milliseconds')::text as t`, [t])).rows[0]!.t);
+    expect((await facts(PHONE, later)).stamp_explained).toBe(false);
+  });
+  it("is false when no stamp is passed", async () => {
+    expect((await facts(PHONE, null)).stamp_explained).toBe(false);
+  });
+  it("is false when the matching time belongs to ANOTHER phone's STOP", async () => {
+    expect((await facts(PHONE, await stopTime(NUM_B, OTHER_PHONE, "stop"))).stamp_explained).toBe(false);
+  });
+  it("a START at that time does not explain a stamp", async () => {
+    await adminQuery(`select public.record_sms_keyword($1, $2, 'start', 'SMstampexplained3')`, [NUM_A, "+15555550393"]);
+    const t = await stopTime(NUM_A, "+15555550393", "start");
+    expect((await facts("+15555550393", t)).stamp_explained).toBe(false);
+  });
+});

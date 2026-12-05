@@ -413,38 +413,66 @@ describe("ordering comes from SQL, never from JavaScript milliseconds (CI flake 
 });
 
 // HON-93: per-studio senders. A STOP to one studio's number is a fact about that number. The STOP route also stamps every matching client
-// row phone-wide, and that stamp must not carry the STOP to another studio's number once the ledger knows which number it was sent to.
+// row phone-wide at the ledger event's own time. SQL says whether a ledger STOP matches that stamp (`stampExplained`); a stamp the ledger
+// does not explain ALWAYS stands (fail closed), and an explained one defers to the ledger's per-number decision.
 describe("two studio numbers: a STOP is scoped to the number texted (HON-93)", () => {
-  const STAMP = "2026-12-01T10:00:02.000Z";
-  const sendVerdict = (kw: SenderKeywordFacts[], sender: string | null, rowStopAt: string | null) =>
-    smsSendVerdict(facts({ keywords: kw }), { purpose: "appointment_reminders", sender, rowStopAt });
+  const STAMP = "2026-12-05T10:00:02.000Z";
+  const sendVerdict = (kw: SenderKeywordFacts[], sender: string | null, rowStopAt: string | null, stampExplained?: boolean) =>
+    smsSendVerdict(facts({ keywords: kw, ...(stampExplained === undefined ? {} : { stampExplained }) }), {
+      purpose: "appointment_reminders",
+      sender,
+      rowStopAt,
+    });
 
-  it("a STOP on A (with its phone-wide row stamp) does not block B", () => {
-    expect(sendVerdict([stop(A)], B, STAMP)).toEqual({ ok: true });
-    expect(rowStopStands([stop(A)], B, STAMP)).toBe(false);
+  it("a STOP on A (its phone-wide row stamp explained by that event) does not block B, and still blocks A", () => {
+    expect(sendVerdict([stop(A)], B, STAMP, true)).toEqual({ ok: true });
+    expect(rowStopStands([stop(A)], B, STAMP, null, true)).toBe(false);
+    expect(sendVerdict([stop(A)], A, STAMP, true)).toEqual({ ok: false, reason: "stopped" });
   });
-  it("...and still blocks A", () => {
-    expect(sendVerdict([stop(A)], A, STAMP)).toEqual({ ok: false, reason: "stopped" });
+  it("an explained stamp defers to the ledger even for the sender's own STOP: a START on A lifts it", () => {
+    const kw: SenderKeywordFacts[] = [{ sender: A, lastStopAt: T0, lastStartAt: T1 }];
+    expect(sendVerdict(kw, A, STAMP, true)).toEqual({ ok: true });
   });
   it("a START on A lifts only A: a STOP on B still blocks B", () => {
-    const kw: SenderKeywordFacts[] = [
-      { sender: A, lastStopAt: T0, lastStartAt: T1 },
-      stop(B),
-    ];
-    // The row stamp is older than A's START, so A is lifted; B's own STOP stands.
-    expect(sendVerdict(kw, A, T0)).toEqual({ ok: true });
-    expect(sendVerdict(kw, B, T0)).toEqual({ ok: false, reason: "stopped" });
+    const kw: SenderKeywordFacts[] = [{ sender: A, lastStopAt: T0, lastStartAt: T1 }, stop(B)];
+    expect(sendVerdict(kw, A, T0, true)).toEqual({ ok: true });
+    expect(sendVerdict(kw, B, T0, true)).toEqual({ ok: false, reason: "stopped" });
   });
   it("an unknown-sender STOP still blocks every number, stamp or not", () => {
     expect(sendVerdict([stop(null)], A, null)).toEqual({ ok: false, reason: "stopped" });
-    expect(sendVerdict([stop(null)], B, STAMP)).toEqual({ ok: false, reason: "stopped" });
-    expect(sendVerdict([stop(A), stop(null)], B, STAMP)).toEqual({ ok: false, reason: "stopped" });
+    expect(sendVerdict([stop(null)], B, STAMP, true)).toEqual({ ok: false, reason: "stopped" });
+    expect(sendVerdict([stop(A), stop(null)], B, STAMP, true)).toEqual({ ok: false, reason: "stopped" });
   });
-  it("a row stamp the ledger knows nothing about still blocks (the pre-0410 deploy window)", () => {
-    expect(sendVerdict([], B, STAMP)).toEqual({ ok: false, reason: "stopped" });
-    expect(rowStopStands([], A, STAMP)).toBe(true);
+  it("DEPLOY WINDOW: a stamp with no matching ledger event stands, even beside an unrelated STOP on another number", () => {
+    expect(sendVerdict([], B, STAMP, false)).toEqual({ ok: false, reason: "stopped" });
+    expect(sendVerdict([stop(B)], A, STAMP, false)).toEqual({ ok: false, reason: "stopped" });
+    expect(rowStopStands([stop(B)], A, STAMP, null, false)).toBe(true);
+  });
+  it("a facts payload that does not say (a fixture, an older read) is unexplained: the stamp stands", () => {
+    expect(sendVerdict([stop(B)], A, STAMP)).toEqual({ ok: false, reason: "stopped" });
+  });
+  it("a STOP on B that a START already lifted does not explain A's stamp", () => {
+    const lifted: SenderKeywordFacts[] = [{ sender: B, lastStopAt: T0, lastStartAt: T1 }];
+    expect(sendVerdict(lifted, A, STAMP, false)).toEqual({ ok: false, reason: "stopped" });
+  });
+  it("an unexplained stamp is still lifted by a later START from the sender checked, as before", () => {
+    const kw: SenderKeywordFacts[] = [{ sender: A, lastStopAt: T0, lastStartAt: "2026-12-05T11:00:00.000Z" }];
+    expect(sendVerdict(kw, A, STAMP, false)).toEqual({ ok: true });
   });
   it("an unnameable outbound sender is never 'a different sender': it still blocks", () => {
-    expect(sendVerdict([stop(A)], null, STAMP)).toEqual({ ok: false, reason: "stopped" });
+    expect(sendVerdict([stop(A)], null, STAMP, true)).toEqual({ ok: false, reason: "stopped" });
+  });
+});
+
+describe("the facts payload carries whether SQL matched the row stamp to a ledger STOP", () => {
+  const payload = (extra: Record<string, unknown>) => ({ phone: P, purposes: [], unworded_consent: false, keywords: [], ...extra });
+  it("reads stamp_explained true and false", () => {
+    expect(parseSmsPermissionFacts(payload({ stamp_explained: true }))?.stampExplained).toBe(true);
+    expect(parseSmsPermissionFacts(payload({ stamp_explained: false }))?.stampExplained).toBe(false);
+  });
+  it("anything else (absent, not a boolean) reads as unexplained, so the stamp stands", () => {
+    for (const v of [undefined, null, "true", 1]) {
+      expect(parseSmsPermissionFacts(payload({ stamp_explained: v }))?.stampExplained ?? false).toBe(false);
+    }
   });
 });

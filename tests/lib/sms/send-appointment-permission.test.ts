@@ -11,7 +11,7 @@ vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }))
 
 const SENDER = "+15550001111";
 const SID = `SM${"0f".repeat(16)}`;
-type Facts = { purposes: string[]; unworded_consent: boolean; keywords: Array<Record<string, string | null>> };
+type Facts = { purposes: string[]; unworded_consent: boolean; stamp_explained?: boolean; keywords: Array<Record<string, string | null>> };
 
 const providerStops: Array<Record<string, unknown>> = [];
 
@@ -196,12 +196,18 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(form.has("From")).toBe(false);
   });
 
-  it("a STOP on ANOTHER studio's number does not block this studio's number, even with the phone-wide row stamp; an unknown-sender STOP does", async () => {
+  it("a STOP on ANOTHER studio's number does not block this studio's number when SQL says it explains the phone-wide row stamp; an unknown-sender STOP does", async () => {
     const other = { sender: "+15550009999", last_stop_at: "2026-10-02T00:00:00Z", last_start_at: null };
     const stamp = { sms_opted_out_at: "2026-10-02T00:00:01Z", sms_opt_out_source: "twilio_stop" };
-    const { client } = admin({ purposes: BOTH, unworded_consent: false, keywords: [other] });
+    const { client } = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [other] });
     expect(await sendBookingConfirmationSmsToClient(input(client, stamp))).toEqual({ ok: true, messageSid: SID });
-    const blocked = admin({ purposes: BOTH, unworded_consent: false, keywords: [{ ...other, sender: null as unknown as string }] });
+    const blocked = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [{ ...other, sender: null as unknown as string }] });
     expect(await sendBookingConfirmationSmsToClient(input(blocked.client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
+  });
+  it("a row stamp the ledger does not explain stands, even beside an unrelated STOP on another number (the deploy window)", async () => {
+    const other = { sender: "+15550009999", last_stop_at: "2026-10-02T00:00:00Z", last_start_at: null };
+    const stamp = { sms_opted_out_at: "2026-10-02T00:00:01Z", sms_opt_out_source: "twilio_stop" };
+    const { client } = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: false, keywords: [other] });
+    expect(await sendBookingConfirmationSmsToClient(input(client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
   });
 });

@@ -72,6 +72,11 @@ export type SmsPermissionFacts = {
   verifiedAfterRowStamp?: Partial<Record<SmsConsentPurpose, boolean>>;
   /** A client of the studio at this number holds a consent only on its row (no phone, wording or version recorded with it). */
   unwordedConsent: boolean;
+  /**
+   * From SQL (0423), when the facts were read with a row stamp: a ledger STOP for this phone carries exactly that stamp's time
+   * (millisecond precision, the route stamps the event's own time). Absent or false = the ledger cannot explain the stamp.
+   */
+  stampExplained?: boolean;
   keywords: ReadonlyArray<SenderKeywordFacts>;
 };
 
@@ -135,17 +140,15 @@ export function rowStopStands(
   sender: string | null,
   rowStopAt: string | null,
   freshConsentAt: number | boolean | null = null,
+  stampExplained = false,
 ): boolean {
   if (rowStopAt === null) return false;
-  // HON-93: the STOP route stamps every matching client row phone-wide, whichever studio number the person texted. Once the ledger holds
-  // a STOP for a DIFFERENT known number and none for an unknown sender, that stamp is explained by it and says nothing about this number:
-  // the ledger decides (this number's own STOP, if any, blocks in stopBlocks). A stamp the ledger knows nothing about (the pre-0410 deploy
-  // window) and any unknown-sender STOP keep the stamp standing, exactly as before.
-  if (sender !== null) {
-    const otherKnownStop = keywords.some((k) => k.sender !== null && k.sender !== sender && k.lastStopAt !== null);
-    const unknownStop = keywords.some((k) => k.sender === null && k.lastStopAt !== null);
-    if (otherKnownStop && !unknownStop) return false;
-  }
+  // HON-93: the STOP route stamps every matching client row phone-wide, whichever studio number the person texted, with the ledger STOP's
+  // own time. A stamp the ledger EXPLAINS (SQL found a STOP for this phone at exactly that time) defers to the ledger's per-number
+  // decision, this sender's own STOP included (stopBlocks), so a START on this number lifts it and a STOP on another number does not
+  // block here. A stamp the ledger cannot explain (the pre-0410 deploy window, an unusable To, a STOP with no MessageSid stamped at request
+  // time) ALWAYS stands, whatever else the ledger holds for other numbers; only a later START or a verified consent lifts it, as below.
+  if (stampExplained) return false;
   // The stamp's sender is unknown, so (as for any unknown-sender STOP) a later VERIFIED worded consent to this studio also lifts it here.
   if (freshConsentAt === true) return false;
   const stamped = ms(rowStopAt);
@@ -172,7 +175,7 @@ export function smsSendVerdict(
   const liftsUnknown = facts.verifiedAfterUnknownStop ? (facts.verifiedAfterUnknownStop[input.purpose] ?? false) : consentAt;
   const liftsStamp = facts.verifiedAfterRowStamp ? (facts.verifiedAfterRowStamp[input.purpose] ?? false) : consentAt;
   if (stopBlocks(facts.keywords, input.sender, liftsUnknown)) return { ok: false, reason: "stopped" };
-  if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, liftsStamp)) return { ok: false, reason: "stopped" };
+  if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, liftsStamp, facts.stampExplained === true)) return { ok: false, reason: "stopped" };
   if (facts.purposes.includes(input.purpose)) return { ok: true };
   // No worded consent for this purpose. An old row-only consent means "ask again", not "never agreed".
   if (facts.purposes.length === 0 && facts.unwordedConsent) return { ok: false, reason: "needs_fresh_consent" };
@@ -248,6 +251,7 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
     ...(verifiedAfterUnknownStop ? { verifiedAfterUnknownStop } : {}),
     ...(verifiedAfterRowStamp ? { verifiedAfterRowStamp } : {}),
     unwordedConsent: r.unworded_consent,
+    ...(typeof r.stamp_explained === "boolean" ? { stampExplained: r.stamp_explained } : {}),
     keywords,
   };
 }

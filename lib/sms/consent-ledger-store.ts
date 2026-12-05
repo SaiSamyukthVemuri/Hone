@@ -206,7 +206,7 @@ export async function readTextingResumes(
       const rowStopAt = row.sms_opt_out_source === "twilio_stop" ? row.sms_opted_out_at : null;
       const facts = await readSmsPermissionFacts(admin, row.studio_id, e164, rowStopAt);
       if (!facts.ok) return { ok: false };
-      if (rowStopStands(facts.facts.keywords, sender, rowStopAt)) rowStampStands = true;
+      if (rowStopStands(facts.facts.keywords, sender, rowStopAt, null, facts.facts.stampExplained === true)) rowStampStands = true;
       for (const purpose of SMS_CONSENT_PURPOSES) {
         if (smsSendVerdict(facts.facts, { purpose, sender, rowStopAt }).ok) resumes = true;
       }

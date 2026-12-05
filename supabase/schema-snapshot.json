@@ -3,7 +3,7 @@
   "migrations": {
     "count": 306,
     "last": "0423_studio_sms_sender_for_send.sql",
-    "sha256": "883c2a265b17f9b82bed22cefa356b4bba7fc471c7de819d6281ab58b8454590"
+    "sha256": "94007a4772e62e671e046d03e51d59aeb9400fbd8a886c288d7464d98417aded"
   },
   "public": {
     "tables": [
