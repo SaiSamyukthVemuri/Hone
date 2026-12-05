@@ -1946,4 +1946,38 @@ describe("a suspended studio's invitation links (HON-83, Codex P2 on #1963)", ()
     const actions = await import("@/app/invitation/[token]/actions");
     expect(await actions.loadInvitationAction(TOKEN)).not.toMatchObject(UNAVAILABLE);
   });
+
+  // Codex P2 on #1963: the reopen of a REDEEMED invitation returned the booked view before the
+  // suspension check ran. While suspended a proven holder gets the honest "already used, contact
+  // the studio" state with no studio or appointment detail (studio_unavailable would wrongly say
+  // the invitation is unused); restore brings the booked view back.
+  describe("reopening a redeemed invitation", () => {
+    const BOOKED_ROW = { state: "booked", starts_at: "2026-10-15T14:00:00.000Z", studio_id: STUDIO, service_id: SERVICE };
+    beforeEach(() => {
+      resolveInvitation.mockResolvedValue({ kind: "already_redeemed" });
+      bookingStateFixture.rows = [BOOKED_ROW];
+      prove();
+    });
+    afterEach(() => {
+      bookingStateFixture.rows = [];
+      studioFixture.suspendedAt = null;
+    });
+
+    it("while suspended, a proven holder sees no booked view, time or studio detail", async () => {
+      studioFixture.suspendedAt = "2026-12-05T10:00:00.000Z";
+      const view = await loadInvitationAction(TOKEN);
+      expect(view).toEqual({ kind: "closed", reason: "used_contact_studio", presentation: null });
+      expect(JSON.stringify(view)).not.toMatch(/10:00 AM|2026-10-15/);
+    });
+
+    it("after restore, the same proven holder sees the booked view again", async () => {
+      studioFixture.suspendedAt = null;
+      const view = await loadInvitationAction(TOKEN);
+      expect(view.kind).toBe("booked");
+      if (view.kind === "booked") {
+        expect(view.startLabel).toBe("10:00 AM");
+        expect(view.dateLabel).toBe("2026-10-15");
+      }
+    });
+  });
 });
