@@ -118,15 +118,14 @@ describe("the disclosure is accessible and calm by default", () => {
     expect(MEMORY_UI).toMatch(/id=\{regionId\}/);
   });
 
-  it("starts CLOSED, so Today is calm by default", () => {
-    expect(MEMORY_UI).toMatch(/useState\(false\)/);
-    // The heavy card is mounted only when open — a calm Today does not pay to
-    // render every client's full chart.
+  it("starts OPEN (practitioner feedback, 26 Nov): the last visit's details are on the card with no click; the button only hides", () => {
+    expect(MEMORY_UI).toMatch(/const \[open, setOpen\] = useState\(true\)/);
+    // The card is still mounted only while open and only once the server has answered.
     expect(MEMORY_UI).toMatch(/\{open && \(/);
   });
 
   it("the toggle names the client, so repeated rows are distinguishable", () => {
-    expect(MEMORY_UI).toContain('aria-label={`${open ? "Hide last visit details" : "Last visit details"} for ${clientName}`}');
+    expect(MEMORY_UI).toContain('aria-label={`Last visit details for ${clientName}`}');
   });
 
   it("the collapsed region is hidden from the accessibility tree, not just visually", () => {
@@ -267,7 +266,7 @@ describe("D1: the disclosure never navigates away from the Dashboard", () => {
       "DashboardTreatmentMemory must not be a descendant of the row-body link",
     ).not.toContain("<DashboardTreatmentMemory");
     // Self-check: the span really is the row body and not an empty slice.
-    expect(link).toContain("Allergies");
+    expect(link).toContain("Open appointment for {clientLabel}");
     // ...and it is still rendered on the page, as a sibling.
     expect(DASH).toContain("<DashboardTreatmentMemory");
     expect(DASH.indexOf("<DashboardTreatmentMemory")).toBeGreaterThan(
@@ -282,8 +281,8 @@ describe("D1: the disclosure never navigates away from the Dashboard", () => {
     // control someone adds cannot recreate this.
     const children = rowBodyLinkChildren();
     // Self-check first: an empty or mis-sliced string would pass every guard.
-    expect(children).toContain("Allergies");
-    expect(children, "no nested link").not.toMatch(/<Link\b|<a\b/);
+    expect(children).toContain("Open appointment for {clientLabel}");
+    expect(children, "no nested link").not.toMatch(/<(?:\w*Link|a)\b/);
     expect(children, "no nested button").not.toMatch(/<button\b/);
     expect(children, "no click handler inside the link body").not.toMatch(
       /onClick/,
@@ -444,8 +443,8 @@ describe("the Today row wires it correctly", () => {
 
   it("renders the immediate plan once on the roster, outside the historical treatment", () => {
     const row = DASH.slice(DASH.indexOf("function AppointmentRow("), DASH.indexOf("function AppointmentStatusPill("));
-    expect(row.match(/data-testid="dashboard-prep-remember"/g)).toHaveLength(1);
-    expect(row).toContain("{prepSummary.remember && (");
+    expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8").match(/data-testid="dashboard-prep-remember"/g)).toHaveLength(1);
+    expect(row).toContain("{prepSummary.remember && <NextSessionReminder note={prepSummary.remember} />}");
     expect(row).not.toContain("{workflow.remember}");
     expect(MEMORY_UI_CODE).not.toMatch(/For next visit/);
   });

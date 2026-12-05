@@ -29,8 +29,9 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => blo
 import { readFileSync } from "node:fs";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { StudioDevice } from "@/lib/machines/selection";
+import { multiplexPill as multiplexPillOf, ensureThermolysis, chooseMultiplex, modeButton } from "./helpers/multiplex-modality";
 
-// ONE MODE CONTROL, on the REAL form: MultiPlex is a fourth pill in the existing Mode group, offered under the existing xCell
+// ONE MODE CONTROL, on the REAL form: MultiPlex is a choice in Thermolysis's Modality control, offered under the existing xCell
 // choice on a NEW area. Choosing it binds the area to the registered unit and swaps the charting fields; choosing any other pill is
 // exactly today's form. Senior and Junior units, legacy-valued areas and saved areas are unaffected. Synthetic records.
 
@@ -107,7 +108,7 @@ describe("a NEW area saved on MultiPlex after Thermolysis was typed (M1, M2)", (
     await setValue(labelled("Energy level"), "9");
     await setValue(labelled("Minutes performed"), "12");
     await click(Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "Chin")!);
-    await click(host!.querySelector('[data-testid="mode-multiplex"]'));
+    await chooseMultiplex(host!);
     await click(host!.querySelector('[data-testid="save-treatment-area"]'));
     expect(blockActions.createTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
     const sent = (blockActions.createTreatmentAreaWithEntryAction.mock.calls[0] as unknown[])[0] as Record<string, unknown> & { readings: Record<string, unknown> };
@@ -129,10 +130,16 @@ describe("Save pressed while the leave-MultiPlex request is HELD (M1, behavioura
     await pick("legacy:xcell");
     await click(pill("Thermolysis"));
     await setValue(labelled("Thermolysis intensity"), "42");
+    // a pulse count above 1 opens the pulse delay; type a NON-default delay so a leak would be visible (the default would read as null by accident)
+    await click(host!.querySelector('[aria-label="Increase thermolysis pulse count"]'));
+    const delay = host!.querySelector<HTMLInputElement>('[aria-label="Pulse delay in seconds"]');
+    expect(delay, "the pulse delay input is open once the count is above 1").not.toBeNull();
+    await setValue(delay!, "0.55");
+    expect(delay!.value).toBe("0.55");
     await click(Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "27.12 MHz")!);
     // the MultiPlex pick's preference write never settles, so the panel holds the next request (machine-first-setup-panel.tsx: `if (selectionPending) return;`)
     actions.rememberMachineSelectionAction.mockImplementationOnce(() => new Promise(() => undefined) as never);
-    await click(host!.querySelector('[data-testid="mode-multiplex"]'));
+    await chooseMultiplex(host!);
     await click(pill("Blend"));
     // the form's draft now says Blend while the panel is still native; Save is not disabled by a pending PREFERENCE write
     await click(Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "Chin")!);
@@ -143,8 +150,8 @@ describe("Save pressed while the leave-MultiPlex request is HELD (M1, behavioura
     expect(sent.apilusModality).toBeNull();
     expect(sent.machineFrequency, "the parked frequency restored by the Blend click is not sent under a native machine").toBeNull();
     expect(sent.energyLevel).toBeNull();
-    expect(sent.readings.pulseDelaySeconds).toBeNull();
-    expect(sent.readings.pulseCount).toBeNull();
+    expect(sent.readings.pulseDelaySeconds, "a typed non-default pulse delay is not sent under a native machine").toBeNull();
+    expect(sent.readings.pulseCount, "the raised pulse count is not sent under a native machine").toBeNull();
     expect(sent.readings.thermolysisIntensityPercent).toBeNull();
   });
 });
@@ -173,13 +180,13 @@ describe("what is parked belongs to ONE identity: unit, profile, version AND mod
     await click(host!.querySelector('[data-testid="machine-mode-flash"]'));
     await setValue(draftInputs().find((i) => i.type === "number")!, "33");
     await pick("legacy:xcell");
-    await click(host!.querySelector('[data-testid="mode-multiplex"]'));
+    await chooseMultiplex(host!);
     await setValue(draftInputs().find((i) => i.type === "number")!, "44");
     await pick("unit-senior");
     await click(host!.querySelector('[data-testid="machine-mode-flash"]'));
     expect(firstDraftValue(), "the Senior's own value").toBe("33");
     await pick("legacy:xcell");
-    await click(host!.querySelector('[data-testid="mode-multiplex"]'));
+    await chooseMultiplex(host!);
     expect(firstDraftValue(), "the xCell's own value").toBe("44");
   });
 });

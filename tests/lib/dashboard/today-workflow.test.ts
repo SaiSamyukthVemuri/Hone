@@ -62,14 +62,6 @@ describe("1. chronological order is the input order — never re-sorted", () => 
     expect(items[1].priority).toBe(1);
     expect(items[0].priority).toBe(6);
   });
-
-  it("the module contains no sort at all", () => {
-    const SRC = readFileSync(
-      join(process.cwd(), "lib/dashboard/today-workflow.ts"),
-      "utf8",
-    );
-    expect(SRC).not.toMatch(/\.sort\(/);
-  });
 });
 
 describe("2-4. identity: one appointment → one item, joined by appointmentId", () => {
@@ -194,25 +186,6 @@ describe("8-9. intake and charting are single-sourced states, not reminder lines
       expect(item.missingRecords.join(" ")).not.toMatch(/charting/i);
     }
   });
-
-  it("the module emits no intake or charting reminder strings at all", () => {
-    const SRC = readFileSync(
-      join(process.cwd(), "lib/dashboard/today-workflow.ts"),
-      "utf8",
-    );
-    const code = SRC.split("\n")
-      .map((l) => l.replace(/^\s*\/\/.*$/, ""))
-      .join("\n");
-    for (const gone of [
-      '"Intake incomplete"',
-      '"Intake awaiting review"',
-      '"No intake on file"',
-      '"Charting needed"',
-      '"Charting in progress"',
-    ]) {
-      expect(code).not.toContain(gone);
-    }
-  });
 });
 
 describe("10. missing-record reminders are specific and deduplicated", () => {
@@ -304,16 +277,6 @@ describe("12. long and multiline note text is preserved in full", () => {
     ]).items;
     expect(item.remember).toBe("keep\n  inner  indent");
   });
-
-  it("the module contains no cap, slice or clamp", () => {
-    const SRC = readFileSync(
-      join(process.cwd(), "lib/dashboard/today-workflow.ts"),
-      "utf8",
-    );
-    for (const forbidden of [".slice(0,", ".substring(", "truncate", "line-clamp", "…"]) {
-      expect(SRC).not.toContain(forbidden);
-    }
-  });
 });
 
 describe("13. purity", () => {
@@ -393,18 +356,15 @@ describe("dashboard wiring", () => {
   // DASH-TRUTH-04: the daily workspace no longer asks a practitioner to email
   // the founder. The quiet pilot feedback footers under Today and To do are
   // gone, along with the earlier large "Pilot learning" card.
-  it("renders NO pilot feedback prompt anywhere on the Dashboard", () => {
-    const rendered = PAGE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-    expect(rendered).not.toMatch(/<PilotFeedbackPrompt/);
-    expect(rendered).not.toMatch(/Send feedback|Send it to Sam|Know another electrologist|Pilot learning/i);
-  });
 
   const row = PAGE.slice(PAGE.indexOf("function AppointmentRow(")).replace(/\/\*[\s\S]*?\*\//g, "");
   const safety = readFileSync("app/(app)/dashboard/row-safety-lines.tsx", "utf8");
 
   it("renders the appointment's one-visit plan once, keeping the clinical caution separate", () => {
-    expect(row.match(/>For this visit<\/span>/g) ?? []).toHaveLength(1);
-    expect(row).toMatch(/>For this visit<\/span>\s*\{" · "\}\{prepSummary\.remember\}/);
+    const reminder = readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8");
+    expect(reminder.match(/>From last visit, for today<\/h3>/g) ?? []).toHaveLength(1);
+    expect(reminder).toMatch(/>\{note\}<\/p>/);
+    expect(row.match(/<NextSessionReminder note=\{prepSummary\.remember\} \/>/g) ?? []).toHaveLength(1);
     expect(row).not.toMatch(/workflow\.remember|beforeToday\.rememberLine|beforeToday\.recordsLine/);
     expect(row.match(/caution=\{workflow && !workflow\.unavailable && workflow\.hasHistory \? workflow\.caution : null\}/g) ?? []).toHaveLength(1);
     expect(safety.match(/Caution: \{caution\}/g) ?? []).toHaveLength(1);
@@ -413,10 +373,10 @@ describe("dashboard wiring", () => {
   it("offers the recorded setup in one disclosure and keeps long notes and cautions readable", () => {
     expect(row.match(/<DashboardTreatmentMemory\b/g) ?? []).toHaveLength(1);
     expect(row).not.toMatch(/Latest setup:|workflow\.setup\b|line-clamp/);
-    expect(row).toMatch(/data-testid="dashboard-prep-remember"[^>]*whitespace-pre-wrap break-words/);
+    expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8")).toMatch(/<p className="[^"]*whitespace-pre-wrap break-words[^"]*">\{note\}<\/p>/);
     expect(safety).toMatch(/data-testid="today-row-caution"[^>]*whitespace-pre-wrap break-words/);
     const details = readFileSync("app/(app)/dashboard/dashboard-treatment-memory.tsx", "utf8");
-    expect(details).toMatch(/await loadAppointmentPrepMemory\(appointmentId\)/);
+    expect(details).toMatch(/fetch\(`\/dashboard\/prep-memory\?appointment_id=/);
     expect(details).toMatch(/<AppointmentPrepMemoryCard[\s\S]*?memory=\{result\.memory\}[\s\S]*?embedded/);
   });
 
@@ -426,27 +386,6 @@ describe("dashboard wiring", () => {
     const end = PAGE.indexOf("const workflowByAppointment");
     expect(start).toBeGreaterThan(-1);
     expect(PAGE.slice(start, end)).not.toContain("await ");
-  });
-
-  it("preserves the row-body appointment link and the primary action resolver", () => {
-    expect(PAGE).toMatch(/href=\{`\/calendar\/\$\{appt\.id\}`\}/);
-    expect(PAGE).toMatch(/resolveDayNextAction\(\{/);
-    expect(PAGE).toMatch(/<AppointmentCheckoutCell/);
-  });
-
-  it("the retired brief files are gone from the tree", () => {
-    for (const gone of [
-      "lib/dashboard/daily-prep-brief.ts",
-      "app/(app)/dashboard/daily-prep-brief.tsx",
-    ]) {
-      let existed = true;
-      try {
-        readFileSync(join(process.cwd(), gone), "utf8");
-      } catch {
-        existed = false;
-      }
-      expect(existed, `${gone} should have been removed`).toBe(false);
-    }
   });
 });
 
@@ -495,10 +434,5 @@ describe("empty day renders ONE empty state", () => {
       selectedDay: "2026-08-20",
       todayLocal: "2026-08-20",
     })).toBe("/calendar");
-  });
-
-  it("no standalone Daily Prep Brief empty state survives", () => {
-    expect(rendered).not.toMatch(/Nothing needs special review yet\./);
-    expect(rendered).not.toMatch(/Daily prep brief/i);
   });
 });

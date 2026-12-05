@@ -1,7 +1,9 @@
 "use client";
 
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { PendingButton } from "@/components/pending-button";
+import { actionFailureMessage, type ActionResult } from "@/lib/actions/action-result";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type {
   StudioAvailabilityDefault,
   StudioAvailabilityOverride,
@@ -17,6 +19,8 @@ import {
   upsertOverrideAction,
 } from "./actions";
 import { SectionLabel } from "@/components/ui/section-label";
+import { buttonClasses } from "@/components/ui/button";
+import { CONTROL_MIN_TOUCH, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import {
   presetConfirmControl,
   settlePendingPreset,
@@ -306,7 +310,11 @@ export function AvailabilityClient({
     }
     setSavingDow(editingDow);
     try {
-      await upsertDayDefaultAction(dayDefaultFormData(editingDow, draft));
+      const result = await upsertDayDefaultAction(dayDefaultFormData(editingDow, draft));
+      if (!result.ok) {
+        setError(result.error); // the editor stays open with the typed times
+        return;
+      }
       // Update local map so the grid refreshes instantly.
       setDays((m) => {
         const next = new Map(m);
@@ -321,7 +329,7 @@ export function AvailabilityClient({
       window.setTimeout(() => setSavedFor(null), 1500);
       closeEditor();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Save failed.");
+      setError(actionFailureMessage(e));
     } finally {
       setSavingDow(null);
     }
@@ -366,7 +374,12 @@ export function AvailabilityClient({
             fd.set(`close_time_${d.dow}`, d.close);
           }
         }
-        await saveWeeklyDefaultsAction(fd);
+        const result = await saveWeeklyDefaultsAction(fd);
+        if (!result.ok) {
+          setError(result.error); // the week on screen is unchanged
+          setPendingPreset((cur) => settlePendingPreset(cur, preset));
+          return;
+        }
         const next = new Map<number, DayState>();
         for (const d of preset.days) {
           next.set(d.dow, {
@@ -380,7 +393,7 @@ export function AvailabilityClient({
         // picked while this save was finishing must survive it.
         setPendingPreset((cur) => settlePendingPreset(cur, preset));
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Could not apply preset.");
+        setError(actionFailureMessage(e, "Could not apply this preset. Check your connection and try again."));
         setPendingPreset((cur) => settlePendingPreset(cur, preset));
       } finally {
         setApplyingPreset((cur) => settlePendingPreset(cur, preset));
@@ -530,7 +543,7 @@ export function AvailabilityClient({
                 key={p.id}
                 type="button"
                 onClick={() => requestApplyPreset(p)}
-                className="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:hover:bg-neutral-900"
+                className={buttonClasses({ variant: "secondary", size: "sm" })}
               >
                 {p.label}
               </button>
@@ -550,14 +563,14 @@ export function AvailabilityClient({
                   type="button"
                   onClick={confirmApplyPreset}
                   disabled={replaceControl.disabled}
-                  className="rounded-md bg-neutral-900 px-3 py-1 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+                  className={buttonClasses({ variant: "primary", size: "sm" })}
                 >
                   {replaceControl.label}
                 </button>
                 <button
                   type="button"
                   onClick={cancelPreset}
-                  className="rounded-md border border-amber-400 px-3 py-1 text-xs hover:bg-white/50 dark:border-amber-700 dark:hover:bg-amber-900/40"
+                  className={buttonClasses({ variant: "secondary", size: "sm" })}
                 >
                   Cancel
                 </button>
@@ -644,11 +657,10 @@ function WeeklyGrid({
                 style={{ height: GRID_HEIGHT }}
                 className={
                   "relative border-l border-neutral-200 text-left transition-colors dark:border-neutral-800 " +
-                  (isEditing
-                    ? "bg-neutral-100 dark:bg-neutral-900"
-                    : "hover:bg-neutral-50 dark:hover:bg-neutral-900")
+                  (isEditing ? "bg-neutral-200 dark:bg-neutral-800 " + NAV_ROW_FOCUS : NAV_ROW_FEEDBACK)
                 }
                 aria-label={`Edit ${DAY_NAMES_LONG[dow]}`}
+                aria-current={isEditing ? "true" : undefined}
               >
                 {Array.from(
                   {
@@ -785,7 +797,7 @@ export function DayEditor({
           <button
             type="button"
             onClick={onCloseDay}
-            className="ml-auto self-end text-xs text-neutral-500 hover:text-neutral-900 hover:underline dark:hover:text-neutral-100"
+            className={cx(CONTROL_MIN_TOUCH, "ml-auto self-end text-xs text-neutral-500", TEXT_LINK_FEEDBACK)}
           >
             Close this day
           </button>
@@ -805,7 +817,7 @@ export function DayEditor({
           type="button"
           onClick={onSave}
           disabled={saving}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+          className={buttonClasses({ variant: "primary" })}
         >
           {saving ? "Saving…" : "Save"}
         </button>
@@ -813,7 +825,7 @@ export function DayEditor({
           type="button"
           onClick={onCancel}
           disabled={saving}
-          className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          className={buttonClasses({ variant: "secondary" })}
         >
           Cancel
         </button>
@@ -852,6 +864,47 @@ function TimeField({
 // "Special hours" reads more clearly than "Overrides" for a
 // practitioner who is not a SaaS power user. Internal field names
 // (effective_date, upsertOverrideAction, etc.) are unchanged.
+// HON-124 item 19: Remove for one availability row. The server action RETURNS its failure, so it is shown here, in place, instead of
+// being thrown into a page-level error. PendingButton reads the form's pending state (a function action keeps useFormStatus working).
+function RemoveRowForm({ action, id }: { action: (fd: FormData) => Promise<ActionResult>; id: string }) {
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const submitting = useRef(false); // a ref guards a fast second press; `pending` state only updates after a render
+  return (
+    <form
+      // The server action stays attached directly (the post still reaches it before hydration or without JS); with JS the handler prevents that post and reads the result.
+      action={action as unknown as (fd: FormData) => Promise<void>}
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (submitting.current) return;
+        submitting.current = true;
+        setPending(true);
+        setError(null);
+        try {
+          const result = await action(new FormData(event.currentTarget));
+          if (!result.ok) setError(result.error);
+        } catch (e) {
+          setError(actionFailureMessage(e));
+        } finally {
+          submitting.current = false;
+          setPending(false);
+        }
+      }}
+      className="flex flex-col items-end gap-1"
+    >
+      <input type="hidden" name="id" value={id} />
+      <PendingButton variant="secondary" size="sm" pending={pending}>
+        Remove
+      </PendingButton>
+      {error ? (
+        <span role="alert" className="max-w-[16rem] text-right text-xs text-red-700 dark:text-red-400">
+          {error}
+        </span>
+      ) : null}
+    </form>
+  );
+}
+
 function OverridesSection({
   overrides,
 }: {
@@ -875,7 +928,7 @@ function OverridesSection({
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+            className={buttonClasses({ variant: "secondary" })}
           >
             + Add special hours
           </button>
@@ -906,15 +959,7 @@ function OverridesSection({
                   {o.note ? ` · ${o.note}` : ""}
                 </span>
               </div>
-              <form action={deleteOverrideAction}>
-                <input type="hidden" name="id" value={o.id} />
-                <button
-                  type="submit"
-                  className="rounded-md border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
-                >
-                  Remove
-                </button>
-              </form>
+              <RemoveRowForm action={deleteOverrideAction} id={o.id} />
             </li>
           ))}
         </ul>
@@ -965,10 +1010,14 @@ function AddOverrideForm({ onDone }: { onDone: () => void }) {
     if (note) fd.set("note", note);
     startTransition(async () => {
       try {
-        await upsertOverrideAction(fd);
+        const result = await upsertOverrideAction(fd);
+        if (!result.ok) {
+          setError(result.error); // the form keeps what was typed
+          return;
+        }
         onDone();
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Save failed.");
+        setError(actionFailureMessage(e));
       }
     });
   }
@@ -1035,7 +1084,7 @@ function AddOverrideForm({ onDone }: { onDone: () => void }) {
         <button
           type="submit"
           disabled={pending}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+          className={buttonClasses({ variant: "primary" })}
         >
           {pending ? "Saving…" : "Save special hours"}
         </button>
@@ -1043,7 +1092,7 @@ function AddOverrideForm({ onDone }: { onDone: () => void }) {
           type="button"
           onClick={onDone}
           disabled={pending}
-          className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          className={buttonClasses({ variant: "secondary" })}
         >
           Cancel
         </button>
@@ -1074,7 +1123,7 @@ function BlockoutsSection({ blockouts }: { blockouts: StudioBlockout[] }) {
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+            className={buttonClasses({ variant: "secondary" })}
           >
             + Add blocked time
           </button>
@@ -1103,15 +1152,7 @@ function BlockoutsSection({ blockouts }: { blockouts: StudioBlockout[] }) {
                   {b.reason ? ` · ${b.reason}` : ""}
                 </span>
               </div>
-              <form action={deleteBlockoutAction}>
-                <input type="hidden" name="id" value={b.id} />
-                <button
-                  type="submit"
-                  className="rounded-md border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
-                >
-                  Remove
-                </button>
-              </form>
+              <RemoveRowForm action={deleteBlockoutAction} id={b.id} />
             </li>
           ))}
         </ul>
@@ -1152,7 +1193,7 @@ function AddBlockoutForm({ onDone }: { onDone: () => void }) {
         }
         onDone();
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Save failed.");
+        setError(actionFailureMessage(e));
       }
     });
   }
@@ -1204,7 +1245,7 @@ function AddBlockoutForm({ onDone }: { onDone: () => void }) {
         <button
           type="submit"
           disabled={pending}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+          className={buttonClasses({ variant: "primary" })}
         >
           {pending ? "Saving…" : "Save blocked time"}
         </button>
@@ -1212,7 +1253,7 @@ function AddBlockoutForm({ onDone }: { onDone: () => void }) {
           type="button"
           onClick={onDone}
           disabled={pending}
-          className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          className={buttonClasses({ variant: "secondary" })}
         >
           Cancel
         </button>

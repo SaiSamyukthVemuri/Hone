@@ -40,8 +40,10 @@ import {
   ROW_HEIGHT_PX,
 } from "./calendar-constants";
 import {
+  displayRecurringBreakLabel,
   formatHourLabel,
   monthDayLabel,
+  TIMED_BLOCK_LABEL,
   weekdayLabel,
   weekRangeLabel,
 } from "./calendar-format";
@@ -371,7 +373,7 @@ export default async function CalendarPage({
   }));
 
   const rebookSource = await getCalendarRebookSource(studio.id, params.rebook);
-  const hasDayViewForStudio = hasDayView(studio.practitioner_capacity_enabled === true, activePractitioners);
+  const hasDayViewForStudio = hasDayView(activePractitioners);
   const shownPeople = selectedPractitioners(sidebar.practitioners, sidebar.selection);
   const multiPersonWeek = isTeamCalendar(studio.practitioner_capacity_enabled === true, activePractitioners) && shownPeople.length > 1;
   const explicitTimeGrid = params.layout === "grid";
@@ -767,7 +769,7 @@ async function renderMonthView(opts: {
     lastWeekParam ? `&week=${lastWeekParam}` : ""
   }`;
 
-  const hasDayViewForStudio = hasDayView(studio.practitioner_capacity_enabled === true, activePractitioners);
+  const hasDayViewForStudio = hasDayView(activePractitioners);
   return (
     <CalendarSidebar
       rebook={rebook}
@@ -918,7 +920,7 @@ async function renderTeamDayView(opts: {
     }),
   };
 
-  if (!hasDayView(capacityEnabled, activePractitioners)) {
+  if (!hasDayView(activePractitioners)) {
     redirect(withDashboardRebook(`/calendar?day=${date}`, rebook));
   }
 
@@ -1039,8 +1041,13 @@ async function renderTeamDayView(opts: {
             ))}
           </div>
           <div className="grid" style={{ gridTemplateColumns: gridColumns }}>
+            {/* z-[15]: above the z-10 cards it slides over sideways, below the
+                z-20 header row. The header row is its own stacking context, so
+                its corner cell's z-30 counts only inside that row; a z-30 rail
+                outranked the whole row and painted the hour scrolled under the
+                header (6 AM) over the corner cell (HON-48 follow-up). */}
             <div
-              className="sticky left-0 z-30 border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
+              className="sticky left-0 z-[15] border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
               style={{ height: GRID_HEIGHT }}
             >
               {Array.from({ length: HOUR_END - HOUR_START }, (_, i) => HOUR_START + i).map(
@@ -1088,10 +1095,20 @@ async function renderTeamDayView(opts: {
                   teamColumn={{
                     practitionerId: c.practitionerId,
                     name: c.name,
-                    // Capacity on: owners book anyone active, a member only
-                    // themselves. Capacity off: as the week grid, any active column.
+                    // The practitioner's own colour marks their OWN working hours in the column
+                    // body (HON-48, Sam 4 Dec); the neutral tint keeps the window booking uses.
+                    accentClass: c.headerBgClass,
+                    workingHours: c.hours.window,
+                    unenforced: [
+                      ...c.unenforcedTimedBlocks.map((b) => ({
+                        id: b.id, label: TIMED_BLOCK_LABEL[b.category] ?? "Unavailable", starts_at: b.starts_at, ends_at: b.ends_at,
+                      })),
+                      ...c.unenforcedRecurringBreaks.map((o) => ({
+                        id: o.id, label: displayRecurringBreakLabel(o.rule?.label), starts_at: o.starts_at, ends_at: o.ends_at,
+                      })),
+                    ],
+                    // Owners book anyone active, a member only themselves, capacity on or off.
                     allowCreate: teamColumnAllowsCreate({
-                      capacityEnabled,
                       active: c.active,
                       isOwner,
                       columnPractitionerId: c.practitionerId,
@@ -1137,17 +1154,24 @@ function TeamDayColumnHeader({
   column: TeamDayColumn;
   timeFormat: TimeFormat;
 }) {
+  // HON-48 (Sam, 4 Dec): the practitioner's OWN hours, capacity on or off. A
+  // column with no personal row shows the studio's hours and says so; where
+  // booking follows the studio's hours instead (capacity off, retained personal
+  // rows), a second line says that, so the header never promises a window
+  // booking does not use (DESIGN LAW 8).
+  const own = column.hours.window;
   const hours = !column.active
     ? column.practitionerId === null
       ? "No practitioner"
       : "Not on the active team"
-    : column.availability === null
+    : own === null
       ? "Hours not set"
-      : !column.availability.isOpen
+      : !own.isOpen
         ? "Off today"
-        : column.availability.openTime && column.availability.closeTime
-          ? `${formatClockLabel(column.availability.openTime.slice(0, 5), timeFormat)} – ${formatClockLabel(column.availability.closeTime.slice(0, 5), timeFormat)}`
+        : own.openTime && own.closeTime
+          ? `${formatClockLabel(own.openTime.slice(0, 5), timeFormat)} – ${formatClockLabel(own.closeTime.slice(0, 5), timeFormat)}`
           : "Open";
+  const studioHours = column.active && own !== null && column.hours.source === "studio";
   return (
     <div
       data-testid="team-day-column-header"
@@ -1155,17 +1179,32 @@ function TeamDayColumnHeader({
       data-color={column.colorLabel}
       className={`min-w-0 border-l border-neutral-300 px-3 py-2 dark:border-neutral-700 ${column.headerBgClass} ${column.headerTextClass}`}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      {/* HON-48 follow-up (Sam, 4 Dec): five columns share the box at a 12rem
+          minimum, so nothing here is cut with an ellipsis. The name wraps to two
+          lines (its title carries it too), and "Studio hours" and the booking
+          note each take their own line, so a column is never told apart by its
+          initials alone. */}
+      <div className="flex min-w-0 items-start gap-2">
         <span
           aria-hidden="true"
           data-testid="team-day-column-avatar"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/25 text-[11px] font-semibold"
+          className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/25 text-[11px] font-semibold"
         >
           {practitionerInitials(column.name)}
         </span>
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold">{column.name}</div>
-          <div className="truncate text-[11px] font-medium opacity-90">{hours}</div>
+        <div className="min-w-0 flex-1 text-[11px] leading-tight">
+          <div data-testid="team-day-column-name" title={column.name}
+            className="line-clamp-2 break-words text-sm font-semibold leading-tight">{column.name}</div>
+          <div data-testid="team-day-column-hours" data-hours-source={column.active && own !== null ? column.hours.source : ""}
+            className="mt-0.5 font-medium opacity-90">{hours}</div>
+          {studioHours && (
+            <div data-testid="team-day-column-hours-source" className="font-medium opacity-90">Studio hours</div>
+          )}
+          {column.bookingFollowsStudioHours && (
+            <div data-testid="team-day-booking-note" className="opacity-90">
+              Booking follows studio hours
+            </div>
+          )}
         </div>
       </div>
     </div>

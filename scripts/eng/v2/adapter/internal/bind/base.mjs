@@ -8,13 +8,13 @@ import { isCompareRecord, isOpenKey, isPrContextRecord } from "./shapes.mjs";
 
 export function bindBase(input) {
   try {
-    const { key, productionRef, compare, prContext } = input;
+    const { key, productionRefs, compare, prContext } = input;
     if (!isOpenKey(key)) return fail("malformed", "bindBase binds open pull requests only");
-    if (!isNonEmptyString(productionRef) || !isCompareRecord(compare) || !isPrContextRecord(prContext)) {
+    if (!Array.isArray(productionRefs) || productionRefs.length === 0 || !productionRefs.every(isNonEmptyString) || !isCompareRecord(compare) || !isPrContextRecord(prContext)) {
       return fail("malformed", "bindBase received an input outside its contract");
     }
-    if (key.baseRef !== productionRef) {
-      return fail("base_ref", `the pull request targets ${key.baseRef}, not the production ref`);
+    if (!productionRefs.includes(key.baseRef)) {
+      return fail("base_ref", `the pull request targets ${key.baseRef}, not a production ref`);
     }
     if (compare.baseSha !== key.baseSha) return fail("malformed", "the compare is not bound to K0's live base tip");
     return okValue({

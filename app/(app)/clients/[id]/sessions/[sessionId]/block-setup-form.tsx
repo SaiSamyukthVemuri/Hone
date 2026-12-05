@@ -20,6 +20,11 @@
 // actions already accept every field used here, no action behavior
 // change.
 
+import { MULTIPLEX_CONVERT_UNKNOWN, legacyCarriedRows, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
+import { fastChartUrl } from "@/lib/sessions/fast-chart-start";
+import { MultiplexConvertPanel } from "./MultiplexConvertPanel";
+import { areaPhotoCountAction, convertAreaToMultiplexAction } from "./convert-multiplex-actions";
+import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -157,6 +162,9 @@ export function leaveGuardArmed(dirty: boolean, saveConfirmed: boolean): boolean
   return dirty && !saveConfirmed;
 }
 
+// The stored modality label that names MultiPlex under Thermolysis (APILUS_MODALITIES_BY_MODE.thermo).
+const MULTIPLEX_MODALITY = "Multiplex";
+
 const EDIT_SAVE_UNCONFIRMED =
   "The connection failed, so whether your changes were saved is not known. Your edits are still here: press Save to try again, or reload the page to see what is saved.";
 
@@ -198,6 +206,7 @@ function parseOptionalNumber(
 const SIDE_OPTIONS = SESSION_BLOCK_SIDE_OPTIONS;
 
 type Props = {
+  priorProbe?: PreviousVisitProbe | null;
   sessionId: string;
   clientId: string;
   // For "Copy settings from another area in this session" (create mode only).
@@ -212,6 +221,8 @@ type Props = {
   // The block's first/primary entry, if any. In edit mode its readings seed
   // the form and are updated on save; entries 2..N are never touched here.
   firstEntry?: ElectrolysisEntry | null;
+  /** HON-8: every LIVE pass of this area, so the switch lists all the readings it retires (the retire voids every pass, not only the first). */
+  allEntries?: ReadonlyArray<ElectrolysisEntry> | null;
   // Create-mode only: initial value for the treatment area, seeded from the
   // attached treatment plan's primary_area. UI defaulting only: fully
   // editable; never overrides the practitioner's choice on save.
@@ -222,6 +233,8 @@ type Props = {
   defaultMachineFrequency?: string | null;
   /** MultiPlex is offered to this studio, read with the page. Null = not offered. */
   multiplexOffer?: { deviceId: string } | null;
+  /** HON-8: the MultiPlex route for an EXISTING area, used only by the explicit switch of a saved legacy area (see multiplexConvertOffer in session-blocks-view). */
+  multiplexConvertOffer?: { deviceId: string } | null;
   // Feature A (reliability): most recent lot/batch per probe in this studio,
   // keyed by probe_key AND by normalized probe_label (free-text fallback), each
   // carrying its confirmed flag. The form auto-populates the lot field for the
@@ -465,9 +478,12 @@ export function BlockSetupForm({
   savedBlocks,
   block,
   firstEntry,
+  allEntries = null,
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
+  multiplexConvertOffer = null,
+  priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
   initialAreas,
@@ -721,6 +737,52 @@ export function BlockSetupForm({
    * key has to survive her editing something else.
    */
   const router = useRouter();
+  // HON-8: SAVED legacy area -> MultiPlex by an explicit conversion (lib/machines/multiplex-convert.ts). Only an area with no machine identity converts;
+  // a saved native area (any machine) never does, and an area whose MultiPlex route is not offered keeps today's label-only behaviour.
+  const convertible = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && !multiplexSaved && multiplexConvertOffer !== null;
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [convertDismissed, setConvertDismissed] = useState(false);
+  const [convertPending, setConvertPending] = useState(false);
+  const [convertError, setConvertError] = useState<string | null>(null);
+  // An area already saved with the plain MultiPlex LABEL (what the old label-only choice left behind) gets the panel without choosing it again: the
+  // select already says MultiPlex, so there is no change event to wait for.
+  const convertPanelShown =
+    convertible && !convertDismissed && (convertOpen || (block?.apilus_modality === MULTIPLEX_MODALITY && draft.apilusModality === MULTIPLEX_MODALITY));
+  // The panel says how many photos are on the area. null = counting; -1 = could not be read (the panel then says photos are not removed).
+  const [photoCount, setPhotoCount] = useState<number | null>(null);
+  const photoBlockId = block?.id ?? null;
+  useEffect(() => {
+    if (!convertPanelShown || !photoBlockId) return;
+    let live = true;
+    areaPhotoCountAction({ clientId, sessionId, blockId: photoBlockId })
+      .then((r) => { if (live) setPhotoCount(r.ok ? r.count : -1); })
+      .catch(() => { if (live) setPhotoCount(-1); });
+    return () => { live = false; };
+  }, [convertPanelShown, photoBlockId, clientId, sessionId]);
+  const [convertGeneration, setConvertGeneration] = useState(0);
+  const [convertNotice, setConvertNotice] = useState<string | null>(null);
+  const [convertLanding, setConvertLanding] = useState<string | null>(null);
+  async function confirmConvert() {
+    if (!block || !multiplexConvertOffer) return;
+    setConvertPending(true);
+    setConvertError(null);
+    try {
+      const r = await convertAreaToMultiplexAction({ clientId, sessionId, blockId: block.id, multiplexDeviceId: multiplexConvertOffer.deviceId, generation: convertGeneration });
+      if (r.ok && r.notice) {
+        setConvertNotice(r.notice);
+        setConvertLanding(r.newBlockId);
+      } else if (r.ok) router.replace(fastChartUrl(clientId, sessionId, r.newBlockId), { scroll: false });
+      else {
+        if (r.nextGeneration !== undefined) setConvertGeneration(r.nextGeneration);
+        setConvertError(r.error);
+      }
+    } catch {
+      // The answer was lost: we cannot know whether the create committed, so do not claim it did.
+      setConvertError(MULTIPLEX_CONVERT_UNKNOWN);
+    } finally {
+      setConvertPending(false);
+    }
+  }
   const searchParams = useSearchParams();
   const [resumedSaveKey] = useState<string | null>(() =>
     isEdit ? null : readAreaOperationIdAtMount(searchParams),
@@ -2239,8 +2301,7 @@ export function BlockSetupForm({
         : [machineSection, areasSection]}
 
       {/* Machine settings come after the area, in Chloe's charting
-          order (PR #204): frequency (a property of the machine),
-          then probe, then mode and the mode-specific modality.
+          order: frequency, mode, modality, then probe and lot.
           Minutes performed moved to the end, after the readings. */}
       {showLegacyFields && (
       <div className="flex flex-col gap-2">
@@ -2252,6 +2313,7 @@ export function BlockSetupForm({
               <button
                 key={f}
                 type="button"
+                aria-pressed={selected}
                 onClick={() =>
                   update("machineFrequency", selected ? "" : (f as string))
                 }
@@ -2269,12 +2331,164 @@ export function BlockSetupForm({
       </div>
       )}
 
+      {showModeControl && (
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium">Mode</span>
+        <div className="flex flex-wrap gap-2">
+          {ELECTROLYSIS_MODES.map((m) => {
+            // Pressing Blend or Galvanic while MultiPlex is chosen SELECTS it (the parked Thermolysis readings go back first), never toggles it off.
+            // MULTIPLEX LIVES UNDER THERMOLYSIS (practitioner feedback): while it is chosen the Thermolysis pill stays pressed, and the Modality choice below
+            // names MultiPlex. Blend and Galvanic never show as pressed under it.
+            const selected = multiplexSelected ? m.value === "thermo" : draft.mode === m.value;
+            return (
+              <button
+                key={m.value}
+                type="button"
+                aria-pressed={selected}
+                disabled={multiplexSaved || draftFrozen || identityWritePending}
+                onClick={() => {
+                  // Thermolysis is already the mode while MultiPlex is chosen: pressing it again changes nothing. The way out is another modality
+                  // (below) or Blend/Galvanic.
+                  if (!(multiplexSelected && m.value === "thermo")) {
+                    // LEAVING MULTIPLEX BY CHOOSING A LEGACY MODE: the readings parked when they picked MultiPlex go back FIRST, under the mode they were typed
+                    // in; then the mode they clicked is selected. Restoring them AFTER the click (the leave-MultiPlex request does) would put the parked mode
+                    // back over their choice and save the wrong mode.
+                    let base: Draft = draft;
+                    if (multiplexSelected && parkedLegacyRef.current) {
+                      base = { ...draft, ...parkedLegacyRef.current };
+                      parkedLegacyRef.current = null;
+                    }
+                    if (base !== draft) setDraft({ ...base, mode: selected ? "" : m.value });
+                    else update("mode", selected ? "" : m.value);
+                    // Leaving MultiPlex returns the area to the existing xCell workflow.
+                    // ALWAYS a new token, even before MultiPlex is selected: a MultiPlex click whose load is pending is replaced here, so its late answer
+                    // matches nothing and can neither select MultiPlex over this mode nor refuse the Save.
+                    dispatchMultiplex({ t: "legacy" });
+                  }
+                }}
+                className={`rounded-full border px-4 py-2 text-sm transition ${
+                  selected
+                    ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
+                    : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300"
+                }`}
+              >
+                {m.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      )}
+
+      {((showLegacyFields && showModality) || multiplexSelected) && (
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium">Modality</span>
+          <select
+            data-testid="modality-select"
+            value={multiplexSelected ? MULTIPLEX_MODALITY : draft.apilusModality}
+            disabled={multiplexSaved || draftFrozen || identityWritePending}
+            onChange={(e) => {
+              const next = e.target.value;
+              // MULTIPLEX UNDER THERMOLYSIS: where the route is offered (a NEW area), choosing MultiPlex starts the native xCell Pur load. The stored
+              // modality label is NOT set; the native area carries no legacy modality. Where it is not offered (an existing legacy entry, no route)
+              // it stays the plain label it has always been. Offer is decided by route and identity, never by the label's text.
+              if (next === MULTIPLEX_MODALITY && multiplexOffered && !multiplexSelected) {
+                dispatchMultiplex({ t: "select" });
+              } else if (next === MULTIPLEX_MODALITY && convertible && !multiplexSelected) {
+                // A SAVED legacy area (the whole-session copy writes one): it cannot take a native identity while it holds legacy readings, and a label alone
+                // would show no MultiPlex fields. Ask first, by an explicit step; nothing changes until it is pressed.
+                setConvertDismissed(false);
+                setConvertOpen(true);
+              } else if (multiplexSelected) {
+                // LEAVING MULTIPLEX BY CHOOSING ANOTHER MODALITY: the parked readings come back first under the mode they were typed in (Thermolysis),
+                // then the modality they picked is applied over them. Choosing MultiPlex again changes nothing.
+                if (next !== MULTIPLEX_MODALITY) {
+                  const back = parkedLegacyRef.current;
+                  parkedLegacyRef.current = null;
+                  setDraft({ ...draft, ...(back ?? {}), mode: "thermo", apilusModality: next });
+                  dispatchMultiplex({ t: "legacy" });
+                }
+              } else {
+                // ANY OTHER MODALITY while MultiPlex is not selected or saved REPLACES the request, as a mode pill does: a new token, so a pending
+                // load's late answer matches nothing and a failed load's refusal is cleared.
+                dispatchMultiplex({ t: "legacy" });
+                setDraft((d) => ({
+                  ...d,
+                  apilusModality: next,
+                  // PR #279: OmniBlend has no thermolysis duration. Clear any value
+                  // typed under a different modality so a NEW OmniBlend record can't
+                  // persist a now-hidden reading. (Editing an existing OmniBlend
+                  // record seeds from the saved entry and fires no onChange, so its
+                  // history is preserved.) Galvanic intensity is retired everywhere,
+                  // so there is nothing to clear for it here.
+                  ...(next === "Omniblend"
+                    ? { thermolysisDurationSeconds: "" }
+                    : {}),
+                }));
+              }
+            }}
+            className="max-w-sm rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
+          >
+            <option value="">Select…</option>
+            {(multiplexSelected ? APILUS_MODALITIES_BY_MODE.thermo : modalityOptions).map((opt) => (
+              <option key={opt} value={opt}>
+                {apilusModalityLabel(opt)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {convertPanelShown && (
+        <MultiplexConvertPanel
+          carried={legacyCarriedRows(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
+          groups={legacyReadingGroups(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
+          passCount={legacyPassCount(allEntries ?? (firstEntry ? [firstEntry] : []))}
+          notice={convertNotice}
+          onContinue={() => { if (convertLanding) router.replace(fastChartUrl(clientId, sessionId, convertLanding), { scroll: false }); }}
+          photoCount={photoCount}
+          pending={convertPending}
+          error={convertError}
+          onConfirm={confirmConvert}
+          onCancel={() => {
+            setConvertOpen(false);
+            setConvertDismissed(true);
+            setConvertError(null);
+          }}
+        />
+      )}
+
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">Probe</span>
         <span className="text-xs text-neutral-500">
           Optional. Used for accurate electrolysis charting.
         </span>
+        {!isEdit && priorProbe && !draft.probeKey && !draft.probeLotNumber && (
+          <button
+            type="button"
+            disabled={pending || draftFrozen}
+            data-testid="confirm-last-visit-probe"
+            onClick={() => {
+              setDraft(d => ({
+                ...d,
+                probeKey: priorProbe.key,
+                probeLotNumber: priorProbe.lot,
+                probeInventoryItemId: priorProbe.inventoryId,
+                probeLotConfirmed: true,
+              }));
+              setLotOwnerProbeKey(priorProbe.key);
+              setLotStatus(priorProbe.inventoryId ? null : "manual");
+            }}
+            className="min-h-11 self-start rounded-md border border-neutral-300 px-3 py-2 text-left text-sm dark:border-neutral-700"
+          >
+            Confirm last visit’s probe for today · {priorProbe.label} · Lot {priorProbe.lot}
+            <span className="block text-xs text-neutral-500">
+              {priorProbe.inventoryId ? "Inventory linked" : "Manual entry"}
+            </span>
+          </button>
+        )}
         <ProbePicker
+          key={draft.probeKey}
           value={draft.probeKey}
           onChange={(key) => update("probeKey", key)}
         />
@@ -2375,102 +2589,6 @@ export function BlockSetupForm({
           </div>
         )}
       </div>
-
-      {showModeControl && (
-      <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium">Mode</span>
-        <div className="flex flex-wrap gap-2">
-          {ELECTROLYSIS_MODES.map((m) => {
-            // WHILE MULTIPLEX IS CHOSEN no legacy pill is pressed (the legacy mode stays parked underneath), and pressing one SELECTS it, never toggles it
-            // off: otherwise a switch back from MultiPlex to the mode she had typed under cleared that mode and showed its readings empty.
-            const selected = draft.mode === m.value && !multiplexSelected;
-            return (
-              <button
-                key={m.value}
-                type="button"
-                disabled={multiplexSaved || draftFrozen || identityWritePending}
-                onClick={() => {
-                  // LEAVING MULTIPLEX BY CHOOSING A LEGACY MODE: the readings parked when she picked MultiPlex go back FIRST, under the mode they were typed
-                  // in; then the mode she clicked is selected. Restoring them AFTER the click (the leave-MultiPlex request does) would put the parked mode
-                  // back over her choice and save the wrong mode.
-                  let base: Draft = draft;
-                  if (multiplexSelected && parkedLegacyRef.current) {
-                    base = { ...draft, ...parkedLegacyRef.current };
-                    parkedLegacyRef.current = null;
-                  }
-                  if (base !== draft) setDraft({ ...base, mode: selected ? "" : m.value });
-                  else update("mode", selected ? "" : m.value);
-                  // Leaving MultiPlex returns the area to the existing xCell workflow.
-                  // ALWAYS a new token, even before MultiPlex is selected: a MultiPlex click whose load is pending is replaced here, so its late answer
-                  // matches nothing and can neither select MultiPlex over this mode nor refuse the Save.
-                  dispatchMultiplex({ t: "legacy" });
-                }}
-                className={`rounded-full border px-4 py-2 text-sm transition ${
-                  selected
-                    ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
-                    : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300"
-                }`}
-              >
-                {m.label}
-              </button>
-            );
-          })}
-          {multiplexOffered && (
-            <button
-              type="button"
-              data-testid="mode-multiplex"
-              aria-pressed={multiplexSelected}
-              disabled={multiplexSaved || draftFrozen || identityWritePending}
-              onClick={() => {
-                dispatchMultiplex({ t: multiplexSelected ? "undo" : "select" });
-              }}
-              className={`rounded-full border px-4 py-2 text-sm transition ${
-                multiplexSelected
-                  ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
-                  : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300"
-              }`}
-            >
-              MultiPlex
-              {/* Names the machine this mode belongs to, so nobody mistakes it for another machine's mode. */}
-              <span className="ml-1.5 text-xs opacity-70" data-testid="mode-multiplex-model">xCell Pur</span>
-            </button>
-          )}
-        </div>
-      </div>
-      )}
-
-      {showLegacyFields && showModality && (
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">Modality</span>
-          <select
-            value={draft.apilusModality}
-            onChange={(e) => {
-              const next = e.target.value;
-              setDraft((d) => ({
-                ...d,
-                apilusModality: next,
-                // PR #279: OmniBlend has no thermolysis duration. Clear any value
-                // typed under a different modality so a NEW OmniBlend record can't
-                // persist a now-hidden reading. (Editing an existing OmniBlend
-                // record seeds from the saved entry and fires no onChange, so its
-                // history is preserved.) Galvanic intensity is retired everywhere,
-                // so there is nothing to clear for it here.
-                ...(next === "Omniblend"
-                  ? { thermolysisDurationSeconds: "" }
-                  : {}),
-              }));
-            }}
-            className="max-w-sm rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
-          >
-            <option value="">Select…</option>
-            {modalityOptions.map((opt) => (
-              <option key={opt} value={opt}>
-                {apilusModalityLabel(opt)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
 
       {/* Treatment readings: the first pass, captured on this same page so
           there is no second form after saving. Mode-aware: thermolysis

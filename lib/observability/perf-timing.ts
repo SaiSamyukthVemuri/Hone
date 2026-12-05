@@ -119,6 +119,27 @@ export const PERF_SPAN_IDS = [
   "waitlist.identity",
   "waitlist.domain",
   "dashboard.identity",
+  // HON-109 slice 2. The Dashboard's own reads, one span per read so the question "where do 1.0 s and the 3 s tail go" has an answer. NOT phase
+  // "domain" (they overlap, so domain_total_ms would double count); duration and completion order only, no ids, no paths.
+  "dashboard.roster",
+  "dashboard.boundary",
+  "dashboard.bulk",
+  "dashboard.linked-sessions",
+  "dashboard.session-blocks",
+  "dashboard.attention-sources",
+  "dashboard.readiness",
+  "dashboard.staff-managed",
+  "dashboard.practice-metrics",
+  "dashboard.upcoming-clients",
+  "dashboard.personal-charting",
+  "dashboard.clients-attention",
+  "dashboard.followups",
+  "dashboard.supplies",
+  "dashboard.getting-started",
+  "dashboard.payment-states",
+  "dashboard.before-today",
+  "dashboard.prep-loads",
+  "dashboard.plans",
   // SESSION-START-01 slice 2. The charting entry path, which the recon showed
   // is the product's worst measured wait and had NO instrumentation at all.
   // Split finely on purpose: the question is not "is it slow" but WHICH term
@@ -151,6 +172,9 @@ export const PERF_SPAN_IDS = [
   "session-chart.previous-note",
   "session-chart.last-treatment",
   "session-chart.copy-descriptor",
+  // HON-109 (Records): the electrolysis-only reads (block view, native readings, multiplex offer, probe lots, session number, prior laser count) as ONE
+  // concurrent group inside the wave. A span NAME only; it carries no identifier, count or value.
+  "session-chart.electrolysis-context",
   // FETT photos: this visit's photos, a read inside the chart's wave.
   "session-chart.photos",
   "session-chart.domain",
@@ -209,6 +233,11 @@ type PerfSpanRecord = {
   /** 1-based order of completion within the request. */
   seq: number;
   duration_ms: number;
+  /**
+   * INTERNAL ONLY, never emitted: the span's `performance.now()` start (the same monotonic source as the duration, never `Date.now()`). It exists so
+   * buildPerfSummary can derive the one emitted value, `start_ms`, relative to the earliest span of THIS request.
+   */
+  startedAt: number;
   outcome: PerfOutcome;
 };
 
@@ -312,6 +341,8 @@ export function buildPerfSummary(
   dropped: number,
   timestamp: string,
 ): Record<string, unknown> {
+  // The minimum is taken over THIS request's own spans only: no module-level or cross-request state.
+  const earliestStart = spans.reduce((min, record) => Math.min(min, record.startedAt), Number.POSITIVE_INFINITY);
   let identityResolutions = 0;
   let membershipResolutions = 0;
   let identityTotalMs = 0;
@@ -372,6 +403,9 @@ export function buildPerfSummary(
       span: record.span,
       seq: record.seq,
       duration_ms: record.duration_ms,
+      // Milliseconds from the earliest-starting span of this request to this span's start: a small non-negative integer, relative, so it carries no
+      // wall-clock time and cannot be compared across requests. The raw `startedAt` is not emitted.
+      start_ms: Math.round(record.startedAt - earliestStart),
       outcome: record.outcome,
     })),
     timestamp,
@@ -430,6 +464,7 @@ function scheduleFlush(store: PerfStore): void {
 
 function record(
   span: PerfSpanId,
+  startedAt: number,
   durationMs: number,
   outcome: PerfOutcome,
 ): void {
@@ -447,6 +482,7 @@ function record(
       // sub-millisecond precision, and a rounded integer keeps the log line
       // small and diffable.
       duration_ms: Math.round(durationMs),
+      startedAt,
       outcome,
     });
     scheduleFlush(store);
@@ -569,10 +605,10 @@ export async function timed<T>(
   const startedAt = performance.now();
   try {
     const result = await runWithSentrySpan(span, fn);
-    record(span, performance.now() - startedAt, "ok");
+    record(span, startedAt, performance.now() - startedAt, "ok");
     return result;
   } catch (err) {
-    record(span, performance.now() - startedAt, "threw");
+    record(span, startedAt, performance.now() - startedAt, "threw");
     throw err;
   }
 }
@@ -617,7 +653,7 @@ export function startPerfSpan(span: PerfSpanId): PerfSpanHandle {
       if (ended) return;
       ended = true;
       endInactiveSentrySpan(sentrySpan);
-      record(span, performance.now() - startedAt, "ok");
+      record(span, startedAt, performance.now() - startedAt, "ok");
     },
   };
 }

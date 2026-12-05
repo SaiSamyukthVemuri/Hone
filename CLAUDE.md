@@ -162,6 +162,19 @@ lanes. Logic: `scripts/classify-changes.mjs`, proved by
 A lane that does not apply is reported **skipped**, which satisfies branch
 protection — it does not silently disappear.
 
+**The heavy lanes wait for the cheap ones** (CI-COST-02, CI-COST-03). Database,
+browser shards, payment, mobile, Google, storage-photos and webkit start only
+after `records pre-flight` and `validate` have passed on a pull request. A red
+typecheck, lint, build or unit lane therefore shows the heavy lanes as
+**skipped**: fix `validate` first, they have not judged the diff. On a
+production push they wait for `validate` and then run whatever it concluded.
+
+**The two non-required lanes are narrower on a pull request** (CI-COST-04).
+`storage photos` and `webkit time inputs` no longer run on a PR merely because
+the browser shards run extended. On a PR they run for their named specs, a
+database change (storage), a payment change (webkit) and the full matrix. Every
+extended production push still runs both.
+
 **The full matrix still runs**, nightly at 07:00 UTC and on demand via
 `workflow_dispatch` (`.github/workflows/nightly.yml`). Coverage was *moved*, not
 weakened. Run it manually before a deliberate release candidate, or whenever you
@@ -182,48 +195,16 @@ so local expectations cannot drift from CI behaviour.
 
 ### Browser coverage is selected, not blanket
 
-Measured: `browser e2e (local stack)` was **15.9–16.8 min**, of which **14.2 min
-was the single test step** — 53 specs running serially (`workers: 1`). Setup was
-only ~2.6 min, so caching setup was never the win.
-
-Now: a PR runs only the browser **groups** its diff can affect (plus `smoke`),
-and genuinely broad runs are **sharded across four separate jobs** (~45 specs
-each) — separate runners mean separate Supabase stacks, preserving the
-isolation the single-worker config protects.
-
-Playwright browsers are cached in **every** browser-driving job, keyed to
-runner OS + the exact resolved `@playwright/test` version + the lockfile hash.
-On a cache hit only `playwright install-deps` runs; the ~150MB browser download
-is skipped.
-
-Shared paths (`e2e/helpers/**`, `playwright.config.*`, `lib/supabase/**`,
-`middleware.*`, app shell, `package.json`, `.github/workflows/**`) force
-**extended** coverage. Unattributable application code **fails safe to extended**
-— never to a narrow group.
-
-The required check is the stable `browser e2e (local stack)` **aggregator**.
-Branch protection must never point at a dynamic shard name.
+A PR runs only the browser **groups** its diff can affect (plus `smoke`); broad runs are sharded across separate jobs,
+each with its own Supabase stack. The map is `scripts/browser-groups.mjs` with `scripts/classify-changes.mjs`: shared
+paths and unattributable application code fail safe to **extended**, never to a narrow group. The required check is the
+stable `browser e2e (local stack)` **aggregator**; branch protection never points at a dynamic shard name.
 
 ### Local testing by migration risk class
 
-1. **Privilege-only / comment-only / metadata-only** — source-contract test,
-   focused DB privilege test, one fresh DB reset, migration-state guards.
-   No full unit suite.
-2. **Additive function/RPC** — focused DB behavioural tests, affected
-   application tests, typecheck, one fresh DB reset. No full unit suite unless
-   shared runtime code changed.
-3. **Table / trigger / RLS / destructive / payment** — focused DB tests,
-   affected unit tests, one full unit suite, broader CI as appropriate.
-
-One fresh DB reset per migration head, maximum. Use the **pinned** CLI:
-
-```bash
-npx --yes supabase@2.102.0 db reset --local
-```
-
-A newer CLI's `db reset` strips Data-API grants; every authenticated query then
-fails at the privilege layer and it looks exactly like an application bug.
-Confirm `has_table_privilege(...)` before trusting a failing lane.
+How much to run locally for each migration risk class, the pinned CLI for a DB reset, and how to tell a grants
+problem from an application bug: [docs/engineering/local-db-testing.md](docs/engineering/local-db-testing.md).
+Read it before any DB reset or DB test run, and only ever against your own isolated stack (§5).
 
 ---
 
@@ -281,20 +262,6 @@ Confirm `has_table_privilege(...)` before trusting a failing lane.
     this authorization, `ENGINEERING_STANDARDS.md`, `DESIGN.md`, the
     pstack adaptation in `docs/engineering/pstack.md`, the CI workflows,
     branch protection, permission settings or credentials.
-
-### DRAFT-DEFERRED
-
-A draft PR does not run the heavy lanes (database, browser shards, payment,
-mobile, Google, storage-photos, webkit). When the diff needs any of them, the
-stable `browser e2e (local stack)` check **fails** with
-`DRAFT-DEFERRED: draft PR: required coverage for this diff was deferred.`
-
-- It means required coverage has **not run**. It is not evidence of an
-  application defect.
-- Do not weaken tests, and do not rerun or push to the draft to make it green.
-- Mark the PR ready for review when you want full verification; the
-  `ready_for_review` run executes the required coverage on the same head.
-- The PR is **not mergeable** until all required coverage has passed.
 
 ### ENG-LOOP shepherd — advisory and read-only
 
@@ -375,18 +342,10 @@ migration chain from scratch, Playwright, and the `next build` inside
 Playwright's webServer. **When a shard is cancelled, check what it completed
 before assuming the diff broke something.**
 
-| Job | Budget |
-|---|---|
-| changed-path detection | 2 min |
-| validate (typecheck/lint/build/unit) | target ~10 min (measured 8-14 min on 1 Nov) · **hard timeout 25 min** |
-| db integration | 8 min |
-| targeted browser shard (×3) | target ~6 min · **hard timeout 19 min** |
-| extended browser shard (×4) | target <10 min · **hard timeout 25 min** |
-| nightly browser shard (×4) | hard timeout 25 min (same quarter-suite as extended) |
-| nightly payment / Google · mobile | hard timeout 18 min · 15 min |
-| payment browser e2e (fake stripe) | target ~10 min · **hard timeout 18 min** |
-| Google browser e2e (fake google) | hard timeout 15 min |
-| mobile completion e2e | target ~6 min · **hard timeout 15 min** |
+Each job's budget is not restated here, because a copy drifts (by Dec 2026 five rows of
+the old table here were wrong). The hard ceiling is the job's `timeout-minutes` in
+`.github/workflows/ci.yml` / `nightly.yml`, and each lane's target is in the comment above
+it; `tests/ci/ci-config.test.ts` keeps ceilings above targets.
 
 **Setup includes an apt download you do not control.** On 2026-10-23 all six
 ceiling cancellations were the Playwright system-package install crawling at
@@ -433,11 +392,13 @@ never a blanket reset or email-domain deletion.
 - A migration must open its own `begin;` / `commit;` and `set local
   lock_timeout` inside it. `supabase db push` does not wrap a file in a
   transaction, so a bare `SET LOCAL` emits `25P01` and never arms.
-- Supabase's `ALTER DEFAULT PRIVILEGES` grants EXECUTE to `anon`,
-  `authenticated` **and** `service_role` at function-create time. An
-  authenticated-only command must revoke from **all three** explicitly, by name.
-  Missed once in 0129 (`anon`) and again in 0164 (`service_role`); now pinned by
-  `tests/security/clinical-rpc-grant-guard.test.ts`.
+- A new function gets EXECUTE for `public` (PostgreSQL) and for `anon`,
+  `authenticated` **and** `service_role` (Supabase's `ALTER DEFAULT PRIVILEGES`).
+  Revoke by name from **every role that must not call it**, then grant the caller:
+  an authenticated-only command revokes from `public`, `anon` and `service_role`;
+  a service-role-only one from `public`, `anon` and `authenticated`. Missed once in
+  0129 (`anon`) and again in 0164 (`service_role`); the authenticated-only case is
+  pinned by `tests/security/clinical-rpc-grant-guard.test.ts`.
 
 ### CI supply chain
 

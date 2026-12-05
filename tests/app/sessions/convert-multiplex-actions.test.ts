@@ -1,0 +1,385 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// HON-8: convertAreaToMultiplexAction composes EXISTING commands (the identity-carrying create, then a PHOTO-SAFE retire). The safety properties are about ORDER and
+// RETRY, so they are pinned here with the commands faked over a small in-memory chart:
+//   * the retire NEVER uses the 0123 area-remove (it voids block-scoped photos, and a photo added after a count of 0 would be lost): passes are voided one by one,
+//     the block alone is retired, then the area is re-checked for a pass added in between;
+//   * a failed create never retires; a create that commits and a retire that fails presses again with the SAME key;
+//   * a keyed replay that answers with a DELETED area retires nothing and offers a fresh key generation;
+//   * the FINISH action is retire-only: it never creates, and it proves the twin on the server;
+//   * only an area with no machine identity converts; what the practitioner entered is carried, the legacy readings are not, and a pass the practitioner voided is not.
+const h = vi.hoisted(() => ({
+  create: vi.fn(),
+  voidEntry: vi.fn(),
+  retireBlock: vi.fn(),
+  blocks: {} as Record<string, Record<string, unknown>>,
+  entries: [] as Array<Record<string, unknown>>,
+  images: 0,
+  hook: null as null | (() => void),
+  madeError: false,
+  retireReadError: false,
+  itemLot: "LOT-SYN-77" as string | null,
+  item: {} as Record<string, unknown>,
+  areas: {} as Record<string, Array<{ area: string; laterality: string }>>,
+}));
+vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { active: true }, studio: { id: "st1" } }) }));
+vi.mock("@/lib/sessions/session-lineage", () => ({ assertSessionForClient: async () => undefined, SessionLineageError: class extends Error {} }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({ createTreatmentAreaWithEntryAction: h.create, softDeleteSessionBlockAction: h.retireBlock }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ deleteElectrolysisEntryAction: h.voidEntry }));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    from: (t: string) => {
+      const st: { id?: string; ids?: string[]; live?: boolean; sess?: string; cols?: string } = {};
+      const q: Record<string, unknown> = {};
+      for (const m of ["order", "limit", "or"]) q[m] = () => q;
+      q.select = (c?: string) => { st.cols = c; return q; };
+      q.eq = (c: string, v: string) => { if (c === "id") st.id = v; if (c === "session_id") st.sess = v; if (c === "session_block_id") st.ids = [v]; return q; };
+      q.in = (_c: string, v: string[]) => { st.ids = v; return q; };
+      q.is = () => { st.live = true; return q; };
+      q.maybeSingle = async () => (h.retireReadError && t === "session_blocks" && st.cols === "deleted_at" ? { data: null, error: { message: "rls" } } : t === "record_keeping_sterile_items" ? { data: h.itemLot === null ? null : { lot_number: h.itemLot, probe_key: "sterex-gold-two-piece-f3-short", expiry_date: null, date_discarded: null, ...h.item }, error: null } : h.madeError && st.id === "new-1" ? { data: null, error: { message: "rls" } } : { data: t === "session_blocks" ? (h.blocks[st.id ?? ""] ?? null) : null, error: null });
+      q.then = (res: (v: unknown) => unknown) => {
+        if (t === "session_blocks") return res({ data: (st.ids ?? []).map((i) => h.blocks[i]).filter((b) => b && (st.sess === undefined || b.session_id === st.sess)), error: null });
+        if (t === "treatment_images") return res({ data: [], count: h.images, error: null });
+        if (t === "session_block_areas") return res({ data: st.ids ? st.ids.flatMap((i) => (h.areas[i] ?? [{ area: "Chin", laterality: "left" }]).map((a) => ({ session_block_id: i, ...a }))) : [{ area: "Chin", laterality: "left", display_order: 0 }], error: null });
+        return res({ data: st.live ? h.entries.filter((e) => e.deleted_at === null) : h.entries, error: null });
+      };
+      return q;
+    },
+  }),
+}));
+
+const { convertAreaToMultiplexAction, areaPhotoCountAction, finishMultiplexSwitchAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
+const { MULTIPLEX_CONVERT_RETIRE_REASON, multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_LATE_PASS, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
+
+const OLD: Record<string, unknown> & { id: string } = {
+  id: "old-1111-aaaa", session_id: "s1", sort_order: 1, primary_area: "Chin", side: "left", deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, minutes_performed: 15,
+  probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", probe_inventory_item_id: null, probe_lot_confirmed: true,
+  tolerance_rating: 3, reaction_type: null, reaction_notes: null, caution_for_next_session: false, caution_note: null, numbing_status: null, numbing_notes: null,
+};
+const NEW = { id: "new-1", session_id: "s1", sort_order: 2, deleted_at: null, probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", primary_area: "Chin", side: "left", machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "unit-pur", machine_mode_key: "multiplex" };
+const INPUT = { clientId: "c1", sessionId: "s1", blockId: OLD.id, multiplexDeviceId: "unit-pur" };
+function world(over: Record<string, unknown> = {}, images = 0) {
+  h.blocks = { [OLD.id]: { ...OLD, ...over }, "new-1": { ...NEW } };
+  h.images = images;
+  h.entries = [
+    { id: "e1", deleted_at: null, hairs_treated: 12, comments: "note", observation_chips: ["Fine hair"] },
+    { id: "e2", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null },
+  ];
+}
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.hook = null;
+  h.madeError = false;
+  h.retireReadError = false;
+  h.itemLot = "LOT-SYN-77";
+  h.item = {};
+  h.areas = {};
+  h.create.mockImplementation(async () => ({ ok: true, block: { id: "new-1" } }));
+  h.voidEntry.mockImplementation(async (f: FormData) => {
+    const e = h.entries.find((x) => x.id === f.get("id"));
+    if (!e || e.deleted_at) throw new Error("This pass has already been removed.");
+    e.deleted_at = "now";
+  });
+  h.retireBlock.mockImplementation(async (a: { blockId: string; reason?: string }) => {
+    h.hook?.();
+    h.blocks[a.blockId]!.deleted_at = "now";
+    h.blocks[a.blockId]!.delete_reason = a.reason ?? null;
+    return { ok: true };
+  });
+  world();
+});
+
+describe("convertAreaToMultiplexAction", () => {
+  it("creates the native area first, from what the practitioner entered, keyed by the old area, and carries NO legacy reading", async () => {
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.create).toHaveBeenCalledTimes(1);
+    const arg = h.create.mock.calls[0]![0];
+    expect(arg).toMatchObject({
+      clientId: "c1", sessionId: "s1", mode: null, apilusModality: null, energyLevel: null, machineFrequency: null,
+      minutesPerformed: 15, probeOptionKey: "sterex-gold-two-piece-f3-short", probeLotNumber: "LOT-SYN-77", probeLotConfirmed: true,
+      areas: [{ area: "Chin", laterality: "left" }], readings: { hairsTreated: 12, comments: "note", observationChips: ["Fine hair"] },
+      toleranceRating: 3, createKey: multiplexConvertKey(OLD.id),
+      machineIdentity: { machineId: "unit-pur", modeKey: "multiplex", profileId: "dectro-apilus:xcell-pur" },
+    });
+    expect(Object.keys(arg.readings).sort(), "no thermolysis, galvanic or UL value rides along").toEqual(["comments", "hairsTreated", "observationChips"]);
+    expect(h.create.mock.invocationCallOrder[0]).toBeLessThan(h.voidEntry.mock.invocationCallOrder[0]!);
+    expect(Math.max(...h.voidEntry.mock.invocationCallOrder)).toBeLessThan(h.retireBlock.mock.invocationCallOrder[0]!);
+  });
+
+  it("the retire is the same photo-safe route with or without photos (a photo added after a count of 0 is never voided): passes first, then the block alone", async () => {
+    for (const images of [0, 3]) {
+      world({}, images);
+      h.voidEntry.mockClear(); h.retireBlock.mockClear();
+      await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+      expect(h.voidEntry).toHaveBeenCalledTimes(2);
+      const f = h.voidEntry.mock.calls[0]![0] as FormData;
+      expect([f.get("id"), f.get("session_id"), f.get("client_id")]).toEqual(["e1", "s1", "c1"]);
+      expect(h.retireBlock).toHaveBeenCalledTimes(1);
+      expect(h.retireBlock.mock.calls[0]![0]).toMatchObject({ clientId: "c1", sessionId: "s1", blockId: OLD.id });
+    }
+  });
+
+  it("a pass voided by the practitioner is not carried over, and a retry still reads the passes THIS switch voided", async () => {
+    // The fake returns every entry unless asked for live ones; the real query is "live OR voided by this switch". Pin the query's reason filter in the source.
+    const src = await import("node:fs").then((fs) => fs.readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions.ts", "utf8"));
+    expect(src).toMatch(/\.or\(`deleted_at\.is\.null,delete_reason\.eq\."\$\{MULTIPLEX_CONVERT_RETIRE_REASON\}"`\)/);
+  });
+
+  it("with photos, a pass void that fails stops BEFORE the block is touched; the retry reuses the key and finishes (a pass already voided is skipped)", async () => {
+    world({}, 1);
+    h.voidEntry.mockImplementationOnce(async (f: FormData) => { h.entries.find((x) => x.id === f.get("id"))!.deleted_at = "now"; }).mockRejectedValueOnce(new Error("Could not remove this pass. Please try again."));
+    const first = await convertAreaToMultiplexAction(INPUT);
+    expect(first).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
+    expect(h.retireBlock, "the block is only retired after every pass is voided").not.toHaveBeenCalled();
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.create.mock.calls[1]![0].createKey).toBe(h.create.mock.calls[0]![0].createKey);
+    expect(h.retireBlock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a block retire that fails after the passes are voided says to press again; the retry finishes it", async () => {
+    h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.retireBlock).toHaveBeenCalledTimes(2);
+  });
+
+  it("a pass added to the area between the void loop and the retire is voided too, never left live on a retired block", async () => {
+    h.hook = () => { h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }); };
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toMatchObject({ ok: true, newBlockId: "new-1" });
+    expect(h.entries.filter((e) => e.deleted_at === null), "no live pass hangs off the retired area").toHaveLength(0);
+  });
+
+  it("W2: a keyed replay that answers with a DELETED new area retires NOTHING and offers a fresh key generation; the fresh press makes a new area", async () => {
+    h.blocks["new-1"]!.deleted_at = "2026-12-01T20:00:00Z";
+    const r = await convertAreaToMultiplexAction(INPUT);
+    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: 1 });
+    expect(h.voidEntry).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is unchanged").toBeNull();
+    h.blocks["new-1"]!.deleted_at = null;
+    await expect(convertAreaToMultiplexAction({ ...INPUT, generation: 1 })).resolves.toMatchObject({ ok: true });
+    expect(h.create.mock.calls[1]![0].createKey).toBe(multiplexConvertKey(OLD.id, 1));
+    expect(multiplexConvertKey(OLD.id, 1)).not.toBe(multiplexConvertKey(OLD.id));
+  });
+
+  it("a key reused after the area was edited gets a clear sentence and a fresh-attempt path that works whether or not any banner shows", async () => {
+    h.create.mockResolvedValueOnce({ ok: false, error: "That save key was already used for a different machine choice." });
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_CHANGED, nextGeneration: 1 });
+    expect(MULTIPLEX_CONVERT_CHANGED).toMatch(/Press Switch again/);
+  });
+
+  it("Willow #1: a FAILED re-read of the new area is not 'deleted': partial, no fresh key, nothing retired", async () => {
+    h.madeError = true;
+    const r = await convertAreaToMultiplexAction(INPUT);
+    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true });
+    expect((r as { nextGeneration?: number }).nextGeneration, "no fresh key on an unreadable area").toBeUndefined();
+    expect(h.voidEntry).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+  });
+  it("a new area that cannot be found at all is also unknown, never deleted", async () => {
+    delete h.blocks["new-1"];
+    const r = await convertAreaToMultiplexAction(INPUT);
+    expect(r).toMatchObject({ ok: false, partial: true });
+    expect((r as { nextGeneration?: number }).nextGeneration).toBeUndefined();
+  });
+  it("P3-c: a late pass whose cleanup FAILS after the block is retired is finished by the retry, whatever the block state", async () => {
+    h.hook = () => { h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }); };
+    h.voidEntry.mockImplementationOnce(async (f: FormData) => { h.entries.find((x) => x.id === f.get("id"))!.deleted_at = "now"; })
+      .mockImplementationOnce(async (f: FormData) => { h.entries.find((x) => x.id === f.get("id"))!.deleted_at = "now"; })
+      .mockImplementationOnce(async () => { throw new Error("db down"); });
+    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: false, partial: true });
+    expect(h.blocks[OLD.id]!.deleted_at, "the block is retired").not.toBeNull();
+    expect(h.entries.find((e) => e.id === "late")!.deleted_at, "the late pass is still live").toBeNull();
+    h.hook = null;
+    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: true, newBlockId: "new-1" });
+    expect(h.entries.filter((e) => e.deleted_at === null), "the retry voided it although the block was already retired").toHaveLength(0);
+  });
+  it("P1: a block with ONLY primary_area and side (no area rows) carries that body area to the new area", async () => {
+    h.areas[OLD.id] = [];
+    await convertAreaToMultiplexAction(INPUT);
+    expect(h.create.mock.calls[0]![0].areas).toEqual([{ area: "Chin", laterality: "left" }]);
+  });
+  it("Codex: an inventory-linked area whose item lot was EDITED after charting carries the RECORDED lot, with no link (the create would re-derive the current lot)", async () => {
+    h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1" };
+    h.itemLot = "LOT-EDITED-LATER";
+    await convertAreaToMultiplexAction(INPUT);
+    const c = h.create.mock.calls[0]![0];
+    expect(c.probeInventoryItemId).toBeNull();
+    expect(c.probeLotNumber).toBe("LOT-SYN-77");
+    expect(c.probeLotConfirmed).toBe(true);
+  });
+  it("an inventory-linked area whose item lot still equals the recorded one keeps the link", async () => {
+    h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1" };
+    await convertAreaToMultiplexAction(INPUT);
+    expect(h.create.mock.calls[0]![0].probeInventoryItemId).toBe("inv-1");
+  });
+  it.each([
+    ["the item is recorded for a different probe", { probe_key: "other-probe" }, true, null],
+    ["the item is discarded and the block is not confirmed", { date_discarded: "2026-01-01" }, false, null],
+    ["the item is expired and the block is not confirmed", { expiry_date: "2020-01-01" }, false, null],
+    ["the item is discarded but the block IS confirmed (retrospective charting)", { date_discarded: "2026-01-01" }, true, "inv-1"],
+    ["the item is expired but the block IS confirmed", { expiry_date: "2020-01-01" }, true, "inv-1"],
+  ])("link guard: %s", async (_n, item, confirmed, link) => {
+    h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1", probe_lot_confirmed: confirmed };
+    h.item = item;
+    await convertAreaToMultiplexAction(INPUT);
+    const c = h.create.mock.calls[0]![0];
+    expect(c.probeInventoryItemId).toBe(link);
+    expect(c.probeLotNumber, "the recorded lot is carried either way").toBe("LOT-SYN-77");
+  });
+  it("an inventory item that cannot be read drops the link and keeps the recorded lot", async () => {
+    h.blocks[OLD.id] = { ...OLD, probe_inventory_item_id: "inv-1" };
+    h.itemLot = null;
+    await convertAreaToMultiplexAction(INPUT);
+    expect(h.create.mock.calls[0]![0]).toMatchObject({ probeInventoryItemId: null, probeLotNumber: "LOT-SYN-77" });
+  });
+  it("P2: a probe typed only as probe_type / probe_size / probe_label is not turned into a probe; the lot is carried and the inventory link is not", async () => {
+    h.blocks[OLD.id] = { ...OLD, probe_key: null, probe_label: "Sterex gold F3", probe_type: "gold", probe_size: "F3", probe_inventory_item_id: "inv-1" };
+    await convertAreaToMultiplexAction(INPUT);
+    const c = h.create.mock.calls[0]![0];
+    expect(c.probeOptionKey).toBeNull();
+    expect(c.probeInventoryItemId).toBeNull();
+    expect(c.probeLotNumber).toBe("LOT-SYN-77");
+  });
+  it("a late pass that the re-check voids is reported to the practitioner", async () => {
+    h.hook = () => { h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }); };
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: true, newBlockId: "new-1", notice: MULTIPLEX_CONVERT_LATE_PASS });
+  });
+
+  it("the photo line names the real count and says nothing is removed", () => {
+    expect(multiplexConvertPhotosLine(0)).toBeNull();
+    expect(multiplexConvertPhotosLine(1)).toBe("1 photo is attached to this area. It is not removed or changed. It stays in this visit's photos, still named for this area, and it will not appear inside the new MultiPlex area.");
+    expect(multiplexConvertPhotosLine(3)).toMatch(/^3 photos are attached to this area\. They are not removed or changed\./);
+    expect(multiplexConvertPhotosLine(-1)).toBe("Any photos on this area are not removed or changed.");
+  });
+
+  it("areaPhotoCountAction reads the live photos on this area only", async () => {
+    world({}, 4);
+    await expect(areaPhotoCountAction({ clientId: "c1", sessionId: "s1", blockId: OLD.id })).resolves.toEqual({ ok: true, count: 4 });
+  });
+
+  it("a failed create never retires the old area", async () => {
+    h.create.mockResolvedValue({ ok: false, error: "Could not save.", unresolved: false });
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: "Could not save." });
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.voidEntry).not.toHaveBeenCalled();
+  });
+
+  it("a create whose answer was lost is held as partial, and presses again with the SAME key", async () => {
+    h.create.mockResolvedValueOnce({ ok: false, error: "Not sure it saved.", unresolved: true });
+    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: false, partial: true });
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toMatchObject({ ok: true });
+    expect(h.create.mock.calls[1]![0].createKey).toBe(h.create.mock.calls[0]![0].createKey);
+  });
+
+  it("an old area already retired answers from the key and retires nothing again", async () => {
+    world({ deleted_at: "2026-12-01T20:00:00Z", delete_reason: MULTIPLEX_CONVERT_RETIRE_REASON });
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.retireBlock).not.toHaveBeenCalled();
+  });
+
+  it("another old area has another key, so a later deliberate conversion cannot replay this one", async () => {
+    await convertAreaToMultiplexAction(INPUT);
+    world({ id: "old-2222-bbbb" });
+    h.blocks["old-2222-bbbb"] = { ...OLD, id: "old-2222-bbbb" };
+    await convertAreaToMultiplexAction({ ...INPUT, blockId: "old-2222-bbbb" });
+    expect(h.create.mock.calls[0]![0].createKey).not.toBe(h.create.mock.calls[1]![0].createKey);
+  });
+
+  it("an area that already has a machine identity is never rewritten", async () => {
+    world({ machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "m1" });
+    expect((await convertAreaToMultiplexAction(INPUT)).ok).toBe(false);
+    expect(h.create).not.toHaveBeenCalled();
+  });
+
+  it("an area of another session is refused", async () => {
+    world({ session_id: "other" });
+    expect((await convertAreaToMultiplexAction(INPUT)).ok).toBe(false);
+    expect(h.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("a failed read of the legacy area\'s retire state is PARTIAL, never success (HON-8 convert 3bab)", () => {
+  it("convert: the read errors after the create and the voids: partial, no success, the new area is reported so a retry finishes", async () => {
+    h.retireReadError = true;
+    const r = await convertAreaToMultiplexAction(INPUT);
+    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true });
+    expect(h.retireBlock, "the block was not retired on an unreadable state").not.toHaveBeenCalled();
+  });
+  it("finish: the same read error is a failure with the 'press again' sentence, not ok", async () => {
+    h.retireReadError = true;
+    const r = await finishMultiplexSwitchAction({ clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1" });
+    expect(r.ok).toBe(false);
+    expect(h.retireBlock).not.toHaveBeenCalled();
+  });
+});
+
+describe("finishMultiplexSwitchAction (retire-only)", () => {
+  const FIN = { clientId: "c1", sessionId: "s1", legacyBlockId: OLD.id, twinBlockId: "new-1" };
+  it("retires ONLY the legacy area, photo-safe, and NEVER creates", async () => {
+    await expect(finishMultiplexSwitchAction(FIN)).resolves.toEqual({ ok: true });
+    expect(h.create, "a look-alike with no switch started must never get a third area").not.toHaveBeenCalled();
+    expect(h.retireBlock).toHaveBeenCalledTimes(1);
+    expect(h.blocks["new-1"]!.deleted_at, "the MultiPlex area is untouched").toBeNull();
+    expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(0);
+  });
+  it.each([
+    ["a twin that is deleted", () => { h.blocks["new-1"]!.deleted_at = "x"; }],
+    ["a twin that is not native MultiPlex", () => { h.blocks["new-1"]!.machine_mode_key = "other"; }],
+    ["a twin of another session", () => { h.blocks["new-1"]!.session_id = "other"; }],
+    ["a twin that is EARLIER than the legacy area", () => { h.blocks["new-1"]!.sort_order = 0; }],
+    ["a legacy area that already has a machine identity", () => { h.blocks[OLD.id]!.machine_profile_id = "x"; }],
+    ["a twin with other body areas", () => { h.areas["new-1"] = [{ area: "Lip", laterality: "left" }]; }],
+    ["a twin with another probe", () => { h.blocks["new-1"]!.probe_key = "other"; }],
+    ["a twin with another lot", () => { h.blocks["new-1"]!.probe_lot_number = "OTHER"; }],
+  ])("refuses %s and changes nothing", async (_n, mutate) => {
+    mutate();
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });
+    expect(h.voidEntry).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.create).not.toHaveBeenCalled();
+  });
+  it("Willow #1 / stale tab: a legacy area retired by a PLAIN delete keeps its orphan pass untouched: finish refuses, convert refuses before any create", async () => {
+    h.blocks[OLD.id]!.deleted_at = "x";
+    h.blocks[OLD.id]!.delete_reason = "Removed by the practitioner";
+    h.entries = [{ id: "orphan", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }];
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });
+    // A stale panel: refused BEFORE any create, so no MultiPlex area is made and nothing is retired.
+    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: false });
+    expect(h.create, "no create for an area retired elsewhere").not.toHaveBeenCalled();
+    expect(h.voidEntry, "the orphan is not re-stamped with the switch's reason").not.toHaveBeenCalled();
+    expect(h.entries[0]!.deleted_at).toBeNull();
+  });
+  it("Willow #2 (finish): a primary_area-only legacy area with side null finishes against the new area's Chin|not_applicable; a probe typed by hand matches a twin with none", async () => {
+    h.blocks[OLD.id]!.side = null;
+    h.blocks[OLD.id]!.probe_key = "typed-by-hand";
+    h.blocks["new-1"]!.probe_key = null;
+    h.areas[OLD.id] = [];
+    h.areas["new-1"] = [{ area: "Chin", laterality: "not_applicable" }];
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: true });
+  });
+  it("P3-c: a legacy area ALREADY retired still gets its cleanup: a live late pass is voided, the block is not retired again", async () => {
+    h.blocks[OLD.id]!.deleted_at = "x";
+    h.blocks[OLD.id]!.delete_reason = MULTIPLEX_CONVERT_RETIRE_REASON;
+    h.entries.push({ id: "late", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null });
+    h.entries.forEach((e) => { if (e.id !== "late") e.deleted_at = "x"; });
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: true });
+    expect(h.entries.find((e) => e.id === "late")!.deleted_at).not.toBeNull();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.create).not.toHaveBeenCalled();
+  });
+  it("a legacy area already retired with nothing left to clean is a harmless no-op", async () => {
+    h.blocks[OLD.id]!.deleted_at = "x";
+    h.blocks[OLD.id]!.delete_reason = MULTIPLEX_CONVERT_RETIRE_REASON;
+    h.entries.forEach((e) => { e.deleted_at = "x"; });
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: true });
+    expect(h.voidEntry).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+  });
+  it("refuses the same area as legacy and twin", async () => {
+    expect((await finishMultiplexSwitchAction({ ...FIN, twinBlockId: OLD.id })).ok).toBe(false);
+    expect(h.retireBlock).not.toHaveBeenCalled();
+  });
+});

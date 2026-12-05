@@ -67,6 +67,8 @@ export const BROWSER_GROUPS = {
       // desktop, an iPhone-sized emulation and iPhone WebKit; and Save pressed while the MultiPlex pick is still settling. Same surface, same group.
       "xcell-multiplex-visit.spec.ts",
       "multiplex-no-machine.spec.ts",
+      "multiplex-new-area-ipad.spec.ts",
+      "multiplex-copied-area-ipad.spec.ts",
       "machine-mode-then-save.spec.ts",
       // MPX-03: the LOST RESPONSE on the initial save, and pressing Save
       // again. Same surface once more, so the same group - and this one most
@@ -128,6 +130,8 @@ export const BROWSER_GROUPS = {
       "dashboard-closed-row.spec.ts",
       // HON-65 (Chloe, 4 Nov): Last treatment is visible on the CLOSED row, as owner and practitioner at 1280 and 390.
       "dashboard-last-treatment-closed.spec.ts",
+      // practitioner feedback (26 Nov): one action row, yellow pinned notes, blue From-last-visit box, last visit details open on first render.
+      "dashboard-visit-card-actions.spec.ts",
       // #1308 phone fixes: no sideways scroll at 320/390 with a 95-character name, and the Today-row name tap navigates.
       "dashboard-phone-overflow.spec.ts",
       // Needs attention: the one heading count, exact unpaid amounts (full, partial, settlement, All outstanding), the gate-OFF default
@@ -198,6 +202,7 @@ export const BROWSER_GROUPS = {
       // PATH_TO_GROUP maps /portal/i here, so a diff to the rebooking action,
       // the card or the portal page actually runs it.
       "portal-rebook.spec.ts",
+      "portal-rollout.spec.ts",
       "personal-notes-bullets-mobile.spec.ts",
       "pinned-note-edit-mobile.spec.ts",
     ],
@@ -231,6 +236,8 @@ export const BROWSER_GROUPS = {
       "move-appointment-custom-time.spec.ts",
       "move-appointment-mobile-submit.spec.ts",
       "move-appointment-responsive.spec.ts",
+      // HON-124 item 7. The Move appointment dialog's buttons: hover, pressed, keyboard focus, tap size. Never confirms a move.
+      "move-dialog-feedback.spec.ts",
       "safe-willow-appointment-lifecycle.spec.ts",
       "create-plan-from-appointment.spec.ts",
       // P0 emergency: the new-client waitlist admission gate on the PUBLIC
@@ -243,8 +250,12 @@ export const BROWSER_GROUPS = {
       "waitlist-invitation-delivery-status.spec.ts",
       // The owner reaches invite-beyond-the-estimate through normal navigation, confirms once, and every chosen client is sent exactly once.
       "waitlist-over-invite.spec.ts",
+      // HON-124 item 7: the recipient chooser's six buttons show hover, pressed and focus, and are 44px under a coarse pointer. No selection is made and nothing is sent.
+      "recipient-chooser-feedback.spec.ts",
       // At an estimate of zero, Send asks first; Cancel sends nothing and Invite anyway sends one invitation (desktop and phone).
       "waitlist-invite-anyway.spec.ts",
+      // HON-109 option (e): rows hydrate when reached; keyboard and pointer each record exactly once.
+      "hon109-waitlist-lazy-rows.spec.ts",
       // SENTRY-BOOKING-ERR-01: the /book/[slug] error boundary contains a failed
       // or stale Server Action and recovers. A diff to app/book/** selects this
       // group, which is the diff that can break it.
@@ -252,8 +263,15 @@ export const BROWSER_GROUPS = {
       // the query's own text. Here because settings/booking/actions.ts selects
       // this group.
       "settings-booking-error-param.spec.ts",
+      // HON-124 item 11: the booking-link copy control on an iPhone-sized viewport: Copied only after the write, a calm failure message with the
+      // link text selected, and keyboard-only operation. Here because settings/booking/** selects this group.
+      "settings-booking-copy-mobile.spec.ts",
       // Team settings: invite a receptionist, see it pending, cancel it; the front desk list and Deactivate.
       "team-invite-receptionist.spec.ts",
+      // HON-124 item 19: a refused settings save explains the next step and shows no raw error text (production build).
+      "settings-action-errors-mobile.spec.ts",
+      // HON-124 item 14: destructive staff actions (revoke an invitation, remove a team member, cancel an appointment) ask first through the confirm dialog.
+      "confirm-dialogs-mobile.spec.ts",
       // Receptionist onboarding across Team settings, acceptance and the desk (desktop and iPhone, about 6 minutes with the build). Kept out of the always-run
       // calendar lane on purpose: the targeted lane is already near its measured budget.
       "receptionist-onboarding-flow.spec.ts",
@@ -280,7 +298,11 @@ export const BROWSER_GROUPS = {
       // boundary drives the data range: a grid that starts Sunday while the
       // query starts Monday loses the Sunday appointment silently.
       "calendar-week-starts-sunday.spec.ts",
+      // HON-131: Find time's 7-day window is stated and checked beside the field; weeks two to six are searchable; selections kept; nothing booked.
+      "calendar-find-time-window.spec.ts",
       "desk-calendar.spec.ts",
+      "desk-finder-and-isolation.spec.ts",
+      "receptionist-repeat-signin.spec.ts",
       // Owner review of practitioner assignments (#1330): reached from the Calendar toolbar and Team settings, real status
       // (date passed vs treatment recorded), owner-only, and read-only unless the owner presses Change practitioner.
       "review-assignments-navigation.spec.ts",
@@ -290,6 +312,12 @@ export const BROWSER_GROUPS = {
       // #1424 own-calendar-first default, 1280/390 matrix (opt-in: self-skips unless CAL_OWN_FIRST_E2E=1, so a targeted lane lists it but runs nothing).
       "calendar-own-first.spec.ts",
       "calendar-day-layout.spec.ts",
+      // HON-124 item 7. Settings > Profile > Calendar feed buttons: hover, pressed, keyboard focus, tap size. Never makes or shows a feed link.
+      "calendar-feed-feedback.spec.ts",
+      // HON-124 item 7. The Quick Book drawer's buttons: hover, pressed, keyboard focus, tap size.
+      "quick-book-feedback.spec.ts",
+      // HON-124 item 7. The appointment page's links: hover, pressed, keyboard focus, tap size.
+      "appointment-detail-feedback.spec.ts",
       "calendar-day-layout-single.spec.ts",
       // HON-48 team day view: five synthetic practitioners in one-column-per-
       // practitioner layout, Los Angeles date boundaries, same-practitioner
@@ -315,10 +343,15 @@ export const BROWSER_GROUPS = {
     description: "owner/admin, onboarding, studio setup and capacity",
     specs: [
       "cancellation-fee-rules.spec.ts",
+      // The shared Button: a disabled one shows no hover or pressed change, an enabled one still does (Save rules, never clicked).
+      "disabled-button-feedback.spec.ts",
       "invitation-reconciliation.spec.ts",
       "invite-only.spec.ts",
       // Connected practitioner journey (opt-in: self-skips unless MULTI_PRACTITIONER_JOURNEY_E2E=1, so a targeted lane lists it but runs nothing).
       "practitioner-journey.spec.ts",
+      // HON-44: a practitioner's Settings and navigation lack the owner-managed sections, each restricted URL is refused in place, intake
+      // review and a missing-form request still work from an assigned visit, and the owner keeps everything (desktop and iPad portrait).
+      "practitioner-settings-boundary.spec.ts",
       // FETT photos (HON-43): Photos-tab grid thumbnails survive a reload and
       // the 60 s signed-URL expiry. Here and not in `sessions` for UI-04's two
       // reasons: /clients/** has no PATH_TO_GROUP pattern (a photo diff already
@@ -329,6 +362,12 @@ export const BROWSER_GROUPS = {
       // Same placement and same self-skip as the spec above; both run for real
       // in the non-required `storage photos` job, which has storage-api.
       "treatment-image-upload-formats.spec.ts",
+      // FETT photos (HON-43), 0232: the Before/After label end to end at phone
+      // width (upload, keyboard relabel/clear, the visit sections) and the
+      // receptionist refusal. Same group and the same reasons as the recovery
+      // spec above; it uploads, so it SELF-SKIPS in CI (no storage-api).
+      "fett-photo-labels.spec.ts",
+      "fett-photo-privacy.spec.ts",
       // ID photo set/replace/remove on the client profile/Photos surface:
       // same group as thumbnail recovery, with the same real-storage
       // requirement (self-skips in CI without storage-api). Does not add to
@@ -344,8 +383,12 @@ export const BROWSER_GROUPS = {
       // 0339 (owner-only writes on services and consent wording): the owner still edits services and consent wording
       // through the shipped actions; a practitioner is shown no edit control.
       "owner-only-catalog-edit.spec.ts",
+      // HON-124 item 7. The client profile's links: hover, pressed, keyboard focus, tap size. Follows none of them.
+      "client-profile-feedback.spec.ts",
       // HON-100: the owner's Statements month controls (arrow, picker, Back/Forward, reload) all name the same month. Owner-only read surface.
       "statements-month-navigation.spec.ts",
+      // HON-124 (print): the statement, the record-keeping sections and the clinical-notes export print as the document alone, unclipped and readable, on Letter and A4.
+      "print-layout.spec.ts",
       // REL-001: the authenticated app-shell error boundary, including the
       // auth-gate invariants (anonymous still bounces to /login, redirect() and
       // notFound() are not converted into a generic retry screen). It sits with
@@ -364,6 +407,10 @@ export const BROWSER_GROUPS = {
       // refusal family, and any diff that can reach it is unattributable
       // application code that already fails safe to EXTENDED.
       "dat-002-read-failure-refusal.spec.ts",
+      // HON-124 item 7. Record Keeping: section menu, stock tabs, Trace usage and the back link show hover, pressed, keyboard focus, tap size.
+      "records-feedback.spec.ts",
+      // HON-124 item 7. Record Keeping rows: the sterile and disinfectant row disclosures, their Edit/History summaries and in-row links. Never opens an edit.
+      "records-rows-feedback.spec.ts",
       // UI-01: the shared pending-navigation primitive, a sibling concern to
       // the app-shell error boundary above it — PendingLink is what every
       // query-only navigation (day nav, period pills, calendar toolbar) has
@@ -373,6 +420,10 @@ export const BROWSER_GROUPS = {
       // this mechanism is unattributable application code that already fails
       // safe to EXTENDED.
       "perceived-speed.spec.ts",
+      // HON-109: the Analytics controls' press acknowledgement (PendingLink / PendingGetForm), same shared vocabulary as the line above.
+      "hon109-analytics-feedback.spec.ts",
+      // HON-109: the Analytics filter selects always show the applied values after any navigation (Clients: sort, chip, page, Back).
+      "hon109-analytics-filters-applied.spec.ts",
       // RESP-CLIENT-INTAKE-01: the same primitive as the line above, adopted on
       // the clinical navigation controls (Client Profile -> Log session /
       // previous session / intake / photos, Intake -> client) and the two raw
@@ -443,6 +494,10 @@ export const BROWSER_GROUPS = {
       // stale-conflict refusal, the legal-name save and its conflict) at 1280 and 390. Same group and reasoning:
       // /clients/** has no PATH_TO_GROUP pattern.
       "client-profile-save.spec.ts",
+      "client-note-drafts.spec.ts",
+      // HON-124 item 7. The client form's buttons and links: hover, pressed, keyboard focus, 44px.
+      "client-form-feedback.spec.ts",
+      "client-form-saved-inline.spec.ts",
       // FETT photos (#892): the photo surface's mounted 44px floor at phone width
       // and the deactivated-practitioner denial. Filed here for the same two
       // reasons as UI-04 above: /clients/** has no PATH_TO_GROUP pattern, so a
@@ -452,9 +507,17 @@ export const BROWSER_GROUPS = {
       "onboarding.spec.ts",
       "quick-import.spec.ts",
       "welcome-email-admin.spec.ts",
+      // HON-124 item 7. Settings > Consent forms buttons: hover, pressed, keyboard focus, tap size.
+      "consent-templates-feedback.spec.ts",
+      // HON-124 item 7. The six admin header controls: hover, pressed, keyboard focus, 44px, no sideways scroll at 390 px.
+      "admin-nav-feedback.spec.ts",
       // HON-62: the weekly-hours editor's native time inputs (keyboard
       // entry, touch tap, save/reload, untouched existing hours).
       "availability-hours-editor.spec.ts",
+      // HON-124 item 7. Settings > Availability buttons: hover, pressed, keyboard focus, tap size.
+      "availability-feedback.spec.ts",
+      // HON-124 item 4: availability Remove shows activity and ignores a second press.
+      "pending-states-mobile.spec.ts",
       // HON-62 WebKit discriminator: bare time inputs, no app. It skips outside the
       // non-required WebKit project, so it is a no-op wherever this group runs.
       "webkit-time-input-key-probe.spec.ts",
@@ -474,12 +537,17 @@ export const BROWSER_GROUPS = {
     specs: [
       "marketing-homepage.spec.ts",
       "marketing-pages.spec.ts",
+      "public-pages-contact-faq-mobile.spec.ts",
       // MKT-02B. The homepage film: lazy-until-asked, no autoplay under either
       // motion preference, and the poster being preloaded eagerly. Filed here
       // rather than in `smoke` on purpose — it is heavier than a smoke case
       // (it decodes video) and nothing outside the marketing surface can break
       // it.
       "marketing-homepage-film.spec.ts",
+      // HON-84. The public /demo form still succeeds for a visitor and saves one lead with one alert row.
+      "public-lead-forms.spec.ts",
+      // HON-124 item 13. Back to top on the long public pages: keyboard-operable, focus restored, reduced motion honoured.
+      "back-to-top.spec.ts",
     ],
   },
   responsive: {
@@ -521,6 +589,14 @@ export const BROWSER_GROUPS = {
       // anybody out, which is exactly the pair of facts SIGNOUT-01 learned had
       // to be checked together.
       "signout-acknowledgement.spec.ts",
+      // HON-124 PR 1. Both phone menus (keyboard + touch, aria-current, Escape
+      // focus return), the skip link on the marketing and app shells, the app's
+      // sticky header against anchors and upward focus, and the public booking
+      // progress / double-press / taken-time feedback at 390x844. Books
+      // publicly, so it is also in PUBLIC_BOOKING_SPECS below.
+      "hon124-nav-booking-mobile.spec.ts",
+      // HON-124 item 7. Hover, pressed and keyboard-focus feedback on the shared nav rows and footer links.
+      "hon124-hover-states.spec.ts",
     ],
   },
   google: {
@@ -534,6 +610,9 @@ export const BROWSER_GROUPS = {
  * SHARED paths deliberately map to `EXTENDED` (everything), because a shared
  * helper can affect any workflow and filename proximity alone would miss it.
  */
+import { fileURLToPath } from "node:url";
+import { buildImportGraph, reachingEntries } from "./import-graph.mjs";
+
 export const EXTENDED = "__extended__";
 
 const SHARED_PATTERNS = [
@@ -542,7 +621,7 @@ const SHARED_PATTERNS = [
   // full_matrix_required=true while selecting NO browser group: the lane
   // would be skipped exactly when the most caution is warranted.
   /^\.github\/workflows\//,
-  /^scripts\/(classify-changes|browser-groups|ci-plan|test-dependencies|docs-paths)\.mjs$/,
+  /^scripts\/(classify-changes|browser-groups|import-graph|ci-plan|test-dependencies|docs-paths|verify-prepush)\.mjs$/,
   /^e2e\/helpers\//,
   /^playwright\.config\./,
   /^lib\/supabase\//,
@@ -580,6 +659,7 @@ export const PUBLIC_BOOKING_SPECS = [
   "book-next-available-fast.spec.ts",
   "core-memory-loop.spec.ts",
   "dashboard-treatment-memory-inline.spec.ts",
+  "hon124-nav-booking-mobile.spec.ts",
   "mobile-ux.spec.ts",
   "move-appointment-custom-time.spec.ts",
   "move-appointment-mobile-submit.spec.ts",
@@ -588,10 +668,12 @@ export const PUBLIC_BOOKING_SPECS = [
   "new-studio-wizard.spec.ts",
   "onboarding.spec.ts",
   "perceived-speed.spec.ts",
+  "portal-rollout.spec.ts",
   "public-booking-after-staff-change.spec.ts",
   "public-booking-error-containment.spec.ts",
   "public-booking-slot-read-failure.spec.ts",
   "public-cancel-policy-change.spec.ts",
+  "public-pages-contact-faq-mobile.spec.ts",
   "public-reschedule-v2.spec.ts",
   "safe-willow-appointment-lifecycle.spec.ts",
   "safe-willow-contract.spec.ts",
@@ -599,6 +681,14 @@ export const PUBLIC_BOOKING_SPECS = [
   "ui-r01-interaction-foundations.spec.ts",
   "ui03-blocked-reason.spec.ts",
 ];
+
+/**
+ * HON-73. A vitest file: it runs only in the unit lane, and no browser suite (e2e/, e2e-payment/, e2e-google/, e2e-mobile/) or Playwright
+ * config imports one; tests/ci/browser-selection.test.ts re-proves that against the tree. Before this, PATH_TO_GROUP matched words in the
+ * test's FILENAME ("admin", "calendar", "appointment", "import"), so #1563, fifteen unit-test files and a receipt, ran 111 of 188 browser
+ * specs on four targeted shards plus the WebKit and storage-photos lanes. Helpers under tests/ are NOT matched and keep their old selection.
+ */
+export const VITEST_TEST_FILE = /^tests\/.+\.test\.tsx?$/;
 
 /** Source paths that ARE the public booking surface: the action and the booking helpers. */
 export const PUBLIC_BOOKING_PATTERNS = [/^app\/book\//, /^lib\/booking\//];
@@ -618,7 +708,7 @@ const PATH_TO_GROUP = [
   //
   // The pattern is ANCHORED TO THE CARD rather than a bare /prep[-_]?memory/i,
   // following the OWNER-CAP precedent in this file. A loose pattern would also
-  // capture app/(app)/dashboard/prep-memory-actions.ts and
+  // capture app/(app)/dashboard/prep-memory-read.ts and
   // lib/sessions/appointment-prep-memory.ts, and the first of those currently
   // falls through to EXTENDED — so a loose rule would NARROW that file's
   // coverage from everything to one group. Additive only: the card already
@@ -630,6 +720,34 @@ const PATH_TO_GROUP = [
   // unattributable path, and narrowing it would reduce coverage, so it is
   // reported rather than changed here.
   { group: "sessions", patterns: [/sessions?\//i, /charting/i, /electrolysis/i, /laser/i, /session[-_]?block/i, /probe/i, /observation[-_]?chip/i, /treatment[-_]?memory/i, /clinical[-_]?note/i, /appointment[-_]?prep[-_]?memory[-_]?card/i] },
+  // MACHINES (CI-SELECT-01). lib/machines/**, components/machines/** and the Settings -> Machines page matched no rule, so a diff to the MultiPlex
+  // load reducer (lib/machines/multiplex-load.ts) fell through to the unattributed fail-safe and ran the whole extended suite: four shards, the
+  // storage-photos lane and the WebKit lane, to prove a form that one group's specs drive.
+  //
+  // WHY THIS IS SAFE, AND WHAT KEEPS IT SAFE. Every app route that imports these files, directly or through other modules, is a SESSIONS route
+  // or the Settings -> Machines page, whose browser coverage is machine-real-3g.spec.ts (it visits /settings/machines) in `sessions`.
+  // tests/ci/browser-selection.test.ts walks the real import graph and FAILS if a new route starts importing a mapped file without selecting
+  // `sessions` itself, so the mapping cannot silently narrow coverage as the code grows.
+  //
+  // TWO FILES ARE DELIBERATELY LEFT OUT and keep the extended fail-safe: legacy-machine.ts and profile-contract.ts are also imported by the
+  // client page (app/(app)/clients/[id]/page.tsx) and the data export (app/(app)/settings/data/**), which match no group.
+  { group: "sessions", patterns: [/^lib\/machines\/(?!legacy-machine\.ts$|profile-contract\.ts$)/, /^components\/machines\//, /^app\/\(app\)\/settings\/machines\//] },
+  // CI-SELECT-02. ROUTES whose browser coverage is named by the specs themselves, so the import graph can reach through them.
+  //   - the owner's Analytics screens (/financials/analytics/**): the only spec that drives them is statements-month-navigation.spec.ts, in
+  //     owner_admin.
+  //   - the receptionist Desk (app/(desk)/**): desk-calendar.spec.ts and desk-finder-and-isolation.spec.ts are in calendar and booking, and the
+  //     receptionist onboarding specs that sign into it in booking and calendar as well.
+  // The rule maps ONLY these route directories. Everything they import is attributed by scripts/import-graph.mjs from the routes that reach it
+  // (selectBrowserGroups, step "graph"), and tests/ci/graph-selection.test.ts re-proves that against the real tree on every change.
+  //
+  // THE DASHBOARD IS DELIBERATELY NOT MAPPED, although its thirteen dashboard-* specs all live in `sessions`. Thirty-one specs across six groups
+  // land on /dashboard, so a render fault in ANY dashboard component breaks specs outside `sessions`; attributing it to `sessions` would be the
+  // narrowing the test "ONE unattributable app file forces extended" records as WRONG (24 specs instead of all). Everything that only the
+  // dashboard page reaches (lib/dashboard, the dashboard components and, through them, the Checkout modal) therefore stays on the extended
+  // fail-safe. Quick Checkout's own browser coverage is e2e-payment/quick-checkout-payment.spec.ts, which the `payment` rule already selects.
+  { group: "owner_admin", patterns: [/^app\/\(app\)\/financials\/analytics\//] },
+  { group: "calendar", patterns: [/^app\/\(desk\)\//] },
+  { group: "booking", patterns: [/^app\/\(desk\)\//] },
   { group: "calendar", patterns: [/calendar/i, /\bservices?\b/i, /disinfectant/i] },
   // OWNER-CAP Slice 1. Registering the SPEC in the group above is only half the
   // job: selection maps CHANGED PATHS to groups, and the capacity page matched
@@ -655,20 +773,99 @@ export function specsForGroups(groups) {
 }
 
 /**
+ * Most selected spec files one TARGETED shard should carry.
+ *
+ * Measured on CI, 2-5 Dec 2026 (22 targeted runs): setup ~180-262s, the
+ * `next build` inside Playwright's webServer ~210-240s, then ~17s of tests per
+ * selected spec. #1563's run 47455959776 put 111 specs on three shards (~37
+ * each) and cut shard 1 at its 19 min ceiling on both attempts, with all 134
+ * of its tests passed and none failed; 97 specs on three took 17.1 min. Split
+ * four ways, the slowest shard of that same 111-spec selection projects to
+ * 16.7 min from its own per-file JUnit times (Playwright's own --list split).
+ */
+export const TARGETED_SPECS_PER_SHARD = 25;
+
+/** Extended runs the whole suite on this many shards. */
+export const EXTENDED_SHARDS = 4;
+
+/**
+ * Shard count for the browser lane. Extended is always EXTENDED_SHARDS.
+ * Targeted keeps its three for ordinary selections and adds a shard per
+ * TARGETED_SPECS_PER_SHARD specs for large ones, but:
+ *  - never more than EXTENDED_SHARDS: a targeted subset must not cost more
+ *    runners than the whole suite does;
+ *  - never more than the selected file count: `fullyParallel: false` shards
+ *    by file, and an empty shard fails "No tests found".
+ * Above EXTENDED_SHARDS * TARGETED_SPECS_PER_SHARD specs a shard again
+ * carries more than its budget; that is a selection-breadth problem, not a
+ * shard-count one.
+ */
+export function browserShardTotal({ extended, specCount }) {
+  if (extended) return EXTENDED_SHARDS;
+  const wanted = Math.max(3, Math.ceil(specCount / TARGETED_SPECS_PER_SHARD));
+  return Math.max(1, Math.min(specCount, EXTENDED_SHARDS, wanted));
+}
+
+/**
  * Decide which browser groups a diff affects.
  * Returns { groups, extended, reason }.
  */
-export function selectBrowserGroups(files) {
+/** Routes whose VISITING specs are all in the groups their path rule names (proved from the specs by tests/ci/graph-selection.test.ts). */
+export const VERIFIED_ROUTES = [/^app\/\(app\)\/financials\/analytics\//, /^app\/\(desk\)\//];
+const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
+const graphs = new Map();
+const graphFor = (root) => {
+  if (!graphs.has(root)) graphs.set(root, buildImportGraph(root));
+  return graphs.get(root);
+};
+// What selecting `f` ALONE chooses without the graph: the path rules, plus the public-booking surface (every group holding a spec that books
+// through the form). Shared infrastructure is never attributed (null), so a graph answer can never be narrower than a direct selection.
+const pathGroupsOf = (f) => {
+  const g = new Set();
+  if (SHARED_PATTERNS.some((re) => re.test(f))) return g;
+  for (const rule of PATH_TO_GROUP) if (rule.patterns.some((re) => re.test(f))) g.add(rule.group);
+  if (PUBLIC_BOOKING_PATTERNS.some((re) => re.test(f))) {
+    for (const [name, def] of Object.entries(BROWSER_GROUPS)) if (def.specs.some((spec) => PUBLIC_BOOKING_SPECS.includes(spec))) g.add(name);
+  }
+  return g;
+};
+
+/**
+ * CI-SELECT-02. The groups an UNATTRIBUTED application file needs, derived from the entries that can execute it, or null when that cannot be
+ * proved (not TypeScript, not in the graph, nothing reaches it, e2e/scripts/config import it, or any reaching entry is itself unattributed).
+ */
+export function deriveGroupsFromGraph(file, root = REPO_ROOT) {
+  if (!/^(app|components|lib|hooks)\//.test(file) || !/\.(ts|tsx)$/.test(file)) return null;
+  const graph = graphFor(root);
+  if (!graph.files.has(file)) return null;
+  const { entries, outside } = reachingEntries(graph, file);
+  if (outside.length > 0 || entries.length === 0) return null;
+  // An import edge proves which routes RUN the file, not which specs VISIT those routes: a spec in any group can navigate to any route, so a
+  // route's own group is the answer only where the visiting specs were audited. Every other reaching entry (the calendar, a layout, a shared
+  // component's host) stays on the extended fail-safe. tests/ci/graph-selection.test.ts re-proves the audit from the specs' own URLs.
+  if (!entries.every((e) => VERIFIED_ROUTES.some((re) => re.test(e)))) return null;
+  const groups = new Set();
+  for (const e of entries) {
+    const g = pathGroupsOf(e);
+    if (g.size === 0) return null;
+    for (const x of g) groups.add(x);
+  }
+  return groups;
+}
+
+export function selectBrowserGroups(files, opts = {}) {
   const list = (files ?? []).map((f) => f.trim()).filter(Boolean);
   if (list.length === 0) {
     return { groups: [EXTENDED], extended: true, reason: "no detectable diff: failing safe to extended coverage" };
   }
 
   // Docs / ledger / migration-only never need a browser.
-  const NON_BROWSER = [/^docs\//, /\.md$/, /^supabase\/migrations\//, /^tests\/(db|migrations|security|audits|scripts|ci)\//];
+  const NON_BROWSER = [/^docs\//, /\.md$/, /^supabase\/migrations\//, /^tests\/(db|migrations|security|audits|scripts|ci)\//, VITEST_TEST_FILE];
   if (list.every((f) => NON_BROWSER.some((re) => re.test(f)))) {
-    return { groups: [], extended: false, reason: "docs / ledger / migration-only, no browser coverage needed" };
+    return { groups: [], extended: false, reason: "docs / ledger / migration / unit-test-only, no browser coverage needed" };
   }
+  // A vitest file is never on a browser suite's import path, so its FILENAME must not pick groups for the rest of the diff either.
+  const pathList = list.filter((f) => !VITEST_TEST_FILE.test(f));
 
   const shared = list.filter((f) => SHARED_PATTERNS.some((re) => re.test(f)));
   if (shared.length > 0) {
@@ -681,7 +878,7 @@ export function selectBrowserGroups(files) {
 
   const groups = new Set();
   const why = [];
-  for (const f of list) {
+  for (const f of pathList) {
     for (const rule of PATH_TO_GROUP) {
       if (rule.patterns.some((re) => re.test(f))) {
         if (!groups.has(rule.group)) why.push(`${rule.group} <- ${f}`);
@@ -691,7 +888,7 @@ export function selectBrowserGroups(files) {
   }
 
   // PUBLIC BOOKING: every group that holds a spec booking through the form.
-  const publicBookingChanged = list.find((f) => PUBLIC_BOOKING_PATTERNS.some((re) => re.test(f)));
+  const publicBookingChanged = pathList.find((f) => PUBLIC_BOOKING_PATTERNS.some((re) => re.test(f)));
   if (publicBookingChanged) {
     for (const [g, def] of Object.entries(BROWSER_GROUPS)) {
       if (def.specs.some((spec) => PUBLIC_BOOKING_SPECS.includes(spec))) {
@@ -727,11 +924,17 @@ export function selectBrowserGroups(files) {
   // "Unattributable application code fails safe to extended, NEVER to a narrow
   // group." Attributing a file narrows it on purpose; failing to attribute one
   // must never narrow it by accident.
-  const unattributed = list.filter(
-    (f) =>
-      /^(app|components|lib|hooks)\//.test(f) &&
-      !PATH_TO_GROUP.some((rule) => rule.patterns.some((re) => re.test(f))),
-  );
+  const unattributed = list.filter((f) => {
+    if (!/^(app|components|lib|hooks)\//.test(f) || PATH_TO_GROUP.some((rule) => rule.patterns.some((re) => re.test(f)))) return false;
+    // CI-SELECT-02: not named by a path rule, but the import graph can PROVE which entries execute it.
+    const derived = deriveGroupsFromGraph(f, opts.root ?? REPO_ROOT);
+    if (!derived) return true;
+    for (const g of derived) {
+      if (!groups.has(g)) why.push(`${g} <- ${f} (import graph)`);
+      groups.add(g);
+    }
+    return false;
+  });
   if (unattributed.length > 0) {
     return {
       groups: [EXTENDED],

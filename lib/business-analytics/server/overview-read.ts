@@ -66,12 +66,18 @@ function followThroughFrom(past: ApptRead, future: ApptRead): FigureRead<FollowT
   return { ok: true, value: { past: past.rows, future: future.rows } };
 }
 
-/** The earlier appointments with their money, for the lifetime column. Over the money read's cap it says so; it never truncates. */
-async function readLifetimeHistory(supabase: SupabaseClient, studioId: string, history: FigureRead<HistoryData>): Promise<FigureRead<WindowData>> {
+/**
+ * The earlier appointments with their money, for the lifetime column. The column is shown only for clients with a visit in the chosen period, so only THEIR
+ * earlier visits are read: another client's history never enters a figure here, and reading it was most of the Clients tab's wait. Over the money read's cap it says so; it never truncates.
+ */
+async function readLifetimeHistory(supabase: SupabaseClient, studioId: string, history: FigureRead<HistoryData>, current: ApptRead): Promise<FigureRead<WindowData>> {
   if (!history.ok) return { ok: false, reason: history.reason };
-  const money = await timed("analytics.money", () => readMoneyForAppointments(supabase, studioId, history.value.appointments.map((a) => a.id)));
+  // When the period's own read failed the table is unavailable anyway; keep every earlier visit then, exactly as before.
+  const periodClients = current.ok ? new Set(current.rows.map((a) => a.clientId)) : null;
+  const appointments = periodClients ? history.value.appointments.filter((a) => periodClients.has(a.clientId)) : history.value.appointments;
+  const money = await timed("analytics.money", () => readMoneyForAppointments(supabase, studioId, appointments.map((a) => a.id)));
   if (!money.ok) return readFailure("read_failed");
-  return { ok: true, value: { appointments: history.value.appointments, money: { ok: true, value: { cardRows: money.cardRows, settlementRows: money.settlementRows, legacyFeeRows: money.legacyFeeRows } } } };
+  return { ok: true, value: { appointments, money: { ok: true, value: { cardRows: money.cardRows, settlementRows: money.settlementRows, legacyFeeRows: money.legacyFeeRows } } } };
 }
 
 const readFailure = (reason: "read_failed" | "too_many_appointments"): { ok: false; reason: "read_failed" | "too_many_appointments" } => ({ ok: false, reason });
@@ -190,7 +196,7 @@ export async function loadOverview(
   const [current, comparison, lifetimeHistory] = await Promise.all([
     windowFrom(supabase, studio.id, sets.current),
     windowFrom(supabase, studio.id, sets.comparison),
-    opts.clients ? readLifetimeHistory(supabase, studio.id, history) : Promise.resolve(undefined),
+    opts.clients ? readLifetimeHistory(supabase, studio.id, history, sets.current) : Promise.resolve(undefined),
   ]);
   const input = {
     timezone: studio.timezone,

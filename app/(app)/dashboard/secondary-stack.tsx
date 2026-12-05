@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { PendingContainerLink } from "@/components/pending-link";
 
 import type { NewClientReadiness } from "@/lib/booking/new-client-readiness";
 import { BookingSetupCard } from "./BookingSetupCard";
@@ -17,7 +18,6 @@ import {
   PROCEDURE_RECORD_WINDOW,
   type ProcedureActionMetrics,
 } from "@/lib/dashboard/practice-metrics";
-import { getClientsNeedingAttention } from "@/lib/dashboard/clients-needing-attention";
 import { getMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
 import { EXPIRING_SUPPLIES_LIMIT, getExpiringSterileItems } from "@/lib/record-keeping/queries";
 import { NeedsAttentionPanel } from "./needs-attention-panel";
@@ -253,7 +253,7 @@ export async function SecondaryStack({
   // studio-wide practice analytics an ordinary practitioner must not be shown, and the page refuses
   // them server-side before issuing a single analytics read. Rendered only under `isOwner` above.
   const capacityLink = (
-    <Link
+    <PendingContainerLink
       href="/dashboard/capacity"
       className="flex items-baseline justify-between gap-3 border-t border-neutral-200 pt-4 text-sm hover:text-neutral-900 dark:border-neutral-800 dark:hover:text-neutral-100"
     >
@@ -261,7 +261,7 @@ export async function SecondaryStack({
       <span className="text-fg-muted">
         Who is in treatment, and who has no treatment booked &rarr;
       </span>
-    </Link>
+    </PendingContainerLink>
   );
 
   return (
@@ -529,9 +529,6 @@ type NeedsAttentionInputs = {
   staffManaged: Promise<boolean>;
   procedureActions: Promise<ProcedureActionMetrics>;
   upcomingVisitClients: Promise<ReadonlySet<string> | typeof CHECK_UNAVAILABLE>;
-  clientsNeedingAttention: Promise<
-    Awaited<ReturnType<typeof getClientsNeedingAttention>>
-  >;
   followUpAssistant: Promise<
     Awaited<ReturnType<typeof getMissingRecordsAssistant>>
   >;
@@ -546,7 +543,6 @@ type NeedsAttentionInputs = {
 // studio items; every other check contributes client cards, so a count taken without one is not a count.
 const UNAVAILABLE_INTAKE_REVIEW = "intake review";
 const UNAVAILABLE_PAYMENT_SETUP = "payment setup";
-const UNAVAILABLE_RECENT_SESSIONS = "recent sessions";
 const UNAVAILABLE_MISSING_RECORDS = "missing records";
 const UNAVAILABLE_RECORD_DETAILS = "record details";
 const UNAVAILABLE_EXPIRING_SUPPLIES = "expiring supplies";
@@ -560,11 +556,6 @@ const EMPTY_PROCEDURE_ACTIONS: ProcedureActionMetrics = {
   aftercareNotMarked: 0,
   recordsMissingDetails: 0,
   detailGaps: [],
-};
-const EMPTY_CLIENTS_NEEDING_ATTENTION: Awaited<ReturnType<typeof getClientsNeedingAttention>> = {
-  totalClients: 0,
-  clients: [],
-  scanCapped: false,
 };
 const EMPTY_FOLLOW_UP_ASSISTANT: Awaited<ReturnType<typeof getMissingRecordsAssistant>> = {
   items: [],
@@ -591,7 +582,6 @@ async function resolveNeedsAttentionInput({
   staffManaged: staffManagedPromise,
   procedureActions: procedureActionsPromise,
   upcomingVisitClients: upcomingVisitClientsPromise,
-  clientsNeedingAttention: clientsNeedingAttentionPromise,
   followUpAssistant: followUpAssistantPromise,
   expiringSupplies: expiringSuppliesPromise,
   isOwner,
@@ -612,11 +602,6 @@ async function resolveNeedsAttentionInput({
   const procedureActionsRead = await settleOrUnavailable(procedureActionsPromise, EMPTY_PROCEDURE_ACTIONS);
   const procedureActions = procedureActionsRead.value;
   const upcomingVisitClients = await upcomingVisitClientsPromise;
-  const clientsNeedingAttentionRead = await settleOrUnavailable(
-    clientsNeedingAttentionPromise,
-    EMPTY_CLIENTS_NEEDING_ATTENTION,
-  );
-  const clientsNeedingAttention = clientsNeedingAttentionRead.value;
   const followUpAssistantRead = await settleOrUnavailable(followUpAssistantPromise, EMPTY_FOLLOW_UP_ASSISTANT);
   const followUpAssistant = followUpAssistantRead.value;
   const expiringSuppliesRead = await settleOrUnavailable(expiringSuppliesPromise, []);
@@ -624,7 +609,6 @@ async function resolveNeedsAttentionInput({
 
   const dashboardTodo = buildDashboardTodo({
     assistant: followUpAssistant,
-    attention: clientsNeedingAttention,
     supplies: expiringSupplies,
     metrics: procedureActions,
     studio: {
@@ -644,15 +628,11 @@ async function resolveNeedsAttentionInput({
     unavailableChecks: [
       ...(intakesUnavailable ? [UNAVAILABLE_INTAKE_REVIEW] : []),
       ...(paymentUnavailable ? [UNAVAILABLE_PAYMENT_SETUP] : []),
-      ...(clientsNeedingAttentionRead.unavailable ? [UNAVAILABLE_RECENT_SESSIONS] : []),
       ...(followUpAssistantRead.unavailable ? [UNAVAILABLE_MISSING_RECORDS] : []),
       ...(procedureActionsRead.unavailable ? [UNAVAILABLE_RECORD_DETAILS] : []),
       ...(expiringSuppliesRead.unavailable ? [UNAVAILABLE_EXPIRING_SUPPLIES] : []),
     ],
-    // The supplies read is capped and its cut is not in treatmentMemoryNotReturned: a list this long may be missing supplies (AP2 must not read that as resolved).
     suppliesMayBeCapped: expiringSupplies.length >= EXPIRING_SUPPLIES_LIMIT,
-    treatmentMemoryNotReturned:
-      clientsNeedingAttention.totalClients - clientsNeedingAttention.clients.length,
     recordDetailGaps: procedureActions.detailGaps,
     detailsWindow: procedureActions.detailGaps ? PROCEDURE_RECORD_WINDOW : null,
     upcomingVisitClientIds:
@@ -771,6 +751,10 @@ export function NeedsAttentionHeadingCount(props: OwnerNeedsInputs) {
 }
 
 // Wordless, like the secondary stack's: nothing about the studio is known yet.
+// Its height is calibrated to the loaded block with one item (194px at a 390px phone, 2 gaps of 8px plus three rows of 59, 59 and 60px): a period
+// change re-suspends this boundary on the page, and on a phone the block sits ABOVE the Practice snapshot, so a taller placeholder moved the snapshot
+// heading by the difference (14px at three 64px rows) until the content arrived. The real height follows the content, so this matches the common
+// single-item case rather than guaranteeing it.
 export function NeedsAttentionSkeleton() {
   return (
     <div
@@ -779,9 +763,9 @@ export function NeedsAttentionSkeleton() {
       data-testid="needs-attention-pending"
       className="flex flex-col gap-2"
     >
-      <Skeleton className="h-16 w-full" />
-      <Skeleton className="h-16 w-full" />
-      <Skeleton className="h-16 w-full" />
+      <Skeleton className="h-[59px] w-full" />
+      <Skeleton className="h-[59px] w-full" />
+      <Skeleton className="h-[60px] w-full" />
     </div>
   );
 }

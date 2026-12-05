@@ -13,15 +13,25 @@
 
 import { execFileSync } from "node:child_process";
 import { classify } from "./classify-changes.mjs";
-import { selectBrowserGroups, specsForGroups, BROWSER_GROUPS, EXTENDED } from "./browser-groups.mjs";
+import { resolveProductionBranch } from "./lib/production-branch.mjs";
+import { selectBrowserGroups, specsForGroups, browserShardTotal, BROWSER_GROUPS, EXTENDED } from "./browser-groups.mjs";
 
-const BASE_BRANCH = process.env.HONE_BASE_BRANCH ?? "claude/build-hone-saas-hOex7";
+// `main` once the production branch is renamed, else the old name (HONE_BASE_BRANCH still overrides). Resolved when asked, not at import.
+function remoteBranchExists(name) {
+  try {
+    execFileSync("git", ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+const baseBranch = () => resolveProductionBranch({ override: process.env.HONE_BASE_BRANCH, remoteBranchExists });
 
 export function changedFiles() {
   const explicit = process.argv.indexOf("--files");
   if (explicit !== -1) return process.argv[explicit + 1].split(",");
   try {
-    const base = execFileSync("git", ["merge-base", "HEAD", `origin/${BASE_BRANCH}`], {
+    const base = execFileSync("git", ["merge-base", "HEAD", `origin/${baseBranch()}`], {
       encoding: "utf8",
     }).trim();
     const committed = execFileSync("git", ["diff", "--name-only", "--no-renames", base, "HEAD"], { encoding: "utf8" });
@@ -61,10 +71,8 @@ export function buildPlan(files) {
   const runsBrowser = b.groups.length > 0 || c.full_matrix_required;
   const fullSuite = runsBrowser && (specs?.length ?? 0) === 0;
   const extended = b.extended || fullSuite;
-  // MIRRORS THE WORKFLOW'S CAP. Targeted never launches more shards than it has
-  // spec files, because `fullyParallel: false` shards by file and an empty
-  // shard fails "No tests found".
-  const shards = extended ? 4 : Math.max(1, Math.min(3, specs?.length ?? 0));
+  // The SAME function the workflow calls, so the plan cannot drift from CI.
+  const shards = browserShardTotal({ extended, specCount: specs?.length ?? 0 });
   const add = (lane, run, why) => lanes.push({ lane, run, why });
 
   add("changed-path detection", true, "always: classifies the diff");

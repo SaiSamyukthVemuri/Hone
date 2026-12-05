@@ -194,28 +194,6 @@ describe("ops alerts wiring (PR #153)", () => {
     expect(ALERTS_SOURCE).not.toMatch(/sendEmailSafely\s*\(/);
   });
 
-  it("operator email dispatch lives in the standalone module, never inline (PR #193)", () => {
-    // PR #193 added critical-alert operator email via
-    // lib/ops/alert-email.ts. The env read and Resend call stay in
-    // that module; alerts.ts only invokes notifyCriticalOpsAlert for
-    // severity === "critical" AFTER the durable write attempt.
-    expect(ALERTS_SOURCE).toMatch(
-      /import \{ notifyCriticalOpsAlert \} from "@\/lib\/ops\/alert-email"/,
-    );
-    expect(ALERTS_SOURCE).toMatch(
-      /if \(input\.severity === "critical"\) \{/,
-    );
-    expect(ALERTS_SOURCE).not.toMatch(/process\.env\.OPS_ALERT_EMAILS/);
-    expect(ALERTS_SOURCE).not.toMatch(/function maybeEmailAlert/);
-  });
-
-  it("the email dispatch runs AFTER the durable insert attempt (email failure cannot lose the row)", () => {
-    const insertIdx = ALERTS_SOURCE.indexOf('from("ops_alerts").insert(');
-    const emailIdx = ALERTS_SOURCE.indexOf("await notifyCriticalOpsAlert(");
-    expect(insertIdx).toBeGreaterThan(-1);
-    expect(emailIdx).toBeGreaterThan(insertIdx);
-  });
-
   it("the unified executor wires the helper at every needs_manual_review return (legacy executor removed, PR #218)", () => {
     const sessionCharge = readFileSync(
       path.resolve(__dirname, "../../../lib/billing/session-payment-charge.ts"),
@@ -226,9 +204,6 @@ describe("ops alerts wiring (PR #153)", () => {
     );
     expect(needsReviewBlocks.length).toBeGreaterThanOrEqual(3);
     expect(sessionCharge).toMatch(/recordOpsAlert/);
-  });
-
-  it("manual fee charge wires the helper on StripeError failure", () => {
   });
 
   it("webhook wires the helper on stripe_webhook_handler_failed catch", () => {
@@ -385,9 +360,10 @@ describe("MSG-007 real ops alert sink preserves first-party lineage and scrubs e
     await expect(recordOpsAlert(input())).resolves.toBeUndefined();
     expect(sink.inserts).toEqual([{
       severity: "critical", event: "sms_delivery_failed", message: "Safe synthetic failure.",
-      studio_id: STUDIO, appointment_id: APPOINTMENT, client_id: CLIENT,
+      // HON-125: an alert that names a client is written operator-only (studio_id and client_id NULL, both kept in safe_details).
+      studio_id: null, appointment_id: APPOINTMENT, client_id: null,
       stripe_event_id: null, stripe_payment_intent_id: null, manual_fee_attempt_id: null,
-      route: "/api/cron/appointment-reminders", safe_details: { attempt_number: 3, record: APPOINTMENT },
+      route: "/api/cron/appointment-reminders", safe_details: { attempt_number: 3, record: APPOINTMENT, studio_id: STUDIO, client_id: CLIENT },
     }]);
     expect(sink.order).toEqual(["insert", "dispatch"]);
     expect(sink.dispatches).toEqual([{

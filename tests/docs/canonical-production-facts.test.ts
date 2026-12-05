@@ -6,6 +6,8 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { currentProse, ignoreMarkers, matchAll } from "./helpers/canonical-facts";
 import { aggregatorSteps, runAggregatorSteps } from "../ci/helpers/aggregator-steps";
+// @ts-expect-error - .mjs utilities ship without type declarations
+import { NEW_PRODUCTION_BRANCH, OLD_PRODUCTION_BRANCH } from "../../scripts/lib/production-branch.mjs";
 
 // ---------------------------------------------------------------------------
 // CANONICAL PRODUCTION FACTS — the anti-drift guard.
@@ -152,10 +154,28 @@ function productionBranch(): string | null {
  */
 export function resolveProductionRef(g: Git, branch: string | null): string | null {
   if (!branch) return null;
+  const live = productionBranchAfterRename(g, branch);
   return (
-    g("rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}^{commit}`) ??
-    g("rev-parse", "--verify", "-q", `refs/heads/${branch}^{commit}`)
+    g("rev-parse", "--verify", "-q", `refs/remotes/origin/${live}^{commit}`) ??
+    g("rev-parse", "--verify", "-q", `refs/heads/${live}^{commit}`)
   );
+}
+
+/**
+ * The production branch is renamed claude/build-hone-saas-hOex7 -> main by an
+ * owner click, and the record (current-state.md) is refreshed afterwards. So
+ * the record can name the OLD branch while the remote only has `main`, and a
+ * CI clone then has no ref for the recorded name. Same rule and constants as
+ * scripts/lib/production-branch.mjs: once origin has `main`, the recorded old
+ * name means `main` (a stale pre-prune old ref never wins). Only that one
+ * alias exists: a record that names `main` needs `main`, and any other
+ * missing branch still resolves to nothing, so the callers still FAIL.
+ */
+export function productionBranchAfterRename(g: Git, branch: string): string {
+  if (branch !== OLD_PRODUCTION_BRANCH) return branch;
+  return g("rev-parse", "--verify", "-q", `refs/remotes/origin/${NEW_PRODUCTION_BRANCH}^{commit}`)
+    ? NEW_PRODUCTION_BRANCH
+    : branch;
 }
 
 const RECORD_ONLY = /^docs\/production\//;
@@ -904,6 +924,16 @@ const NO_CURRENT_MAX_DOCS = [
   ["docs/production/known-limitations.md", KNOWN_LIMITATIONS],
 ] as const;
 
+// The migration max / next-free checks ALSO cover these long-lived docs, which CLAUDE.md §2 says must reference the canonical
+// record (by Dec 2026 they still said 0165 / 0157 while the real max was 0404). Only those two checks: the other current-state
+// checks over NO_CURRENT_MAX_DOCS are not yet true of these files.
+const MIGRATION_POINTER_DOCS = [
+  ...NO_CURRENT_MAX_DOCS,
+  ["README.md", read("README.md")],
+  ["docs/09_DATABASE_AND_RLS.md", read("docs/09_DATABASE_AND_RLS.md")],
+  ["docs/10_DEPLOYMENT_AND_ENV.md", read("docs/10_DEPLOYMENT_AND_ENV.md")],
+] as const;
+
 /** The changelog's preamble: everything above the first `## ` heading. */
 function changelogPreamble(): string {
   const idx = RELEASE_CHANGELOG.indexOf("\n## ");
@@ -958,8 +988,8 @@ function repoHostedShapeViolations(i: {
 }
 
 describe("canonical production docs: no independently hardcoded CURRENT migration state", () => {
-  it("current-state, capability-register and known-limitations assert no current migration max", () => {
-    for (const [name, doc] of NO_CURRENT_MAX_DOCS) {
+  it("current-state, capability-register, known-limitations, README, docs/09 and docs/10 assert no current migration max", () => {
+    for (const [name, doc] of MIGRATION_POINTER_DOCS) {
       const hits = findCurrentMaxAssertions(currentProse(doc));
       expect(
         hits,
@@ -970,8 +1000,8 @@ describe("canonical production docs: no independently hardcoded CURRENT migratio
     }
   });
 
-  it("none of those three states a next-free migration number either", () => {
-    for (const [name, doc] of NO_CURRENT_MAX_DOCS) {
+  it("none of those docs states a next-free migration number either", () => {
+    for (const [name, doc] of MIGRATION_POINTER_DOCS) {
       const hits = findNextFreeAssertions(currentProse(doc));
       expect(
         hits,
@@ -1928,9 +1958,9 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
   });
 });
 
-const APPLY_HISTORY_ENTRIES = 44;
+const APPLY_HISTORY_ENTRIES = 56;
 const APPLY_HISTORY_DIGEST =
-  "76b9b0b325edd1a07c686cb5ec95f0bf4cc457d4e2d8e9dcf487a9d68c4d22ff";
+  "5b9a6594789b47d66832fba7fc6e7b07e73baa6d24d0934af409df6d4253a9ea";
 
 describe("canonical production docs: the apply history is append-only", () => {
   /**
@@ -2376,7 +2406,10 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
         JSON.stringify(deployed.slice(0, 12)) +
         (covered && !covered.ok ? `. Receipt coverage: ${covered.reason}` : ""),
     );
-  });
+  // Explicit timeout (CLAUDE.md §4: a hard timeout must EXCEED its target). Measured alone, three runs on hone-dev-01 at load ~12:
+  // 3955, 4040 and 4141 ms against vitest's 5000 ms default. About 2.7 s is runtimeChangedSince (one git diff plus one classify() per
+  // changed path), 1.0 s a3Decision (git calls over the first-parent range) and 0.15 s loadLateReceipts. The assertion is unchanged.
+  }, 30_000);
 
   it("A3's deployed decision: runtime paths ship, CI/test/tooling paths do not", async () => {
     const classify = await loadClassifier();
@@ -4200,6 +4233,36 @@ describe("freshness policy controls (#825 6215529089)", () => {
     }
   });
 
+  it("5b. the production branch rename: the record resolves before, during and after it, and a wrong name still FAILS", () => {
+    const r = throwaway();
+    const before = r.head();
+    const OLD = OLD_PRODUCTION_BRANCH as string;
+    const NEW = NEW_PRODUCTION_BRANCH as string;
+    expect(OLD).toBe("claude/build-hone-saas-hOex7");
+    expect(NEW).toBe("main");
+    // Before the rename: origin has only the old name.
+    r.run("update-ref", `refs/remotes/origin/${OLD}`, before);
+    expect(resolveProductionRef(r.g, OLD)).toBe(before);
+    // A record that already says `main` before the rename has no production ref: FAIL.
+    expect(resolveProductionRef(r.g, NEW)).toBeNull();
+    // After the rename (a fresh CI clone): origin has only `main`, the record may still say the old name.
+    const after = r.land({ "app/page.tsx": "v2\n" });
+    r.run("update-ref", "-d", `refs/remotes/origin/${OLD}`);
+    r.run("update-ref", `refs/remotes/origin/${NEW}`, after);
+    expect(resolveProductionRef(r.g, OLD)).toBe(after);
+    expect(resolveProductionRef(r.g, NEW)).toBe(after);
+    // A local clone before `git fetch --prune` still has a stale old ref: `main` wins, never the stale tip.
+    r.run("update-ref", `refs/remotes/origin/${OLD}`, before);
+    expect(resolveProductionRef(r.g, OLD)).toBe(after);
+    // The alias is old -> main only: an unrelated missing branch does not fall through to `main`.
+    expect(resolveProductionRef(r.g, "no-such-branch")).toBeNull();
+    // Neither name on the remote: FAIL.
+    r.run("update-ref", "-d", `refs/remotes/origin/${OLD}`);
+    r.run("update-ref", "-d", `refs/remotes/origin/${NEW}`);
+    expect(resolveProductionRef(r.g, OLD)).toBeNull();
+    expect(resolveProductionRef(r.g, NEW)).toBeNull();
+  });
+
   it("5. missing or unusable refs FAIL: no branch, unknown ref, non-ancestor, shallow history", () => {
     const r = throwaway();
     expect(resolveProductionRef(r.g, null)).toBeNull();
@@ -4664,7 +4727,8 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     const up = u.land(81, { "tests/ci/b.test.ts": "t\n", [file(81)]: receipt(81, false) }, { at: 1_900_000_000 + 71 * 3600 });
     const fresh = await coveredSince(u.g, ur, up, []);
     expect(coveredLag(u.g, (fresh as { covered: string[] }).covered, up)).toEqual({ ok: true });
-  });
+  // Three fixture repositories and eleven merges of real git: 2.4 s alone, and it hit the 5 s default under full-suite load.
+  }, 20_000);
 
   it("N8. moving app/x.ts INTO docs/production/pending-releases/ is neither record-only nor covered", async () => {
     const r = receiptRepo();

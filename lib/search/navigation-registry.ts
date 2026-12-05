@@ -306,7 +306,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     href: "/settings/forms/intake-preview",
     description: "Preview the client health intake form step by step",
     keywords: ["intake", "intake form", "forms", "health form", "questionnaire", "medical history", "preview form", "fitzpatrick"],
-    visibility: "practitioner",
+    visibility: "owner",
     priority: 230,
   },
   {
@@ -368,6 +368,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["client self service", "self service", "client reschedule", "client cancel", "reschedule link", "cancel link"],
     visibility: "owner",
     priority: 306,
+  },
+  {
+    id: "settings-client-portal",
+    title: "Client portal",
+    category: "Settings",
+    href: "/settings/studio/client-portal",
+    description: "Edit the portal your clients see, or switch to the classic portal",
+    keywords: ["client portal", "portal wording", "welcome heading", "welcome message", "overview sections", "classic portal", "switch to classic", "publish portal"],
+    visibility: "owner",
+    priority: 307,
   },
   {
     id: "settings-booking",
@@ -856,7 +866,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     href: "/settings/forms/intake-preview",
     description: "Step through the health intake form exactly as a client sees it",
     keywords: ["intake form preview", "preview intake", "see the intake", "intake questions", "health form", "questionnaire", "what do clients fill in"],
-    visibility: "practitioner",
+    visibility: "owner",
     priority: 232,
   },
 

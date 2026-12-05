@@ -7,6 +7,7 @@ import {
   sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { ensureLastVisitDetailsOpen, closeLastVisitDetails } from "./helpers/last-visit-details";
 
 // Chloe: "Today and the Daily Prep Brief are redundant."
 //
@@ -81,14 +82,10 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
         const section = todaySection(page);
         // Exactly one appointment card in the one appointment list.
         await expect(section.locator("li")).toHaveCount(1);
-        const name = (
-          await section
-            .locator("span.font-medium")
-            .filter({ hasText: /Memory Client/ })
-            .first()
-            .innerText()
-        ).trim();
-        expect(name.length).toBeGreaterThan(0);
+        const profile = section.getByRole("link", { name: /^Memory Client/ });
+        await expect(profile).toHaveCount(1);
+        await expect(profile).toHaveAttribute("href", `/clients/${clientId}`);
+        const name = (await profile.innerText()).trim();
         // ...and the client is named once WITHIN that workflow. (Other
         // dashboard sections — Needs Attention, Follow-up Assistant, birthdays
         // — legitimately name clients for their own purposes; the redundancy
@@ -112,6 +109,11 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
 
         const cautionText = await caution.first().innerText();
         expect(cautionText).toContain(CAUTION_NOTE);
+        const needsAttention = page.locator("section").filter({
+          has: page.getByRole("heading", { name: /^Needs attention/i }),
+        });
+        await expect(needsAttention).toHaveCount(1);
+        await expect(needsAttention.getByText("Reaction / watch", { exact: true })).toHaveCount(0);
 
         // The retired brief's labels are nowhere on the page.
         for (const gone of ["For next visit:", "Caution noted:", "Last recorded:"]) {
@@ -121,11 +123,11 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
 
       await test.step("4+6. latest setup once; intake and charting stated once", async () => {
         const toggle = page.getByTestId("dashboard-memory-toggle");
-        await toggle.click();
+        await ensureLastVisitDetailsOpen(toggle);
         await expect(page.getByTestId("prep-setup-area")).toHaveCount(1);
         await expect(page.getByTestId("prep-setup-area")).toContainText("27.12 MHz");
         await expect(page.getByText(PLAN_LINE_1, { exact: false })).toHaveCount(1);
-        await toggle.click();
+        await closeLastVisitDetails(toggle);
         // No generic record-count line beside the specific chips.
         await expect(page.getByText(/^Records: \d+ reminder/)).toHaveCount(0);
         await expect(page.getByText("Records look complete.")).toHaveCount(0);

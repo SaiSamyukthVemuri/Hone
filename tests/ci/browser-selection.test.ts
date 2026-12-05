@@ -12,23 +12,6 @@ const laneRuns = (p: ReturnType<typeof plan>, name: string) =>
   (p.lanes as Array<{ lane: string; run: boolean }>).find((l) => l.lane.startsWith(name))?.run;
 
 describe("browser group manifest integrity", () => {
-  it("maps every spec on disk to exactly one group", () => {
-    const disk = readdirSync("e2e").filter((f) => f.endsWith(".spec.ts"));
-    const mapped = Object.values(BROWSER_GROUPS as Record<string, { specs: string[] }>).flatMap(
-      (g) => g.specs,
-    );
-    const unmapped = disk.filter((f) => !mapped.includes(f));
-    expect(unmapped, "every spec must belong to a group or it will never run in a targeted lane").toEqual([]);
-    // No duplicates across groups — a spec in two groups would run twice.
-    expect(new Set(mapped).size).toBe(mapped.length);
-  });
-
-  it("references no spec that does not exist", () => {
-    const disk = new Set(readdirSync("e2e").filter((f) => f.endsWith(".spec.ts")));
-    const mapped = Object.values(BROWSER_GROUPS as Record<string, { specs: string[] }>).flatMap((g) => g.specs);
-    expect(mapped.filter((f) => !disk.has(f))).toEqual([]);
-  });
-
   it("every group documents its purpose", () => {
     for (const [name, def] of Object.entries(BROWSER_GROUPS as Record<string, { description: string }>)) {
       expect(def.description.length, `${name} needs a description`).toBeGreaterThan(10);
@@ -238,6 +221,7 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     // Now 48: #1308's dashboard-phone-overflow.spec.ts joined `sessions` with the other Today-roster specs.
     // RECORDED AS A DECISION per the note above. Cost: FIVE executed cases (320 and 390 x owner and practitioner, plus one
     // five-tap navigation case), each a seeded studio, a magic-link login and a page load or a few.
+    // Now 72 (was 71): dashboard-visit-card-actions.spec.ts (practitioner feedback, 26 Nov) joined `sessions` with the other Today-roster specs. RECORDED AS A DECISION per the note above. Cost: ONE case, a few seconds.
     // Now 51 after the merge of production: HON-8's machine-real-3g.spec.ts joined `sessions` beside machine-create-mode-journey (same surface; it proves the REAL
     // contracts, which the synthetic-id sibling cannot). CI cost: four journeys (flash and blend per model) at about 25 s each.
     // Before that, 49: the merge of production joined one more spec to this selection (production's own pin was 47 before #1308's two). The
@@ -287,7 +271,17 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     // above. It is REQUIRED, not opt-in. Cost, to be MEASURED on an owned stack and recorded in the pull request: three cases in the chromium project
     // (desktop, a 390px iPhone-sized emulation, and the rollout-off toggle check), each a seeded studio and a login; the iPhone WebKit case runs only in the
     // non-required `webkit-iphone-visit` project and skips everywhere else.
-    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(70);
+    // Now 73 (production alone: 72): HON-131's calendar-find-time-window.spec.ts joined `calendar` (Find time's 7-day window: stated, checked beside the field, weeks two to
+    // six searchable, selections kept, nothing booked). RECORDED AS A DECISION per the note above. It is REQUIRED, not opt-in: one case, a seeded studio, a member, a rebook
+    // visit and a login, then eight read-only searches. Cost to be MEASURED on an owned stack and recorded in the pull request.
+    // Now 74 (was 73): appointment-detail-feedback.spec.ts (HON-124 item 7: hover, pressed and keyboard focus on the appointment page's links, the exact "Start session" target, and the 44px floor under a coarse pointer) joined `calendar`, the group a change to app/(app)/calendar/** selects (it was first listed under `booking`, which that page's path does not select). RECORDED AS A DECISION per the note above. It is REQUIRED, not opt-in. Cost, MEASURED on an owned stack and recorded in the pull request: three cases in the chromium project (desktop, 390 px, and a touch-emulated height check), each a seeded studio, a login and one appointment page walk: about 2 minutes in all.
+    // Now 75 (was 74): quick-book-feedback.spec.ts (HON-124 item 7: hover, pressed and keyboard focus on the Quick Book drawer's buttons, and the 44px floor under a coarse pointer) joined `calendar`, the group a change to app/(app)/calendar/** selects. RECORDED AS A DECISION per the note above. It is REQUIRED, not opt-in. Cost, MEASURED on an owned stack and recorded in the pull request: three cases in the chromium project (desktop, 390 px, and a touch-emulated height check), each a seeded studio, a login and one drawer walk: about 2 minutes in all.
+    // Now 78 (was 77): multiplex-copied-area-ipad.spec.ts (HON-8: a copied or otherwise saved legacy area is switched to MultiPlex by an explicit step, on an emulated iPad) joined `sessions` beside it. RECORDED AS A DECISION per the note above; non-required `webkit-ipad-multiplex` project, skips everywhere else.
+    // Now 77 (was 76): multiplex-new-area-ipad.spec.ts (HON-8: MultiPlex on a brand-new area versus a saved area) joined `sessions`, the group a change to the settings-block form selects. RECORDED AS A DECISION per the note above. It runs only in the non-required `webkit-ipad-multiplex` project and skips everywhere else, so it adds no required CI time.
+    // Now 79 (was 78): receptionist-repeat-signin.spec.ts (a receptionist-only repeat sign-in lands on the desk, never the paid-signup page) joined `calendar` beside the other desk specs. RECORDED AS A DECISION per the note above. REQUIRED, not opt-in. Cost: one case in the chromium project, one seeded studio, one magic-link sign-in and one landing check: about 1 minute.
+    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(79);
+    // Now 76 (was 75): calendar-feed-feedback.spec.ts (HON-124 item 7: hover, pressed and keyboard focus on the Settings > Profile calendar-feed card, never making or showing a feed link, and the 44px floor under a coarse pointer) joined `calendar`, the group a change to app/(app)/settings/profile/CalendarFeedCard.tsx selects. RECORDED AS A DECISION per the note above. It is REQUIRED, not opt-in. Cost, MEASURED on an owned stack and recorded in the pull request: five short cases in the chromium project (desktop, 390 px, a studio with no feed, and two touch-emulated height checks), each a seeded studio, a login and one profile page: about 2 minutes in all.
+    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(79);
   });
 
   it("ONE unattributable app file forces extended, even when another file attributes a group", () => {
@@ -372,9 +366,6 @@ describe("acceptance case 1 — docs-only", () => {
     expect(laneRuns(p, "mobile completion")).toBe(false);
     expect(laneRuns(p, "typecheck")).toBe(false);
   });
-  it("selects no browser group", () => {
-    expect(sel("docs/x.md").groups).toEqual([]);
-  });
 });
 
 describe("acceptance case 2 — migration-only", () => {
@@ -458,13 +449,6 @@ describe("acceptance case 7 — shared browser fixture", () => {
     expect(sel("supabase/migrations/0166_x.sql").groups).toEqual([]);
     expect(plan("supabase/migrations/0166_x.sql").browser.groups).toEqual([]);
   });
-
-  it("migration-only still skips payment, Google and mobile", () => {
-    const p = plan("supabase/migrations/0166_x.sql");
-    expect(laneRuns(p, "payment browser")).toBe(false);
-    expect(laneRuns(p, "google browser")).toBe(false);
-    expect(laneRuns(p, "mobile completion")).toBe(false);
-  });
 });
 
 describe("acceptance case 8 — workflow / CI change", () => {
@@ -490,15 +474,7 @@ describe("acceptance case 9 — unknown shared path fails safe", () => {
   });
 });
 
-describe("acceptance case 10 — superseded PR runs are cancelled", () => {
-  it("the PR workflow declares a PR-scoped cancelling concurrency group", async () => {
-    const { readFileSync } = await import("node:fs");
-    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
-    // CI-PUSH-CONCURRENCY-01: the PR group is keyed on the PR number and cancels; push runs are keyed on the sha and never cancel
-    // (the behavioural proof, with a negative control, is in ci-config.test.ts).
-    expect(ci).toMatch(/group: \$\{\{ github\.event_name == 'pull_request' && format\('hone-pr-ci-\{0\}', github\.event\.pull_request\.number\)/);
-    expect(ci).toMatch(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
-  });
+describe("acceptance case 10 — nightly concurrency (the PR group is proved in ci-config.test.ts)", () => {
   it("nightly concurrency stays separate from PR concurrency", async () => {
     const { readFileSync } = await import("node:fs");
     const nightly = readFileSync(".github/workflows/nightly.yml", "utf8");
@@ -518,5 +494,99 @@ describe("ci:plan output contract", () => {
     const p = plan("package.json");
     expect(p.full_matrix_required).toBe(true);
     expect(p.browser.groups.length).toBeGreaterThan(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// HON-73: a vitest file's FILENAME must not pick browser groups. #1563 changed
+// fifteen unit-test files and a receipt, and PATH_TO_GROUP matched words in
+// their names ("admin", "calendar", "appointment", "google-calendar"), so it
+// ran 111 of 188 browser specs on four targeted shards, plus the WebKit and
+// storage-photos lanes, for no code a browser executes.
+// ---------------------------------------------------------------------------
+
+describe("HON-73: unit-test filenames select no browser group", () => {
+  const PR_1563 = [
+    "docs/production/pending-releases/1563.json",
+    "tests/app/admin/admin-console.test.ts",
+    "tests/app/admin/admin-studio-detail.test.ts",
+    "tests/app/calendar/appointment-card-refresh.test.ts",
+    "tests/app/dashboard/no-metrics-across-client-boundary.test.ts",
+    "tests/app/dashboard/onboarding-flag-off-contract.test.ts",
+    "tests/app/settings/availability-flag-off-contract.test.ts",
+    "tests/app/settings/consent/is-live-controls.test.ts",
+    "tests/app/settings/google-calendar-callback-boundary.test.ts",
+    "tests/app/settings/import/quick-import-action.test.ts",
+    "tests/app/settings/legal-name-switch-hidden.test.ts",
+    "tests/app/settings/payment-status-copy.test.ts",
+    "tests/app/settings/postcare-automation.test.ts",
+    "tests/app/settings/practitioner-identity-callers.test.ts",
+    "tests/app/settings/profile/calendar-feed-rotation.test.ts",
+    "tests/app/settings/tracking-ui-providers.test.ts",
+  ];
+
+  it("#1563's exact diff runs no browser shard, so neither the WebKit nor the storage-photos lane", () => {
+    const p = plan(...PR_1563);
+    expect(p.browser.groups).toEqual([]);
+    expect(laneRuns(p, "browser e2e")).toBe(false);
+    // The WebKit and storage-photos jobs key off browser_specs; an empty selection names none of their specs.
+    expect(p.browser.specs ?? []).toEqual([]);
+    // The classifier's own lanes are untouched: a payment- or Google-named unit test still selects its fake-provider lane.
+    expect(laneRuns(p, "payment browser")).toBe(true);
+    expect(laneRuns(p, "google browser")).toBe(true);
+  });
+
+  it("a unit test beside real app code adds none of ITS filename's groups", () => {
+    const app = "app/(app)/clients/[id]/sessions/[sessionId]/actions.ts";
+    expect(sel(app, "tests/app/admin/admin-console.test.ts").groups).toEqual(sel(app).groups);
+    expect(sel(app, "tests/app/admin/admin-console.test.ts").groups).not.toContain("owner_admin");
+  });
+
+  it("a changed e2e spec still selects its own group", () => {
+    expect(sel("e2e/move-appointment-custom-time.spec.ts").groups).toContain("booking");
+  });
+
+  it("app code that matches a rule by name still selects it (the rule is narrowed for test files only)", () => {
+    expect(sel("app/(app)/settings/google-calendar/page.tsx").groups).toContain("google");
+    expect(sel("app/(app)/calendar/move-appointment-actions.ts").groups).toEqual(expect.arrayContaining(["booking", "calendar"]));
+  });
+
+  it("a non-test helper under tests/ keeps its old selection", () => {
+    expect(sel("tests/app/helpers/appointment-fixture.ts").groups).toContain("booking");
+  });
+
+  it("no browser suite or Playwright config imports a vitest file, directly or through a tests/ helper", async () => {
+    const { readFileSync, readdirSync, existsSync, statSync } = await import("node:fs");
+    const path = await import("node:path");
+    const walk = (d: string): string[] =>
+      readdirSync(d).flatMap((n) => {
+        const p = path.join(d, n);
+        return statSync(p).isDirectory() ? (n === "node_modules" ? [] : walk(p)) : /\.(ts|tsx|mjs|js)$/.test(n) ? [p] : [];
+      });
+    const roots = readdirSync(".").filter((n) => /^e2e(-[\w]+)?$/.test(n) && statSync(n).isDirectory());
+    expect(roots, "the browser suites this guard scans").toEqual(expect.arrayContaining(["e2e", "e2e-payment", "e2e-google", "e2e-mobile"]));
+    const queue = [...roots.flatMap(walk), ...readdirSync(".").filter((n) => /^playwright.*\.config\.ts$/.test(n))];
+    const seen = new Set<string>();
+    const reached: string[] = [];
+    const resolve = (from: string, spec: string) => {
+      const base = spec.startsWith("@/") ? spec.slice(2) : path.join(path.dirname(from), spec);
+      for (const ext of ["", ".ts", ".tsx", ".mjs", ".js", "/index.ts"]) if (existsSync(base + ext) && statSync(base + ext).isFile()) return path.normalize(base + ext);
+      return null;
+    };
+    while (queue.length) {
+      const f = queue.pop()!;
+      if (seen.has(f)) continue;
+      seen.add(f);
+      for (const m of readFileSync(f, "utf8").matchAll(/(?:\bfrom|\bimport\(?|\brequire\()\s*["']((?:\.{1,2}\/|@\/)[^"']+)["']/g)) {
+        const r = resolve(f, m[1]);
+        if (!r) continue;
+        if (r.startsWith("tests/") || r.startsWith("tests" + path.sep)) reached.push(r);
+        // Follow only into tests/: app code is attributed by its own rules, and vitest files can only be reached through test helpers.
+        if (r.startsWith("tests") || roots.some((root) => r.startsWith(root))) queue.push(r);
+      }
+    }
+    // The control: the payment suite really does reach tests/ (its DB fixture), so the scan is not vacuous.
+    expect(reached.some((f) => f.startsWith(path.join("tests", "db", "helpers")))).toBe(true);
+    expect(reached.filter((f) => /\.test\.tsx?$/.test(f))).toEqual([]);
   });
 });

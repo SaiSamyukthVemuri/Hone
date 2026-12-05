@@ -116,6 +116,9 @@ export type Studio = {
     | 10
     | 11
     | 12;
+  // Migration 0416 (HON-48): owner switch for the public "choose a practitioner" step.
+  // Optional at the type level for rows read before 0416 is applied.
+  public_practitioner_choice_enabled?: boolean;
   // Migration 0040: practitioner-chosen accent color for birthday
   // reminders (dashboard + client profile). Default 'purple'. Red/rose
   // is intentionally NOT an option: it's reserved for allergies/cautions.
@@ -1389,13 +1392,15 @@ export type TreatmentImage = {
   // Optional practitioner-authored note/caption (migration 0099). Free text,
   // capped at 1000 chars by the update action; NULL = no note.
   practitioner_note: string | null;
+  // FETT photos (migration 0232): taken before or after treatment, on a visit
+  // photo only; NULL = unlabelled. Set via set_treatment_image_capture_stage.
+  capture_stage: "before" | "after" | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
   deleted_by: string | null;
 
   // Existing finite 0213–0246 schema fields; this DTO grants no write authority.
-  capture_stage: "before" | "after" | null;
 };
 
 export type InvitationStatus = "pending" | "accepted" | "revoked";

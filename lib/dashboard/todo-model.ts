@@ -189,7 +189,7 @@ export type TodoSupplyInput = {
 
 export type BuildDashboardTodoInput = {
   assistant: MissingRecordsAssistant;
-  attention: ClientsNeedingAttention;
+  attention?: ClientsNeedingAttention;
   supplies: ReadonlyArray<TodoSupplyInput>;
   metrics: ProcedureActionMetrics;
   studio: TodoStudioSignals;
@@ -376,7 +376,7 @@ export function buildDashboardTodo(
   }
 
   // --- Clinical treatment memory (was the "Action needed" list) -----------
-  for (const c of input.attention.clients) {
+  for (const c of input.attention?.clients ?? []) {
     const reasons: string[] = [];
     if (c.hasWatch) reasons.push("Watch note");
     // DASH-TRUTH-01: a stored plan for the next visit is CLINICAL MEMORY, not
@@ -494,7 +494,7 @@ export function buildDashboardTodo(
   const moreCount =
     Math.max(
       0,
-      input.attention.totalClients - input.attention.clients.length,
+      input.attention ? input.attention.totalClients - input.attention.clients.length : 0,
     ) +
     Math.max(
       0,

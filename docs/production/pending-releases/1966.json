@@ -1,0 +1,6 @@
+{
+  "pr": 1966,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0416_public_practitioner_choice.sql"],
+  "release_receipt": "01-ops/1966-release-receipt.json"
+}

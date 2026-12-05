@@ -158,7 +158,9 @@ describe("one request produces one line", () => {
   });
 
   it("schedules exactly one flush no matter how many spans run", async () => {
-    for (const span of PERF_SPAN_IDS) {
+    // The allowlist is longer than the per-request cap (64) once the Dashboard's read spans are in, so take a run that fits under it.
+    const some = PERF_SPAN_IDS.slice(0, 60);
+    for (const span of some) {
       await timed(span, async () => "x");
     }
     // The flushScheduled guard: many spans, one deferred flush.
@@ -166,7 +168,7 @@ describe("one request produces one line", () => {
 
     endRequest();
     expect(lines()).toHaveLength(1);
-    expect(lines()[0].span_count).toBe(PERF_SPAN_IDS.length);
+    expect(lines()[0].span_count).toBe(some.length);
   });
 
   it("keeps separate requests in separate lines", async () => {
@@ -206,6 +208,34 @@ describe("the per-request span cap", () => {
     const summary = lines()[0];
     expect(summary.span_count).toBe(64);
     expect(summary.dropped_spans).toBe(6);
+  });
+});
+
+describe("the Dashboard's spans and the shell's spans share the cap", () => {
+  it("a full Dashboard request (every shell and dashboard span once) fits under the cap with nothing dropped", async () => {
+    const shell = PERF_SPAN_IDS.filter((s) => s.startsWith("shell."));
+    const dash = PERF_SPAN_IDS.filter((s) => s.startsWith("dashboard."));
+    for (const span of [...shell, ...dash]) await timed(span, async () => "x");
+    endRequest();
+    const summary = lines()[0];
+    expect(summary.dropped_spans).toBe(0);
+    expect(summary.span_count).toBe(shell.length + dash.length);
+    expect(shell.length + dash.length, "headroom under the 64 cap").toBeLessThanOrEqual(48);
+    const kept = (summary.spans as Array<{ span: string }>).map((s) => s.span);
+    for (const span of shell) expect(kept).toContain(span);
+  });
+
+  it("past the cap the LATER Dashboard spans are dropped and counted; the shell spans that completed first are kept", async () => {
+    const shell = PERF_SPAN_IDS.filter((s) => s.startsWith("shell."));
+    for (const span of shell) await timed(span, async () => "x");
+    for (let i = 0; i < 70; i += 1) await timed("dashboard.roster", async () => i);
+    endRequest();
+    const summary = lines()[0];
+    expect(summary.span_count).toBe(64);
+    expect(summary.dropped_spans).toBe(shell.length + 70 - 64);
+    const kept = (summary.spans as Array<{ span: string; seq: number }>);
+    expect(kept.slice(0, shell.length).map((s) => s.span)).toEqual(shell);
+    expect(kept.map((s) => s.seq)).toEqual(kept.map((_, i) => i + 1));
   });
 });
 

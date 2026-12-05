@@ -16,6 +16,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
 import {
   getAppointmentPaymentStates,
+  isBilledVisit,
   type AppointmentPaymentState,
 } from "@/lib/billing/appointment-payment-state";
 import { timed } from "@/lib/observability/perf-timing";
@@ -49,12 +50,12 @@ import {
   formatTimeForStudio,
   localTimeString12h,
   localLongDate,
+  localWeekdayDate,
   resolveTimeFormat,
   todayInTz,
   utcInstantFromLocal,
   type TimeFormat,
 } from "@/lib/booking/tz";
-import { FormattedToday } from "@/components/formatted-date-time";
 import {
   getNewClientReadiness,
   type NewClientReadiness,
@@ -90,7 +91,6 @@ import {
   getBeforeTodayPreviews,
   type BeforeTodayPreview,
 } from "@/lib/dashboard/before-today-previews";
-import { getClientsNeedingAttention } from "@/lib/dashboard/clients-needing-attention";
 import {
   loadLastChartedTreatmentsForClients,
   type AppointmentPrepLoad,
@@ -131,6 +131,7 @@ import {
 } from "@/lib/payment-methods/card-on-file";
 import { CardOnFilePill, CurrentPill } from "./today-status-pills";
 import { DashboardQuickPin } from "./dashboard-quick-pin";
+import { NextSessionReminder, VISIT_ACTION_CLASS, VisitActionRow } from "./visit-actions";
 import { immediateVisitPlans } from "@/lib/dashboard/immediate-visit-plans";
 import { RowSafetyLines } from "./row-safety-lines";
 import { TodayPortalLinkButton } from "./TodayPortalLinkButton";
@@ -321,7 +322,7 @@ export default async function DashboardPage({
     () => new Set<string>(),
   ) : null;
   const attentionSourcesPromise = settleLater(
-    Promise.all([
+    timed("dashboard.attention-sources", () => Promise.all([
       // Insurance B2: a failure here is "unavailable" for THIS count only. It
       // must not reject the bundle and hide every other Needs attention item.
       getIntakesAwaitingReview(supabase, studio.id).catch(() => CHECK_UNAVAILABLE),
@@ -331,7 +332,7 @@ export default async function DashboardPage({
       // clients.date_of_birth. Practitioner-facing only. Never sent as
       // email/SMS or exposed to client/public surfaces.
       birthdays,
-    ] as const),
+    ] as const)),
   );
   // BOOKING READINESS IS ITS OWN DEFERRED READ, not a member of the bundle
   // above, and the distinction is correctness rather than tidiness.
@@ -351,15 +352,16 @@ export default async function DashboardPage({
   // OWNER-ONLY, null otherwise, so a non-owner pays for no read at all. The
   // previous arrangement read availability for everyone and discarded it.
   const bookingReadinessPromise = settleLater(
+    // Timed on the owner branch ONLY: a non-owner issues no read, and a ~0 ms span for it would drag the averages the flag exists to measure.
     isOwner
-      ? getNewClientReadiness(studio)
+      ? timed("dashboard.readiness", () => getNewClientReadiness(studio))
       : Promise.resolve(null as NewClientReadiness | null),
   );
   // The read distinguishes "unknown" from "standard"; consumers that only need
   // the copy posture get the same default as before, and the stack states the
   // unknown case to the owner.
   const staffManagedReadPromise = settleLater(
-    loadStaffManagedClinicChecked(supabase, studio.id),
+    timed("dashboard.staff-managed", () => loadStaffManagedClinicChecked(supabase, studio.id)),
   );
   const staffManagedPromise = settleLater(
     staffManagedReadPromise.then((v) => (v === STAFF_MANAGED_UNKNOWN ? false : v)),
@@ -368,9 +370,9 @@ export default async function DashboardPage({
   // never starts it (it reads studio-wide activity and, for the owner, money).
   const practiceMetricsPromise = settleLater(
     isOwner
-      ? getPracticeDashboardMetrics(studio.id, studio.timezone, period, {
+      ? timed("dashboard.practice-metrics", () => getPracticeDashboardMetrics(studio.id, studio.timezone, period, {
           viewerIsOwner: true,
-        })
+        }))
       : Promise.resolve(null),
   );
   // The "records missing details" roll-up every role sees. The owner already
@@ -386,7 +388,7 @@ export default async function DashboardPage({
   // Orders intake gaps (preparation tier). A failed read degrades to the safe
   // order and never fails the section: it changes ORDER only, never membership.
   const upcomingVisitClientsPromise = settleLater(
-    getClientIdsWithUpcomingVisits(supabase, studio.id, renderNow.toISOString()).catch(
+    timed("dashboard.upcoming-clients", () => getClientIdsWithUpcomingVisits(supabase, studio.id, renderNow.toISOString())).catch(
       () => CHECK_UNAVAILABLE,
     ),
   );
@@ -395,25 +397,22 @@ export default async function DashboardPage({
   const personalChartingPromise = settleLater(
     isOwner
       ? Promise.resolve(null)
-      : getPersonalChartedWithin24h(studio.id, practitioner.id, renderNow.toISOString()).catch(
+      : timed("dashboard.personal-charting", () => getPersonalChartedWithin24h(studio.id, practitioner.id, renderNow.toISOString())).catch(
           () => CHECK_UNAVAILABLE,
         ),
   );
-  const clientsNeedingAttentionPromise = settleLater(
-    getClientsNeedingAttention(studio.id),
-  );
   const followUpAssistantPromise = settleLater(
-    getMissingRecordsAssistant(studio.id, renderNow.toISOString()),
+    timed("dashboard.followups", () => getMissingRecordsAssistant(studio.id, renderNow.toISOString())),
   );
   const expiringSuppliesPromise = settleLater(
-    getExpiringSterileItems(studio.id, todayLocal),
+    timed("dashboard.supplies", () => getExpiringSterileItems(studio.id, todayLocal)),
   );
   const gettingStartedSignalsPromise = settleLater(
-    getGettingStartedSignals(
+    timed("dashboard.getting-started", () => getGettingStartedSignals(
       { id: studio.id, name: studio.name, slug: studio.slug },
       practitioner.display_name?.trim() || practitioner.email,
       { viewerIsOwner: isOwner },
-    ),
+    )),
   );
 
   const startUtc = utcInstantFromLocal(selectedDayLocal, "00:00", studio.timezone);
@@ -424,7 +423,7 @@ export default async function DashboardPage({
   // one trip without N+1 lookups.
   // HON-58: preferred name where one exists; fails soft to the stored name on a
   // database without the column (before 0258).
-  const { data: apptRows, error: apptErr } = await readWithPreferredName((includePreferred) =>
+  const { data: apptRows, error: apptErr } = await timed("dashboard.roster", () => readWithPreferredName((includePreferred) =>
     supabase
       .from("appointments")
       .select(
@@ -434,7 +433,7 @@ export default async function DashboardPage({
       .gte("starts_at", startUtc.toISOString())
       .lt("starts_at", endUtc.toISOString())
       .order("starts_at", { ascending: true }),
-  );
+  ));
   if (apptErr) {
     // DAT-002 N2: a fixed message; PostgREST text can echo the statement.
     throw new Error("Failed to load today's appointments");
@@ -490,7 +489,7 @@ export default async function DashboardPage({
   // visit) are not in the start-in-day query above. Same function and studio scope as the calendar's
   // time insights; they never join the roster, the appointment count or the client count. A failed
   // read makes the figure "Unavailable", never an undercount.
-  const boundaryCrossers = await getBoundaryCrossingAppointments(studio.id, startUtc).catch(
+  const boundaryCrossers = await timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(
     () => null,
   );
 
@@ -514,7 +513,7 @@ export default async function DashboardPage({
   // Bulk lookups for the visible client set. Each query is read-only,
   // RLS-scoped, and bounded by today's client list.
   const [practitioners, pinnedByClient, intakeByClient, cardOnFileLoad, nextVisits] =
-    await Promise.all([
+    await timed("dashboard.bulk", () => Promise.all([
       getPractitionersForStudio(studio.id),
       getPinnedNotesByClient(studio.id, selectedDayClientIds),
       loadIntakeStatusByClient(supabase, studio.id, selectedDayClientIds),
@@ -536,7 +535,7 @@ export default async function DashboardPage({
       getNextVisitsForRoster(supabase, studio.id, visibleAppointments, renderNow.toISOString()).catch(
         () => null,
       ),
-    ]);
+    ]));
   void practitioners; // currently unused on the appointments roster;
   // kept fetched in parallel because future per-practitioner annotations
   // may surface here without paying an extra round-trip.
@@ -559,11 +558,11 @@ export default async function DashboardPage({
   // read is not issued), and the row below renders no checkout control for them.
   const paymentStatesPromise = settleLater(
     isOwner
-      ? getAppointmentPaymentStates(studio.id, apptIds, studio.timezone, isOwner)
+      ? timed("dashboard.payment-states", () => getAppointmentPaymentStates(studio.id, apptIds, studio.timezone, isOwner))
       : Promise.resolve(new Map<string, AppointmentPaymentState>()),
   );
   const beforeTodayPreviewsPromise = settleLater(
-    viewingToday
+    timed("dashboard.before-today", () => viewingToday
       ? getBeforeTodayPreviews(
           studio.id,
           visibleAppointments.map((a) => a.client_id),
@@ -573,10 +572,10 @@ export default async function DashboardPage({
             startsAt: a.starts_at,
           })),
         )
-      : Promise.resolve(new Map<string, BeforeTodayPreview>()),
+      : Promise.resolve(new Map<string, BeforeTodayPreview>())),
   );
   const prepLoadsPromise = settleLater(
-    loadLastChartedTreatmentsForClients({
+    timed("dashboard.prep-loads", () => loadLastChartedTreatmentsForClients({
       studioId: studio.id,
       requests: visibleAppointments.map((a) => ({
         // The APPOINTMENT is the unit of identity, not the client. A client with
@@ -587,19 +586,19 @@ export default async function DashboardPage({
         before: a.starts_at,
         excludeAppointmentId: a.id,
       })),
-    }),
+    })),
   );
   const sessionByAppointment = new Map<
     string,
     { sessionId: string; hasChartedArea: boolean }
   >();
   if (apptIds.length > 0) {
-    const { data: linkedSessions, error: linkedError } = await supabase
+    const { data: linkedSessions, error: linkedError } = await timed("dashboard.linked-sessions", async () => await supabase
       .from("sessions")
       .select("id, appointment_id")
       .eq("studio_id", studio.id)
       .in("appointment_id", apptIds)
-      .is("deleted_at", null);
+      .is("deleted_at", null));
     // DAT-002 (the #981 pattern): a failed read refuses the page through the
     // route error boundary. Read as "no linked session" or "no charted area",
     // it would tell the practitioner a charted visit still needs charting.
@@ -609,12 +608,12 @@ export default async function DashboardPage({
       appointment_id: string;
     }>;
     if (sessions.length > 0) {
-      const { data: blockRows, error: blocksError } = await supabase
+      const { data: blockRows, error: blocksError } = await timed("dashboard.session-blocks", async () => await supabase
         .from("session_blocks")
         .select("session_id")
         .eq("studio_id", studio.id)
         .in("session_id", sessions.map((s) => s.id))
-        .is("deleted_at", null);
+        .is("deleted_at", null));
       if (blocksError) throw new Error("Failed to load charting status");
       const sessionsWithAreas = new Set(
         ((blockRows ?? []) as Array<{ session_id: string }>).map(
@@ -691,7 +690,7 @@ export default async function DashboardPage({
   // (areas, machine settings, probe lot, tolerance, reactions, narrative) is
   // resolved again, for ONE appointment, only when the practitioner opens the
   // disclosure and the server has re-checked that the appointment is hers.
-  const plansForVisit = await immediateVisitPlans(supabase, studio.id, visibleAppointments, prepLoads).catch(() => new Map<string, string>());
+  const plansForVisit = await timed("dashboard.plans", () => immediateVisitPlans(supabase, studio.id, visibleAppointments, prepLoads)).catch(() => new Map<string, string>());
   const prepSummaryByAppointment = new Map<string, DashboardPrepSummary>();
   for (const appt of visibleAppointments) {
     const load = prepLoads.get(appt.id);
@@ -811,7 +810,7 @@ export default async function DashboardPage({
       <header className="flex flex-wrap items-center justify-between gap-3 [--color-accent:#4d405b] [--color-accent-hover:#41354e] [--color-accent-active:#372d43] lg:order-first lg:col-span-2">
         <div className="flex min-w-0 flex-col gap-1">
           <SectionLabel as="p">
-            <FormattedToday format="weekday-date" />
+            {localWeekdayDate(renderNow, studio.timezone)}
           </SectionLabel>
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Dashboard</h1>
           <DashboardGreeting displayName={practitioner.display_name} />
@@ -997,6 +996,7 @@ export default async function DashboardPage({
                   intakeStatus={intakeByClient.get(appt.client_id) ?? null}
                   linkedSession={sessionByAppointment.get(appt.id) ?? null}
                   paymentState={paymentStates.get(appt.id) ?? "unavailable"}
+                  billed={isBilledVisit(paymentStates, appt.id)}
                   isOwner={isOwner}
                   portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
                   historyAsked={viewingToday}
@@ -1041,7 +1041,6 @@ export default async function DashboardPage({
             staffManaged={staffManagedPromise}
             procedureActions={procedureActionsPromise}
             upcomingVisitClients={upcomingVisitClientsPromise}
-            clientsNeedingAttention={clientsNeedingAttentionPromise}
             followUpAssistant={followUpAssistantPromise}
             expiringSupplies={expiringSuppliesPromise}
             isOwner={isOwner}
@@ -1063,7 +1062,6 @@ export default async function DashboardPage({
             staffManaged={staffManagedPromise}
             procedureActions={procedureActionsPromise}
             upcomingVisitClients={upcomingVisitClientsPromise}
-            clientsNeedingAttention={clientsNeedingAttentionPromise}
             followUpAssistant={followUpAssistantPromise}
             expiringSupplies={expiringSuppliesPromise}
             isOwner={isOwner}
@@ -1155,6 +1153,7 @@ function AppointmentRow({
   intakeStatus,
   linkedSession,
   paymentState,
+  billed,
   isOwner,
   portalEnabled,
   prepSummary,
@@ -1177,6 +1176,8 @@ function AppointmentRow({
   intakeStatus: ClientIntakeForm["status"] | null;
   linkedSession: { sessionId: string; hasChartedArea: boolean } | null;
   paymentState: AppointmentPaymentState;
+  /** The visit has a split-payments bill (see isBilledVisit): its paid / unavailable badge also offers "Manage payments". */
+  billed: boolean;
   // The viewer is the studio owner. Checkout is owner-only (HON-44).
   isOwner: boolean;
   // Dashboard V2 Part 2A: the #517 previous-treatment model for THIS
@@ -1185,8 +1186,9 @@ function AppointmentRow({
   // boundary and one client can never receive another's memory.
   /**
    * The compact projection of the previous visit — exactly what the collapsed
-   * row paints, and nothing else. The full `AppointmentPrepMemory` stays
-   * server-side until the practitioner explicitly opens the disclosure.
+   * row paints, and nothing else. The full `AppointmentPrepMemory` is not in
+   * the page props: for a row with prior treatment the client component loads it on page view
+   * from GET /dashboard/prep-memory, which re-checks the session and studio server-side (26 Nov 2026).
    */
   prepSummary: DashboardPrepSummary;
   // Whether the page ASKED the history question for this row at all. Only
@@ -1303,47 +1305,9 @@ function AppointmentRow({
           : "pl-4 hover:bg-neutral-50 dark:hover:bg-neutral-900"
       }`}
     >
-      {/* CHLOE D1, the row body is a link, so NOTHING interactive may live
-          inside it.
-          ----------------------------------------------------------------
-          The Treatment Memory disclosure used to be rendered as the last child
-          of the "Before today" block, which is inside this <Link>. Two things
-          went wrong at once, and both look identical to the practitioner:
-
-            1. the toggle's click bubbled to the ancestor <Link>, so pressing
-               "View full last treatment" set the open state AND pushed
-               /calendar/<id>, the region expanded and was then thrown away by
-               a navigation she never asked for;
-            2. once open, the embedded card rendered an <a> INSIDE an <a>,
-               which is invalid HTML with undefined activation behaviour.
-
-          stopPropagation() would only paper over (1), a nested anchor and a
-          nested <button> are still invalid content for <a>, and native anchor
-          activation is not a React synthetic event. So the disclosure is
-          HOISTED OUT of the link instead, and sits directly beneath it in the
-          same text column (pl-24 = the w-20 time cell + the gap-4), which
-          is where it already appeared. The row body still opens the
-          appointment; the disclosure is simply no longer part of it. */}
-      {/* The row body owns the full width so long notes can wrap naturally.
-          Visit details and checkout are independent controls in the footer. */}
-        {/* UI-01C: PendingContainerLink, not Link. This is the LAST navigation
-            on the Dashboard with no acknowledgement, and it was deliberately
-            left out of UI-01A/B because the shipped PendingLink could not
-            serve it: the row body is itself the flex container below, and
-            PendingLink wraps children in one span, which would collapse the
-            time cell and the text column into a single track.
-
-            The container form adds nothing in flow — the scrim and the live
-            region are both absolutely positioned, and an absolutely positioned
-            child of a flex container is not a flex item — so these two
-            children are laid out exactly as they were. `relative` comes from
-            the component, not from here. */}
-        <PendingContainerLink
-          href={`/calendar/${appt.id}`}
-          data-testid="today-row-body"
-          pendingLabel="Opening appointment…"
-          className="flex min-w-0 basis-full gap-3"
-        >
+        {/* Two independent links share the row. The appointment hit area stops
+            at the row boundary; only the visible client name sits above it. */}
+        <div data-testid="today-row-body" className="relative isolate flex min-w-0 basis-full gap-3">
           <div className="w-20 flex-none text-sm font-medium tabular-nums text-neutral-700 dark:text-neutral-300">
             <span>{time}</span>
             <span className="block text-xs font-normal text-neutral-500" data-testid="today-row-end-time">
@@ -1354,13 +1318,23 @@ function AppointmentRow({
             <div className="flex flex-wrap items-center gap-x-2 text-xs leading-4">
               {/* An unbroken long name ellipsizes inside the row (min-w-0 / max-w-full all the way up
                   from here) and is never wider than the phone; the title carries the full name. */}
-              <span
-                className="min-w-0 max-w-full truncate text-sm font-medium leading-5"
-                data-testid="today-row-client-name"
-                title={clientLabel}
-              >
-                {clientLabel}
-              </span>
+              {appt.client ? (
+                <PendingLink
+                  href={`/clients/${appt.client.id}`}
+                  prefetch={false}
+                  pendingLabel="Opening client…"
+                  className="z-10 min-h-11 min-w-11 max-w-full truncate py-3 text-sm font-medium leading-5 pointer-fine:min-h-0 pointer-fine:min-w-0 pointer-fine:py-0 underline decoration-neutral-400 underline-offset-2 hover:decoration-current"
+                  data-testid="today-row-client-name"
+                  title={clientLabel}
+                >
+                  {/* The ellipsis lives on the text's own box, not only on the link around it: a clip on an ancestor does not
+                      stop the label itself from measuring wider than the phone, so a name a few pixels over the edge looked
+                      like painting off-screen to the hostile-text sweep (mobile-ux) depending on the digits in the name. */}
+                  <span className="block truncate">{clientLabel}</span>
+                </PendingLink>
+              ) : (
+                <span className="text-sm font-medium leading-5">{clientLabel}</span>
+              )}
               {todayBirthdayIds && (
                 <Suspense fallback={null}>
                   <BirthdayTodayBadge clientId={appt.client_id} ids={todayBirthdayIds} />
@@ -1431,7 +1405,15 @@ function AppointmentRow({
               lastTreatment={prepSummary.hasTreatment ? prepSummary.compactSummary : null}
             />
           </div>
-        </PendingContainerLink>
+          <PendingContainerLink
+            href={`/calendar/${appt.id}`}
+            pendingLabel="Opening appointment…"
+            data-testid="today-row-appointment-link"
+            className="absolute! inset-0 rounded-sm"
+          >
+            <span className="sr-only">Open appointment for {clientLabel} at {time}</span>
+          </PendingContainerLink>
+        </div>
         {appt.client && (
           <div className="order-1 ml-[5.75rem] min-w-0 basis-full">
             <DashboardQuickPin
@@ -1442,49 +1424,30 @@ function AppointmentRow({
             />
           </div>
         )}
-        <div data-testid="today-row-actions" className="order-1 ml-[5.75rem] flex min-w-0 basis-full flex-wrap items-center gap-2">
-          {/* Quick checkout (owner): take payment from the roster without opening
-              charting. Paid/Processing/Refunded show a status badge instead. */}
-          {isOwner && (
+        {/* practitioner feedback (26 Nov): ONE action row. Quick checkout (owner) takes payment from the roster without opening charting;
+            Paid / Processing / Refunded show a status badge instead. */}
+        <VisitActionRow
+          checkout={isOwner ? (
             <AppointmentCheckoutCell
               appointmentId={appt.id}
               status={appt.status}
               paymentState={paymentState}
+              billed={billed}
               dashboardStartsAt={appt.starts_at}
               dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
               dashboardCardOnFile={cardOnFile}
+              buttonClassName={VISIT_ACTION_CLASS}
             />
-          )}
-          <PendingLink
-            href={rebookHref}
-            data-testid="today-rebook"
-            pendingLabel="Opening calendar…"
-            className={buttonClasses({ variant: "secondary", size: "sm" })}
-          >
-            Rebook
-          </PendingLink>
-          {chartHref && (
-            <PendingLink
-              href={chartHref}
-              data-testid="today-chart"
-              prefetch={false}
-              pendingLabel="Opening chart…"
-              className={buttonClasses({ variant: "secondary", size: "sm" })}
-            >
-              Chart
-            </PendingLink>
-          )}
-          {(nextAction.href !== chartHref || nextAction.label === "Finish visit") && (
-            <PendingLink
-              href={nextAction.href}
-              data-testid="today-next-action"
-              pendingLabel="Opening…"
-              className="inline-flex min-h-[44px] items-center px-2 text-xs font-medium text-neutral-700 hover:underline dark:text-neutral-300"
-            >
-              {nextAction.label}
-            </PendingLink>
-          )}
-        </div>
+          ) : null}
+          rebookHref={rebookHref}
+          chartHref={chartHref}
+          nextAction={nextAction.href !== chartHref || nextAction.label === "Finish visit" ? nextAction : null}
+          consultation={{
+            href: `/clients/${appt.client_id}?tab=treatment`,
+            label: isConsultationVisit ? "Start consultation notes" : "Consultation notes",
+          }}
+          intake={intakeAction}
+        />
         <div className="order-1 ml-[5.75rem] basis-full text-xs text-neutral-600 dark:text-neutral-400">
           <span className="font-medium">Upcoming session</span>{" · "}
           {nextVisit === "unavailable" ? "Couldn’t load upcoming sessions" : nextVisit ? (
@@ -1497,11 +1460,7 @@ function AppointmentRow({
           ) : "No upcoming session booked"}
         </div>
         <div data-testid="today-row-details" className="order-2 min-w-0 basis-full pl-1 sm:pl-[5.75rem]">
-          {prepSummary.remember && (
-            <p data-testid="dashboard-prep-remember" title={prepSummary.remember} className="whitespace-pre-wrap break-words text-xs leading-5 text-fg-muted">
-              <span className="font-semibold">For this visit</span>{" · "}{prepSummary.remember}
-            </p>
-          )}
+          {prepSummary.remember && <NextSessionReminder note={prepSummary.remember} />}
           {workflow && !workflow.unavailable && !workflow.hasHistory && !prepSummary.hasTreatment && !prepSummary.unavailable && (
             <p className="text-xs text-neutral-500">New client · No charted history yet</p>
           )}
@@ -1523,37 +1482,8 @@ function AppointmentRow({
               ))}
             </div>
           )}
-          {/* Secondary appointment tools stay reachable with the prior treatment closed. */}
+          {/* Only the portal-link offer stays down here: every other action lives in the ONE action row above. */}
           <div className="flex flex-wrap items-center justify-start gap-x-3 gap-y-1">
-            {/* A practitioner: consultation notes in ONE TAP from the Dashboard. It
-                NAVIGATES to the canonical practitioner writer
-                (/clients/<id>?tab=treatment, client_clinical_notes) exactly as
-                the appointment-side ConsultationNotesCard does. The
-                consultation writer lives in the Treatment tab since #1300
-                (the legacy ?tab=consultation link still redirects there). No modal, no
-                drawer, no second textarea, no second note action, no second
-                clinical-note loader — a second writer is precisely what this
-                contract exists to prevent. */}
-            <PendingLink
-              href={`/clients/${appt.client_id}?tab=treatment`}
-              data-testid="today-consultation-notes"
-              pendingLabel="Opening client…"
-              className="inline-flex min-h-[44px] items-center rounded-md px-0 py-1.5 text-xs font-medium text-neutral-600 sm:px-3 underline-offset-2 hover:text-neutral-900 hover:underline dark:text-neutral-400 dark:hover:text-neutral-100"
-            >
-              {isConsultationVisit
-                ? "Start consultation notes"
-                : "Consultation notes"}
-            </PendingLink>
-            {intakeAction && (
-              <PendingLink
-                href={intakeAction.href}
-                data-testid="today-review-intake"
-                pendingLabel="Opening intake…"
-                className="inline-flex min-h-[44px] items-center rounded-md px-0 py-1.5 text-xs font-medium text-neutral-600 sm:px-3 underline-offset-2 hover:text-neutral-900 hover:underline dark:text-neutral-400 dark:hover:text-neutral-100"
-              >
-                {intakeAction.label}
-              </PendingLink>
-            )}
             {/* Only for a TRUSTED "no card". Reuses the existing practitioner
                 portal-link authority whole; sends nothing until she clicks. */}
             {offerPortalLink && (

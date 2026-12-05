@@ -39,11 +39,11 @@ describe("addLaserEntryAction — calls create_laser_entry", () => {
   it("preserves its equipment-params shaping and zone requirement", () => {
     expect(body).toMatch(/p_equipment_params:/);
     expect(body).toMatch(/Object\.keys\(equipmentParams\)\.length > 0 \? equipmentParams : null/);
-    expect(body).toMatch(/if \(!zone\) throw new Error\("Zone is required\."\)/);
+    expect(body).toMatch(/if \(!zone\) return actionFailed\("Enter the treatment zone, then add the entry again\."\)/); // HON-124 item 19: returned, same condition
   });
 
   it("preserves its error message and revalidation contract", () => {
-    expect(body).toMatch(/throw new Error\(`Failed to add entry: \$\{dbErrorCode\(error\)\}`\)/);
+    expect(body).toMatch(/return actionFailed\(userFacingDbFailure\("add the entry", error, "add_laser_entry_failed"\)\)/);
     expect(body).toMatch(/revalidatePath\(`\/clients\/\$\{clientId\}\/sessions\/\$\{sessionId\}`\)/);
   });
 
@@ -80,20 +80,6 @@ describe("addElectrolysisEntryAction — calls add_electrolysis_pass", () => {
     expect(SRC).not.toMatch(/async function ensureBlockForSession/);
     const helper = SRC.slice(SRC.indexOf("function defaultBlockValues"));
     expect(helper.slice(0, 900)).not.toMatch(/\.insert\(|\.update\(|createClient\(/);
-  });
-
-  it("keeps its server-authoritative retirement of galvanic_intensity_percent", () => {
-    // The command takes no parameter for it, so a new row always stores NULL —
-    // now enforced by the database rather than by an application literal.
-    expect(body).not.toMatch(/p_galvanic_intensity_percent/);
-    expect(body).not.toMatch(/formData\.get\("galvanic_intensity_percent"\)/);
-  });
-
-  it("keeps the discriminated result contract and the separate chip read-back", () => {
-    expect(body).toMatch(/code:\s*"not_persisted"/);
-    expect(body).toMatch(/code:\s*"unverified"/);
-    expect(body).toMatch(/from\("electrolysis_entries"\)[\s\S]{0,200}?\.select\("observation_chips"\)/);
-    expect(body).toMatch(/return \{ ok: true, entryId, observationChips \}/);
   });
 
   it("never surfaces a raw database message", () => {

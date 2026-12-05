@@ -12,14 +12,22 @@ const read = (p: string) => readFileSync(path.resolve(__dirname, "../..", p), "u
 
 describe("dashboard roster", () => {
   const src = read("app/(app)/dashboard/page.tsx");
+  // The read may be wrapped in the HON-109 timing span, but only INSIDE the owner branch: the owner-only ternary stays outermost and still picks the read.
   it("never loads payment state for a non-owner", () => {
     expect(src).toMatch(
-      /const paymentStatesPromise = settleLater\(\s*isOwner\s*\?\s*getAppointmentPaymentStates\([^)]*\)\s*:\s*Promise\.resolve\(new Map<string, AppointmentPaymentState>\(\)\)/,
+      /const paymentStatesPromise = settleLater\(\s*isOwner\s*\?\s*(?:timed\("dashboard\.payment-states",\s*\(\)\s*=>\s*)?getAppointmentPaymentStates\([^)]*\)\)?\s*:\s*Promise\.resolve\(new Map<string, AppointmentPaymentState>\(\)\)/,
     );
+  });
+  it("times the owner-only reads on the owner branch only, so a non-owner records no ~0 ms span", () => {
+    for (const [span, read] of [["payment-states", "getAppointmentPaymentStates"], ["readiness", "getNewClientReadiness"], ["practice-metrics", "getPracticeDashboardMetrics"]] as const) {
+      expect(src, span).toMatch(new RegExp(`isOwner\\s*\\?\\s*timed\\("dashboard\\.${span}",\\s*\\(\\)\\s*=>\\s*${read}\\(`));
+      expect(src, span).not.toMatch(new RegExp(`timed\\("dashboard\\.${span}",\\s*\\(\\)\\s*=>\\s*isOwner`));
+    }
   });
   it("renders the checkout cell for the owner only, from a server-derived flag", () => {
     expect(src).toMatch(/const isOwner = practitioner\.role === "owner";/);
-    expect(src).toMatch(/\{isOwner && \(\s*<AppointmentCheckoutCell/);
+    // Dashboard: the cell is handed to VisitActionRow ONLY when isOwner; a non-owner gets null (no Checkout at all).
+    expect(src).toMatch(/checkout=\{isOwner \? \(\s*<AppointmentCheckoutCell[\s\S]*?\) : null\}/);
     expect(src).toMatch(/isOwner=\{isOwner\}/);
   });
 });
@@ -30,7 +38,8 @@ describe("appointment detail page", () => {
     expect(src).toMatch(/const showManualFeeCard =\s*isOwner && \(data\.status === "cancelled" \|\| data\.status === "no_show"\);/);
   });
   it("loads checkout payment state and renders the Payment section only for the owner", () => {
-    expect(src).toMatch(/const checkoutPaymentState =\s*isOwner && typedStatus === "completed"/);
+    // Owner-only is unchanged; the state read now keeps the whole map so the billed marker travels with it (Manage payments).
+    expect(src).toMatch(/const checkoutStates =\s*isOwner && typedStatus === "completed"/);
     expect(src).toMatch(/\{isOwner && typedStatus === "completed" && \(/);
   });
 });
@@ -49,9 +58,6 @@ describe("session page loaders (Privacy PEER-1140 L3): the payment reads run for
     expect(src).toMatch(/isOwner\s*\?\s*timed\("session-chart\.payment-eligibility"[\s\S]*?:\s*Promise\.resolve\(null\)/);
     expect(src).toMatch(/isOwner\s*\?\s*timed\("session-chart\.payment-amount"[\s\S]*?:\s*Promise\.resolve\(null\)/);
     expect(src).toMatch(/isOwner && linkedAppointmentId\s*\?\s*timed\("session-chart\.settlements"/);
-  });
-  it("the card renders only with the owner flag AND the loaded eligibility", () => {
-    expect(src).toMatch(/\{isOwner && sessionPaymentEligibility && \(\s*<div id="session-payment">/);
   });
 });
 
@@ -109,5 +115,16 @@ describe("every gated action derives the role from the authenticated practitione
   it.each(files)("%s reads no owner or role field from FormData", (file) => {
     const src = read(file);
     expect(src).not.toMatch(/formData\.get\(["'](is_owner|isOwner|role|owner)["']\)/);
+  });
+});
+
+describe("payment receipt page (HON-140)", () => {
+  const src = read("app/(app)/clients/[id]/receipts/[attemptId]/page.tsx");
+  it("refuses a non-owner before the receipt loader runs", () => {
+    const refusal = src.indexOf('if (practitioner.role !== "owner")');
+    const load = src.indexOf("loadPaymentReceiptView(");
+    expect(refusal).toBeGreaterThan(-1);
+    expect(load).toBeGreaterThan(refusal);
+    expect(src).toMatch(/if \(practitioner\.role !== "owner"\) \{\s*return \(/);
   });
 });

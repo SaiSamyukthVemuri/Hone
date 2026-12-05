@@ -1,6 +1,5 @@
 import { test, expect, devices, type Page } from "@playwright/test";
-import { E2E_APP_ORIGIN } from "./helpers/local-env";
-import { listMessageIds, waitForMagicLink } from "./helpers/mail";
+import { expectPathRefused, signInWithMagicLink } from "./helpers/desk";
 import { loginAsOwner } from "./helpers/flows";
 import {
   getE2eServiceId, getOwnerPractitionerId, seedE2eClient, seedE2eMember, seedE2eStudio, sql,
@@ -20,6 +19,7 @@ for (const profile of [
   test(`onboarding: invite, accept, the right desk, book, removal refused in an open session (${profile.name})`, async ({ browser }) => {
     test.setTimeout(T * 5);
     const studio = await seedE2eStudio();
+    await switchOnFrontDesk(studio.studioId);
     const member = await seedE2eMember(studio);
     const ownerId = await getOwnerPractitionerId(studio.studioId);
     const serviceId = await getE2eServiceId(studio.studioId);
@@ -61,12 +61,7 @@ for (const profile of [
     // 2. RECEPTIONIST signs in (real magic link), accepts, and lands on THIS studio's desk.
     const deskCtx = await browser.newContext(profile.context);
     const desk = await deskCtx.newPage();
-    await desk.goto("/login");
-    await desk.getByLabel("I am using my invited email address").check();
-    await desk.locator("#login-email").fill(deskEmail);
-    const seen = await listMessageIds(deskEmail);
-    await desk.getByRole("button", { name: /send magic link/i }).click();
-    await desk.goto(await waitForMagicLink(deskEmail, E2E_APP_ORIGIN, { excludeIds: seen }));
+    await signInWithMagicLink(desk, deskEmail);
     await desk.waitForURL(/\/accept-invitation/, { timeout: T });
     await desk.getByLabel(/I agree to the current/).check();
     await desk.getByRole("button", { name: /Join .* as/ }).click();
@@ -78,8 +73,7 @@ for (const profile of [
     expect(rows).toEqual([{ studio_id: studio.studioId, active: true }]);
     expect((await sql(`select 1 from public.practitioners p join auth.users u on u.id = p.user_id where lower(u.email) = $1`, [deskEmail])).length).toBe(0);
     // A practitioner page is closed to them.
-    await desk.goto("/dashboard");
-    await expect(desk).toHaveURL(/\/no-access/);
+    await expectPathRefused(desk, "/dashboard");
 
     // 3. THIS studio's desk: this studio's visit, by the name the desk is allowed to show, and nothing of the other studio or the account name.
     await desk.goto(`/desk?view=month&date=${date}`);
@@ -107,6 +101,7 @@ for (const profile of [
     // 5. OWNER removes the receptionist (Team -> Deactivate). The receptionist's page is STILL OPEN.
     await ownerPage.goto("/settings/team");
     await ownerPage.locator("li", { hasText: deskEmail }).getByRole("button", { name: /deactivate/i }).click();
+    await ownerPage.getByTestId("confirm-dialog-confirm").click();
     await expect
       .poll(async () => (await sql<{ active: boolean }>(`select r.active from public.studio_receptionists r join auth.users u on u.id = r.user_id where lower(u.email)=$1`, [deskEmail]))[0]?.active, { timeout: 30_000 })
       .toBe(false);
@@ -114,8 +109,7 @@ for (const profile of [
     // 6. The very next request of that open session is refused: following a link on the already-loaded desk lands on /no-access, and the desk is gone.
     await desk.getByRole("link", { name: "Week", exact: true }).first().click();
     await expect(desk).toHaveURL(/\/no-access/, { timeout: T });
-    await desk.goto("/desk");
-    await expect(desk).toHaveURL(/\/no-access/);
+    await expectPathRefused(desk, "/desk");
 
     await ownerCtx.close();
     await deskCtx.close();
@@ -126,4 +120,11 @@ async function expectNoOverflow(page: Page, check: boolean) {
   if (!check) return;
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, "the desk must not scroll sideways on a phone").toBeLessThanOrEqual(0);
+}
+
+// The Team page offers the receptionist role only while Front Desk is switched on for the studio (HON-44), as the platform admin would do it.
+// Idempotent, and it touches only this fixture studio: the rollout row is created if this stack lacks it and moved from off to pilot.
+async function switchOnFrontDesk(studioId: string): Promise<void> {
+  await sql(`insert into public.platform_rollouts as r (key, mode) values ('front_desk', 'pilot') on conflict (key) do update set mode = 'pilot', updated_at = now() where r.mode = 'off'`);
+  await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [studioId]);
 }

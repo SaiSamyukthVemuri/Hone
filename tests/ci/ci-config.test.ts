@@ -459,14 +459,15 @@ describe("PR CI — path-aware lane selection", () => {
     // canonical-record (the docs-only production-record lane, #825 6215529089)
     // and records-preflight (CI-COST-02) need `changes` alone. The seven heavy
     // lanes, storage-photos (E-GAPS) and webkit-hon-62 (HON-62) included, also
-    // need records-preflight, so a red ledger or receipt stops them before they start.
+    // need records-preflight, so a red ledger or receipt stops them before they start,
+    // and validate (CI-COST-03), so a red type, lint, build or unit lane does too.
     expect((CI.match(/^ {4}needs: changes$/gm) ?? []).length).toBe(3);
-    expect((CI.match(/^ {4}needs: \[changes, records-preflight\]$/gm) ?? []).length).toBe(7);
+    expect((CI.match(/^ {4}needs: \[changes, records-preflight, validate\]$/gm) ?? []).length).toBe(7);
     // CI-DRAFT-01: the seven heavy lanes (every Supabase-starting one) are wrapped in
     // the draft gate; validate, canonical-record and records-preflight stay bare. The
     // exact wrapping is proved against the base commit in tests/ci/draft-gate.test.ts.
     expect((CI.match(/^ {4}if: \$\{\{ needs\.changes\.outputs\./gm) ?? []).length).toBe(3);
-    expect((CI.match(/^ {4}if: \$\{\{ github\.event\.pull_request\.draft != true && \( needs\.changes\.outputs\./gm) ?? []).length).toBe(7);
+    expect((CI.match(/^ {4}if: \$\{\{ !cancelled\(\) && [^\n]*? && github\.event\.pull_request\.draft != true && \( needs\.changes\.outputs\./gm) ?? []).length).toBe(7);
   });
 
   it("the required browser check is a STABLE aggregator, not a dynamic shard name", () => {
@@ -492,12 +493,12 @@ describe("PR CI — path-aware lane selection", () => {
     // the targeted half is now CAPPED at the selected file count, so a fixed
     // `[1,2,3]` could no longer be true. Extended is unchanged at four and is
     // still asserted -- from the expression that produces it.
-    expect(CI).toMatch(/const shardTotal = extended\s*\n\s*\?\s*4/);
+    expect(CI).toContain("const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });");
     expect(CI).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/4/);
     expect(CI).toMatch(/fromJson\(needs\.changes\.outputs\.browser_shards\)/);
   });
 
-  it("targeted coverage is split across THREE shards", () => {
+  it("targeted coverage is split across THREE shards (four past 75 specs)", () => {
     // WAS "remains a SINGLE browser job". This REPLACES that assertion rather
     // than relaxing it, and the reason is the one recorded in the test above.
     //
@@ -523,8 +524,14 @@ describe("PR CI — path-aware lane selection", () => {
     // BY FILE: `smoke`, `marketing`, `responsive` and `google` are each two
     // spec files, so a fixed three handed shard 3/3 nothing, which exits "No
     // tests found" and fails the REQUIRED aggregator on a diff that did nothing
-    // wrong. Three remains the CEILING, for the setup-cost reason above.
-    expect(CI).toMatch(/Math\.max\(1, Math\.min\(3, specs\.length\)\)/);
+    // wrong.
+    //
+    // THREE IS NO LONGER THE CEILING (run 47455959776, #1563): 111 specs on
+    // three shards cut shard 1 at its 19 min ceiling with zero failures. Past
+    // 75 specs targeted takes a fourth shard, never more than extended's four.
+    // The rule lives in browserShardTotal and is pinned by behaviour in
+    // tests/ci/browser-shard-coverage.test.ts.
+    expect(CI).toContain("m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 })");
     expect(CI).toMatch(/browser_specs \}\}\s+--shard=\$\{\{ matrix\.shard \}\}\/\$\{SHARD_TOTAL\}/);
     // That the split loses nothing, and that no group can out-shard its files,
     // is proved by test IDENTITY and by enumeration over every group rather
@@ -1383,7 +1390,7 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
   });
 
   it("runs when the HON-62 spec is selected, and on extended / full-matrix runs", () => {
-    expect(job.needs).toEqual(["changes", "records-preflight"]);
+    expect(job.needs).toEqual(["changes", "records-preflight", "validate"]);
     expect(job.if).toContain("contains(needs.changes.outputs.browser_specs, 'e2e/availability-hours-editor.spec.ts')");
     expect(job.if).toContain("needs.changes.outputs.browser_extended == 'true'");
     expect(job.if).toContain("needs.changes.outputs.full_matrix_required == 'true'");
@@ -1395,14 +1402,19 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     const paymentSpec = classify(["e2e-payment/quick-checkout-payment.spec.ts"]) as Record<string, unknown>;
     // The classifier signal the job's `if:` consumes, with no wider trigger.
     expect(paymentSpec.payment).toBe(true);
+    expect(paymentSpec.webkit_surface).toBe(true);
     expect(paymentSpec.full_matrix_required).toBe(false);
-    expect(job.if).toContain("needs.changes.outputs.payment == 'true'");
+    // CI-SELECT-03: the lane's payment term is its own surface (quick checkout), not the whole payment lane.
+    expect(job.if).toContain("needs.changes.outputs.webkit_surface == 'true'");
+    expect(job.if).not.toContain("needs.changes.outputs.payment == 'true'");
+    expect((classify(["lib/billing/stripe-webhook.ts"]) as Record<string, unknown>).webkit_surface).toBe(false);
     // Negative control: a path that touches neither payment nor the specs.
     const unrelated = classify(["docs/README.md"]) as Record<string, unknown>;
     expect(unrelated.payment).toBe(false);
     expect(unrelated.full_matrix_required).toBe(false);
     // The signal is wired from the classifier's own output, not a literal.
     expect(CI).toMatch(/payment: \$\{\{ steps\.classify\.outputs\.payment \}\}/);
+    expect(CI).toMatch(/webkit_surface: \$\{\{ steps\.classify\.outputs\.webkit_surface \}\}/);
   });
 
   it("runs only the scoped WebKit projects, which exist only under HONE_E2E_WEBKIT=1", () => {
@@ -1558,6 +1570,8 @@ describe("E-GAPS: the storage photo job is separate, storage-backed and never re
     "e2e/fett-photos-thumbnail-recovery.spec.ts",
     "e2e/treatment-image-upload-formats.spec.ts",
     "e2e/fett-client-portrait.spec.ts",
+    "e2e/fett-photo-labels.spec.ts",
+    "e2e/fett-photo-privacy.spec.ts",
   ];
   const DB_FILE = "tests/db/treatment-image-signed-url-route.db.test.ts";
   const start = CI.indexOf("\n  storage-photos:\n");
