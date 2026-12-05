@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ServicePractitionersForm } from "@/app/(app)/settings/services/ServicePractitionersForm";
 import { ServiceOrderList } from "@/app/(app)/settings/services/ServiceOrderList";
 import type { ActionResult } from "@/lib/actions/action-result";
@@ -116,4 +116,61 @@ it("saving the service details keeps unsaved practitioner choices (the practitio
   await act(async () => serviceForm.requestSubmit());
   expect(host.querySelector('[data-testid="service-menu-notice"]')?.textContent).toMatch(/Saved changes to Electrolysis 30/);
   expect(box("bea-id").checked).toBe(true);
+});
+
+// Codex P2 on #1961: practitioner choices are registered with the Settings unsaved-changes guard, like the
+// service-details editor, so a reload or navigation with unsaved boxes asks first. A save or a discard clears it.
+describe("unsaved-changes guard", () => {
+  async function renderGuarded(action: (fd: FormData) => Promise<ActionResult>) {
+    const { UnsavedChangesProvider } = await import("@/components/settings/unsaved-changes");
+    await act(async () => root.render(createElement(UnsavedChangesProvider, null,
+      createElement(ServicePractitionersForm, {
+        action, serviceId: "svc-id", serviceName: "Electrolysis 30", practitioners: PRACTITIONERS, eligibleIds: ["owner-id", "ana-id"],
+      }),
+      createElement("a", { href: "/settings/studio", "data-testid": "leave" }, "Studio"),
+    )));
+  }
+  function reloadPrompts() {
+    const e = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  }
+  function discard() {
+    return Array.from(host.querySelectorAll("button")).find((b) => /discard/i.test(b.textContent ?? ""));
+  }
+
+  it("a changed checkbox makes reload and in-app navigation ask first; changing it back clears that", async () => {
+    await renderGuarded(vi.fn(async () => ({ ok: true as const })));
+    expect(reloadPrompts()).toBe(false);
+    await act(async () => box("bea-id").click());
+    expect(reloadPrompts()).toBe(true);
+    await act(async () => host.querySelector<HTMLAnchorElement>('[data-testid="leave"]')!.click());
+    expect(document.body.textContent).toContain("Leave without saving?");
+    await act(async () => Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Stay")!.click());
+    await act(async () => box("bea-id").click());
+    expect(reloadPrompts()).toBe(false);
+  });
+
+  it("a successful save clears it; a refused save keeps it", async () => {
+    const results: ActionResult[] = [{ ok: false, error: "Choose at least one practitioner for this service." }, { ok: true }];
+    await renderGuarded(vi.fn(async () => results.shift()!));
+    await act(async () => box("bea-id").click());
+    await act(async () => host.querySelector("form")!.requestSubmit());
+    expect(reloadPrompts()).toBe(true);
+    await act(async () => host.querySelector("form")!.requestSubmit());
+    expect(reloadPrompts()).toBe(false);
+    expect(box("bea-id").checked).toBe(true);
+  });
+
+  it("discard puts the saved choices back and clears it", async () => {
+    await renderGuarded(vi.fn(async () => ({ ok: true as const })));
+    expect(discard()?.disabled).toBe(true);
+    await act(async () => box("bea-id").click());
+    await act(async () => box("ana-id").click());
+    await act(async () => discard()!.click());
+    expect(box("bea-id").checked).toBe(false);
+    expect(box("ana-id").checked).toBe(true);
+    expect(box("owner-id").checked).toBe(true);
+    expect(reloadPrompts()).toBe(false);
+  });
 });
