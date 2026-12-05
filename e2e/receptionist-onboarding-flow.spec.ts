@@ -19,6 +19,7 @@ for (const profile of [
   test(`onboarding: invite, accept, the right desk, book, removal refused in an open session (${profile.name})`, async ({ browser }) => {
     test.setTimeout(T * 5);
     const studio = await seedE2eStudio();
+    await switchOnFrontDesk(studio.studioId);
     const member = await seedE2eMember(studio);
     const ownerId = await getOwnerPractitionerId(studio.studioId);
     const serviceId = await getE2eServiceId(studio.studioId);
@@ -119,4 +120,11 @@ async function expectNoOverflow(page: Page, check: boolean) {
   if (!check) return;
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, "the desk must not scroll sideways on a phone").toBeLessThanOrEqual(0);
+}
+
+// The Team page offers the receptionist role only while Front Desk is switched on for the studio (HON-44), as the platform admin would do it.
+// Idempotent, and it touches only this fixture studio: the rollout row is created if this stack lacks it and moved from off to pilot.
+async function switchOnFrontDesk(studioId: string): Promise<void> {
+  await sql(`insert into public.platform_rollouts (key, mode) values ('front_desk', 'pilot') on conflict (key) do update set mode = 'pilot', updated_at = now() where public.platform_rollouts.mode = 'off'`);
+  await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [studioId]);
 }
