@@ -102,6 +102,13 @@ export default async function FrontDeskAdminPage({ searchParams }: { searchParam
               <input type="hidden" name="on" value={listing.switchOn ? "false" : "true"} />
               <PendingButton className="rounded border px-3 py-1.5 text-sm">{listing.switchOn ? "Switch off for this studio" : "Switch on for this studio"}</PendingButton>
             </form>
+            {listing.switchOn ? (
+              <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400" data-testid="front-desk-switch-off-effect">
+                Switching off stops signed-in receptionists at their next action and cancels this studio&rsquo;s{" "}
+                {listing.seatsReserved === 1 ? "1 pending receptionist invitation" : `${listing.seatsReserved} pending receptionist invitations`}.
+                Receptionists stay on the team and seat grants are kept. No other studio changes.
+              </p>
+            ) : null}
           </section>
           <section className="mt-8">
             <h2 className="text-lg font-medium">Seat grants</h2>
