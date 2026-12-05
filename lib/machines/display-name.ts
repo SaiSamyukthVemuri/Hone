@@ -11,9 +11,11 @@ export const XCELL_ONE_CHOICE_LABEL = "Dectro xCell";
 
 type Named = Pick<MachineProfile, "profileId" | "manufacturer" | "model" | "variant">;
 
-/** The model's name as a person sees it: manufacturer, model and variant, with the xCell Pur shown as the studio's xCell. */
+/** The model name shown in charting and settings. */
 export function machineModelLabel(p: Named): string {
   if (p.profileId === XCELL_PUR_PROFILE_ID) return XCELL_ONE_CHOICE_LABEL;
+  if (p.profileId === "dectro-apilus:senior-3g") return "Apilus Senior 3G";
+  if (p.profileId === "dectro-apilus:junior-3g") return "Apilus Junior 3G";
   return `${p.manufacturer} ${p.model}${p.variant ? ` (${p.variant})` : ""}`;
 }
 

@@ -13,7 +13,7 @@ const JUNIOR = APILUS_3G_PROFILES.find((p) => p.profileId === "dectro-apilus:jun
 describe("profileProvenance", () => {
   it("a manufacturer-documented profile names its source and is PENDING studio confirmation", () => {
     const p = profileProvenance(SENIOR);
-    expect(p.title).toBe("Dectro Senior 3G");
+    expect(p.title).toBe("Apilus Senior 3G");
     expect(p.versionLabel).toBe("Profile version 2");
     expect(p.confirmation).toBe("pending");
     expect(p.confirmationLabel).toBe("Pending studio confirmation");
@@ -29,7 +29,7 @@ describe("profileProvenance", () => {
   });
 
   it("Junior carries its own document and edition", () => {
-    expect(profileProvenance(JUNIOR).title).toBe("Dectro Junior 3G");
+    expect(profileProvenance(JUNIOR).title).toBe("Apilus Junior 3G");
     expect(profileProvenance(JUNIOR).sources.join("\n")).toContain("6080-0000345");
   });
 

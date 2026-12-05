@@ -869,11 +869,15 @@ function MachineFirstSetupPanelImpl({
               // ONE xCell CHOICE: the MultiPlex unit is reached through the xCell entry's mode, never listed as a second xCell.
               // Hidden whenever the existing xCell is offered (even before a route exists), so there is never both; the exception keeps a unit that is
               // already this area's chosen identity visible when no route is active.
-              .map(({ device, profile }) => (
-              <option key={device.deviceId} value={device.deviceId} disabled={nativeLocked}>
-                {device.displayName} — {machineModelLabel(profile)}
-              </option>
-            ))}
+              .map(({ device, profile }) => {
+                const model = machineModelLabel(profile);
+                const label = device.displayName === model ? model : `${device.displayName} — ${model}`;
+                return (
+                  <option key={device.deviceId} value={device.deviceId} disabled={nativeLocked}>
+                    {label}
+                  </option>
+                );
+              })}
             {savedUnavailable && savedDeviceId !== null && (
               <option value={savedDeviceId} disabled>
                 {(unitNames[savedDeviceId] ?? "Saved machine") + " (saved on this area, no longer available)"}
@@ -1016,8 +1020,11 @@ function MachineFirstSetupPanelImpl({
           <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
             {xcellRouted && !routedUnspecified && chosen.device.deviceId === multiplexRoute?.deviceId ? legacyMachine?.label : chosen.device.displayName}
             <span className="ml-2 font-normal text-neutral-600 dark:text-neutral-400">
-              {xcellRouted && !routedUnspecified && chosen.device.deviceId === multiplexRoute?.deviceId ? "" : machineModelLabel(chosen.profile)}
-              {mode ? ` - ${mode.nativeLabel}` : ""}
+              {chosenModel !== chosen.device.displayName &&
+                !(xcellRouted && !routedUnspecified && chosen.device.deviceId === multiplexRoute?.deviceId)
+                ? chosenModel
+                : ""}
+              {mode ? ` · ${mode.nativeLabel}` : ""}
             </span>
             {/* AN EXPLICIT WAY TO CHANGE IT: takes the practitioner to the one
                 selector, so a machine suggested or restored is never a trap. */}
