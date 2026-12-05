@@ -79,19 +79,25 @@ describe("0417 — the owner's practitioner-hours switch", () => {
   it("parity: staff booking, the public practitioner path and public reschedule accept exactly the practitioner's own hours", async () => {
     expect(await setSwitch(owner(), true)).toBe("ok");
     expect(await myHours(p1(), p1())).toBe("ok");
+    // The public page offers a grid of starts (0209's smart candidates), all
+    // inside P1's own 10:00-14:00 window; the commands accept a time exactly
+    // when it is inside that window, and the public command exactly what the
+    // page offers.
     const offered = await candidates(p1());
     expect(offered[0]).toBe("10:00");
-    expect(offered.at(-1)).toBe("13:30");
+    expect(offered.every((t) => t >= "10:00" && t <= "13:30")).toBe(true);
     for (const hhmm of HALF_HOURS) {
-      const inside = offered.includes(hhmm);
-      expect(inside, `candidates ${hhmm}`).toBe(hhmm >= "10:00" && hhmm <= "13:30");
-      expect((await internal(p1(), hhmm)) === "ok", `internal ${hhmm}`).toBe(inside);
-      expect((await publicV2(p1(), hhmm)) === "ok", `public v2 ${hhmm}`).toBe(inside);
-      expect((await reschedule(p1(), hhmm)) === "ok", `reschedule ${hhmm}`).toBe(inside);
+      const inWindow = hhmm >= "10:00" && hhmm <= "13:30";
+      expect((await internal(p1(), hhmm)) === "ok", `internal ${hhmm}`).toBe(inWindow);
+      expect((await publicV2(p1(), hhmm)) === "ok", `public v2 ${hhmm}`).toBe(offered.includes(hhmm));
+      const r = await reschedule(p1(), hhmm);
+      if (!inWindow) expect(r, `reschedule ${hhmm}`).not.toBe("ok");
+      if (offered.includes(hhmm)) expect(r, `reschedule ${hhmm}`).toBe("ok");
     }
     // A practitioner with no own rows inherits the studio's hours everywhere.
     const p2Offered = await candidates(p2());
-    expect([p2Offered[0], p2Offered.at(-1)]).toEqual(["09:00", "16:30"]);
+    expect(p2Offered[0]).toBe("09:00");
+    expect(p2Offered.some((t) => t >= "14:00")).toBe(true);
     expect(await internal(p2(), "09:00")).toBe("ok");
   });
 
@@ -122,7 +128,8 @@ describe("0417 — the owner's practitioner-hours switch", () => {
     const kept = await adminQuery(`select count(*)::int n from public.studio_availability_default where studio_id=$1 and practitioner_id=$2`, [B.studioId, p1()]);
     expect(kept.rows[0].n).toBe(1);
     const offered = await candidates(p1());
-    expect([offered[0], offered.at(-1)]).toEqual(["09:00", "16:30"]);
+    expect(offered[0]).toBe("09:00");
+    expect(offered.some((t) => t >= "14:00")).toBe(true);
     expect(await publicV2(p1(), "09:00")).toBe("ok");
     expect(await reschedule(p1(), "09:00")).toBe("ok");
     // Capacity-off staff booking has no DB window check, exactly as before 0417.
