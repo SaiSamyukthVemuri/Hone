@@ -32,6 +32,19 @@ export const SMS_HELP_KEYWORDS: ReadonlyArray<string> = ["HELP", "INFO"];
 // the WHOLE message or its FIRST clause (text up to the first . ! ? , ; or line break), case-, punctuation- and apostrophe-insensitive.
 // "stop by the front desk", "can you stop the 2pm appointment", "don't stop texting me", "I will stop in at 3" and "text me later" are
 // not opt-outs. Anything ambiguous is not a STOP.
+/**
+ * Where a plain request's FIRST clause ends: the route splits the message at the first of these characters only (a dash or a colon does
+ * NOT end it). The public pages print the names, so the printed list and the splitter are one list.
+ */
+export const FREE_TEXT_CLAUSE_BREAKS: ReadonlyArray<{ char: string; name: string }> = [
+  { char: ".", name: "full stop" },
+  { char: "!", name: "exclamation mark" },
+  { char: "?", name: "question mark" },
+  { char: ",", name: "comma" },
+  { char: ";", name: "semicolon" },
+  { char: "\n", name: "line break" },
+];
+
 export const FREE_TEXT_STOP_PHRASES: ReadonlyArray<string> = [
   "stop texting me",
   "stop texting",
