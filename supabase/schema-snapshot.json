@@ -3,7 +3,7 @@
   "migrations": {
     "count": 306,
     "last": "0420_front_desk_studio_control.sql",
-    "sha256": "9092c120c022d8bb26876ddf08eb9f7d0809659916624461faf664ca08aaff5b"
+    "sha256": "256554ebf5d73d1a2c44a4487f037611d9b61374d6386f48bf0972c1960d47a5"
   },
   "public": {
     "tables": [
