@@ -261,3 +261,36 @@ it("a refused expiry (another request holds the generation lease) waits on that 
   await expect(submit()).rejects.toThrow("reason=confirming-payment");
   expect(hooks.rpc.mock.calls.map((c) => c[0])).toEqual(["claim_hone_signup", "expire_hone_checkout"]);
 });
+
+// Codex P2 (checkout-action.ts:94): Stripe created a session but binding was interrupted, and the retry arrives while that unbound
+// session has under a minute left. It is too short to hand to the owner, but it can still be paid, so no second payable session may
+// be opened beside it: the retry claims no generation, creates nothing, and asks the owner to try again once it has expired.
+it.each([1, 30, 60])("opens no second session while an unbound earlier one is still payable with %is left", async (left) => {
+  const now = Math.floor(Date.now() / 1000);
+  const stripe = fakeBilling({
+    prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) },
+    checkoutUrl,
+    prior: { id: "cs_prior", status: "open", url: checkoutUrl, expires_at: now + left },
+  });
+  hooks.billing.mockReturnValue(stripe);
+  hooks.rpc.mockImplementation(async (fn: string) =>
+    fn === "claim_hone_signup" ? { data: { ...attempt(), created: now - 600 } } : fn === "claim_hone_checkout_generation" ? { data: 1 } : { data: true });
+  await expect(submit()).rejects.toThrow("reason=checkout-unavailable");
+  expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+  expect(hooks.rpc.mock.calls.map((c) => c[0])).toEqual(["claim_hone_signup"]);
+});
+
+it("opens a new session once Stripe reports the unbound earlier one expired", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const stripe = fakeBilling({
+    prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) },
+    checkoutUrl,
+    prior: { id: "cs_prior", status: "expired", url: null, expires_at: now - 5 },
+  });
+  hooks.billing.mockReturnValue(stripe);
+  hooks.rpc.mockImplementation(async (fn: string) =>
+    fn === "claim_hone_signup" ? { data: { ...attempt(), created: now - 600 } } : fn === "claim_hone_checkout_generation" ? { data: 2 } : { data: true });
+  await expect(submit()).rejects.toThrow("redirect " + checkoutUrl);
+  expect(stripe.calls.createCheckoutSession).toHaveLength(1);
+  expect(stripe.calls.createCheckoutSession[0]).toMatchObject({ generation: 2 });
+});

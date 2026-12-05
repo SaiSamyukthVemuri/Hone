@@ -87,6 +87,10 @@ export async function beginStudioCheckout(form: FormData) {
       const prior = await client.findAttemptSession(a);
       if (prior?.status === "complete") {
         destination = "/no-access?reason=confirming-payment";
+      } else if (prior?.status === "open" && !(prior.url && (prior.expires_at ?? 0) > Date.now() / 1000 + 60)) {
+        // An unbound session with under a minute left is too short to hand over but can still be paid. Opening another beside it
+        // would leave two payable sessions, so wait: once Stripe reports it expired, the owner's retry opens a fresh one.
+        destination = "/no-access?reason=checkout-unavailable";
       } else {
         // Expiry is measured from THIS request, never from the claim: Stripe refuses a session that
         // expires in under 30 minutes, and a retry a minute after the claim would otherwise fall below it.
