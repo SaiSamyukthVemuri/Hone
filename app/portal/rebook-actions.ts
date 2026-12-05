@@ -16,6 +16,8 @@ import {
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
 import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
+import { publicRangeContext } from "@/lib/booking/public-slots";
+import { loadActiveOwners, newBookingEmailRecipients, type StaffRecipient } from "@/lib/booking/new-booking-recipients";
 import {
   horizonRangeInStudioTz,
   isWithinPublicBookingHorizon,
@@ -415,13 +417,9 @@ export async function loadPortalRebookSlotsAction(params: {
   // start either. Using it here makes both discovery paths failure-aware; the
   // next-available action already used it.
   const admin = createAdminClient();
-  const range = await loadPublicSlotsByDate(admin, {
-    studioId: studio.id,
-    timezone: studio.timezone,
-    publicBookingHorizonMonths: studio.public_booking_horizon_months,
-    bufferMinutes: studio.buffer_minutes,
-    serviceDurationMinutes: service.service.default_duration_minutes,
-  }, [params.date]);
+  // HON-146: rebook books through create_public_appointment with no practitioner,
+  // so it shows No preference's times, built by the same helper as the book page.
+  const range = await loadPublicSlotsByDate(admin, publicRangeContext(studio, service.service, null), [params.date]);
   if (!range.ok) {
     // A READ THAT FAILED IS NOT AN EMPTY DAY. Answering `slots: []` here would
     // tell the client this date is fully booked on the strength of a query that
@@ -477,13 +475,7 @@ export async function loadPortalRebookNextAvailableAction(params: {
 
   const range = await loadPublicSlotsByDate(
     admin,
-    {
-      studioId: studio.id,
-      timezone: studio.timezone,
-      publicBookingHorizonMonths: studio.public_booking_horizon_months,
-      bufferMinutes: studio.buffer_minutes,
-      serviceDurationMinutes: service.service.default_duration_minutes,
-    },
+    publicRangeContext(studio, service.service, null),
     dates,
     new Date(),
     { stopAfterFirstMatch: true },
@@ -713,11 +705,7 @@ export async function bookAnotherAppointmentAction(
   // rule is invented or changed here.
   const assignedPractitionerId =
     (commandRow?.practitioner_id as string | null | undefined) ?? null;
-  type AssignedPractitioner = {
-    id: string;
-    display_name: string | null;
-    email: string | null;
-  };
+  type AssignedPractitioner = StaffRecipient;
   const assignedPractitioner = assignedPractitionerId
     ? await postCommit<AssignedPractitioner | null>(
         "portal_rebook_practitioner_lookup_threw",
@@ -725,7 +713,7 @@ export async function bookAnotherAppointmentAction(
         async () => {
           const { data: pr, error: prErr } = await admin
             .from("practitioners")
-            .select("id, display_name, email")
+            .select("id, user_id, display_name, email")
             .eq("id", assignedPractitionerId)
             .eq("studio_id", studio.id)
             .maybeSingle();
@@ -885,32 +873,36 @@ export async function bookAnotherAppointmentAction(
     }),
   );
 
-  // Same practitioner-notification toggle and the same authoritative recipient
-  // rule as the public surface. A null practitioner, or a failed metadata read,
-  // emails nobody — never a stale owner.
-  if (
-    assignedPractitioner?.email &&
-    studio.notify_practitioner_on_new_booking !== false
-  ) {
-    await postCommit("portal_rebook_practitioner_email_threw", undefined, () =>
-      sendBookingNotificationToPractitioner({
-      nameReader: admin,
-        appointment: created,
-        service: service.service,
-        studio,
-        practitionerName:
-          assignedPractitioner.display_name?.trim() ||
-          assignedPractitioner.email ||
-          "Practitioner",
-        practitionerEmail: assignedPractitioner.email as string,
-        clientName,
-        clientEmail: clientEmail ?? "",
-        clientPhone,
-        notes,
-        appointmentUrl: `${appOrigin}/calendar/${createdId}`,
-        referralSourceLabel: null,
-      }),
+  // Same practitioner-notification toggle and the same recipient rule as the
+  // public surface. A rebook is a No-preference booking, so the AUTHORITATIVE
+  // assigned practitioner (a failed metadata read emails them nothing, never a
+  // stale owner) and every active owner each get one email (HON-146, Sam 5 Dec;
+  // lib/booking/new-booking-recipients.ts).
+  if (studio.notify_practitioner_on_new_booking !== false) {
+    const owners = await postCommit<StaffRecipient[]>("portal_rebook_owner_lookup_threw", [], () =>
+      loadActiveOwners(admin, studio.id),
     );
+    for (const recipient of newBookingEmailRecipients(assignedPractitioner, owners)) {
+      await postCommit("portal_rebook_practitioner_email_threw", undefined, () =>
+        sendBookingNotificationToPractitioner({
+        nameReader: admin,
+          appointment: created,
+          service: service.service,
+          studio,
+          practitionerName:
+            recipient.display_name?.trim() ||
+            recipient.email ||
+            "Practitioner",
+          practitionerEmail: recipient.email as string,
+          clientName,
+          clientEmail: clientEmail ?? "",
+          clientPhone,
+          notes,
+          appointmentUrl: `${appOrigin}/calendar/${createdId}`,
+          referralSourceLabel: null,
+        }),
+      );
+    }
   }
 
   // Cache revalidation is a nicety: `revalidatePath` throws outside a request

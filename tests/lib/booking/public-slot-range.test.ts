@@ -45,6 +45,14 @@ const scenario = {
   availabilityError: null as { code: string } | null,
 };
 
+// HON-146: No preference's database narrowing (0421) is proved against the
+// database in tests/db/no-preference-availability.db.test.ts and its scan in
+// tests/lib/booking/no-preference-slots.test.ts; here it passes slots through.
+vi.mock("@/lib/booking/no-preference-slots", () => ({
+  narrowToNoPreference: async (_a: unknown, _s: unknown, _v: unknown, _m: unknown, days: Array<{ slots: unknown[] }>) =>
+    days.filter((d) => d.slots.length > 0),
+}));
+
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => scenario.studio,
 }));
@@ -387,6 +395,7 @@ describe("SCH-003 reschedule range preserves the original appointment timeline",
     studioId: "studio-1", timezone: "America/Toronto", publicBookingHorizonMonths: 3,
     bufferMinutes: 0, serviceDurationMinutes: 60, practitionerCapacityEnabled: true,
     practitionerId: "P", excludeReservation: { sourceKind: "appointment" as const, sourceId: "original" },
+    noPreferenceServiceId: null,
   };
   const load = (context = ctx, dates = [date]) => loadPublicSlotsByDate(createAdminClient(), context, dates, new Date());
   const personal = (row: Record<string, unknown>, practitioner_id = "P", studio_id = "studio-1") => ({ ...row, practitioner_id, studio_id });

@@ -53,6 +53,14 @@ const scenario = {
   defaultsThrow: false,
 };
 
+// HON-146: No preference's database narrowing (0421) is proved against the
+// database in tests/db/no-preference-availability.db.test.ts and its scan in
+// tests/lib/booking/no-preference-slots.test.ts; here it passes slots through.
+vi.mock("@/lib/booking/no-preference-slots", () => ({
+  narrowToNoPreference: async (_a: unknown, _s: unknown, _v: unknown, _m: unknown, days: Array<{ slots: unknown[] }>) =>
+    days.filter((d) => d.slots.length > 0),
+}));
+
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/rate-limit/public", () => ({
@@ -445,6 +453,9 @@ describe("BOOK-NEXT-FAST-01: the early exit is a shortcut, not a different answe
       publicBookingHorizonMonths: 12,
       bufferMinutes: 0,
       serviceDurationMinutes: 60,
+      // The slot engine alone; the No-preference database filter (HON-146) is
+      // proved in tests/db/no-preference-availability.db.test.ts.
+      noPreferenceServiceId: null,
     };
     const dates: string[] = [];
     let c = "2026-10-06";
@@ -531,7 +542,7 @@ describe("BOOK-NEXT-FAST-01: the per-day loop is gone from the source", () => {
     // single getAvailableSlots call in lib/booking/public-slots.ts.
     expect(actionBody("fetchPublicSlotsAction")).toContain("await getPublicSlots(");
     const helper = readFileSync(join(process.cwd(), "lib/booking/public-slots.ts"), "utf8");
-    expect(helper).toMatch(/return getAvailableSlots\(/);
+    expect(helper).toMatch(/const slots = await getAvailableSlots\(/);
     expect(helper).not.toMatch(/loadPublicSlotsByDate|loadSlotsForAuthorizedDates/);
   });
 });

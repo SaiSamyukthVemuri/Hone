@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Studio } from "@/lib/types/database";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
 import type { PublicRangeContext } from "@/lib/booking/public-slot-range";
+import { narrowToNoPreference } from "@/lib/booking/no-preference-slots";
 
 // HON-48. The ONE place the public booking surfaces describe a studio and a
 // practitioner choice to the slot engines.
@@ -17,9 +18,13 @@ import type { PublicRangeContext } from "@/lib/booking/public-slot-range";
 // otherwise. Bookings stay studio-wide unless capacity is on.
 //
 // A named practitioner is validated by `validate_public_booking_slot_v2`.
-// No preference (`practitionerId` null) goes to the legacy studio-wide
-// commands. tests/db/public-choice-display-parity.db.test.ts proves, at every
-// time of a day, that a time is shown exactly when the command would accept it.
+// No preference (`practitionerId` null) goes to the legacy commands, whose
+// check (0421, HON-146) also requires, on a capacity-off studio, that at least
+// one eligible practitioner can take the whole service; the studio's times are
+// narrowed to `public_no_preference_slot_candidates` to match.
+// tests/db/public-choice-display-parity.db.test.ts and
+// tests/db/no-preference-availability.db.test.ts prove, at every quarter hour of
+// a day, that a time is shown exactly when the command would accept it.
 
 export type PublicSlotStudio = Pick<
   Studio,
@@ -45,28 +50,33 @@ export function publicSlotEngineStudio(studio: PublicSlotStudio) {
   };
 }
 
-/** The day's offerable times for a public visitor: a named practitioner's, or the studio's for No preference. */
-export function getPublicSlots(
+/** The day's offerable times for a public visitor: a named practitioner's, or No preference's. */
+export async function getPublicSlots(
   admin: SupabaseClient,
   studio: PublicSlotStudio,
   dateStr: string,
-  serviceDurationMinutes: number,
+  service: { id: string; default_duration_minutes: number },
   practitionerId: string | null,
 ): Promise<Slot[]> {
-  return getAvailableSlots(
+  const slots = await getAvailableSlots(
     admin,
     publicSlotEngineStudio(studio),
     dateStr,
-    serviceDurationMinutes,
+    service.default_duration_minutes,
     undefined,
     practitionerId,
   );
+  if (practitionerId != null) return slots;
+  const kept = await narrowToNoPreference(admin, studio.id, service.id, service.default_duration_minutes, [
+    { date: dateStr, slots },
+  ]);
+  return kept[0]?.slots ?? [];
 }
 
 /** The range loader's context for "Next available", built from the same studio fields. */
 export function publicRangeContext(
   studio: PublicSlotStudio & Pick<Studio, "public_booking_horizon_months">,
-  serviceDurationMinutes: number,
+  service: { id: string; default_duration_minutes: number },
   practitionerId: string | null,
 ): PublicRangeContext {
   const engine = publicSlotEngineStudio(studio);
@@ -75,9 +85,10 @@ export function publicRangeContext(
     timezone: engine.timezone,
     publicBookingHorizonMonths: studio.public_booking_horizon_months,
     bufferMinutes: engine.buffer_minutes,
-    serviceDurationMinutes,
+    serviceDurationMinutes: service.default_duration_minutes,
     practitionerCapacityEnabled: engine.practitioner_capacity_enabled,
     practitionerHoursEnabled: engine.practitioner_hours_enabled,
     practitionerId,
+    noPreferenceServiceId: practitionerId == null ? service.id : null,
   };
 }

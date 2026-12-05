@@ -133,6 +133,14 @@ let admissionOverride:
   | import("@/lib/booking/new-client-admission").NewClientAdmission
   | null = null;
 
+// HON-146: No preference's database narrowing (0421) is proved against the
+// database in tests/db/no-preference-availability.db.test.ts; here it passes the
+// mocked slots through.
+vi.mock("@/lib/booking/no-preference-slots", () => ({
+  narrowToNoPreference: async (_a: unknown, _s: unknown, _v: unknown, _m: unknown, days: Array<{ slots: unknown[] }>) =>
+    days.filter((d) => d.slots.length > 0),
+}));
+
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/new-client-admission")>();

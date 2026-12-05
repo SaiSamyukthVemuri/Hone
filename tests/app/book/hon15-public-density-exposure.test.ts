@@ -32,6 +32,14 @@ const scenario = {
   defaultsThrow: false,
 };
 
+// HON-146: No preference's database narrowing (0421) is proved against the
+// database in tests/db/no-preference-availability.db.test.ts and its scan in
+// tests/lib/booking/no-preference-slots.test.ts; here it passes slots through.
+vi.mock("@/lib/booking/no-preference-slots", () => ({
+  narrowToNoPreference: async (_a: unknown, _s: unknown, _v: unknown, _m: unknown, days: Array<{ slots: unknown[] }>) =>
+    days.filter((d) => d.slots.length > 0),
+}));
+
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/rate-limit/public", () => ({
@@ -227,7 +235,8 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     // HON-48. Per-practitioner times are exposed to a visitor ONLY for a
     // practitioner the database's options function returns (owner switch on,
     // eligible for the service, publicly named). Anything else is refused before
-    // a slot is read, and No preference is the same studio-wide call as before.
+    // a slot is read. No preference reads the studio's times, narrowed (HON-146)
+    // to those someone eligible can take; it never names a practitioner.
     const src = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
     const slotsFn = src.slice(src.indexOf("export async function fetchPublicSlotsAction"), src.indexOf("export async function fetchNextAvailableDateAction"));
     const offeredCheck = slotsFn.indexOf("loadPractitionerChoices(");
@@ -237,9 +246,14 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     expect(slotsFn).toMatch(/if \(!offered\.some\(\(o\) => o\.id === chosen\.id\)\) \{\s*return \{ ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE \};/);
     // The ONLY practitioner argument is the verified id (null for No preference),
     // and the helper (HON-48, lib/booking/public-slots.ts) hands it to the engine unchanged.
-    expect(slotsFn).toMatch(/params\.date,\s*service\.default_duration_minutes,\s*chosen\.id,\s*\)/);
+    expect(slotsFn).toMatch(
+      /params\.date,\s*\{ id: params\.serviceId, default_duration_minutes: service\.default_duration_minutes \},\s*chosen\.id,\s*\)/,
+    );
     const helper = readFileSync(join(process.cwd(), "lib/booking/public-slots.ts"), "utf8");
-    expect(helper).toMatch(/serviceDurationMinutes,\s*undefined,\s*practitionerId,\s*\);/);
+    expect(helper).toMatch(/service\.default_duration_minutes,\s*undefined,\s*practitionerId,\s*\);/);
+    // HON-146: the No-preference narrowing applies only when nobody is named.
+    expect(helper).toMatch(/if \(practitionerId != null\) return slots;/);
+    expect(helper).toMatch(/noPreferenceServiceId: practitionerId == null \? service\.id : null,/);
     // The range context's practitioner is the caller's argument, never another field.
     expect(helper.match(/^\s*practitionerId[^\n]*$/gm)?.map((l) => l.trim())).toEqual([
       "practitionerId: string | null,",
@@ -256,7 +270,9 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     expect(nextOfferedCheck).toBeGreaterThan(-1);
     expect(nextOfferedCheck).toBeLessThan(rangeCall);
     expect(nextFn).toMatch(/if \(!offered\.some\(\(o\) => o\.id === chosen\.id\)\) \{\s*return \{ ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE \};/);
-    expect(nextFn).toMatch(/publicRangeContext\(studio,\s*service\.default_duration_minutes,\s*chosen\.id\)/);
+    expect(nextFn).toMatch(
+      /publicRangeContext\(\s*studio,\s*\{ id: params\.serviceId, default_duration_minutes: service\.default_duration_minutes \},\s*chosen\.id,\s*\)/,
+    );
     expect(nextFn).not.toMatch(/practitionerId:/);
   });
 
