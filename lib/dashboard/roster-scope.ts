@@ -9,6 +9,7 @@
 // The viewer's default is omitted from the URL, so the canonical address stays /dashboard.
 
 import { dashboardDayHref } from "./day-navigation";
+import type { PractitionerSelection } from "@/lib/calendar/practitioner-selection";
 
 export const ROSTER_SCOPE_PARAM = "who";
 export type RosterScope = "mine" | "everyone";
@@ -51,4 +52,12 @@ export function rosterScopeHrefs(args: { day: string; todayLocal: string; period
   const href = (scope: RosterScope) =>
     dashboardDayHref({ day: args.day, todayLocal: args.todayLocal, period: args.period, who: rosterScopeParam(scope, args) });
   return { mine: href("mine"), everyone: href("everyone") };
+}
+
+/**
+ * The Booked-time selection for this scope (lib/calendar/time-insights.ts): Mine counts only the viewer's appointments, including
+ * one that began the day before and crosses into this day (read separately from the roster); Everyone counts all.
+ */
+export function rosterInsightSelection(scope: RosterScope, viewerId: string): PractitionerSelection {
+  return scope === "mine" ? { mode: "some", ids: new Set([viewerId]) } : { mode: "all", ids: new Set() };
 }

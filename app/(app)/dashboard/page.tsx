@@ -126,6 +126,7 @@ import {
   filterByRosterScope,
   practitionerFilterForScope,
   resolveRosterScope,
+  rosterInsightSelection,
   rosterScopeHrefs,
   rosterScopeParam,
 } from "@/lib/dashboard/roster-scope";
@@ -415,7 +416,7 @@ export default async function DashboardPage({
         ),
   );
   const followUpAssistantPromise = settleLater(
-    timed("dashboard.followups", () => getMissingRecordsAssistant(studio.id, renderNow.toISOString())),
+    timed("dashboard.followups", () => getMissingRecordsAssistant(studio.id, renderNow.toISOString(), { practitionerId: practitionerFilterForScope(rosterScope, practitioner.id) })),
   );
   const expiringSuppliesPromise = settleLater(
     timed("dashboard.supplies", () => getExpiringSterileItems(studio.id, todayLocal)),
@@ -992,15 +993,20 @@ export default async function DashboardPage({
               ? "Unavailable"
               : formatInsightHours(
                   computeTimeInsights({
-                    appointments: [...visibleAppointments, ...boundaryCrossers].map((a) => ({
+                    // HON-48 B1: the scope's selection, and each appointment's own practitioner, so Mine counts only the
+                    // viewer's minutes (a midnight-crossing visit of another practitioner included).
+                    appointments: [
+                      ...visibleAppointments.map((a) => ({ ...a, practitioner_id: a.practitioner?.id ?? null })),
+                      ...boundaryCrossers,
+                    ].map((a) => ({
                       id: a.id,
                       status: a.status,
                       starts_at: a.starts_at,
                       ends_at: a.ends_at,
-                      practitioner_id: null,
+                      practitioner_id: a.practitioner_id,
                     })),
                     period: insightPeriod(startUtc, endUtc),
-                    selection: { mode: "all", ids: new Set() },
+                    selection: rosterInsightSelection(rosterScope, practitioner.id),
                   }).minutes,
                 )
           }
@@ -1059,7 +1065,7 @@ export default async function DashboardPage({
             Needs attention
           </h2>
           <NeedsAttentionHeadingCount
-            key={`needs-count:${selectedDayLocal}:${period}`}
+            key={`needs-count:${selectedDayLocal}:${period}:${rosterScope}`}
             studioId={studio.id}
             studioTimezone={studio.timezone}
             unpaidAll={sp.unpaid === "all"}
@@ -1076,7 +1082,7 @@ export default async function DashboardPage({
         </div>
         {/* KEYED like the secondary stack below, for the same reason. */}
         <Suspense
-          key={`needs:${selectedDayLocal}:${period}`}
+          key={`needs:${selectedDayLocal}:${period}:${rosterScope}`}
           fallback={<NeedsAttentionSkeleton />}
         >
           <UnfinishedVisitsNote studioId={studio.id} nowIso={renderNow.toISOString()} practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)} viewAllHref={whoParam ? `${UNFINISHED_VIEW_ALL_HREF}?who=${whoParam}` : UNFINISHED_VIEW_ALL_HREF} />
@@ -1099,7 +1105,7 @@ export default async function DashboardPage({
       {/* Compact Birthdays: its own boundary, keyed like the others; reads the bundle the page already
           started. Rendered unconditionally (relationship context is not role-gated). */}
       <DashboardBirthdays
-        key={`birthdays:${selectedDayLocal}:${period}`}
+        key={`birthdays:${selectedDayLocal}:${period}:${rosterScope}`}
         attentionSources={attentionSourcesPromise}
         today={todayLocal}
         accentColor={studio.birthday_reminder_color}
@@ -1139,7 +1145,7 @@ export default async function DashboardPage({
           React treat each day/period as a NEW boundary, so it shows the
           fallback and commits the roster immediately. */}
       <Suspense
-        key={`${selectedDayLocal}:${period}`}
+        key={`${selectedDayLocal}:${period}:${rosterScope}`}
         fallback={<SecondaryStackSkeleton />}
       >
         <SecondaryStack

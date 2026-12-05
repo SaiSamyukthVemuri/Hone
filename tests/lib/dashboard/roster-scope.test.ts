@@ -67,7 +67,7 @@ describe("filtering narrows, never widens", () => {
 describe("Booked time follows the choice (Codex P2 on #1964)", () => {
   // A visit that began yesterday and runs past midnight is read separately (it is not in the day's roster), so it must be
   // filtered by the same choice: under Mine another practitioner's late visit must not count toward the viewer's booked time.
-  const period = { start: new Date("2026-12-05T05:00:00Z"), end: new Date("2026-12-06T05:00:00Z") };
+  const period = { startMs: Date.parse("2026-12-05T05:00:00Z"), endMs: Date.parse("2026-12-06T05:00:00Z") };
   const rows = [
     { id: "mine", status: "confirmed" as const, starts_at: "2026-12-05T15:00:00Z", ends_at: "2026-12-05T16:00:00Z", practitioner_id: ME },
     { id: "theirs-crossing", status: "confirmed" as const, starts_at: "2026-12-05T04:00:00Z", ends_at: "2026-12-05T07:00:00Z", practitioner_id: OTHER },
