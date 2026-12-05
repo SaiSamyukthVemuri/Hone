@@ -3,11 +3,17 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SectionLabel } from "@/components/ui/section-label";
+import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
 // HON-48 A1. Which of the studio's active practitioners offer this service. The
 // owner stays on every service (online bookings are assigned to the owner), so
 // their box is fixed on and submitted through a hidden field.
+//
+// Unsaved choices register with the Settings unsaved-changes guard (Codex P2 on
+// #1961), so a reload or navigation asks first, as the service-details editor
+// does. The baseline is what was last saved: a successful save moves it, a
+// refused one does not, and "Discard changes" puts the boxes back to it.
 
 export type ServicePractitionerOption = { id: string; name: string; owner: boolean };
 
@@ -21,7 +27,11 @@ export function ServicePractitionersForm({ action, serviceId, serviceName, pract
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
-  const eligible = new Set(eligibleIds);
+  const initial = () => new Set(practitioners.filter((p) => !p.owner && eligibleIds.includes(p.id)).map((p) => p.id));
+  const [saved, setSaved] = useState<Set<string>>(initial);
+  const [checked, setChecked] = useState<Set<string>>(initial);
+  const dirty = checked.size !== saved.size || [...checked].some((id) => !saved.has(id));
+  useUnsavedChangesGuard(`service-practitioners-${serviceId}`, dirty);
   return (
     <form
       aria-label={`Practitioners for ${serviceName}`}
@@ -35,9 +45,13 @@ export function ServicePractitionersForm({ action, serviceId, serviceName, pract
         setPending(true);
         setMessage(null);
         try {
+          const submitted = new Set(checked);
           const result = await action(new FormData(event.currentTarget));
           if (isActionFailure(result)) setMessage({ kind: "error", text: result.error });
-          else setMessage({ kind: "ok", text: `Saved who offers ${serviceName}.` });
+          else {
+            setSaved(submitted);
+            setMessage({ kind: "ok", text: `Saved who offers ${serviceName}.` });
+          }
         } catch (err) {
           setMessage({ kind: "error", text: actionFailureMessage(err, "Could not save who offers this service. Check your connection and try again.") });
         } finally {
@@ -57,7 +71,15 @@ export function ServicePractitionersForm({ action, serviceId, serviceName, pract
                   type="checkbox"
                   name="practitioner_id"
                   value={p.id}
-                  defaultChecked={p.owner || eligible.has(p.id)}
+                  checked={p.owner || checked.has(p.id)}
+                  onChange={(event) => {
+                    const on = event.currentTarget.checked;
+                    setChecked((prev) => {
+                      const next = new Set(prev);
+                      if (on) next.add(p.id); else next.delete(p.id);
+                      return next;
+                    });
+                  }}
                   disabled={p.owner}
                   className="size-4"
                 />
@@ -68,7 +90,13 @@ export function ServicePractitionersForm({ action, serviceId, serviceName, pract
             </li>
           ))}
         </ul>
-        <Button type="submit" size="sm" pending={pending} busyLabel="Saving…">Save practitioners</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" size="sm" pending={pending} busyLabel="Saving…">Save practitioners</Button>
+          <Button type="button" size="sm" variant="quiet" disabled={!dirty} onClick={() => {
+            setChecked(new Set(saved));
+            setMessage({ kind: "ok", text: "Practitioner changes discarded." });
+          }}>Discard changes</Button>
+        </div>
       </fieldset>
       {message?.kind === "error"
         ? <p role="alert" className="mt-2 text-sm text-danger-solid">{message.text}</p>

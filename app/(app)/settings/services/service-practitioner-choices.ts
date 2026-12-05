@@ -18,23 +18,25 @@ export type ServicePractitionerChoices = {
 // last rows, those boxes rendered unticked, and saving that service REMOVED
 // those practitioners (Codex P2 on #1961). Every read here pages in a stable
 // order until a short page. Past the ceiling it errors rather than return a
-// partial set, which callers treat as a failed read.
+// partial set, which callers treat as a failed read. A failure carries only a
+// safe code (dbErrorCode), never the database's own text.
 export const SERVICE_PRACTITIONER_PAGE_SIZE = 1000;
 const MAX_PAGES = 50;
 
-type Page<T> = PromiseLike<{ data: T[] | null; error: { code?: string; message: string } | null }>;
+type Page<T> = PromiseLike<{ data: T[] | null; error: unknown }>;
+export const PAGE_CEILING_CODE = "page_ceiling";
 
-export async function readAllPages<T>(page: (from: number, to: number) => Page<T>): Promise<{ data: T[]; error: { code?: string; message: string } | null }> {
+export async function readAllPages<T>(page: (from: number, to: number) => Page<T>): Promise<{ data: T[]; failure: { code: string } | null }> {
   const all: T[] = [];
   for (let n = 0; n < MAX_PAGES; n++) {
     const from = n * SERVICE_PRACTITIONER_PAGE_SIZE;
     const { data, error } = await page(from, from + SERVICE_PRACTITIONER_PAGE_SIZE - 1);
-    if (error) return { data: [], error };
+    if (error) return { data: [], failure: { code: dbErrorCode(error) } };
     const batch = data ?? [];
     all.push(...batch);
-    if (batch.length < SERVICE_PRACTITIONER_PAGE_SIZE) return { data: all, error: null };
+    if (batch.length < SERVICE_PRACTITIONER_PAGE_SIZE) return { data: all, failure: null };
   }
-  return { data: [], error: { code: "page_ceiling", message: "too many rows to read completely" } };
+  return { data: [], failure: { code: PAGE_CEILING_CODE } };
 }
 
 export async function loadServicePractitionerChoices(studioId: string): Promise<ServicePractitionerChoices | null> {
@@ -47,10 +49,10 @@ export async function loadServicePractitionerChoices(studioId: string): Promise<
       .from("service_practitioners").select("service_id, practitioner_id").eq("studio_id", studioId)
       .order("service_id").order("practitioner_id").range(from, to)),
   ]);
-  if (roster.error || rows.error) {
+  if (roster.failure || rows.failure) {
     console.error(JSON.stringify({
       event: "service_practitioners_choices_read_failed",
-      code: dbErrorCode(roster.error ?? rows.error),
+      code: dbErrorCode(roster.failure ?? rows.failure, [PAGE_CEILING_CODE]),
       timestamp: new Date().toISOString(),
     }));
     return null;

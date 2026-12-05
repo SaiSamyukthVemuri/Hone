@@ -75,7 +75,7 @@ export async function setServicePractitionersAction(formData: FormData): Promise
       .order("id").range(from, to)),
   ]);
   if (service.error) return actionFailed(userFacingDbFailure("load the service", service.error, "service_practitioners_service_read_failed"));
-  if (roster.error) return actionFailed(userFacingDbFailure("load your practitioners", roster.error, "service_practitioners_roster_read_failed"));
+  if (roster.failure) return actionFailed(userFacingDbFailure("load your practitioners", roster.failure, "service_practitioners_roster_read_failed"));
   if (!service.data) return actionFailed(SERVICE_GONE);
 
   const active = new Map(roster.data.map((p) => [p.id, p.role]));
