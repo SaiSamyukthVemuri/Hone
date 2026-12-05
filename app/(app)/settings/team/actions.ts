@@ -4,12 +4,18 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
+import { isDeskEnabled } from "@/lib/desk/flag";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { seatLimitMessage } from "@/lib/subscriptions/team-seats";
 import type { InvitationRole } from "@/lib/types/database";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
+import { readFrontDeskSummary } from "@/lib/team-seats/summary";
+import { FRONT_DESK_FULL_MESSAGE, FRONT_DESK_OFF_MESSAGE, seatRefusalMessage } from "@/lib/team-seats/errors";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_ROLES: ReadonlyArray<InvitationRole> = ["owner", "practitioner", "receptionist"];
@@ -61,6 +67,13 @@ async function sendInvitationEmail(params: {
   studioName: string;
   inviterName: string;
 }): Promise<void> {
+  let origin: string;
+  try {
+    origin = getRequiredAppOrigin();
+  } catch {
+    console.warn("Skipping invitation email: the app origin is not configured.");
+    return;
+  }
   const transport = getResendTransport();
   if (!transport) {
     console.warn(
@@ -69,7 +82,7 @@ async function sendInvitationEmail(params: {
     return;
   }
 
-  const { subject, html, text } = buildInvitationEmail(params);
+  const { subject, html, text } = buildInvitationEmail({ ...params, origin });
   try {
     const { error } = await transport.emails.send({
       from: FROM_ADDRESS,
@@ -122,10 +135,10 @@ export async function invitePractitionerAction(
   const email = rawEmail.toLowerCase();
 
   const roleRaw = formData.get("role");
-  const role =
-    typeof roleRaw === "string" && VALID_ROLES.includes(roleRaw as InvitationRole)
-      ? (roleRaw as InvitationRole)
-      : "practitioner";
+  const role = roleRaw ?? "practitioner";
+  if (typeof role !== "string" || !VALID_ROLES.includes(role as InvitationRole)) {
+    return { ok: false, error: "Choose a valid team role." };
+  }
   const displayName = nullableString(formData.get("display_name"));
 
   let context: OwnerContext;
@@ -159,23 +172,34 @@ export async function invitePractitionerAction(
     };
   }
 
-  // Already on this studio's front desk? The owner reads the studio's receptionist rows under RLS (0216). Accepting a second receptionist invitation
-  // would reactivate in place, harmlessly, but it is a confusing no-op, so refuse it the way a duplicate practitioner is refused.
   if (role === "receptionist") {
-    const { data: existingDesk, error: deskErr } = await supabase
-      .from("studio_receptionists")
-      .select("id")
-      .eq("studio_id", studioId)
-      // The address is lowercased above, and a front-desk row stores the lowercased invited address, so an exact compare is enough here.
-      .eq("email", email)
-      .eq("active", true)
-      .maybeSingle();
-    if (deskErr) {
-      return { ok: false, error: "Could not check the front desk team." };
+    // The env flag is the second "on" switch: with it off a receptionist could be invited and accepted but could not enter the desk. Refused for every
+    // studio, with or without a plan row.
+    if (!isDeskEnabled()) {
+      return { ok: false, error: "Receptionist invitations are unavailable for this studio." };
     }
-    if (existingDesk) {
-      return { ok: false, error: `${email} is already on this studio's front desk.` };
+    let seats;
+    try {
+      seats = await getOwnerTeamSeats(studioId);
+    } catch {
+      return { ok: false, error: "Could not check the studio’s team seats. Try again." };
     }
+    if (seats && (seats.receptionist_limit === 0)) {
+      return { ok: false, error: "Receptionist invitations are unavailable for this studio." };
+    }
+    const { data: existingDesk, error: deskErr } = await supabase.from("studio_receptionists")
+      .select("id").eq("studio_id", studioId).eq("email", email).eq("active", true).maybeSingle();
+    if (deskErr) return { ok: false, error: "Could not check the front desk team." };
+    if (existingDesk) return { ok: false, error: "This receptionist is already active at your studio." };
+  }
+
+  // The front desk is a platform-enabled, seat-limited feature (0390). This read only gives a good message early: the database refuses the
+  // invitation itself (trigger) when the switch is off or no seat is free, including when two invitations race for the last seat.
+  if (role === "receptionist") {
+    const summary = await readFrontDeskSummary(studioId, practitionerId);
+    if (!summary) return { ok: false, error: "Could not check the front desk seats. Please try again." };
+    if (!summary.switchOn) return { ok: false, error: FRONT_DESK_OFF_MESSAGE };
+    if (summary.seatsAvailable < 1) return { ok: false, error: FRONT_DESK_FULL_MESSAGE };
   }
 
   // Already invited at this studio (still pending)?
@@ -206,6 +230,8 @@ export async function invitePractitionerAction(
   });
 
   if (error) {
+    const seatRefusal = seatRefusalMessage(error) ?? seatLimitMessage(error.code);
+    if (seatRefusal) return { ok: false, error: seatRefusal };
     if (error.code === PG_UNIQUE_VIOLATION) {
       return {
         ok: false,

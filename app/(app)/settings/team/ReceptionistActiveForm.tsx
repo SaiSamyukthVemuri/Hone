@@ -6,7 +6,7 @@ import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/
 
 // HON-124 item 20. Deactivate / Reactivate a front-desk member. The action's refusal is shown as a sentence; the confirmation names what
 // happened and appears only after the server returned ok (the row's own "inactive" tag re-renders from the revalidated page).
-export function ReceptionistActiveForm({ action, receptionistId, name, active, announceId }: {
+export function ReceptionistActiveForm({ action, receptionistId, name, active, announceId, disabled }: {
   action: (formData: FormData) => Promise<ActionResult>;
   receptionistId: string;
   name: string;
@@ -17,6 +17,8 @@ export function ReceptionistActiveForm({ action, receptionistId, name, active, a
    * (which survives the swap); without it the form keeps its own message.
    */
   announceId?: string;
+  /** Reactivate only: the studio has no free seat (or the Front Desk is off), so the database would refuse it. */
+  disabled?: boolean;
 }) {
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [pending, startTransition] = useTransition(); // component-owned, so a redirect thrown from the action would reach Next's boundary
@@ -52,7 +54,7 @@ export function ReceptionistActiveForm({ action, receptionistId, name, active, a
     >
       <input type="hidden" name="id" value={receptionistId} />
       <input type="hidden" name="active" value={active ? "false" : "true"} />
-      <PendingButton variant="secondary" size="sm" pending={pending}>{active ? "Deactivate" : "Reactivate"}</PendingButton>
+      <PendingButton variant="secondary" size="sm" pending={pending} disabled={disabled}>{active ? "Deactivate" : "Reactivate"}</PendingButton>
       <p role={message?.kind === "error" ? "alert" : "status"} className="mt-1 text-xs text-neutral-600 empty:hidden dark:text-neutral-400">{message?.text ?? ""}</p>
     </form>
   );

@@ -5,7 +5,6 @@
 // and never claim "has been added". Matches the transactional style of
 // invitation.ts (warm off-white, Georgia serif headline, sharp black CTA).
 
-const SIGN_IN_URL = "https://hone.care/login";
 const SUPPORT_EMAIL = "hello@hone.care";
 
 function escapeHtml(value: string): string {
@@ -29,9 +28,12 @@ export type WelcomeEmailParams = {
   studioName: string;
   // Public booking URL (https://hone.care/book/<slug>). May be "".
   bookingUrl: string;
+  // The app's own origin (getRequiredAppOrigin): the sign-in link never points at production from another deployment.
+  origin: string;
 };
 
 export function buildWelcomeEmail(params: WelcomeEmailParams): WelcomeEmail {
+  const SIGN_IN_URL = `${params.origin.replace(/\/+$/, "")}/login`;
   const greetingName = params.ownerDisplayName?.trim() || params.ownerEmail;
 
   const subject = `You've been invited to ${params.studioName} on Hone`;

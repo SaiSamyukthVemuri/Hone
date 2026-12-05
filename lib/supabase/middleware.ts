@@ -38,6 +38,9 @@ export async function updateSession(request: NextRequest) {
   const isPublicRoute =
     pathname === "/" ||
     pathname === "/login" ||
+    // HON-70 (PROPOSED): exact path only, never a prefix. The page itself is a
+    // 404 unless HONE_SELF_SERVE_CHECKOUT_ENABLED is exactly "true".
+    pathname === "/signup" ||
     pathname.startsWith("/auth/") ||
     pathname === "/pricing" ||
     pathname === "/demo" ||
@@ -147,6 +150,12 @@ export async function updateSession(request: NextRequest) {
     // path match: do NOT broaden to /api/stripe/* because future Stripe
     // routes (refresh, dashboard link, etc.) should remain owner-only.
     pathname === "/api/stripe/webhook" ||
+    // HON-70 (PROPOSED): the Hone Care Inc SUBSCRIPTION billing webhook is a
+    // separate route with its own signing secret. Same rule: EXACT path, never
+    // /api/billing/*. Without it Stripe would be redirected to /login before the
+    // route's own flag gate ran (Codex P2 4500263864). The route returns 404
+    // with the flag off and 503 until a store exists.
+    pathname === "/api/billing/webhook" ||
     // HON-90: the US platform's own webhook endpoint (its own signing secret). The SAME rule applies: exact path, authenticated by the
     // Stripe-Signature check inside the route. /api/stripe/webhook-usx or any other path under /api/stripe/ is NOT public.
     pathname === "/api/stripe/webhook-us" ||
@@ -207,6 +216,7 @@ export async function updateSession(request: NextRequest) {
     user &&
     !isPublicRoute &&
     !isDeskRoute &&
+    pathname !== "/subscription-paused" &&
     pathname !== "/no-access" &&
     pathname !== "/accept-invitation"
   ) {
@@ -262,6 +272,9 @@ export async function updateSession(request: NextRequest) {
         }
         return redirectResponse;
       }
+      // A cancelled or unpaid studio is NOT redirected anywhere: records stay viewable, editable and
+      // exportable under the usual permissions, and a session under way can be finished. The database
+      // trigger (0387) refuses only new bookings and new unscheduled sessions.
     }
   }
 

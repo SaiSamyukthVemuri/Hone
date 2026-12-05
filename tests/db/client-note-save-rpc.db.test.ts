@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { assertMayMutateFrontDeskRollout } from "./helpers/rollout-mutation-guard";
 import { adminQuery, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 
 // Migration 0399 (HON-130): the SAVE WRAPPERS the note and budget actions now call. They are SECURITY INVOKER: the same RLS, triggers and
@@ -96,6 +97,7 @@ describe("gates: studio and practitioner come from the session, never an argumen
     let switchedOn = false;
     try {
       if ((await adminQuery(`select to_regclass('public.studio_front_desk_seats') is not null as gated`)).rows[0].gated) {
+        await assertMayMutateFrontDeskRollout(); // refuses a rehearsal or non-pristine stack before the first write
         switchedOn = ((await adminQuery(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'front_desk' and mode = 'off'`)).rowCount ?? 0) > 0;
         await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [a.studioId]);
         await adminQuery(
@@ -107,6 +109,8 @@ describe("gates: studio and practitioner come from the session, never an argumen
       await adminQuery(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1, $2, 'Front desk', true)`, [a.studioId, reception]);
     } finally {
       if (switchedOn) await adminQuery(`update public.platform_rollouts set mode = 'off', updated_at = now() where key = 'front_desk' and mode = 'pilot'`);
+      // The guard proved nobody was listed when this started, so everything listed now is this test's.
+      await adminQuery("delete from public.platform_rollout_studios where rollout_key='front_desk'");
     }
     for (const [label, user] of [["other studio", b.userId], ["non-member", stranger], ["deactivated", inactive.userId], ["receptionist", reception]] as const) {
       let msg = "";

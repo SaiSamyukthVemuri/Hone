@@ -8,6 +8,10 @@ import type {
   PendingInvitation,
   Practitioner,
 } from "@/lib/types/database";
+import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
+import { PLANS } from "@/lib/subscriptions/plans";
+import { isDeskEnabled } from "@/lib/desk/flag";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { InviteForm } from "./InviteForm";
 import {
   removePractitionerAction,
@@ -16,8 +20,11 @@ import {
 import { ReceptionistActiveForm } from "./ReceptionistActiveForm";
 import { ConfirmActionForm } from "@/components/confirm-action-form";
 import { setReceptionistActiveAction } from "./receptionist-actions";
+import { readFrontDeskSummary, type FrontDeskSummary } from "@/lib/team-seats/summary";
+import { seatsNoticeMessage } from "@/lib/team-seats/errors";
+import { receptionistsOverLimit } from "@/lib/team-seats/rank";
 
-type ReceptionistRow = { id: string; display_name: string; email: string | null; active: boolean };
+type ReceptionistRow = { id: string; display_name: string; email: string | null; active: boolean; created_at: string };
 
 // Read under the OWNER's own session: the 0216 policy lets an owner read their studio's receptionist rows, and nobody else's.
 // The legal identity of a client is not on this row or this page.
@@ -25,7 +32,7 @@ async function getReceptionists(studioId: string): Promise<ReceptionistRow[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("studio_receptionists")
-    .select("id, display_name, email, active")
+    .select("id, display_name, email, active, created_at")
     .eq("studio_id", studioId)
     .order("active", { ascending: false })
     .order("display_name", { ascending: true });
@@ -68,20 +75,23 @@ async function getPendingInvitations(
   return (data ?? []) as PendingInvitation[];
 }
 
-export default async function TeamSettingsPage() {
+export default async function TeamSettingsPage({ searchParams }: { searchParams: Promise<{ seats?: string }> }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
 
   if (practitioner.role !== "owner") {
     return <OwnerOnlyNotice>Only studio owners can manage the team.</OwnerOnlyNotice>;
   }
 
-  const [practitioners, invitations, receptionists] = await Promise.all([
+  const [practitioners, invitations, planSeats, receptionists] = await Promise.all([
     getPractitionersForStudio(studio.id),
     getPendingInvitations(studio.id),
+    getOwnerTeamSeats(studio.id),
     getReceptionists(studio.id),
   ]);
 
   const showReviewLink = await shouldShowReviewLink(studio.id);
+  // Null when it cannot be read: the page then offers nothing new for the front desk (the database still decides every write).
+  const seats = await readFrontDeskSummary(studio.id, practitioner.id);
 
   return (
     <div className="flex flex-col gap-12">
@@ -96,26 +106,41 @@ export default async function TeamSettingsPage() {
       <section className="flex flex-col gap-4">
         <div>
           <h2 id="invite-practitioner" className="scroll-mt-24 text-xl font-medium">
-            Invite a practitioner
+            {seats || planSeats ? <>Invite a team member</> : <>Invite a practitioner</>}
           </h2>
           <p className="mt-1 text-sm text-neutral-500">
-            We don&rsquo;t send the email automatically. Share the message we
-            give you with your teammate. They sign in with the same email and
-            join your studio.
+            Teammates sign in with the email on their invitation. You can also copy the invitation instructions to share with them.
           </p>
         </div>
-        <InviteForm />
+        {planSeats && (
+          <div className="space-y-1 text-sm" aria-label="Plan seats">
+            <p className="font-medium">{PLANS[planSeats.plan].label} plan</p>
+            <p>Practitioners: {planSeats.practitioner_used} of {planSeats.practitioner_limit} seats used</p>
+            <p>{planSeats.receptionist_limit === 0 ? "Receptionists are not included in Solo." :
+              `Receptionists: ${planSeats.receptionist_used} of ${planSeats.receptionist_limit} seats used`}</p>
+            <p className="text-neutral-500">The owner counts as a practitioner. Pending invites reserve seats until accepted or revoked.</p>
+          </div>
+        )}
+        <InviteForm
+          seats={planSeats}
+          deskEnabled={isDeskEnabled()}
+          origin={getRequiredAppOrigin()}
+          receptionistInvites={!seats ? "unknown" : !seats.switchOn ? "off" : seats.seatsAvailable < 1 ? "full" : "available"}
+        />
       </section>
 
       <PendingInvitations invitations={invitations} />
 
-      <FrontDesk receptionists={receptionists} />
+      <FrontDesk receptionists={receptionists} seats={seats} notice={seatsNoticeMessage((await searchParams).seats)} />
     </div>
   );
 }
 
-function FrontDesk({ receptionists }: { receptionists: ReceptionistRow[] }) {
+function FrontDesk({ receptionists, seats, notice }: { receptionists: ReceptionistRow[]; seats: FrontDeskSummary | null; notice: string | null }) {
   const active = receptionists.filter((r) => r.active).length;
+  const over = seats && seats.switchOn ? receptionistsOverLimit(receptionists, seats.seatLimit) : new Set<string>();
+  // Reactivating needs the switch on and a free seat; the database decides, this only avoids offering a button that must refuse.
+  const canActivate = !!seats && seats.switchOn && seats.seatsAvailable >= 1;
   return (
     <section className="flex flex-col gap-4">
       <div>
@@ -129,6 +154,26 @@ function FrontDesk({ receptionists }: { receptionists: ReceptionistRow[] }) {
           {receptionists.length === 0 ? " No receptionists yet." : ` ${active} active.`}
         </p>
       </div>
+      {notice && (
+        <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">{notice}</p>
+      )}
+      {seats && !seats.switchOn && (
+        <p role="status" className="rounded-lg border border-neutral-200 px-4 py-3 text-sm text-neutral-600 dark:border-neutral-800 dark:text-neutral-300">
+          The front desk is not switched on for your studio yet. Contact Hone to add it.
+        </p>
+      )}
+      {seats && seats.switchOn && (
+        <p role="status" className="text-sm text-neutral-600 dark:text-neutral-300">
+          {seats.seatsActive + seats.seatsReserved} of {seats.seatLimit} front desk {seats.seatLimit === 1 ? "seat" : "seats"} used
+          {seats.seatsReserved > 0 ? ` (${seats.seatsReserved} reserved for pending ${seats.seatsReserved === 1 ? "invitation" : "invitations"})` : ""}.
+        </p>
+      )}
+      {over.size > 0 && (
+        <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+          {over.size} {over.size === 1 ? "receptionist is" : "receptionists are"} over your seat limit and cannot use the front desk. Deactivate
+          {over.size === 1 ? " them" : " some"} to match your seats, or contact Hone to add seats. Nothing is deleted.
+        </p>
+      )}
       {receptionists.length > 0 && (
         <ul className="divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
           {receptionists.map((r) => (
@@ -140,6 +185,7 @@ function FrontDesk({ receptionists }: { receptionists: ReceptionistRow[] }) {
                     receptionist
                   </span>
                   {!r.active && <span className="text-xs text-neutral-500">inactive</span>}
+                  {r.active && over.has(r.id) && <span className="text-xs text-amber-700 dark:text-amber-300">no seat</span>}
                 </div>
                 {r.email && <div className="truncate text-xs text-neutral-500">{r.email}</div>}
               </div>
@@ -156,7 +202,7 @@ function FrontDesk({ receptionists }: { receptionists: ReceptionistRow[] }) {
                   afterSuccess={{ focusId: "front-desk", announceId: "team-live", message: `${r.display_name} was deactivated.` }}
                 />
               ) : (
-                <ReceptionistActiveForm action={setReceptionistActiveAction} receptionistId={r.id} name={r.display_name} active={false} announceId="team-live" />
+                <ReceptionistActiveForm action={setReceptionistActiveAction} receptionistId={r.id} name={r.display_name} active={false} announceId="team-live" disabled={!canActivate} />
               )}
             </li>
           ))}
@@ -317,7 +363,7 @@ function PendingInvitations({
   );
 }
 
-function RoleBadge({ role }: { role: "owner" | "practitioner" | "receptionist" }) {
+function RoleBadge({ role }: { role: PendingInvitation["role"] }) {
   return (
     <span
       className={`rounded-sm px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider ${
