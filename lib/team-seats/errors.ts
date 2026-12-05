@@ -5,9 +5,11 @@
 export const FRONT_DESK_NOT_ENABLED = "front_desk_not_enabled";
 export const FRONT_DESK_SEAT_LIMIT = "front_desk_seat_limit_reached";
 
-export const FRONT_DESK_OFF_MESSAGE = "The front desk is not switched on for this studio.";
+// Each names the condition and the owner's next step (DESIGN.md LAW 7).
+export const FRONT_DESK_OFF_MESSAGE =
+  "Front Desk isn't switched on for this studio yet, so receptionists can't be invited. Contact Hone to turn it on.";
 export const FRONT_DESK_FULL_MESSAGE =
-  "There are no free front-desk seats. Remove a member or a pending invitation first, or contact Hone about more seats.";
+  "All of this studio's front-desk seats are in use. Deactivate a receptionist or revoke a pending receptionist invitation to free one, or contact Hone for more seats.";
 
 /** A plain message for a seat refusal raised by the database, or null when the error is something else. */
 export function seatRefusalMessage(error: { message?: string } | null | undefined): string | null {

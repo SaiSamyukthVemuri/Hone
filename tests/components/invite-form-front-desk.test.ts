@@ -21,8 +21,22 @@ describe("InviteForm: the receptionist role follows the studio's Front Desk stat
     expect(option).toContain("not switched on");
   });
 
-  it("Front Desk on: the receptionist option is offered", () => {
-    const option = receptionistOption(render({ receptionistInvites: "available" }));
+  it("Front Desk off: the form says what is true and what to do next", () => {
+    const html = render({ receptionistInvites: "off" });
+    expect(html).toContain("switched on for this studio yet, so receptionists can");
+    expect(html).toContain("Contact Hone to turn it on.");
+  });
+
+  it("no free seat: the option is disabled and the form says how to free one", () => {
+    const html = render({ receptionistInvites: "full" });
+    expect(receptionistOption(html)).toMatch(/\sdisabled=""/);
+    expect(html).toContain("front-desk seats are in use. Deactivate a receptionist or revoke a pending receptionist invitation to free one");
+  });
+
+  it("Front Desk on: the receptionist option is offered, with no refusal note", () => {
+    const html = render({ receptionistInvites: "available" });
+    expect(html).not.toContain("invite-role-desk-note");
+    const option = receptionistOption(html);
     expect(option).not.toBeNull();
     expect(option).not.toMatch(/\sdisabled/);
     expect(option).toContain("Receptionist (front desk)");

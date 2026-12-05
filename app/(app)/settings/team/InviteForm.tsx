@@ -5,6 +5,7 @@ import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import { invitePractitionerAction } from "./actions";
 import { fieldControlClass } from "@/components/ui/field";
 import { CopyButton } from "@/components/copy-button";
+import { FRONT_DESK_FULL_MESSAGE, FRONT_DESK_OFF_MESSAGE } from "@/lib/team-seats/errors";
 
 type Status =
   | { kind: "idle" }
@@ -131,6 +132,11 @@ export function InviteForm({ receptionistInvites = "unknown" }: { receptionistIn
             Receptionist (front desk){receptionistInvites === "off" ? " - not switched on" : receptionistInvites === "full" ? " - no free seat" : ""}
           </option>
         </select>
+        {deskRefuses && (
+          <span id="invite-role-desk-note" className="text-sm text-neutral-600 dark:text-neutral-400">
+            {receptionistInvites === "off" ? FRONT_DESK_OFF_MESSAGE : FRONT_DESK_FULL_MESSAGE}
+          </span>
+        )}
       </label>
       <div className="flex items-center gap-3">
         <button

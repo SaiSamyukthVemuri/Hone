@@ -103,7 +103,10 @@ describe("a receptionist invitation the database refuses", () => {
   it("Front Desk off: says so, and sends no email", async () => {
     ctx.insertError = { code: "P0001", message: "front_desk_not_enabled" };
     const r = await invitePractitionerAction(form({ email: "desk@example.test", role: "receptionist" }));
-    expect(r).toEqual({ ok: false, error: "The front desk is not switched on for this studio." });
+    expect(r).toEqual({
+      ok: false,
+      error: "Front Desk isn't switched on for this studio yet, so receptionists can't be invited. Contact Hone to turn it on.",
+    });
     expect(ctx.sent).toBe(0);
   });
 
@@ -112,7 +115,8 @@ describe("a receptionist invitation the database refuses", () => {
     const r = await invitePractitionerAction(form({ email: "desk@example.test", role: "receptionist" }));
     expect(r).toEqual({
       ok: false,
-      error: "There are no free front-desk seats. Remove a member or a pending invitation first, or contact Hone about more seats.",
+      error:
+        "All of this studio's front-desk seats are in use. Deactivate a receptionist or revoke a pending receptionist invitation to free one, or contact Hone for more seats.",
     });
     expect(ctx.sent).toBe(0);
   });
