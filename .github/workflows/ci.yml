@@ -127,6 +127,12 @@ jobs:
       # step output that is not surfaced on the job resolves to an empty string
       # downstream, which would make the flag `--shard=N/` and fail the lane.
       browser_shard_total: ${{ steps.browser.outputs.browser_shard_total }}
+      # HON-73 post-merge proof: the most shards each mode can schedule, from
+      # browserShardTotal itself, so the proof's candidate list cannot drift from
+      # the shard matrix (Codex P2 on #1967: a hand-written list missed the 4th
+      # targeted shard a selection past 75 specs gets).
+      browser_extended_shards: ${{ steps.browser.outputs.browser_extended_shards }}
+      browser_targeted_shard_max: ${{ steps.browser.outputs.browser_targeted_shard_max }}
       browser_reason: ${{ steps.browser.outputs.browser_reason }}
     steps:
       - name: Checkout repository
@@ -281,6 +287,10 @@ jobs:
                 // also silence a genuinely empty SELECTION, which is a real bug
                 // this lane should keep failing on.
                 `browser_shard_total=${shardTotal}`,
+                // HON-73: every shard count a selection could be given, whatever
+                // this diff selected. Read by the post-merge proof (shadow).
+                `browser_extended_shards=${m.browserShardTotal({ extended: true, specCount: 0 })}`,
+                `browser_targeted_shard_max=${Math.max(...Array.from({ length: 2001 }, (_, n) => m.browserShardTotal({ extended: false, specCount: n })))}`,
                 `browser_shards=[${Array.from({ length: shardTotal }, (_, i) => i + 1).join(",")}]`,
                 `browser_reason=${r.reason.replace(/\n/g," ").slice(0,300)}`,
               ].join("\n");
@@ -291,6 +301,28 @@ jobs:
 
       - name: Plan summary
         run: node scripts/ci-plan.mjs --files "$(paste -sd, changed.txt)" || true
+
+      # HON-73 post-merge proof: say what this PR run ACTUALLY tested, in a step
+      # name the jobs API returns. A pull_request run tests GitHub's merge of the
+      # head into the base tip of that moment (HEAD here, parents base then head),
+      # so this binds the run's results to one PR, one base branch, one base sha
+      # and one tree. The push-side proof counts a run only when that line names
+      # the merged PR, the production branch, its head and the pushed tree (Codex
+      # P2 on #1967: two PRs can share a head sha while targeting other bases).
+      - name: Record the tested merge (HON-73 post-merge proof)
+        id: tested
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          set -euo pipefail
+          {
+            echo "base_sha=$(git rev-parse HEAD^1)"
+            echo "head=$(git rev-parse HEAD^2)"
+            echo "tree=$(git rev-parse 'HEAD^{tree}')"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: PR tested merge pr=${{ github.event.pull_request.number }} base=${{ github.event.pull_request.base.ref }} base_sha=${{ steps.tested.outputs.base_sha }} head=${{ steps.tested.outputs.head }} tree=${{ steps.tested.outputs.tree }}
+        if: ${{ github.event_name == 'pull_request' }}
+        run: "true"
 
 
   validate:
@@ -626,6 +658,229 @@ jobs:
             exit 1
           fi
           npx vitest run "${files[@]}"
+
+  # HON-73 POST-MERGE PROOF, SHADOW MODE (Sam, 5 Dec 2026). LOGS ONLY: it skips nothing.
+  #
+  # On a push to the production branch, ask read-only whether each heavy job this
+  # push may run already concluded `success` on the SAME TREE at the merged PR's
+  # head, and write the answer to the job summary and an artifact. No job needs
+  # this one and no condition reads its outputs, so every lane still runs; a week
+  # of records prices the skip before anything is skipped.
+  #
+  # The proof (all links, or RUN_ALL with the reason):
+  #   * the pushed commit has ONE parent, and it is `github.event.before`;
+  #   * exactly one PR was merged as this commit, into this branch, from this repo;
+  #   * the pushed tree equals the PR head's tree (the workflow and scripts/ci
+  #     subtrees are logged both sides, but full-tree equality is what it rests on);
+  #   * `before` is an ancestor of the PR head. A PR run tests merge(head, base tip
+  #     at the time); production refuses force-pushes, so every earlier base tip is
+  #     an ancestor of `before`, hence of the head, and that merge's tree IS the
+  #     head's tree;
+  #   * only completed `pull_request` runs of THIS workflow at that head, from this
+  #     repo, whose changed-path detection job states it tested THIS PR into THIS
+  #     branch on the pushed tree (step "PR tested merge ..."), count; and each candidate
+  #     job's latest attempt concluded `success` (a skip is not a pass). A targeted
+  #     shard is proven only by all four extended shards: selections can differ.
+  # Never candidates: changed-path detection, validate (it carries the push-only
+  # enforced record freshness), records pre-flight, canonical record, the browser
+  # aggregator, and every lane on a push whose tree differs from the PR head.
+  #
+  # CREDENTIAL. The workflow's own GITHUB_TOKEN, scoped at JOB level to three READ
+  # permissions; the GitHub App permission table places every endpoint used here
+  # under one of them (commits/{sha}/pulls: pull-requests;
+  # git/commits, git/trees, compare: contents; actions/runs, runs/{id}/jobs:
+  # actions). It reaches ONE step through one env entry. No checkout, no
+  # repository code: the script is inline, GET-only, always exits 0, and logs
+  # every request with its status and GitHub's accepted-permissions header, so a
+  # refused scope names itself. tests/ci/postmerge-proof.test.ts and the
+  # sanctioned-shape exemption in tests/ci/ci-config.test.ts pin all of this.
+  postmerge-proof:
+    name: post-merge proof (shadow, skips nothing)
+    needs: changes
+    if: ${{ github.event_name == 'push' && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Prove heavy jobs at the merged PR head (read-only, shadow)
+        id: proof
+        continue-on-error: true
+        env:
+          PROOF_READ_TOKEN: ${{ github.token }}
+          PROOF_REPO: ${{ github.repository }}
+          PROOF_SHA: ${{ github.sha }}
+          PROOF_BEFORE: ${{ github.event.before }}
+          PROOF_REF: ${{ github.ref_name }}
+          PROOF_API: ${{ github.api_url }}
+          PROOF_OUT: postmerge-proof.json
+          PROOF_EXTENDED_SHARDS: ${{ needs.changes.outputs.browser_extended_shards }}
+          PROOF_TARGETED_SHARD_MAX: ${{ needs.changes.outputs.browser_targeted_shard_max }}
+        run: |
+          node --input-type=module <<'PROOF_JS'
+          import { appendFileSync, writeFileSync } from "node:fs";
+          const E = process.env;
+          const API = (E.PROOF_API || "https://api.github.com").replace(/\/+$/, "");
+          const REPO = E.PROOF_REPO || "";
+          const SHA = E.PROOF_SHA || "";
+          const BEFORE = E.PROOF_BEFORE || "";
+          const REF = E.PROOF_REF || "";
+          const WORKFLOW = ".github/workflows/ci.yml";
+          const NEVER = ["changed-path detection", "typecheck / lint / build / test / safety gates", "records pre-flight (ledger + receipt)", "canonical production record (docs-only)", "browser e2e (local stack)"];
+          const LANES = ["db integration (local supabase)", "payment browser e2e (fake stripe)", "mobile completion e2e (chromium iphone-profile)", "google browser e2e (fake google)", "storage photos (not required)", "webkit time inputs (HON-62, not required)"];
+          // Shard bounds come from the changed-path job (browserShardTotal), never
+          // a hand-written list: a missing or implausible bound proves nothing.
+          const bound = (v) => (/^[1-9][0-9]?$/.test(v || "") && Number(v) <= 16 ? Number(v) : 0);
+          const N_EXTENDED = bound(E.PROOF_EXTENDED_SHARDS);
+          const N_TARGETED = bound(E.PROOF_TARGETED_SHARD_MAX);
+          const shards = (n, mode) => Array.from({ length: n }, (_, i) => `browser shard ${i + 1} (${mode})`);
+          const EXTENDED = shards(N_EXTENDED, "extended");
+          const TARGETED = shards(N_TARGETED, "targeted");
+          const TESTED = /^PR tested merge pr=(\d+) base=(\S+) base_sha=([0-9a-f]{40}) head=([0-9a-f]{40}) tree=([0-9a-f]{40})$/;
+          const record = { mode: "shadow", repo: REPO, sha: SHA, before: BEFORE, ref: REF, decision: "RUN_ALL", reason: "", pr: null, head: null, tree: {}, inputs: {}, runs: [], candidates: [], never: NEVER, requests: [] };
+          class Unproven extends Error {}
+          const isSha = (s) => /^[0-9a-f]{40}$/.test(s);
+          async function get(path) {
+            let status = -1;
+            let accepted = null;
+            let body = null;
+            try {
+              const r = await fetch(`${API}/repos/${REPO}${path}`, { headers: { authorization: `Bearer ${E.PROOF_READ_TOKEN || ""}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" } });
+              status = r.status;
+              accepted = r.headers.get("x-accepted-github-permissions");
+              if (r.ok) body = await r.json();
+            } catch {
+              body = null;
+            }
+            record.requests.push({ get: path, status, accepted });
+            if (body === null) throw new Unproven(`GET ${path} -> ${status}${accepted ? ` (accepted permissions: ${accepted})` : ""}`);
+            return body;
+          }
+          const listings = new Map();
+          async function subtree(root, parts) {
+            let sha = root;
+            for (const part of parts) {
+              if (!listings.has(sha)) listings.set(sha, await get(`/git/trees/${sha}`));
+              const entry = (listings.get(sha).tree || []).find((t) => t.path === part && t.type === "tree");
+              if (!entry) return null;
+              sha = entry.sha;
+            }
+            return sha;
+          }
+          async function prove() {
+            if (!isSha(SHA) || !isSha(BEFORE) || !REPO || !REF) throw new Unproven("push payload incomplete (sha, before, repository or ref)");
+            if (!N_EXTENDED || !N_TARGETED) throw new Unproven(`shard count unknown (extended=${JSON.stringify(E.PROOF_EXTENDED_SHARDS ?? null)}, targeted max=${JSON.stringify(E.PROOF_TARGETED_SHARD_MAX ?? null)})`);
+            const commit = await get(`/git/commits/${SHA}`);
+            const parents = (commit.parents || []).map((p) => p.sha);
+            if (parents.length !== 1 || parents[0] !== BEFORE) throw new Unproven(`pushed commit is not one commit on top of before (parents: ${parents.join(",") || "none"})`);
+            const merged = (await get(`/commits/${SHA}/pulls`)).filter((p) => p && p.merged_at && p.merge_commit_sha === SHA);
+            if (merged.length !== 1) throw new Unproven(`expected exactly one PR merged as ${SHA}, found ${merged.length}`);
+            const pr = merged[0];
+            record.pr = pr.number;
+            if (pr.base?.ref !== REF) throw new Unproven(`PR #${pr.number} base is ${pr.base?.ref}, not ${REF}`);
+            if (pr.head?.repo?.full_name !== REPO) throw new Unproven(`PR #${pr.number} head is not in ${REPO}`);
+            const H = pr.head?.sha || "";
+            if (!isSha(H)) throw new Unproven(`PR #${pr.number} head sha missing`);
+            record.head = H;
+            const head = await get(`/git/commits/${H}`);
+            record.tree = { push: commit.tree?.sha ?? null, head: head.tree?.sha ?? null };
+            if (!record.tree.push || record.tree.push !== record.tree.head) throw new Unproven(`tree differs: push ${record.tree.push} vs PR head ${record.tree.head}`);
+            for (const [key, parts] of [["workflows", [".github", "workflows"]], ["scripts_ci", ["scripts", "ci"]]]) {
+              record.inputs[key] = { push: await subtree(record.tree.push, parts), head: await subtree(record.tree.head, parts) };
+              if (record.inputs[key].push !== record.inputs[key].head) throw new Unproven(`${parts.join("/")} differs`);
+            }
+            const cmp = await get(`/compare/${BEFORE}...${H}`);
+            if (cmp.status !== "ahead" && cmp.status !== "identical") throw new Unproven(`before is not an ancestor of the PR head (compare: ${cmp.status})`);
+            const runs = (await get(`/actions/runs?head_sha=${H}&event=pull_request&per_page=100`)).workflow_runs || [];
+            const passed = new Map();
+            for (const r of runs) {
+              const entry = { id: r.id, attempt: r.run_attempt, created_at: r.created_at, used: false, tested_base: null };
+              record.runs.push(entry);
+              if (!(r.event === "pull_request" && r.path === WORKFLOW && r.head_sha === H && r.status === "completed" && r.head_repository?.full_name === REPO)) continue;
+              // filter=all: a partial rerun lists only the rerun jobs under the default
+              // filter=latest, dropping the changed-path detection job that carries the
+              // tested-merge line (Codex P2 on #1967). Evidence is bound to the RUN, from
+              // any attempt; a job is proven only by its LATEST attempt.
+              const page = await get(`/actions/runs/${r.id}/jobs?filter=all&per_page=100`);
+              const listed = page.jobs || [];
+              if ((page.total_count ?? 0) > listed.length) throw new Unproven(`run ${r.id} has more jobs than one page`);
+              // Bind the run to what it tested: this PR, into this branch, at this head, on the pushed tree.
+              const lines = listed
+                .filter((j) => j.name === "changed-path detection")
+                .flatMap((j) => (j.steps || []).map((st) => TESTED.exec(st.name || "")).filter(Boolean));
+              const bound = lines.length > 0 && lines.every((l) => Number(l[1]) === pr.number && l[2] === REF && l[4] === H && l[5] === record.tree.push && l[3] === lines[0][3]);
+              if (!bound) continue;
+              entry.used = true;
+              entry.tested_base = lines[0][3];
+              const latest = new Map();
+              for (const j of listed) {
+                const prev = latest.get(j.name);
+                if (!prev || (j.run_attempt ?? 1) > (prev.run_attempt ?? 1)) latest.set(j.name, j);
+              }
+              for (const j of latest.values()) {
+                if (j.conclusion !== "success" || !j.started_at || !j.completed_at) continue;
+                passed.set(j.name, { run: r.id, seconds: Math.round((Date.parse(j.completed_at) - Date.parse(j.started_at)) / 1000) });
+              }
+            }
+            if (!record.runs.some((x) => x.used)) throw new Unproven(`no PR run at the head is bound to PR #${pr.number} into ${REF} on the pushed tree`);
+            const allExtended = EXTENDED.every((n) => passed.has(n));
+            for (const job of [...EXTENDED, ...TARGETED, ...LANES]) {
+              const targeted = TARGETED.includes(job);
+              const proven = targeted ? allExtended : passed.has(job);
+              const reason = proven
+                ? (targeted ? `all ${EXTENDED.length} extended shards passed at the PR head` : `success at the PR head (run ${passed.get(job).run})`)
+                : (targeted ? `a targeted shard is proven only by all ${EXTENDED.length} extended shards` : "no success for this exact job at the PR head");
+              record.candidates.push({ job, proven, reason, pr_head_seconds: targeted ? null : (passed.get(job)?.seconds ?? null) });
+            }
+            if (!record.candidates.some((c) => c.proven)) throw new Unproven("no heavy job passed at the PR head");
+            record.decision = "SHADOW_WOULD_SKIP";
+            record.reason = `proof complete at PR head ${H}`;
+          }
+          try {
+            await prove();
+          } catch (e) {
+            record.decision = "RUN_ALL";
+            record.reason = e instanceof Unproven ? e.message : `proof error: ${e && e.message ? e.message : String(e)}`;
+          }
+          const proven = record.decision === "RUN_ALL" ? [] : record.candidates.filter((c) => c.proven).map((c) => c.job);
+          if (record.decision === "RUN_ALL") for (const c of record.candidates) c.proven = false;
+          const out = E.PROOF_OUT || "postmerge-proof.json";
+          writeFileSync(out, JSON.stringify(record, null, 1) + "\n");
+          if (E.GITHUB_OUTPUT) appendFileSync(E.GITHUB_OUTPUT, `decision=${record.decision}\nproof_head=${record.head || ""}\nproven_jobs=${JSON.stringify(proven)}\n`);
+          const short = (s) => (s ? String(s).slice(0, 12) : "-");
+          const lines = [
+            "## Post-merge proof (HON-73 shadow mode: every job still runs)",
+            "",
+            `**Decision:** ${record.decision}: ${record.reason}`,
+            "",
+            `PR: ${record.pr ? `#${record.pr}` : "-"} · PR head ${short(record.head)} · tree push ${short(record.tree.push)} / head ${short(record.tree.head)} · .github/workflows ${short(record.inputs.workflows?.push)} / ${short(record.inputs.workflows?.head)} · scripts/ci ${short(record.inputs.scripts_ci?.push)} / ${short(record.inputs.scripts_ci?.head)}`,
+            "",
+            "| Job | Would skip | Why | PR-head duration |",
+            "|---|---|---|---|",
+            ...record.candidates.map((c) => `| ${c.job} | ${c.proven ? `yes, proven at PR head ${short(record.head)}` : "no"} | ${c.reason} | ${c.pr_head_seconds === null ? "-" : `${Math.floor(c.pr_head_seconds / 60)}m${String(c.pr_head_seconds % 60).padStart(2, "0")}s`} |`),
+            "",
+            `Never skipped: ${NEVER.join("; ")}.`,
+            "",
+            "| Request | Status | Accepted permissions |",
+            "|---|---|---|",
+            ...record.requests.map((q) => `| GET ${q.get} | ${q.status} | ${q.accepted || "-"} |`),
+            "",
+          ];
+          if (E.GITHUB_STEP_SUMMARY) appendFileSync(E.GITHUB_STEP_SUMMARY, lines.join("\n"));
+          console.log(`post-merge proof: ${record.decision}: ${record.reason}`);
+          console.log(`would skip (shadow, nothing skipped): ${proven.length ? proven.join("; ") : "none"}`);
+          PROOF_JS
+
+      - name: Upload post-merge proof record
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: postmerge-proof
+          path: postmerge-proof.json
+          retention-days: 30
+          if-no-files-found: warn
 
   db-integration:
     name: db integration (local supabase)
