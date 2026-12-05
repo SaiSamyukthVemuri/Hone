@@ -96,6 +96,28 @@ function isStorageConflict(err: unknown): boolean {
   );
 }
 
+// 0232: apply the capture-stage label chosen at upload. Only a visit photo can
+// carry one, and only "before" / "after" are sent. Returns true when the label
+// was NOT saved: a failed label never fails the upload, the photo stays
+// unlabelled and the result says so. Setting the same stage again is
+// harmless, so a same-id retry re-attempts it rather than hiding a warning
+// whose first response was lost.
+async function labelNotSavedAfter(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  input: { id: string; clientId: string; sessionId: string | null; rawStage: string },
+): Promise<boolean> {
+  if (!input.sessionId || (input.rawStage !== "before" && input.rawStage !== "after")) return false;
+  try {
+    const { data: labelled, error: labelErr } = await supabase.rpc(
+      "set_treatment_image_capture_stage",
+      { p_image_id: input.id, p_client_id: input.clientId, p_stage: input.rawStage },
+    );
+    return Boolean(labelErr) || !labelled;
+  } catch {
+    return true;
+  }
+}
+
 export async function uploadTreatmentImageAction(
   formData: FormData,
 ): Promise<UploadImageResult> {
@@ -241,6 +263,26 @@ export async function uploadTreatmentImageAction(
     });
 
     const admin = createAdminClient();
+    const rawStage = String(formData.get("captureStage") ?? "");
+    // A recorded photo: apply (or re-attempt) its label and report honestly.
+    const finish = async (imageId: string): Promise<UploadImageResult> => {
+      const labelNotSaved = await labelNotSavedAfter(supabase, { id: imageId, clientId, sessionId, rawStage });
+      revalidatePath(`/clients/${clientId}/images`);
+      return labelNotSaved ? { ok: true, labelNotSaved: true } : { ok: true };
+    };
+    // Same-id attempts can overlap (a disconnected attempt still running when
+    // its retry starts), and storage and metadata cannot share a transaction.
+    // So a recorded photo whose object is missing gets it back from these
+    // sanitized bytes (the same picked file): an overlapping attempt's cleanup
+    // can remove the object, but whichever attempt checks last restores it.
+    const ensureObject = async (): Promise<void> => {
+      const { data: present } = await admin.storage.from(TREATMENT_IMAGES_BUCKET).exists(storagePath);
+      if (present) return;
+      await admin.storage.from(TREATMENT_IMAGES_BUCKET).upload(storagePath, sanitized.bytes, {
+        contentType: sanitized.contentType,
+        upsert: true,
+      });
+    };
     // Idempotent retry: a photo already recorded under this id for the same
     // client and visit is a success with nothing stored again. Any other row
     // under this id (another client, another visit, archived) is refused
@@ -251,8 +293,8 @@ export async function uploadTreatmentImageAction(
         if (!isSameUpload(existing, clientId, sessionId, sessionBlockId)) {
           return { ok: false, error: "Could not upload the image." };
         }
-        revalidatePath(`/clients/${clientId}/images`);
-        return { ok: true };
+        await ensureObject();
+        return finish(id);
       }
     }
 
@@ -318,11 +360,12 @@ export async function uploadTreatmentImageAction(
       // Its photo IS this object, so it must never be removed here.
       const winner = await findUploadInStudio(admin, studio.id, id);
       if (winner) {
+        // Same client = same path; never write an object for another client's row.
+        if (winner.client_id === clientId) await ensureObject();
         if (!isSameUpload(winner, clientId, sessionId, sessionBlockId)) {
           return { ok: false, error: "Could not upload the image." };
         }
-        revalidatePath(`/clients/${clientId}/images`);
-        return { ok: true };
+        return finish(id);
       }
     }
     if (insErr) {
@@ -331,6 +374,17 @@ export async function uploadTreatmentImageAction(
       const { error: rmErr } = await admin.storage
         .from(TREATMENT_IMAGES_BUCKET)
         .remove([storagePath]);
+      // A same-id attempt may have recorded the photo while this cleanup ran.
+      // Its row points at this path, so put the object back and never leave a
+      // recorded photo without its image.
+      if (requestedUploadId) {
+        const recorded = await findUploadInStudio(admin, studio.id, id);
+        if (recorded) {
+          if (recorded.client_id === clientId) await ensureObject();
+          if (isSameUpload(recorded, clientId, sessionId, sessionBlockId)) return finish(id);
+          return { ok: false, error: "Could not upload the image." };
+        }
+      }
       await recordOpsAlert({
         severity: rmErr ? "critical" : "warning",
         event: rmErr
@@ -349,6 +403,10 @@ export async function uploadTreatmentImageAction(
       });
       return { ok: false, error: "Could not save the image. Please retry." };
     }
+
+    // An overlapping same-id attempt's cleanup may have removed the object
+    // between this attempt's upload and its insert. Restore it.
+    if (requestedUploadId) await ensureObject();
 
     // PERF-IMG-03. The grid derivative is uploaded LAST, only once the metadata
     // insert has succeeded. That ordering is deliberate: the failure path above
@@ -379,26 +437,9 @@ export async function uploadTreatmentImageAction(
     }
 
     // 0232: an optional capture-stage label chosen at upload, applied right
-    // after the photo is recorded (the accepted two-call shape). Only a photo
-    // linked to a visit can carry one, and only "before" / "after" are sent.
-    // A failed label NEVER fails the upload: the photo is stored and stays
-    // UNLABELLED, and the result says so honestly.
-    const rawStage = String(formData.get("captureStage") ?? "");
-    let labelNotSaved = false;
-    if (sessionId && (rawStage === "before" || rawStage === "after")) {
-      try {
-        const { data: labelled, error: labelErr } = await supabase.rpc(
-          "set_treatment_image_capture_stage",
-          { p_image_id: id, p_client_id: clientId, p_stage: rawStage },
-        );
-        labelNotSaved = Boolean(labelErr) || !labelled;
-      } catch {
-        labelNotSaved = true;
-      }
-    }
-
-    revalidatePath(`/clients/${clientId}/images`);
-    return labelNotSaved ? { ok: true, labelNotSaved: true } : { ok: true };
+    // after the photo is recorded (the accepted two-call shape). A failed label
+    // NEVER fails the upload (labelNotSavedAfter).
+    return finish(id);
   } catch {
     return { ok: false, error: "Could not upload the image." };
   }
