@@ -65,16 +65,19 @@ export async function checkAppointmentSmsPermission(
   });
 }
 
-/** Whether the keyword ledger holds a standing STOP for this phone against today's sender. `{ ok: false }` = unknown (fail closed). */
-export async function ledgerStopStands(
+/**
+ * Whether the keyword ledger holds ANY STOP for this phone: any sender, whether or not a START later lifted it (Sam, 5 Dec 2026). Waitlist
+ * texts are suppressed by a STOP at any number, and START never restores them, which is how the terminal row stamps already behave; a
+ * STOP that reached only the ledger (a phone no row carried yet) must not be weaker. `{ ok: false }` = unknown (fail closed).
+ */
+export async function ledgerAnyStopExists(
   admin: SupabaseClient,
   phone: string,
-  sender: string | null,
 ): Promise<{ ok: true; stopped: boolean } | { ok: false }> {
   const read = await readSmsPermissionFacts(admin, null, phone);
   if (!read.ok) return { ok: false };
   if (!read.facts.phone) return { ok: true, stopped: false };
-  return { ok: true, stopped: stopBlocks(read.facts.keywords, sender) };
+  return { ok: true, stopped: read.facts.keywords.some((k) => k.lastStopAt !== null) };
 }
 
 /** What 0410 record_sms_keyword answered (see decideStop / decideStart), or "error" when it could not be reached. */

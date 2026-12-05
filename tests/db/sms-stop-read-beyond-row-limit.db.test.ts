@@ -79,6 +79,6 @@ describe("phone-wide STOP read past the API's row limit", () => {
 
   it("the lookup finds the STOP the capped window left out", async () => {
     expect(outsideWindow).not.toBe("");
-    expect(await lookupPhoneWideSuppression(service(), outsideWindow, null)).toEqual({ ok: true, suppressed: true });
+    expect(await lookupPhoneWideSuppression(service(), outsideWindow)).toEqual({ ok: true, suppressed: true });
   });
 });

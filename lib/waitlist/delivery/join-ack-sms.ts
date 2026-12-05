@@ -131,10 +131,10 @@ export async function sendWaitlistJoinAckSms(args: {
   // have said STOP on any client or prospect row, in any studio, before this
   // entry existed. A read that fails does not send.
   const phone = claim.target.phone as string;
-  // Waitlist texts are suppressed by ANY standing STOP at ANY number (Sam, 5 Dec 2026): the ledger is read with no sender, so a STOP to another
-  // studio's number blocks here too. The studio's own sender is still the one the text leaves from.
+  // Waitlist texts are suppressed by ANY STOP at ANY number, lifted or not (Sam, 5 Dec 2026); the studio's own sender is still the one the
+  // text leaves from.
   const suppression = await (args.phoneSuppression ??
-    ((p: string) => lookupPhoneWideSuppression(args.admin, p, null)))(phone);
+    ((p: string) => lookupPhoneWideSuppression(args.admin, p)))(phone);
   const suppressionSkip: SmsSkipReason | null = !suppression.ok
     ? "suppression_check_failed"
     : suppression.suppressed

@@ -216,13 +216,14 @@ describe("queue", () => {
     const ask = async (keywords: SenderKeywordFacts[] | "error") => {
       process.env.TWILIO_FROM_NUMBER = A;
       delete process.env.TWILIO_MESSAGING_SERVICE_SID;
-      return lookupPhoneWideSuppression(adminWith(keywords), P, A);
+      return lookupPhoneWideSuppression(adminWith(keywords), P);
     };
 
-    row("Q3", "suppressed by a STOP on the sending number, lifted by START, untouched by a STOP elsewhere, unknown when unreadable", async () => {
+    row("Q3", "suppressed by a STOP at ANY number, even one a START lifted (waitlist is terminal), unknown when unreadable", async () => {
       expect(await ask([stoppedAt(A)])).toEqual({ ok: true, suppressed: true });
-      expect(await ask([stoppedAt(A, T0, at(1000))])).toEqual({ ok: true, suppressed: false });
-      expect(await ask([stoppedAt(B)])).toEqual({ ok: true, suppressed: false });
+      expect(await ask([stoppedAt(A, T0, at(1000))])).toEqual({ ok: true, suppressed: true });
+      expect(await ask([stoppedAt(B)])).toEqual({ ok: true, suppressed: true });
+      expect(await ask([])).toEqual({ ok: true, suppressed: false });
       expect(await ask("error")).toEqual({ ok: false });
     });
   });

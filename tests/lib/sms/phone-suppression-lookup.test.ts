@@ -59,7 +59,7 @@ function fakeAdmin(
 describe("the read", () => {
   it("reads only `clients` and 0202's prospect candidates, and nothing else", async () => {
     const f = fakeAdmin(() => [], () => []);
-    expect(await lookupPhoneWideSuppression(f.admin, ASKED, null)).toEqual({ ok: true, suppressed: false });
+    expect(await lookupPhoneWideSuppression(f.admin, ASKED)).toEqual({ ok: true, suppressed: false });
     expect(new Set(f.tables)).toEqual(new Set(["clients"]));
     expect(new Set(f.rpcs)).toEqual(new Set(["waitlist_prospect_suppression_candidates"]));
   });
@@ -68,7 +68,7 @@ describe("the read", () => {
     // A server that caps at 300, under the reader's page size of 1,000: a reader
     // trusting a short page to be the last would stop after 300 rows.
     const f = fakeAdmin(() => candidateRows(950, "c", {}, { 940: { phone: TARGET } }), () => [], { cap: 300 });
-    expect(await lookupPhoneWideSuppression(f.admin, ASKED, null)).toEqual({ ok: true, suppressed: true });
+    expect(await lookupPhoneWideSuppression(f.admin, ASKED)).toEqual({ ok: true, suppressed: true });
     expect(f.clientSource.requests).toBe(5); // 300 + 300 + 300 + 50, then the empty page
   });
 });
@@ -76,25 +76,25 @@ describe("the read", () => {
 describe("a STOP beyond the response limit is still found", () => {
   it("a CLIENT's STOP that is row 1,500 of 2,000 opted-out clients", async () => {
     const f = fakeAdmin(() => candidateRows(2000, "c", {}, { 1500: { phone: TARGET } }), () => []);
-    expect(await lookupPhoneWideSuppression(f.admin, ASKED, null)).toEqual({ ok: true, suppressed: true });
+    expect(await lookupPhoneWideSuppression(f.admin, ASKED)).toEqual({ ok: true, suppressed: true });
   });
 
   it("a PROSPECT's STOP that is row 1,200 of 1,300 prospect candidates", async () => {
     const prospects = candidateRows(1300, "p", { sms_opted_out_at: null }, { 1200: { phone: TARGET, sms_opted_out_at: OPTED_OUT } });
     const f = fakeAdmin(() => [], () => prospects);
-    expect(await lookupPhoneWideSuppression(f.admin, ASKED, null)).toEqual({ ok: true, suppressed: true });
+    expect(await lookupPhoneWideSuppression(f.admin, ASKED)).toEqual({ ok: true, suppressed: true });
   });
 });
 
 describe("FAILS CLOSED: a failed, incomplete or bounded-out read is `ok: false`, never `not suppressed`", () => {
   it("the SECOND page of clients fails", async () => {
     const f = fakeAdmin(() => candidateRows(1500, "c"), () => [], { clientFail: (i) => i === 1 });
-    expect(await lookupPhoneWideSuppression(f.admin, ASKED, null)).toEqual({ ok: false });
+    expect(await lookupPhoneWideSuppression(f.admin, ASKED)).toEqual({ ok: false });
   });
 
   it("the SECOND page of prospects fails", async () => {
     const f = fakeAdmin(() => [], () => candidateRows(1500, "p"), { prospectFail: (i) => i === 1 });
-    expect(await lookupPhoneWideSuppression(f.admin, ASKED, null)).toEqual({ ok: false });
+    expect(await lookupPhoneWideSuppression(f.admin, ASKED)).toEqual({ ok: false });
   });
 
   it("an error or a throw from either source, on the first page", async () => {
@@ -105,7 +105,7 @@ describe("FAILS CLOSED: a failed, incomplete or bounded-out read is `ok: false`,
       { prospectThrows: () => true },
     ]) {
       const f = fakeAdmin(() => candidateRows(3, "c"), () => candidateRows(3, "p"), opts);
-      expect(await lookupPhoneWideSuppression(f.admin, ASKED, null), Object.keys(opts).join()).toEqual({ ok: false });
+      expect(await lookupPhoneWideSuppression(f.admin, ASKED), Object.keys(opts).join()).toEqual({ ok: false });
     }
   });
 
@@ -135,7 +135,7 @@ describe("FAILS CLOSED: a failed, incomplete or bounded-out read is `ok: false`,
       },
       rpc: () => pagedSource(() => []).query(),
     } as unknown as SupabaseClient;
-    expect(await lookupPhoneWideSuppression(endless, ASKED, null)).toEqual({ ok: false });
+    expect(await lookupPhoneWideSuppression(endless, ASKED)).toEqual({ ok: false });
     expect(requests).toBe(SUPPRESSION_READ_MAX_PAGES);
   });
 
@@ -153,7 +153,7 @@ describe("FAILS CLOSED: a failed, incomplete or bounded-out read is `ok: false`,
       },
       rpc: () => pagedSource(() => []).query(),
     } as unknown as SupabaseClient;
-    expect(await lookupPhoneWideSuppression(stuck, ASKED, null)).toEqual({ ok: false });
+    expect(await lookupPhoneWideSuppression(stuck, ASKED)).toEqual({ ok: false });
   });
 });
 
@@ -163,24 +163,24 @@ describe("controls", () => {
       () => [{ id: "c-1", studio_id: "studio-b", phone: "(416) 555-7777", sms_opted_out_at: OPTED_OUT }],
       () => [],
     );
-    expect(await lookupPhoneWideSuppression(f.admin, "+1 416 555 7777", null)).toEqual({ ok: true, suppressed: true });
+    expect(await lookupPhoneWideSuppression(f.admin, "+1 416 555 7777")).toEqual({ ok: true, suppressed: true });
   });
 
   it("a prospect counts only once stamped", async () => {
     const prospect = { id: "p-1", studio_id: "studio-b", phone: TARGET };
     const unstamped = fakeAdmin(() => [], () => [{ ...prospect, sms_opted_out_at: null }]);
-    expect(await lookupPhoneWideSuppression(unstamped.admin, ASKED, null)).toEqual({ ok: true, suppressed: false });
+    expect(await lookupPhoneWideSuppression(unstamped.admin, ASKED)).toEqual({ ok: true, suppressed: false });
     const stamped = fakeAdmin(() => [], () => [{ ...prospect, sms_opted_out_at: OPTED_OUT }]);
-    expect(await lookupPhoneWideSuppression(stamped.admin, ASKED, null)).toEqual({ ok: true, suppressed: true });
+    expect(await lookupPhoneWideSuppression(stamped.admin, ASKED)).toEqual({ ok: true, suppressed: true });
   });
 
   it("a STOP inside the first page is found", async () => {
     const f = fakeAdmin(() => candidateRows(10, "c", {}, { 3: { phone: TARGET } }), () => []);
-    expect(await lookupPhoneWideSuppression(f.admin, ASKED, null)).toEqual({ ok: true, suppressed: true });
+    expect(await lookupPhoneWideSuppression(f.admin, ASKED)).toEqual({ ok: true, suppressed: true });
   });
 
   it("2,500 opted-out rows, none of them this number: a complete read says not suppressed", async () => {
     const f = fakeAdmin(() => candidateRows(2500, "c"), () => candidateRows(1200, "p"));
-    expect(await lookupPhoneWideSuppression(f.admin, ASKED, null)).toEqual({ ok: true, suppressed: false });
+    expect(await lookupPhoneWideSuppression(f.admin, ASKED)).toEqual({ ok: true, suppressed: false });
   });
 });

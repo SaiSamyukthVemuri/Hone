@@ -74,17 +74,30 @@ describe("HON-93 STOP/START scope: the seven behaviours", () => {
     };
     const ledgerStopA = [{ sender: A, last_stop_at: T0, last_start_at: null, stop_stands: true }];
 
-    it("a STOP to A, read with no sender (the waitlist's read), suppresses a text from B's number", async () => {
-      expect(await lookupPhoneWideSuppression(admin(ledgerStopA, false), P, null)).toEqual({ ok: true, suppressed: true });
+    it("a STOP to A, read for the waitlist, suppresses a text from B's number", async () => {
+      expect(await lookupPhoneWideSuppression(admin(ledgerStopA, false), P)).toEqual({ ok: true, suppressed: true });
     });
     it("the waitlist never narrows the read to its own number", () => {
       for (const f of ["lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
-        expect(readFileSync(f, "utf8")).toContain("lookupPhoneWideSuppression(args.admin, p, null)");
+        expect(readFileSync(f, "utf8")).toContain("lookupPhoneWideSuppression(args.admin, p)");
+      }
+    });
+    it("a STOP to A that a START to A later lifted, with NO row stamp anywhere, still suppresses waitlist texts", async () => {
+      const lifted = [{ sender: A, last_stop_at: T0, last_start_at: T1, stop_stands: false }];
+      expect(await lookupPhoneWideSuppression(admin(lifted, false), P)).toEqual({ ok: true, suppressed: true });
+    });
+    it("no ledger STOP and no stamp: not suppressed", async () => {
+      expect(await lookupPhoneWideSuppression(admin([], false), P)).toEqual({ ok: true, suppressed: false });
+      expect(await lookupPhoneWideSuppression(admin([{ sender: A, last_stop_at: null, last_start_at: T1 }], false), P)).toEqual({ ok: true, suppressed: false });
+    });
+    it("the join acknowledgement, the invitation and the consent action all read it through this one function", () => {
+      for (const f of ["lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts", "app/(app)/settings/waitlist/consent-actions.ts"]) {
+        expect(readFileSync(f, "utf8")).toMatch(/lookupPhoneWideSuppression\(/);
       }
     });
     it("a row stamp stays terminal: a START to A does not restore waitlist texts", async () => {
       const lifted = [{ sender: A, last_stop_at: T0, last_start_at: T1, stop_stands: false, start_after_row_stamp: true }];
-      const answer = await lookupPhoneWideSuppression(admin(lifted, true), P, null);
+      const answer = await lookupPhoneWideSuppression(admin(lifted, true), P);
       expect(answer).toEqual({ ok: true, suppressed: true });
     });
   });

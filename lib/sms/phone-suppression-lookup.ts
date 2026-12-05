@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ledgerStopStands } from "./consent-ledger-store";
+import { ledgerAnyStopExists } from "./consent-ledger-store";
 import { isPhoneSuppressedPhoneWide } from "./suppression";
 import {
   readClientSuppressionCandidates,
@@ -36,19 +36,17 @@ export type PhoneSuppressionAnswer = { ok: true; suppressed: boolean } | { ok: f
 export async function lookupPhoneWideSuppression(
   admin: SupabaseClient,
   phone: string,
-  /** The studio number the text would leave from (HON-93), or null when unknown (fails closed: any standing STOP blocks). */
-  sender: string | null,
 ): Promise<PhoneSuppressionAnswer> {
   const [clients, prospects, ledger] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
     readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
-    ledgerStopStands(admin, phone, sender),
+    ledgerAnyStopExists(admin, phone),
   ]);
   if (!clients.ok || !prospects.ok || !ledger.ok) return { ok: false };
   return {
     ok: true,
-    // 0410: a STOP the keyword ledger holds (including one from a phone no row carried yet) also suppresses. The row stamps stay
-    // terminal on this path: START does not restore waitlist texts.
+    // 0410 / HON-93: ANY STOP the keyword ledger holds for this phone, at any number and even one a START later lifted (including one from
+    // a phone no row carried yet), also suppresses. Waitlist texts are terminal like the row stamps: START does not restore them.
     suppressed:
       ledger.stopped ||
       isPhoneSuppressedPhoneWide({
