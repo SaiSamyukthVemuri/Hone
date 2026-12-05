@@ -3,7 +3,7 @@
   "migrations": {
     "count": 306,
     "last": "0423_studio_sms_sender_for_send.sql",
-    "sha256": "94007a4772e62e671e046d03e51d59aeb9400fbd8a886c288d7464d98417aded"
+    "sha256": "b8a45fc779ed9190a7d5da9bc3bf06b6ff5571ddc812541578203e2fe16ad226"
   },
   "public": {
     "tables": [
@@ -102,6 +102,7 @@
       "sessions",
       "sms_consent_events",
       "sms_inbound_receipts",
+      "sms_keyword_backfill_runs",
       "sms_keyword_events",
       "sms_outbound_messages",
       "stripe_account_provisioning_attempts",
@@ -661,11 +662,15 @@
       "setup_readings_for_block",
       "show_studio_service",
       "sms_consent_events_guard",
+      "sms_keyword_backfill_counts",
+      "sms_keyword_backfill_hashes",
+      "sms_keyword_backfill_runs_guard",
       "sms_keyword_events_guard",
       "sms_normalized_phone",
       "sms_outbound_messages_identity_guard",
       "sms_outbound_messages_open_incident",
       "sms_outbound_messages_server_timestamps",
+      "sms_phone_hash_set",
       "sms_send_permission_facts",
       "sms_stop_event_state",
       "sms_trimmable_whitespace",

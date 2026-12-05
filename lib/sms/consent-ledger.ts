@@ -77,6 +77,8 @@ export type SmsPermissionFacts = {
    * (millisecond precision, the route stamps the event's own time). Absent or false = the ledger cannot explain the stamp.
    */
   stampExplained?: boolean;
+  /** From SQL: the keyword ledger holds a hash under a key the caller does not have (or no key list was sent). The read is unusable: fail closed. */
+  keyringGap?: boolean;
   keywords: ReadonlyArray<SenderKeywordFacts>;
 };
 
@@ -252,6 +254,7 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
     ...(verifiedAfterRowStamp ? { verifiedAfterRowStamp } : {}),
     unwordedConsent: r.unworded_consent,
     ...(typeof r.stamp_explained === "boolean" ? { stampExplained: r.stamp_explained } : {}),
+    ...(r.keyring_gap === true ? { keyringGap: true } : {}),
     keywords,
   };
 }

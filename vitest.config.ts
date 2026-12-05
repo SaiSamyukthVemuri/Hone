@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import path from "node:path";
+import { SMS_HASH_TEST_ENV } from "./tests/stubs/sms-hash-test-env";
 
 // Minimal Vitest config introduced in PR #149.
 //
@@ -39,6 +40,8 @@ export default defineConfig({
   oxc: { jsx: { runtime: "automatic" } },
   test: {
     environment: "node",
+    // Synthetic keyed-hash keys for the SMS ledger (HON-93): without them every send/STOP path fails closed, by design.
+    env: SMS_HASH_TEST_ENV,
     include: ["tests/**/*.test.ts"],
     exclude: ["node_modules/**", ".next/**", "tests/db/**"],
     pool: "forks",

@@ -143,7 +143,7 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     );
     const r = await sendBookingConfirmationSmsToClient(input(client));
     expect(r.ok).toBe(false);
-    expect(providerStops).toEqual([{ p_sender: SENDER, p_phone: "+16475550123" }]);
+    expect(providerStops).toEqual([expect.objectContaining({ p_sender: SENDER, p_phone: "+16475550123", p_active_key_id: "k1" })]);
 
     providerStops.length = 0;
     const other = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });

@@ -16,10 +16,10 @@ const A_NUM = "+16045550100";
 const B_NUM = "+16045550200";
 const FNS = [
   "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)",
-  "public.record_sms_keyword(text, text, text, text)",
-  "public.sms_send_permission_facts(uuid, text, timestamptz)",
-  "public.record_sms_provider_stop(text, text)",
-  "public.sms_stop_event_state(text)",
+  "public.record_sms_keyword(text, text, text, text, jsonb, text, text[])",
+  "public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])",
+  "public.record_sms_provider_stop(text, text, jsonb, text, text[])",
+  "public.sms_stop_event_state(text, jsonb)",
 ];
 const LEDGER_TABLES = ["public.sms_consent_events", "public.sms_keyword_events", "public.sms_inbound_receipts"];
 const WORDING = "Text me appointment confirmations and reminders from Hone on behalf of Harness.\nMsg & data rates may apply.";

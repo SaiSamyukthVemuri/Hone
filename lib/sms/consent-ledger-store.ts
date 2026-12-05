@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
+import { ledgerPhoneArgs } from "./phone-hash";
 import {
   SMS_CONSENT_PURPOSES,
   rowStopStands,
@@ -28,15 +29,22 @@ export async function readSmsPermissionFacts(
   /** The client row's Twilio-STOP stamp, when there is one: SQL compares it to STARTs and consents at microsecond precision. */
   rowStopAt: string | null = null,
 ): Promise<FactsRead> {
+  // HON-93: the keyword ledger holds the number as a keyed hash. No usable key means no read at all: the caller does not send.
+  const hashes = ledgerPhoneArgs(phone);
+  if (!hashes.ok) return { ok: false };
   try {
     const { data, error } = await admin.rpc("sms_send_permission_facts", {
       p_studio_id: studioId,
       p_phone: phone,
       ...(rowStopAt ? { p_row_stop_at: rowStopAt } : {}),
+      p_phone_hashes: hashes.args.p_phone_hashes,
+      p_key_ids: hashes.args.p_key_ids,
     });
     if (error) return { ok: false };
     const facts = parseSmsPermissionFacts(data);
-    return facts ? { ok: true, facts } : { ok: false };
+    // The ledger holds a hash under a key this process does not have: opt-outs hashed under it cannot be matched, so nothing may be sent.
+    if (!facts || facts.keyringGap === true) return { ok: false };
+    return { ok: true, facts };
   } catch {
     return { ok: false };
   }
@@ -88,12 +96,16 @@ export async function recordSmsKeyword(
   admin: SupabaseClient,
   input: { sender: string; phone: string; kind: "stop" | "start"; messageSid: string | null },
 ): Promise<KeywordRecord> {
+  // No usable key: record nothing (never a plaintext row). "error" makes the inbound route answer 500, so the provider retries the keyword.
+  const hashes = ledgerPhoneArgs(input.phone);
+  if (!hashes.ok) return "error";
   try {
     const { data, error } = await admin.rpc("record_sms_keyword", {
       p_sender: input.sender,
       p_phone: input.phone,
       p_kind: input.kind,
       p_message_sid: input.messageSid,
+      ...hashes.args,
     });
     if (error) return "error";
     return typeof data === "string" && KEYWORD_RECORDS.has(data) ? (data as KeywordRecord) : "error";
@@ -135,9 +147,13 @@ export async function recordSmsConsent(
 export async function readStopEventState(
   admin: SupabaseClient,
   messageSid: string,
+  /** The phone the STOP came from: its hashes let SQL see a START written under another key. */
+  phone: string,
 ): Promise<{ ok: true; state: { occurredAt: string; lifted: boolean } | null } | { ok: false }> {
+  const hashes = ledgerPhoneArgs(phone);
+  if (!hashes.ok) return { ok: false };
   try {
-    const { data, error } = await admin.rpc("sms_stop_event_state", { p_message_sid: messageSid });
+    const { data, error } = await admin.rpc("sms_stop_event_state", { p_message_sid: messageSid, p_phone_hashes: hashes.args.p_phone_hashes });
     if (error) return { ok: false };
     if (data === null || data === undefined) return { ok: true, state: null };
     const d = data as Record<string, unknown>;
@@ -164,8 +180,11 @@ export async function noteProviderOptOut(
   sender: string | null,
 ): Promise<void> {
   if (result.ok || result.providerErrorCode !== PROVIDER_UNSUBSCRIBED_ERROR) return;
+  // No usable key: record nothing rather than a plaintext row (Twilio itself still blocks the pair, and the next refusal tries again).
+  const hashes = ledgerPhoneArgs(to);
+  if (!hashes.ok) return;
   try {
-    await admin.rpc("record_sms_provider_stop", { p_sender: sender, p_phone: to });
+    await admin.rpc("record_sms_provider_stop", { p_sender: sender, p_phone: to, ...hashes.args });
   } catch {
     // best effort: Twilio itself still blocks the pair
   }

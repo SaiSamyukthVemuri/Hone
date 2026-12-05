@@ -344,7 +344,7 @@ export async function POST(req: Request): Promise<Response> {
   // event (no usable number, no MessageSid) keeps the request time.
   let optedAt = new Date().toISOString();
   if (messageSid && (stopRecorded === "recorded" || stopRecorded === "duplicate")) {
-    const event = await readStopEventState(admin, messageSid);
+    const event = await readStopEventState(admin, messageSid, from);
     if (!event.ok) {
       logError("twilio_inbound_stop_state_read_failed", { messageSid });
       return NextResponse.json({ ok: false }, { status: 500 });

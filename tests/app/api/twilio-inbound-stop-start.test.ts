@@ -138,12 +138,51 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
+// HON-93 keyed hash, proof 2: with no usable key the route can neither record nor match a number, and must lose nothing.
+describe("no usable phone-hash key (fails closed)", () => {
+  const withoutKey = async (run: () => Promise<void>) => {
+    const keys = process.env.SMS_PHONE_HASH_KEYS;
+    const active = process.env.SMS_PHONE_HASH_ACTIVE_KEY;
+    delete process.env.SMS_PHONE_HASH_KEYS;
+    delete process.env.SMS_PHONE_HASH_ACTIVE_KEY;
+    try {
+      await run();
+    } finally {
+      process.env.SMS_PHONE_HASH_KEYS = keys;
+      process.env.SMS_PHONE_HASH_ACTIVE_KEY = active;
+    }
+  };
+  it("a STOP answers 500 (the provider retries it), reads and writes no row, and calls no ledger command", async () => {
+    await withoutKey(async () => {
+      const res = await say("STOP");
+      expect(res.status).toBe(500);
+      expect(h.keywordArgs).toEqual([]);
+      expect(h.calls.filter((c) => c.startsWith("update:") || c.startsWith("insert:") || c === "from:clients")).toEqual([]);
+    });
+  });
+  it("a free-text opt-out is the same: 500, nothing recorded", async () => {
+    await withoutKey(async () => {
+      expect((await say("Stop texting me")).status).toBe(500);
+      expect(h.keywordArgs).toEqual([]);
+    });
+  });
+  it("a START is not recorded (the person stays stopped, fail closed), raises an alert, and lifts nothing", async () => {
+    await withoutKey(async () => {
+      const res = await say("START", "SM9");
+      expect(res.status).toBe(200);
+      expect(h.keywordArgs).toEqual([]);
+      expect(h.alerts.map((a) => a.event)).toEqual(["twilio_inbound_start_record_failed"]);
+      expect(h.calls.filter((c) => c.startsWith("update:") || c.startsWith("insert:"))).toEqual([]);
+    });
+  });
+});
+
 describe("STOP", () => {
   for (const body of ["STOP", "Stop.", "STOP!", "optout", "REVOKE"]) {
     it(`"${body}" is recorded for (To, From) with its MessageSid FIRST, then the existing row stamps run`, async () => {
       const res = await say(body);
       expect(res.status).toBe(200);
-      expect(h.keywordArgs).toEqual([{ p_sender: TO, p_phone: FROM, p_kind: "stop", p_message_sid: "SM1" }]);
+      expect(h.keywordArgs).toEqual([expect.objectContaining({ p_sender: TO, p_phone: FROM, p_kind: "stop", p_message_sid: "SM1" })]);
       expect(h.calls[0]).toBe("rpc:record_sms_keyword");
       expect(h.calls).toContain("from:clients");
     });
@@ -232,7 +271,7 @@ describe("STOP from a From the ledger cannot normalize (required test b)", () =>
 
   it("a free-text opt-out ('Stop texting me') is a STOP and reaches the ledger", async () => {
     await say("Stop texting me");
-    expect(h.keywordArgs).toEqual([{ p_sender: TO, p_phone: FROM, p_kind: "stop", p_message_sid: "SM1" }]);
+    expect(h.keywordArgs).toEqual([expect.objectContaining({ p_sender: TO, p_phone: FROM, p_kind: "stop", p_message_sid: "SM1" })]);
   });
 });
 
@@ -252,7 +291,7 @@ describe("START", () => {
       h.keywordAnswer = "restored";
       const res = await say(body, "SM2");
       expect(res.status).toBe(200);
-      expect(h.keywordArgs).toEqual([{ p_sender: TO, p_phone: FROM, p_kind: "start", p_message_sid: "SM2" }]);
+      expect(h.keywordArgs).toEqual([expect.objectContaining({ p_sender: TO, p_phone: FROM, p_kind: "start", p_message_sid: "SM2" })]);
       expect(h.calls.filter((c) => c.startsWith("update:") || c.startsWith("insert:"))).toEqual([]);
       expect(h.calls).not.toContain("rpc:record_sms_consent");
     });
