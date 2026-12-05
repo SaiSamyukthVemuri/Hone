@@ -32,6 +32,8 @@ import { PinnedNotesReadonly } from "@/components/pinned-notes-readonly";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import { AppointmentLifecycleActions } from "../AppointmentLifecycleActions";
 import { canCompleteAppointment } from "@/lib/appointments/completion-authority";
+import { pickChartSession } from "@/lib/sessions/appointment-chart-session";
+import { SectionLabel } from "@/components/ui/section-label";
 import { canHandOverAppointment, canMarkReadyForCheckout } from "@/lib/appointments/handover";
 import {
   loadHandoverLog,
@@ -191,14 +193,15 @@ export default async function AppointmentDetailPage({
           // as effectively one-to-one per coalesce window).
           supabase
             .from("sessions")
-            .select("id, started_at, modality")
+            // HON-48: every live session on this appointment with its author, so the Chart link can follow the
+            // CURRENT assignee (pickChartSession) and an earlier author's session is listed, not reopened.
+            .select("id, started_at, modality, practitioner_id")
             .eq("studio_id", studio.id)
             .eq("client_id", clientId)
             .eq("appointment_id", id)
             .is("deleted_at", null)
             .order("started_at", { ascending: false })
-            .limit(1)
-            .maybeSingle(),
+            .limit(20),
           // Latest consultation + skin/hair note. It depends on NOTHING else in
           // this block (only `clientId`, which is already in hand) so it belongs
           // INSIDE this parallel wave. Awaiting it after the wave added a whole
@@ -388,6 +391,8 @@ export default async function AppointmentDetailPage({
   // appointment id.
   let linkedSession: Pick<Session, "id" | "started_at" | "modality"> | null =
     null;
+  // HON-48: other authors' sessions on this appointment (e.g. charted before a handover). Listed read-only.
+  let otherAppointmentSessions: Array<Pick<Session, "id" | "started_at" | "modality"> & { practitionerId: string | null }> = [];
   // Latest consultation + skin/hair note for this client. Reuses the SAME
   // helper the client profile already calls, no new query shape, no second
   // note model, and no write path. Only the head of each kind is read; the
@@ -416,9 +421,14 @@ export default async function AppointmentDetailPage({
         `Failed to load linked session: ${dbErrorCode(linkedSessionRes.error)}`,
       );
     }
-    linkedSession = (linkedSessionRes.data ?? null) as
-      | Pick<Session, "id" | "started_at" | "modality">
-      | null;
+    const appointmentSessions = ((linkedSessionRes.data ?? []) as Array<
+      Pick<Session, "id" | "started_at" | "modality"> & { practitioner_id: string | null }
+    >).map((r) => ({ ...r, practitionerId: r.practitioner_id, startedAt: r.started_at }));
+    const chosen = pickChartSession(appointmentSessions, data.practitioner_id ?? null, data.status);
+    linkedSession = chosen ? { id: chosen.id, started_at: chosen.started_at, modality: chosen.modality } : null;
+    otherAppointmentSessions = appointmentSessions
+      .filter((r) => r.id !== chosen?.id)
+      .map((r) => ({ id: r.id, started_at: r.started_at, modality: r.modality, practitionerId: r.practitionerId }));
 
     clinicalNotesSummary = clinicalNotesRes;
 
@@ -550,6 +560,7 @@ export default async function AppointmentDetailPage({
           appointmentId={id}
           clientId={data.client?.id ?? null}
           linkedSession={linkedSession}
+          earlierSessions={otherAppointmentSessions.map((r) => ({ ...r, authorName: nameOf(r.practitionerId) }))}
         />
       )}
 
@@ -595,7 +606,7 @@ export default async function AppointmentDetailPage({
           availability and conflicts, logs the change and notifies the owner. Earlier charts keep their author. */}
       {showHandover && handoverTeammates !== null && (
         <section data-testid="handover-section" className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">Hand over</h2>
+          <SectionLabel as="h2">Hand over</SectionLabel>
           <p className="text-xs text-neutral-500">
             Give this appointment to a teammate who is free at this time. The time stays the same, the owner is notified,
             and charts already written keep their author.
@@ -612,7 +623,7 @@ export default async function AppointmentDetailPage({
       {/* HON-48: Ready for checkout. Payment stays owner-only; the practitioner only says the visit is ready. */}
       {typedStatus === "completed" && (readyMark || canMarkReadyForCheckout(viewer, apptAssignment)) && (
         <section data-testid="ready-for-checkout-section" className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">Checkout</h2>
+          <SectionLabel as="h2">Checkout</SectionLabel>
           {readyMark ? (
             <p data-testid="ready-for-checkout-status" className="text-sm">
               <span className="font-medium">Ready for checkout</span>
@@ -631,7 +642,7 @@ export default async function AppointmentDetailPage({
 
       {isOwner && handoverLog.length > 0 && (
         <section data-testid="handover-log" className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">Handovers</h2>
+          <SectionLabel as="h2">Handovers</SectionLabel>
           <ul className="flex flex-col gap-1 text-xs">
             {handoverLog.map((h) => (
               <li key={h.id} data-testid="handover-log-entry">
@@ -1461,14 +1472,33 @@ function ChartSessionCard({
   appointmentId,
   clientId,
   linkedSession,
+  earlierSessions = [],
 }: {
   appointmentId: string;
   clientId: string | null;
   linkedSession: Pick<Session, "id" | "started_at" | "modality"> | null;
+  // HON-48: sessions another practitioner authored on this appointment (before a handover). Shown as their
+  // own chart, read-only to anyone else; the Chart action never reopens them.
+  earlierSessions?: Array<Pick<Session, "id" | "started_at" | "modality"> & { authorName: string }>;
 }) {
   if (!clientId) {
     return null;
   }
+  const earlier =
+    earlierSessions.length > 0 ? (
+      <ul className="mt-2 flex flex-col gap-1 text-xs text-neutral-500" data-testid="earlier-sessions">
+        {earlierSessions.map((e) => (
+          <li key={e.id}>
+            Earlier chart by {e.authorName}:{" "}
+            <Link href={`/clients/${clientId}/sessions/${e.id}`} className={TEXT_LINK_FEEDBACK} data-testid="earlier-session-link">
+              <FormattedDateTime iso={e.started_at} />
+            </Link>
+            {" · "}
+            {e.modality}
+          </li>
+        ))}
+      </ul>
+    ) : null;
   if (linkedSession) {
     return (
       <section className="rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
@@ -1479,11 +1509,13 @@ function ChartSessionCard({
           <Link
             href={`/clients/${clientId}/sessions/${linkedSession.id}`}
             className={cx("font-medium", TEXT_LINK_FEEDBACK)}
+            data-testid="appointment-chart-session-link"
           >
             <FormattedDateTime iso={linkedSession.started_at} />
           </Link>
           <span className="text-neutral-500"> · {linkedSession.modality}</span>
         </p>
+        {earlier}
       </section>
     );
   }
@@ -1499,9 +1531,11 @@ function ChartSessionCard({
       <Link
         href={`/clients/${clientId}/sessions/new?appointment_id=${encodeURIComponent(appointmentId)}`}
         className={buttonClasses({ variant: "primary", size: "sm", className: "self-start" })}
+        data-testid="appointment-chart-new-session"
       >
         + Chart session
       </Link>
+      {earlier}
     </section>
   );
 }

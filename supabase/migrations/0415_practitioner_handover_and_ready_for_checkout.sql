@@ -101,6 +101,30 @@ revoke all on public.appointment_checkout_ready from public, anon, authenticated
 grant select on public.appointment_handovers to authenticated;
 grant select on public.appointment_checkout_ready to authenticated;
 
+-- A Ready for checkout mark is only true of a COMPLETED visit. Any change that takes the appointment out of
+-- `completed` (today: the owner's revert_appointment_outcome, 0173/0177) removes the mark in the same
+-- transaction, so a reversed completion never leaves a stale "ready" (Codex P2 on #1976). A trigger, not an edit
+-- of each command, so a future reversal path is covered too. It fires only on that one transition.
+create or replace function public.appointment_checkout_ready_clear_on_reopen()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  delete from public.appointment_checkout_ready r
+   where r.appointment_id = new.id and r.studio_id = new.studio_id;
+  return null;
+end;
+$$;
+
+drop trigger if exists appointment_checkout_ready_clear_on_reopen_trg on public.appointments;
+create trigger appointment_checkout_ready_clear_on_reopen_trg
+  after update of status on public.appointments
+  for each row
+  when (old.status = 'completed' and new.status is distinct from 'completed')
+  execute function public.appointment_checkout_ready_clear_on_reopen();
+
 -- ---------------------------------------------------------------------------
 -- hand_over_appointment
 -- ---------------------------------------------------------------------------
@@ -431,6 +455,8 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Privileges: revoke by name from every role, then grant exactly what is intended.
 -- ---------------------------------------------------------------------------
+revoke all on function public.appointment_checkout_ready_clear_on_reopen() from public, anon, authenticated, service_role;
+
 revoke all on function public.hand_over_appointment(uuid, uuid, uuid, uuid, uuid) from public;
 revoke all on function public.hand_over_appointment(uuid, uuid, uuid, uuid, uuid) from anon;
 revoke all on function public.hand_over_appointment(uuid, uuid, uuid, uuid, uuid) from authenticated;

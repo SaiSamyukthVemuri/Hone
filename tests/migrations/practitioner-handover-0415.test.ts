@@ -95,5 +95,18 @@ describe("0415 practitioner handover and Ready for checkout", () => {
     expect(c).toMatch(/drop function if exists public\.mark_appointment_ready_for_checkout\(uuid, uuid\);/);
     expect(c).toMatch(/drop table if exists public\.appointment_handovers;/);
     expect(c).toMatch(/drop table if exists public\.appointment_checkout_ready;/);
+    expect(c).toMatch(/drop trigger if exists appointment_checkout_ready_clear_on_reopen_trg on public\.appointments;/);
+  });
+
+  it("a reversed completion clears the Ready mark in the same transaction (trigger on the one transition, no grants)", () => {
+    const c = normalizeSql(UP_CODE);
+    expect(c).toContain(
+      "after update of status on public.appointments for each row when(old.status = 'completed' and new.status is distinct from 'completed')",
+    );
+    expect(liveBody("appointment_checkout_ready_clear_on_reopen")).toContain(
+      "delete from public.appointment_checkout_ready r where r.appointment_id = new.id and r.studio_id = new.studio_id;",
+    );
+    expect(revokedRoles(UP_CODE, "appointment_checkout_ready_clear_on_reopen", "")).toEqual(REQUIRED_REVOKES);
+    expect(grantedRoles(UP_CODE, "appointment_checkout_ready_clear_on_reopen", "")).toEqual([]);
   });
 });

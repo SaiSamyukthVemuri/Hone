@@ -3,7 +3,7 @@
   "migrations": {
     "count": 303,
     "last": "0415_practitioner_handover_and_ready_for_checkout.sql",
-    "sha256": "125539cfc0292827e0ea578b09540a2b8224547d2c599bdf29b128c8835bc7a3"
+    "sha256": "0d837ada44dcfe7274ed247caeb48caffedc813bd5ca604348d6be27ab2710f4"
   },
   "public": {
     "tables": [
@@ -194,6 +194,7 @@
       "appointment_actor_role",
       "appointment_audit_derive_trusted_fields",
       "appointment_buffer_conflict",
+      "appointment_checkout_ready_clear_on_reopen",
       "appointment_has_blocking_dependents",
       "appointment_has_blocking_settlement",
       "appointment_has_live_card_money",

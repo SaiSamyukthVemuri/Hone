@@ -6,6 +6,8 @@
 begin;
 set local lock_timeout = '5s';
 
+drop trigger if exists appointment_checkout_ready_clear_on_reopen_trg on public.appointments;
+drop function if exists public.appointment_checkout_ready_clear_on_reopen();
 drop function if exists public.hand_over_appointment(uuid, uuid, uuid, uuid, uuid);
 drop function if exists public.mark_appointment_ready_for_checkout(uuid, uuid);
 drop table if exists public.appointment_handovers;

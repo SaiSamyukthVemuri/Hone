@@ -119,6 +119,21 @@ for (const [label, device] of DEVICES) {
     await expect(pat.getByRole("button", { name: "Mark completed" })).toHaveCount(0);
     await expect(pat.getByTestId("handover-section")).toHaveCount(0);
 
+    // Quinn, covering, is sent to start THEIR OWN chart, never into Pat's (Codex P1 on #1976); Pat's chart is
+    // listed as Pat's.
+    await quinn.goto(`/calendar/${s.appointmentId}`);
+    await expect(quinn.getByTestId("appointment-chart-new-session")).toHaveAttribute(
+      "href",
+      `/clients/${s.clientId}/sessions/new?appointment_id=${s.appointmentId}`,
+    );
+    await expect(quinn.getByTestId("appointment-chart-session-link")).toHaveCount(0);
+    await expect(quinn.getByTestId("earlier-sessions")).toContainText(`Earlier chart by ${s.names.pat}`);
+    await expect(quinn.getByTestId("earlier-session-link")).toHaveAttribute("href", `/clients/${s.clientId}/sessions/${s.patSessionId}`);
+    await quinn.goto("/dashboard");
+    const quinnChart = quinn.getByTestId("today-chart").and(quinn.locator(`[href*="appointment_id=${s.appointmentId}"]`));
+    await expect(quinnChart).toHaveCount(1);
+    await expect(quinn.locator(`[data-testid="today-chart"][href$="/sessions/${s.patSessionId}"]`)).toHaveCount(0);
+
     // Quinn, covering, completes.
     await quinn.goto(`/calendar/${s.appointmentId}`);
     await quinn.getByRole("button", { name: "Mark completed" }).click();

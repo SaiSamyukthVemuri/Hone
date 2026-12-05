@@ -154,6 +154,7 @@ import type {
 import { DashboardGreeting } from "./DashboardGreeting";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { loadReadyForCheckoutMarks } from "@/lib/appointments/handover-queries";
+import { pickChartSession } from "@/lib/sessions/appointment-chart-session";
 
 // ---------------------------------------------------------------------------
 // Color convention (Chloe P0 feedback). Kept here as the canonical note
@@ -603,7 +604,7 @@ export default async function DashboardPage({
   if (apptIds.length > 0) {
     const { data: linkedSessions, error: linkedError } = await timed("dashboard.linked-sessions", async () => await supabase
       .from("sessions")
-      .select("id, appointment_id")
+      .select("id, appointment_id, practitioner_id, started_at")
       .eq("studio_id", studio.id)
       .in("appointment_id", apptIds)
       .is("deleted_at", null));
@@ -611,10 +612,26 @@ export default async function DashboardPage({
     // route error boundary. Read as "no linked session" or "no charted area",
     // it would tell the practitioner a charted visit still needs charting.
     if (linkedError) throw new Error("Failed to load charting status");
-    const sessions = (linkedSessions ?? []) as Array<{
+    // HON-48 (Codex P1 on #1976): per appointment, the session the Chart link opens follows the CURRENT assignee
+    // (pickChartSession), so after a handover the covering practitioner starts or opens their own chart, never the
+    // earlier author's.
+    const allSessions = (linkedSessions ?? []) as Array<{
       id: string;
       appointment_id: string;
+      practitioner_id: string | null;
+      started_at: string;
     }>;
+    const byAppt = new Map<string, Array<{ id: string; appointment_id: string; practitionerId: string | null; startedAt: string }>>();
+    for (const r of allSessions) {
+      const list = byAppt.get(r.appointment_id) ?? [];
+      list.push({ id: r.id, appointment_id: r.appointment_id, practitionerId: r.practitioner_id, startedAt: r.started_at });
+      byAppt.set(r.appointment_id, list);
+    }
+    const sessions: Array<{ id: string; appointment_id: string }> = [];
+    for (const a of dayAppointments) {
+      const chosen = pickChartSession(byAppt.get(a.id) ?? [], a.practitioner?.id ?? null, a.status);
+      if (chosen) sessions.push({ id: chosen.id, appointment_id: chosen.appointment_id });
+    }
     if (sessions.length > 0) {
       const { data: blockRows, error: blocksError } = await timed("dashboard.session-blocks", async () => await supabase
         .from("session_blocks")
