@@ -387,6 +387,46 @@ it("reads receptionist capacity from the Front Desk grants: an operator grant ad
   expect(await usage(t)).toMatchObject({ plan: "solo", receptionist_limit: 0 });
 });
 
+// Codex P2 (0389 record_hone_subscription_canceled, raised on #1820): Stripe accepted a tier change but Hone's settlement failed, then the
+// subscription was cancelled outside Hone. The cancellation must keep the pending tier change so the worker can still settle the tier
+// Stripe accepted; a restart waits until it has.
+it("keeps a pending tier change through an external cancellation, so the worker can still settle it", async () => {
+  const t = await signup("studio");
+  const down = await requestChange(t, "solo");
+  expect(down.result).toBe("pending");
+  const claim = (await adminQuery("select public.claim_hone_subscription_change($1) as job", [down.id])).rows[0].job;
+  // Stripe accepted the downgrade, then Hone's settlement was lost; Stripe then cancels the subscription.
+  const cancel = () => adminQuery("select public.record_hone_subscription_canceled($1,$2,$3,$4) as ok", [claim.subscription,claim.customer,claim.attempt,t.owner]);
+  expect((await cancel()).rows[0].ok).toBe(true);
+  const row = async () => (await adminQuery("select plan,change_id,change_target,canceled_at from public.hone_signup_attempts where id=$1", [claim.attempt])).rows[0];
+  expect(await row()).toMatchObject({ plan: "studio", change_id: down.id, change_target: "solo" });
+  expect((await row()).canceled_at).not.toBeNull();
+  expect((await billingState(t)).status).toBe("canceled");
+  // A redelivered cancellation keeps it too.
+  expect((await cancel()).rows[0].ok).toBe(true);
+  expect((await row()).change_target).toBe("solo");
+  // No restart while the tier is unsettled: it would start from a tier Stripe no longer holds.
+  const restart = async () => (await adminQuery("select public.claim_hone_restart($1,$2) as r", [t.studio, t.owner])).rows[0].r;
+  expect(await restart()).toBeNull();
+  // The worker can still claim and settle it from Stripe's answer.
+  await adminQuery("update public.hone_signup_attempts set retry_change_at=now() where id=$1", [claim.attempt]);
+  expect((await adminQuery("select public.claim_hone_subscription_change($1) as job", [down.id])).rows[0].job).toMatchObject({ target: "solo" });
+  expect(await settle(down.id)).toBe(true);
+  expect(await row()).toMatchObject({ plan: "solo", change_target: null });
+  expect((await row()).canceled_at).not.toBeNull();
+  expect((await billingState(t)).status).toBe("canceled");
+  expect(await restart()).toMatchObject({ plan: "solo" });
+});
+
+it("an external cancellation still settles a pending cancellation request", async () => {
+  const t = await signup("studio");
+  const stop = await requestChange(t, "cancel");
+  const claim = (await adminQuery("select public.claim_hone_subscription_change($1) as job", [stop.id])).rows[0].job;
+  await adminQuery("select public.record_hone_subscription_canceled($1,$2,$3,$4)", [claim.subscription,claim.customer,claim.attempt,t.owner]);
+  expect((await adminQuery("select plan,change_target from public.hone_signup_attempts where id=$1", [claim.attempt])).rows[0])
+    .toEqual({ plan: "studio", change_target: null });
+});
+
 it("locks only new bookings and new unscheduled sessions once cancellation takes effect, never on a pending cancel", async () => {
   const t = await signup("studio");
   const staff = await authUser(await invite(t, "practitioner"));

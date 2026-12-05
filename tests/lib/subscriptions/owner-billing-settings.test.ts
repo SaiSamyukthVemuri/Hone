@@ -232,6 +232,35 @@ it("replaces the single Stripe item at renewal pricing and cancels immediately, 
   } finally { retrieve.mockRestore(); cancelNow.mockRestore(); update.mockRestore(); price.mockRestore(); }
 });
 
+// Codex P2 (0389 record_hone_subscription_canceled, raised on #1820): Stripe accepted a tier change, Hone's settlement failed, then the
+// subscription was cancelled outside Hone. The retry worker must settle the tier from what Stripe holds, never report "canceled" and drop it.
+it("settles a pending tier change on a canceled subscription from what Stripe accepted, never re-sending it", async () => {
+  const { createBillingStripeClient } = await vi.importActual<typeof import("@/lib/subscriptions/billing-client")>("@/lib/subscriptions/billing-client");
+  const key = "sk_test_local";
+  const sdk = new Stripe(key);
+  const client = createBillingStripeClient({HONE_BILLING_STRIPE_SECRET_KEY:key, HONE_STRIPE_PRICE_SOLO:"price_solo", HONE_STRIPE_PRICE_STUDIO:"price_studio"});
+  const change = {id:"op_2", user:"owner", attempt:"purchase", plan:"studio", target:"solo", subscription:"sub_1", customer:"cus_1"} as const;
+  const canceled = (plan: string, price: string) => ({id:"sub_1",customer:"cus_1",livemode:false,status:"canceled",
+    metadata:{hone_user_id:"owner",hone_attempt_id:"purchase",hone_plan:plan},items:{data:[{id:"si_1",quantity:1,price:{id:price,livemode:false}}]}});
+  const retrieve = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"retrieve").mockResolvedValue(canceled("solo","price_solo"));
+  const update = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"update");
+  const cancelNow = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"cancel");
+  try {
+    // Stripe holds the target tier: the change was accepted before the cancellation.
+    expect(await client.applyOwnerChange(change)).toBe("applied");
+    // Stripe still holds the former tier: the change never took effect.
+    retrieve.mockResolvedValue(canceled("studio","price_studio"));
+    expect(await client.applyOwnerChange(change)).toBe("refused");
+    // A tier label that disagrees with the item's price is not proof of either.
+    retrieve.mockResolvedValue(canceled("solo","price_studio"));
+    expect(await client.applyOwnerChange(change)).toBe("refused");
+    // A cancellation request on a canceled subscription is still simply canceled.
+    expect(await client.applyOwnerChange({...change,target:"cancel"})).toBe("canceled");
+    expect(update).not.toHaveBeenCalled();
+    expect(cancelNow).not.toHaveBeenCalled();
+  } finally { retrieve.mockRestore(); update.mockRestore(); cancelNow.mockRestore(); }
+});
+
 it("retains billing and invoice history after voluntary cancellation", async () => {
   h.rpc.mockResolvedValue({data:{...billing,status:"canceled",invoice:null}});
   const html = await page();

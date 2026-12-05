@@ -173,7 +173,15 @@ export function createBillingStripeClient(
           sub.metadata.hone_attempt_id !== change.attempt || sub.metadata.hone_user_id !== change.user) {
         throw new Error("Unexpected billing subscription");
       }
-      if (sub.status === "canceled") return "canceled";
+      if (sub.status === "canceled") {
+        if (change.target === "cancel") return "canceled";
+        // A tier change still pending when the subscription was cancelled (Stripe accepted it, Hone's settlement was lost): settle
+        // it from what Stripe holds. Applied only when both the tier label and the item's price are the target's; never re-sent.
+        const held = sub.items.data[0]?.price.id;
+        const targetPrice = resolvePlanPriceId(change.target, env);
+        return parsePlanKey(sub.metadata.hone_plan) === change.target && !!targetPrice && held === targetPrice
+          && !sub.items.has_more && sub.items.data.length === 1 ? "applied" : "refused";
+      }
       if (change.target === "cancel") {
         const canceled = await stripe.subscriptions.cancel(sub.id, { invoice_now: false, prorate: false });
         if (canceled.id !== sub.id || canceled.status !== "canceled") throw new Error("Cancellation unconfirmed");

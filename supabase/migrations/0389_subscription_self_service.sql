@@ -291,10 +291,14 @@ begin
 end $$;
 
 -- Stripe can also cancel the subscription outside an interactive request. Cancellation is terminal.
+-- It settles a pending CANCEL request, but keeps a pending TIER change: Stripe may have accepted it before the cancellation while
+-- Hone's settlement was lost, and the worker settles the plan from what Stripe holds (claim/finish need the pending target).
 create function public.record_hone_subscription_canceled(p_subscription text,p_customer text,p_attempt uuid,p_user uuid)
 returns boolean language sql security definer set search_path='' as $$
   with recorded as (update public.hone_signup_attempts set canceled_at=coalesce(canceled_at,now()),
-    change_target=null,retry_change_at=null where subscription_id=p_subscription and customer_id=p_customer
+    change_target=case when change_target='cancel' then null else change_target end,
+    retry_change_at=case when change_target='cancel' then null else retry_change_at end
+    where subscription_id=p_subscription and customer_id=p_customer
     and id=p_attempt and user_id=p_user and state='paid' returning id)
   select exists(select from recorded);
 $$;
@@ -329,6 +333,8 @@ declare a public.hone_signup_attempts;
 begin
   select * into a from public.hone_signup_attempts
     where studio_id=p_studio and user_id=p_user and state='paid' and canceled_at is not null
+      -- Not while a tier change is unsettled: the restart would start from a tier Stripe may no longer hold.
+      and change_target is null
       and exists(select from public.practitioners where studio_id=p_studio and user_id=p_user and role='owner' and active)
     for update;
   if not found then return null; end if;
