@@ -76,7 +76,8 @@ import { recordOpsAlert } from "@/lib/ops/alerts";
 // Logging discipline:
 //   * Never log From or To numbers, masked or not, in a log line (MSG-007:
 //     a masked number still discloses its last two digits). The audit rows
-//     below keep the masked form; they are first-party records, not logs.
+//     below keep no part of the From number (HON-93); only Hone's own To,
+//     masked.
 //   * Never log Body for non-STOP messages (could contain PII).
 //   * Never log Auth Token.
 
@@ -500,7 +501,8 @@ export async function POST(req: Request): Promise<Response> {
         // the message arrived on. Recorded so the record says which rule ran.
         suppression_scope: HONE_SUPPRESSION_SCOPE,
         twilio_message_sid: messageSid,
-        from: maskedPhone(from),
+        // No "from" (HON-93, Privacy field review): entity_id already points at the row holding the number, and a masked fragment
+        // would outlive that row after erasure. "to" is Hone's own sending number, not the person's.
         to: maskedPhone(to),
       },
     }));
@@ -517,7 +519,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   // Prospect opt-outs are audited on the same terms as client ones: same
-  // action, same phone-wide scope recorded, masked numbers only. The entity
+  // action, same phone-wide scope recorded, no part of the person's number. The entity
   // type differs because the row does, and a reader should be able to tell a
   // suppressed prospect from a suppressed client without joining anything.
   if (successfullyOptedOutProspects.length > 0) {
@@ -531,7 +533,8 @@ export async function POST(req: Request): Promise<Response> {
         source: "twilio_stop",
         suppression_scope: HONE_SUPPRESSION_SCOPE,
         twilio_message_sid: messageSid,
-        from: maskedPhone(from),
+        // No "from" (HON-93, Privacy field review): entity_id already points at the row holding the number, and a masked fragment
+        // would outlive that row after erasure. "to" is Hone's own sending number, not the person's.
         to: maskedPhone(to),
       },
     }));
