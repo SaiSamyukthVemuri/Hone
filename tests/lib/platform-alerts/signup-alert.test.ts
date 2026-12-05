@@ -6,6 +6,7 @@ import {
   deliverStudioSignupAlert,
   renderOwnerActivationAlert,
   sweepSignupAlerts,
+  SIGNUP_SWEEP_SEND_MARGIN_MS,
   signupAlertIdempotencyKey,
   type SignupAlertClaim,
   type SignupAlertDeps,
@@ -44,9 +45,11 @@ function harness(opts: { claims?: SignupAlertClaim[]; answers?: Array<unknown>; 
     if (opts.claimThrows) throw new Error("store down");
     return (opts.claims ?? [CLAIM])[0] ?? null;
   });
+  // The owed queue the sweep drains: each claim takes rows off it, so a row is claimed at most once, like the database.
+  const due = [...(opts.claims ?? [CLAIM])];
   const claimDue = vi.fn(async (limit: number) => {
     if (opts.claimThrows) throw new Error("store down");
-    return (opts.claims ?? [CLAIM]).slice(0, limit);
+    return due.splice(0, limit);
   });
   const store: SignupAlertStore = {
     claimForOwner,
@@ -75,7 +78,7 @@ function harness(opts: { claims?: SignupAlertClaim[]; answers?: Array<unknown>; 
     retry: FAST,
     ...over,
   });
-  return { sent, finished, claimForOwner, claimForStudio, claimDue, store, transport, deps };
+  return { sent, finished, claimForOwner, claimForStudio, claimDue, store, transport, deps, due };
 }
 
 describe("routing decides whether anything is claimed", () => {
@@ -249,7 +252,8 @@ describe("the recovery sweep (Codex P2 on #1955: an owed alert must not stay owe
   it("sends every owed alert it claims, one email each, under each record's own key", async () => {
     const h = harness({ claims: [CLAIM, second] });
     const r = await sweepSignupAlerts(h.deps(), 10);
-    expect(h.claimDue).toHaveBeenCalledWith(10);
+    // One row per claim, so a run that stops early never leaves a claimed row unsent.
+    expect(h.claimDue.mock.calls.every(([n]) => n === 1)).toBe(true);
     expect(r).toEqual({ claimed: 2, sent: 2 });
     expect(h.sent.map((s) => s.key)).toEqual([signupAlertIdempotencyKey(CLAIM.deliveryKey), signupAlertIdempotencyKey(second.deliveryKey)]);
     expect(h.finished.map((f) => f.result)).toEqual(["sent", "sent"]);
@@ -292,6 +296,63 @@ describe("contentFor: a studio's own wording hook (#1878 supplies it for paid si
     expect(await sweepSignupAlerts(deps, 5)).toEqual({ claimed: 1, sent: 0 });
     expect(h.sent).toEqual([]);
     expect(h.finished).toEqual([{ claim: CLAIM, result: "pending" }, { claim: CLAIM, result: "pending" }]);
+  });
+});
+
+describe("the sweep stays inside the cron's execution budget (Codex P2 on #1955)", () => {
+  const rows = Array.from({ length: 5 }, (_, i) => ({
+    studioId: `0000000${i}-2222-4333-8444-555555555555`,
+    attemptId: `a000000${i}-bbbb-4ccc-8ddd-eeeeeeeeeeee`,
+    deliveryKey: `d000000${i}-1e1e-4d2d-8c3c-4b4b4b4b4b4b`,
+  }));
+  // A fake clock that each send advances by 3 s, the retry budget being 2 s (FAST) plus the margin.
+  function clocked() {
+    let t = 1_000_000;
+    const h = harness({ claims: rows });
+    const send = h.transport.emails.send;
+    h.transport.emails.send = async (...args: Parameters<typeof send>) => {
+      t += 3_000;
+      return send(...args);
+    };
+    return { h, now: () => t, start: t };
+  }
+
+  it("stops claiming once less than one send's worst case remains, and leaves the rest unclaimed and owed", async () => {
+    const { h, now, start } = clocked();
+    const worst = FAST.budgetMs + SIGNUP_SWEEP_SEND_MARGIN_MS;
+    // Room for exactly two sends: after two, less than one worst case remains.
+    const r = await sweepSignupAlerts(h.deps(), 25, { deadlineMs: start + 2 * 3_000 + worst - 1, now });
+    expect(r).toEqual({ claimed: 2, sent: 2, stoppedAtDeadline: true });
+    expect(h.claimDue).toHaveBeenCalledTimes(2);
+    expect(h.due).toHaveLength(3); // never claimed, still owed for the next run
+    expect(h.finished.map((f) => f.result)).toEqual(["sent", "sent"]);
+  });
+
+  it("with no time for even one send, claims nothing", async () => {
+    const { h, now, start } = clocked();
+    expect(await sweepSignupAlerts(h.deps(), 25, { deadlineMs: start + 100, now })).toEqual({ claimed: 0, sent: 0, stoppedAtDeadline: true });
+    expect(h.claimDue).not.toHaveBeenCalled();
+    expect(h.due).toHaveLength(5);
+  });
+
+  it("without a deadline it drains up to the limit, as before", async () => {
+    const { h } = clocked();
+    expect(await sweepSignupAlerts(h.deps(), 3)).toEqual({ claimed: 3, sent: 3 });
+    expect(h.due).toHaveLength(2);
+  });
+
+  it("a studio that comes back in the same run (refused, owed again) is released and the run ends, never a loop", async () => {
+    const h = harness({ answers: [{ data: null, error: { name: "rate_limit_exceeded" } }] });
+    // The refused row returns to the queue, as the database would hand it out again.
+    const finish = h.store.finish;
+    h.store.finish = async (c, result) => {
+      await finish(c, result);
+      if (result === "pending") h.due.push(c);
+    };
+    const r = await sweepSignupAlerts(h.deps(), 25);
+    expect(r).toEqual({ claimed: 1, sent: 0 });
+    expect(h.claimDue).toHaveBeenCalledTimes(2);
+    expect(h.finished.map((f) => f.result)).toEqual(["pending", "pending"]);
   });
 });
 
