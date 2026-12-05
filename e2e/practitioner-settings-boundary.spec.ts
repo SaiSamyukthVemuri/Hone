@@ -161,11 +161,11 @@ for (const { name, viewport, touch } of VIEWPORTS) {
       await expect(page.getByRole("heading", { name: "Consent forms" })).toBeVisible();
       await shot(page, `${name}-practitioner-intake-review`);
 
-      await page.getByRole("button", { name: "Mark reviewed" }).first().click();
-      const confirm = page.getByRole("dialog");
-      if (await confirm.isVisible().catch(() => false)) {
-        await confirm.getByRole("button", { name: "Mark reviewed" }).click();
-      }
+      await page.getByTestId("intake-mark-reviewed").click();
+      await page
+        .getByRole("alertdialog", { name: "Mark this intake reviewed?" })
+        .getByRole("button", { name: "Mark reviewed" })
+        .click();
       await expect.poll(async () => {
         const rows = await sql<{ status: string; reviewed_by: string | null }>(
           "select status, reviewed_by from public.client_intake_forms where id = $1",
