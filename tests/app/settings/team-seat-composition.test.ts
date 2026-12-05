@@ -82,7 +82,7 @@ describe("a receptionist invitation needs the plan seat AND the Front Desk seat"
   });
 
   it("the database refuses on the Front Desk while the plan is fine: the Front Desk's message, and no email", async () => {
-    deps.insert.mockResolvedValue({ error: { message: "front_desk_seat_limit_reached" } });
+    deps.insert.mockResolvedValue({ error: { code: "P0001", message: "front_desk_seat_limit_reached" } });
     expect(await invite()).toEqual({ ok: false, error: FRONT_DESK_FULL_MESSAGE });
     expect(deps.send).not.toHaveBeenCalled();
   });

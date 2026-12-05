@@ -40,7 +40,11 @@ export async function GET(request: Request) {
       // The self-scoped RPC links the membership (copying valid current-version
       // acceptance evidence) or routes to explicit acceptance. It must NEVER
       // block sign-in, so any failure falls through to the default destination.
-      const { dest, clearSelection } = await invitationDestination(supabase, next);
+      const { dest, clearSelection } = await invitationDestination(
+        supabase,
+        next,
+        explicitNext === null && returnKey === null ? data.user.id : null,
+      );
 
       // Treat the caller's destination as a path, never an origin suffix.
       // URL parsing also normalizes backslashes/control characters; compare

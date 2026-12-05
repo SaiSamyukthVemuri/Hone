@@ -8,9 +8,9 @@ const ctx = vi.hoisted(() => ({
   role: "owner" as "owner" | "practitioner",
   rows: {} as Record<string, unknown[]>,
   inserted: [] as Array<{ table: string; row: Record<string, unknown> }>,
+  insertError: null as { code: string; message: string } | null,
   sent: 0,
   summary: null as unknown,
-  insertError: null as null | { message: string; code?: string },
   rpcCalls: [] as Array<[string, unknown]>,
 }));
 
@@ -62,6 +62,7 @@ beforeEach(() => {
   ctx.role = "owner";
   ctx.rows = {};
   ctx.inserted = [];
+  ctx.insertError = null;
   ctx.sent = 0;
   ctx.insertError = null;
   ctx.rpcCalls = [];
@@ -97,7 +98,7 @@ describe("inviting a receptionist", () => {
   it("refuses a receptionist invitation, with plain words and no write, when the Front Desk is not switched on for the studio", async () => {
     ctx.summary = { status: "ok", switch_on: false, seat_limit: 0, seats_active: 0, seats_reserved: 0, seats_available: 0, seats_over_limit: 0 };
     const r = await invitePractitionerAction(form({ email: "desk@example.test", role: "receptionist" }));
-    expect(r).toEqual({ ok: false, error: "The front desk is not switched on for this studio." });
+    expect(r).toEqual({ ok: false, error: "Front Desk isn't switched on for this studio yet, so receptionists can't be invited. Contact Hone to turn it on." });
     expect(ctx.inserted).toEqual([]);
   });
 
@@ -121,7 +122,7 @@ describe("inviting a receptionist", () => {
     ctx.insertError = { message: "front_desk_seat_limit_reached", code: "P0001" };
     const r = await invitePractitionerAction(form({ email: "desk@example.test", role: "receptionist" }));
     expect(r.ok).toBe(false);
-    expect((r as { error: string }).error).toMatch(/no free front-desk seats/i);
+    expect((r as { error: string }).error).toMatch(/front-desk seats are in use/i);
     expect(ctx.sent).toBe(0);
   });
 
@@ -144,5 +145,49 @@ describe("inviting a receptionist", () => {
     const r = await invitePractitionerAction(form({ email: "desk@example.test", role: "receptionist" }));
     expect(r.ok).toBe(false);
     expect(ctx.inserted).toEqual([]);
+  });
+});
+
+// HON-44: the database refuses a receptionist invitation while Front Desk is off for the studio or every seat is used (the
+// pending_invitations front-desk guard raises P0001). The owner is told which, in plain words, instead of a generic failure.
+describe("a receptionist invitation the database refuses", () => {
+  const GENERIC = /^Could not send the invite/;
+
+  it("Front Desk off: says so, and sends no email", async () => {
+    ctx.insertError = { code: "P0001", message: "front_desk_not_enabled" };
+    const r = await invitePractitionerAction(form({ email: "desk@example.test", role: "receptionist" }));
+    expect(r).toEqual({
+      ok: false,
+      error: "Front Desk isn't switched on for this studio yet, so receptionists can't be invited. Contact Hone to turn it on.",
+    });
+    expect(ctx.sent).toBe(0);
+  });
+
+  it("no free seat: says so and what the owner can do", async () => {
+    ctx.insertError = { code: "P0001", message: "front_desk_seat_limit_reached" };
+    const r = await invitePractitionerAction(form({ email: "desk@example.test", role: "receptionist" }));
+    expect(r).toEqual({
+      ok: false,
+      error:
+        "All of this studio's front-desk seats are in use. Deactivate a receptionist or revoke a pending receptionist invitation to free one, or contact Hone for more seats.",
+    });
+    expect(ctx.sent).toBe(0);
+  });
+
+  it("any other P0001 keeps the generic message and never echoes the database text", async () => {
+    ctx.insertError = { code: "P0001", message: "some_other_rule" };
+    const r = await invitePractitionerAction(form({ email: "desk@example.test", role: "receptionist" }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error).toMatch(GENERIC);
+      expect(r.error).not.toContain("some_other_rule");
+    }
+  });
+
+  it("a non-P0001 error carrying the same words is not read as a seat refusal", async () => {
+    ctx.insertError = { code: "23514", message: "front_desk_not_enabled" };
+    const r = await invitePractitionerAction(form({ email: "desk@example.test", role: "receptionist" }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(GENERIC);
   });
 });

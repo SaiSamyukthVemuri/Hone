@@ -185,7 +185,7 @@ describe("05C adversarial", { timeout: 120_000 }, () => {
   test("ADV-C4 NO HOLE (05C): production.tip is null, not the PR base's tip, when the PR does not target production", () => {
     const run = runIn(runShepherdCli, ["shepherd", "800", "--json"], world("ready", "featureBase"));
     const j = parseOnlyJson(run.out).value;
-    expect(j.production).toEqual({ ref: "claude/build-hone-saas-hOex7", tip: null });
+    expect(j.production).toEqual({ ref: null, tip: null });
     expect(L(j)).toBe("UNKNOWN(base_ref)");
   });
 

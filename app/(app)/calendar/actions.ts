@@ -1,6 +1,7 @@
 "use server";
 
 import { BILLING_LOCK_STAFF_MESSAGE, isBillingLockError } from "@/lib/subscriptions/lock-message";
+import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
 import { CLIENT_NAME_MAX, CLIENT_NAME_TOO_LONG } from "@/lib/clients/identity";
@@ -411,7 +412,10 @@ export async function bookAppointmentForClientAction(
       throw new Error("assigned_practitioner_unavailable");
     }
     return {
+      // The practitioner's own notification may greet them by address; the
+      // CLIENT never sees it (HON-48).
       practitionerName: assigned.display_name?.trim() || assigned.email,
+      clientPractitionerName: clientFacingPractitionerName(assigned) ?? studio.name,
       practitionerEmail: assigned.email,
     };
   };
@@ -579,10 +583,11 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
           durationMinutes: appt.duration_minutes,
           startsAt: new Date(appt.starts_at),
           // Server-derived actor: the AUTHENTICATED practitioner who ran
-          // the cancel (getCurrentPractitionerWithStudio), with a safe
-          // email fallback when the display name is blank. Role comes from
-          // the live practitioner row, never a browser-supplied value.
-          actorName: practitioner.display_name?.trim() || practitioner.email,
+          // the cancel (getCurrentPractitionerWithStudio). This email goes to
+          // the CLIENT, so a blank display name never falls back to the
+          // practitioner's email (HON-48). Role comes from the live
+          // practitioner row, never a browser-supplied value.
+          actorName: clientFacingPractitionerName(practitioner),
           actorRole: practitioner.role === "owner" ? "owner" : "practitioner",
           reason,
           isClient: true,
@@ -942,6 +947,8 @@ type DispatchParams = {
   service: import("@/lib/types/database").Service;
   studio: import("@/lib/types/database").Studio;
   practitionerName: string;
+  // HON-48: the name the CLIENT's confirmation shows; never an email address.
+  clientPractitionerName: string;
   practitionerEmail: string;
   clientName: string;
   clientEmail: string | null;
@@ -1023,7 +1030,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
       appointment: p.appointment,
       service: p.service,
       studio: p.studio,
-      practitionerDisplayName: p.practitionerName,
+      practitionerDisplayName: p.clientPractitionerName,
       clientName: p.clientName,
       clientEmail: p.clientEmail,
       cancellationUrl,
@@ -1315,7 +1322,7 @@ export async function sendPostcareEmailAction(
     clientName: client.name ?? "",
     clientEmail: client.email,
     studio: studioRow as unknown as import("@/lib/types/database").Studio,
-    practitionerName: performer?.display_name ?? null,
+    practitionerName: clientFacingPractitionerName(performer),
     serviceName: service?.name ?? null,
     startsAt,
     aftercareText: studioRow.postcare_aftercare_text ?? null,

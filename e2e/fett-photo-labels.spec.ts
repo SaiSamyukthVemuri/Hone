@@ -79,7 +79,7 @@ async function focusedButton(page: Page): Promise<string | null> {
   });
 }
 
-const AWAY_FROM_APP = /\/(front-desk|no-access)/;
+const AWAY_FROM_APP = /\/(front-desk|desk|no-access)/;
 
 async function loginAsReceptionist(page: Page, email: string): Promise<void> {
   await prepareDeskPage(page); // WebKit only: strip the https upgrade from app documents (e2e/helpers/webkit-localhost.ts)
@@ -271,7 +271,7 @@ test("a practitioner labels a visit photo at upload, relabels and clears it by k
       expect(AWAY_FROM_APP.test(gate.headers()["location"] ?? "")).toBe(true);
     } else {
       await p.goto(`/clients/${clientId}/images`);
-      await expect(p).toHaveURL(/\/(front-desk|no-access)$/);
+      await expect(p).toHaveURL(/\/(front-desk|desk|no-access)$/);
       await expect(p.getByTestId("capture-stage")).toHaveCount(0);
     }
     const r = await p.request.get(`/api/clients/${clientId}/images/${imageId}/signed-url?variant=thumb`, { maxRedirects: 0 });

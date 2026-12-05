@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 
-// PR #255: Admin Console V1. Source-pins the operator console surface, the
-// discoverable New Studio Wizard CTA, the cheap setup-health counts, and —
-// critically — that NO client-level clinical data is read into the console.
-// Access control is the existing /admin layout isAdmin gate (pinned below);
-// end-to-end behaviour is proven by e2e/new-studio-wizard.spec.ts.
+// PR #255: Admin Console V1. Source-pins that NO client-level clinical data is
+// read into the console. Access control (middleware, layout and page gates) is
+// proven at request level by tests/security/sec-002-admin-route-requests.test.ts;
+// the rendered surface by e2e/new-studio-wizard.spec.ts.
 
 const ROOT = path.resolve(__dirname, "../../..");
 function read(rel: string): string {

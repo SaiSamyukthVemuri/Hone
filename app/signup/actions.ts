@@ -78,7 +78,7 @@ export async function confirmOwnerCode(
       type: "email",
     });
     if (error || !data.user) return invalid;
-    const { dest, clearSelection } = await invitationDestination(db, next);
+    const { dest, clearSelection } = await invitationDestination(db, next, returning ? data.user.id : null);
     if (clearSelection) await clearSelectedStudioId();
     return { ok: true, destination: dest };
   } catch {

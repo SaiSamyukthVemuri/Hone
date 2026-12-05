@@ -28,15 +28,19 @@ import { BLOB_PATHS, POLICY } from "./internal/github/index.mjs";
 
 export const EVIDENCE_SCHEMA = "eng-loop-v1/evidence@1";
 
+/** A pull request on neither production name binds no base (row 2 fails with base_ref), so its production reads are skipped. */
+const NOT_PRODUCTION = Object.freeze({ ok: true, record: null });
+const onProduction = (r, k, read) => (POLICY.productionRefs.includes(k.baseRef) ? read(k.baseRef) : NOT_PRODUCTION);
+
 /** The body reads, in their fixed order. Each returns a parser result. */
 const STEPS = Object.freeze([
   ["compare", (r, k) => r.readCompare(k.baseSha, k.headSha)],
   ["prContext", (r, k) => r.readPrContext(k.prNumber, k.headSha)],
   ["headBranchPrs", (r, k) => r.readHeadBranchPrs(k.headRef)],
-  ["rules", (r) => r.readBranchRules()],
-  ["forcePush", (r) => r.readActivity("force_push")],
-  ["branchDeletion", (r) => r.readActivity("branch_deletion")],
-  ["branchCreation", (r) => r.readActivity("branch_creation")],
+  ["rules", (r, k) => onProduction(r, k, (ref) => r.readBranchRules(ref))],
+  ["forcePush", (r, k) => onProduction(r, k, (ref) => r.readActivity("force_push", ref))],
+  ["branchDeletion", (r, k) => onProduction(r, k, (ref) => r.readActivity("branch_deletion", ref))],
+  ["branchCreation", (r, k) => onProduction(r, k, (ref) => r.readActivity("branch_creation", ref))],
   ["runs", (r, k) => r.readCandidateRuns(k.headSha)],
   ["reviewEvidence", (r, k) => r.readReviewEvidence(k.prNumber)],
   ["rollup", (r, k) => r.readCommitRollup(k.headSha)],
@@ -241,7 +245,7 @@ export function collect(args) {
   let rows = null;
   if (!terminal) {
     const body = firstBody;
-    const base = bindBase({ key, productionRef: policy.productionRef, compare: body.compare, prContext: body.prContext });
+    const base = bindBase({ key, productionRefs: policy.productionRefs, compare: body.compare, prContext: body.prContext });
     rows = {
       base,
       ci: ciRow({ key, base, body, local, observedAt, policy }),

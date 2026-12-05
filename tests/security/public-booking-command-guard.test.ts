@@ -176,8 +176,9 @@ describe("authoritative practitioner — no stale pre-command owner", () => {
   });
 
   it("a null or unresolved practitioner falls back to the studio name, not a stale record", () => {
+    // HON-48: the client-facing name never falls back to the practitioner's email.
     expect(CODE).toMatch(
-      /assignedPractitioner\?\.display_name\?\.trim\(\)[\s\S]{0,80}studio\.name/,
+      /clientFacingPractitionerName\(assignedPractitioner\)\s*\?\?\s*studio\.name/,
     );
     // The metadata failure is logged with a PII-safe payload and does not throw.
     expect(CODE).toMatch(/public_booking_practitioner_lookup_failed/);

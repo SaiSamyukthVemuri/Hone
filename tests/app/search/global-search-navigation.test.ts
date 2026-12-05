@@ -228,7 +228,8 @@ describe("the action derives navigation visibility from the real session", () =>
   it("a practitioner still gets their own settings", async () => {
     signInAs("practitioner");
     expect(hrefs(await search("profile"))).toContain("/settings/profile");
-    expect(hrefs(await search("intake"))).toContain("/settings/forms/intake-preview");
+    // HON-44: the studio-wide intake form preview is owner-managed.
+    expect(hrefs(await search("intake"))).not.toContain("/settings/forms/intake-preview");
     // WS-D: the launch checklist is owner-only, so a practitioner is never offered it.
     expect(hrefs(await search("launch"))).not.toContain("/settings/launch");
     expect(hrefs(await search("sterile"))).toContain(

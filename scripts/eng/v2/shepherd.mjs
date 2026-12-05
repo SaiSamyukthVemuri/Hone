@@ -87,13 +87,13 @@ function instrumentation(stats, collected) {
 /** The report: every field the directive requires, plus instrumentation. */
 export function buildReport({ prNumber, collected, decision, stats, toolVersion, observedAt, policy = POLICY }) {
   const key = collected.ok ? collected.evidence.key : null;
-  const onProduction = key !== null && key.baseRef === policy.productionRef;
+  const onProduction = key !== null && policy.productionRefs.includes(key.baseRef);
   return {
     schema: REPORT_SCHEMA,
     pr: prNumber,
     headSha: key ? key.headSha : null,
     baseRef: key ? key.baseRef : null,
-    production: { ref: policy.productionRef, tip: onProduction ? key.baseSha : null },
+    production: { ref: onProduction ? key.baseRef : null, tip: onProduction ? key.baseSha : null },
     observedAt: collected.ok ? collected.evidence.observedAt : (collected.diagnostics?.observedAt ?? observedAt),
     toolVersion,
     evidenceHash: collected.ok ? collected.evidenceHash : null,
@@ -146,7 +146,7 @@ export function buildErrorReport({ kind, prNumber = null, detail, toolVersion = 
     pr,
     headSha: null,
     baseRef: null,
-    production: { ref: policy.productionRef, tip: null },
+    production: { ref: null, tip: null },
     observedAt,
     toolVersion,
     evidenceHash: null,

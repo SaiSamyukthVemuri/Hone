@@ -20,6 +20,7 @@ import { FRONT_DESK_FULL_MESSAGE, FRONT_DESK_OFF_MESSAGE, seatRefusalMessage } f
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_ROLES: ReadonlyArray<InvitationRole> = ["owner", "practitioner", "receptionist"];
 const PG_UNIQUE_VIOLATION = "23505";
+const PG_RAISE_EXCEPTION = "P0001";
 
 export type InviteResult =
   | { ok: true; email: string }
@@ -230,7 +231,9 @@ export async function invitePractitionerAction(
   });
 
   if (error) {
-    const seatRefusal = seatRefusalMessage(error) ?? seatLimitMessage(error.code);
+    // The front-desk guards (0390) raise P0001 for an off switch or a full seat count; the plan seat guard (0388) uses its own codes.
+    // Say which, in plain words; any other refusal keeps the generic message below.
+    const seatRefusal = (error.code === PG_RAISE_EXCEPTION ? seatRefusalMessage(error) : null) ?? seatLimitMessage(error.code);
     if (seatRefusal) return { ok: false, error: seatRefusal };
     if (error.code === PG_UNIQUE_VIOLATION) {
       return {

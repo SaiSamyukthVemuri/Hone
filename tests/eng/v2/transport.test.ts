@@ -248,6 +248,10 @@ describe("readers: typed scalars only, refused before any request", () => {
       r.readPrContext(800, H.slice(1)),
       r.readHeadBranchPrs(""),
       r.readActivity("push"),
+      r.readActivity("force_push", "feat/not-production"),
+      r.readActivity("force_push"),
+      r.readBranchRules("feat/not-production"),
+      r.readBranchRules(),
       r.readCandidateRuns(H.toUpperCase()),
       r.readRunJobs(-1),
       r.readRunJobs(1.5),
@@ -280,7 +284,7 @@ describe("readers: typed scalars only, refused before any request", () => {
     const request = () => ({ ok: true as const, body: [] });
     expect(() => createReaders({ request })).not.toThrow();
     expect(() => createReaders({ request, policy: { ...POLICY } })).not.toThrow();
-    for (const over of [{ owner: "x" }, { name: "x" }, { repoId: 1 }, { productionRef: "main" }, { workflowId: 1 }, { extra: 1 }]) {
+    for (const over of [{ owner: "x" }, { name: "x" }, { repoId: 1 }, { productionRefs: ["main"] }, { workflowId: 1 }, { extra: 1 }]) {
       expect(() => createReaders({ request, policy: { ...POLICY, ...over } }), JSON.stringify(over)).toThrow(/V1's fixed policy/);
     }
   });
@@ -288,7 +292,7 @@ describe("readers: typed scalars only, refused before any request", () => {
   it("an unsafe production ref in the policy is refused at construction", () => {
     const request = () => ({ ok: true as const, body: [] });
     for (const productionRef of ["main?x=1", "a/../b", "", "main#frag"]) {
-      expect(() => createReaders({ request, policy: { owner: "o", name: "r", repoId: 1, productionRef, workflowId: 1 } })).toThrow();
+      expect(() => createReaders({ request, policy: { owner: "o", name: "r", repoId: 1, productionRefs: [productionRef], workflowId: 1 } })).toThrow();
     }
   });
 });

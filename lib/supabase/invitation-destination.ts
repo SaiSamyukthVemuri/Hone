@@ -1,9 +1,14 @@
 import { DESK_NOT_ENABLED_REASON, isDeskEnabled } from "@/lib/desk/flag";
+import { receptionistOnlyLandsOnDesk } from "@/lib/auth/receptionist-landing";
+import type { EntrySupabase } from "@/lib/desk/entry";
 import type { createClient } from "./server";
 
+// Where a freshly signed-in user goes. Shared by the magic-link callback and the sign-in code form, so both land the same person in the same place.
+// `defaultLandingUserId` is passed only when the caller fell back to its default landing (no explicit or remembered destination was asked for).
 export async function invitationDestination(
   supabase: Awaited<ReturnType<typeof createClient>>,
   next: string,
+  defaultLandingUserId: string | null = null,
 ) {
   let dest = next;
   let clearSelection = false;
@@ -43,6 +48,15 @@ export async function invitationDestination(
       // selection; middleware routes 2+ memberships w/o selection there).
       dest = "/dashboard";
       clearSelection = true;
+    }
+    // No invitation left to reconcile and no destination was asked for: a user who is only a receptionist signs in to the desk. /dashboard would
+    // send them to /no-access and its paid-signup form (they have no practitioner membership).
+    if (
+      defaultLandingUserId !== null &&
+      dest === "/dashboard" &&
+      (await receptionistOnlyLandsOnDesk(supabase as unknown as EntrySupabase, defaultLandingUserId))
+    ) {
+      dest = "/desk";
     }
   } catch {
     // Never block sign-in on reconciliation.

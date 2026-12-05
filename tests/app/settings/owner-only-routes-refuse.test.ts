@@ -51,6 +51,9 @@ const loaders: Record<string, () => Promise<PageModule>> = {
   "studio/text-messages/page.tsx": () => import("@/app/(app)/settings/studio/text-messages/page"),
   "studio/client-portal/page.tsx": () => import("@/app/(app)/settings/studio/client-portal/page"),
   "studio/client-self-service/page.tsx": () => import("@/app/(app)/settings/studio/client-self-service/page"),
+  "forms/page.tsx": () => import("@/app/(app)/settings/forms/page"),
+  "forms/intake-preview/page.tsx": () => import("@/app/(app)/settings/forms/intake-preview/page"),
+  "intake/page.tsx": () => import("@/app/(app)/settings/intake/page"),
   "forms/postcare/page.tsx": () => import("@/app/(app)/settings/forms/postcare/page"),
   "forms/cancellation-policy/page.tsx": () => import("@/app/(app)/settings/forms/cancellation-policy/page"),
   "subscription/page.tsx": () => import("@/app/(app)/settings/subscription/page"),
@@ -96,6 +99,11 @@ const OWNER_ONLY_ROUTES: Record<string, string> = {
   "/settings/studio/text-messages": "studio/text-messages/page.tsx",
   "/settings/studio/client-portal": "studio/client-portal/page.tsx",
   "/settings/studio/client-self-service": "studio/client-self-service/page.tsx",
+  // HON-44: Client forms & care is studio-wide and owner-managed, including the
+  // intake preview and the two doorways that used to lead a practitioner there.
+  "/settings/forms": "forms/page.tsx",
+  "/settings/forms/intake-preview": "forms/intake-preview/page.tsx",
+  "/settings/intake": "intake/page.tsx",
   "/settings/forms/postcare": "forms/postcare/page.tsx",
   "/settings/forms/cancellation-policy": "forms/cancellation-policy/page.tsx",
   "/settings/team": "team/page.tsx",
@@ -140,9 +148,6 @@ const PRACTITIONER_ROUTES = [
   "profile/page.tsx",
   "calendar/page.tsx",
   "calendar/[view]/page.tsx",
-  "forms/page.tsx",
-  "forms/intake-preview/page.tsx",
-  "intake/page.tsx",
 ].map((p) => p.replace(/^settings\//, ""));
 
 function pages(dir: string): string[] {

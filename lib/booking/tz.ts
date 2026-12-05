@@ -230,6 +230,16 @@ export function localLongDate(d: Date, tz: string): string {
   }).format(d);
 }
 
+/** "Tuesday, December 1": the studio's calendar day for `d`, with no year. The Dashboard header uses it so it names the same day as the "Today" card. */
+export function localWeekdayDate(d: Date, tz: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  }).format(d);
+}
+
 // 0 = Sunday, 6 = Saturday: matches JS Date getDay() in UTC, but evaluated
 // against the studio's local clock.
 export function localDayOfWeek(d: Date, tz: string): number {
