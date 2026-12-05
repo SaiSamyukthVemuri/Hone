@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 // e2e/visit-request-intake.spec.ts.
 
 const PAGE = readFileSync(join(process.cwd(), "app/(app)/calendar/[id]/page.tsx"), "utf8");
+const WRAPPER = readFileSync(join(process.cwd(), "app/(app)/calendar/[id]/VisitIntakeRequest.tsx"), "utf8");
 
 function functionSource(name: string): string {
   const start = PAGE.indexOf(`function ${name}(`);
@@ -20,8 +21,9 @@ function functionSource(name: string): string {
 }
 
 describe("visit-level Request intake", () => {
-  it("imports the existing Send a new intake form card, not a copy", () => {
-    expect(PAGE).toMatch(
+  it("uses the existing Send a new intake form card, not a copy", () => {
+    expect(PAGE).toMatch(/import \{ VisitIntakeRequest \} from "\.\/VisitIntakeRequest";/);
+    expect(WRAPPER).toMatch(
       /import \{ IntakeReissueCard \} from "@\/app\/\(app\)\/clients\/\[id\]\/intake\/IntakeReissueCard";/,
     );
   });
@@ -29,13 +31,14 @@ describe("visit-level Request intake", () => {
   it("the client briefing offers it only when no intake is on file, for that visit's own client", () => {
     const card = functionSource("ClientBriefingCard");
     expect(card).toMatch(
-      /\{!intake && \(\s*<div className="mt-3">\s*<IntakeReissueCard clientId=\{client\.id\} clientHasEmail=\{!!client\.email\} \/>\s*<\/div>\s*\)\}/,
+      /<VisitIntakeRequest clientId=\{client\.id\} clientHasEmail=\{!!client\.email\} noIntake=\{!intake\} \/>/,
     );
-    // Exactly one use on the page: never offered beside a started, submitted or reviewed intake.
-    expect(PAGE.match(/<IntakeReissueCard\b/g) ?? []).toHaveLength(1);
+    // Exactly one use on the page; whether it shows is the mounted test's job
+    // (tests/components/visit-intake-request-mounted.test.ts).
+    expect(PAGE.match(/<VisitIntakeRequest\b/g) ?? []).toHaveLength(1);
   });
 
   it("adds no new server action or write to the visit page", () => {
-    expect(PAGE).not.toMatch(/requestIntakeUpdateAction|createIntakeRequestForClient/);
+    expect(PAGE + WRAPPER).not.toMatch(/requestIntakeUpdateAction|createIntakeRequestForClient/);
   });
 });

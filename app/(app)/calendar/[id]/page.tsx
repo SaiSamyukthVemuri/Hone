@@ -10,7 +10,7 @@ import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { getClientTags } from "@/lib/client-tags/queries";
 import { getLatestIntakeForClient } from "@/lib/intake/queries";
 import { practitionerIntakeReviewHref } from "@/lib/dashboard/today-intake";
-import { IntakeReissueCard } from "@/app/(app)/clients/[id]/intake/IntakeReissueCard";
+import { VisitIntakeRequest } from "./VisitIntakeRequest";
 import { getTreatmentPlansForClient } from "@/lib/treatment-plans/queries";
 import { FITZPATRICK_TYPES } from "@/lib/constants";
 import { referralSourceLabel } from "@/lib/booking/referral-source";
@@ -1102,12 +1102,11 @@ function ClientBriefingCard({
       <IntakeStatusLine intake={intake} clientId={client.id} />
       {/* HON-44: no intake on file, so request one from the visit itself. The
           existing card and its action, which re-authorizes this client from
-          the session; nothing new is written from this page. */}
-      {!intake && (
-        <div className="mt-3">
-          <IntakeReissueCard clientId={client.id} clientHasEmail={!!client.email} />
-        </div>
-      )}
+          the session; nothing new is written from this page. The wrapper keeps
+          the card (and its new link) through the refresh the request causes. */}
+      <div className="mt-3 empty:hidden">
+        <VisitIntakeRequest clientId={client.id} clientHasEmail={!!client.email} noIntake={!intake} />
+      </div>
     </section>
   );
 }

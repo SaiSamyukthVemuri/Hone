@@ -60,8 +60,11 @@ for (const { name, viewport, touch } of VIEWPORTS) {
       await expect.poll(() => intakes(clientId)).toEqual([
         { status: "in_progress", requested_by: member.practitionerId },
       ]);
-      // We stay on the visit.
+      // We stay on the visit, and the revalidated visit (which now has an intake
+      // on file) still shows the new link: the refresh must not unmount the card.
       await expect(page).toHaveURL(new RegExp(`/calendar/${apptId}`));
+      await expect(page.getByText("Intake: started, not yet submitted.")).toBeVisible();
+      await expect(page.getByRole("button", { name: /Copy link|Copied/ })).toBeVisible();
     });
 
     test("a visit whose client already has an intake does not offer it", async ({ page }) => {
