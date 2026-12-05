@@ -22,6 +22,7 @@ import { isCanonicalRetryKey, NON_CANONICAL_KEY_MESSAGE } from "@/lib/machines/r
 import { guardXcellRollout, submissionReceiptLookup } from "@/lib/machines/xcell-rollout-guard";
 import { validateSubmittedReadings } from "@/lib/machines/validate-submitted-readings";
 import { catalogueForRuntime } from "@/lib/machines/synthetic-profile";
+import { gatedProfilesFor, offerPublishedModesOnly } from "@/lib/machines/published-offer";
 import {
   isMissingCommand,
   MACHINE_CHOICE_NOT_STORABLE_YET,
@@ -273,6 +274,25 @@ const ANONYMOUS: MachineSetupContext = {
 };
 
 /** Everything the panel needs, derived entirely on the server. */
+// THE PUBLICATION GATE (HON-81; lib/machines/published-offer.ts). The catalogue the picker receives, and the one a save is checked against,
+// offer a 3G first-slice mode only once its contract row is published. Production publication runs only from a commit already on
+// production, so this code is live before those contracts. Reads only the gated profiles among `profileIds`; a failed read fails CLOSED for
+// those profiles and touches no other (xCell Pur, the synthetic profile). Saved charts render against the full catalogue, unaffected.
+async function offeredCatalogue(db: MachineDb, profileIds: readonly string[]): Promise<MachineProfile[]> {
+  const catalogue = [...catalogueForRuntime()];
+  const reads = await Promise.all(
+    gatedProfilesFor(catalogue, profileIds).map(async (p) => {
+      try {
+        const published = await publishedModesFor(db, p.profileId, p.version);
+        return [p.profileId, published.ok ? published.value : null] as const;
+      } catch {
+        return [p.profileId, null] as const;
+      }
+    }),
+  );
+  return offerPublishedModesOnly(catalogue, new Map(reads));
+}
+
 export async function loadMachineSetupContext(input: {
   /** Route values. Authorized below against the server-derived studio. */
   clientId: string;
@@ -299,9 +319,8 @@ export async function loadMachineSetupContext(input: {
   await assertSessionForClient(scope.studioId, input.clientId, input.sessionId);
 
   const db = await machineDb();
-  const catalogue = [...catalogueForRuntime()];
-
   const inventory = await listStudioDevices(db, scope.studioId);
+  const catalogue = await offeredCatalogue(db, inventory.devices.map((d) => d.profileId));
 
   // RESOLVED AGAINST THE CURRENT INVENTORY AND CATALOGUE, not forwarded raw.
   //
@@ -1053,7 +1072,8 @@ export async function recordReadingsAction(input: {
   // THE CURRENT VERSION (Codex, #860 4308488012): `activeModes` below reads
   // the modes OFF this profile, so a first-match v1 offers a superseded
   // mode list for a unit whose contract has moved on.
-  const profile = currentProfile(catalogueForRuntime(), device.profileId);
+  // THE PUBLICATION GATE holds here too, not only in the picker: a 3G first-slice mode whose contract is unpublished (or unreadable) is refused.
+  const profile = currentProfile(await offeredCatalogue(db, [device.profileId]), device.profileId);
   const mode = profile
     ? activeModes(profile).find((m) => m.key === input.modeKey)
     : undefined;
@@ -1291,7 +1311,8 @@ export async function recordSetupSubmissionAction(input: {
   // THE CURRENT VERSION (Codex, #860 4308488012): `activeModes` below reads
   // the modes OFF this profile, so a first-match v1 offers a superseded
   // mode list for a unit whose contract has moved on.
-  const profile = currentProfile(catalogueForRuntime(), device.profileId);
+  // THE PUBLICATION GATE holds here too, not only in the picker: a 3G first-slice mode whose contract is unpublished (or unreadable) is refused.
+  const profile = currentProfile(await offeredCatalogue(db, [device.profileId]), device.profileId);
   const mode = profile
     ? activeModes(profile).find((m) => m.key === input.modeKey)
     : undefined;
@@ -1539,7 +1560,7 @@ export async function listSelectableForCaller(): Promise<
   if (!scope) return [];
   const db = await machineDb();
   const inventory = await listStudioDevices(db, scope.studioId);
-  return selectableDevices(scope, inventory.devices, catalogueForRuntime()).map(
+  return selectableDevices(scope, inventory.devices, await offeredCatalogue(db, inventory.devices.map((d) => d.profileId))).map(
     ({ device, profile }) => ({
       deviceId: device.deviceId,
       displayName: device.displayName,

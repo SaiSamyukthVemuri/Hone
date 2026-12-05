@@ -724,6 +724,60 @@ const READING = (value: number) => ({
   observationSource: "practitioner-entered" as const,
 });
 
+// THE PUBLICATION GATE (HON-81; Sam: the new Junior modes appear only once they can save). The picker list AND the server save path both
+// offer a 3G first-slice mode only when its contract row is published; a failed read fails CLOSED for those profiles only.
+describe("a 3G first-slice mode is offered, and saved, only once its contract is published", () => {
+  const JUN = "dectro-apilus:junior-3g";
+  const junior = () => {
+    signIn("studio-fett", "pract-owner-a", "owner");
+    DB.rows = [{ id: "dev-j", studio_id: "studio-fett", machine_profile_id: JUN, machine_profile_version: 3, display_name: "Apilus Junior 3G", installed_options: [], retired_at: null }];
+  };
+  const contract = (...modes: string[]) => { DB.rowsFor.machine_profile_mode_contract = modes.map((mode_key) => ({ mode_key, machine_profile_version: 3 })); };
+  const juniorModes = (ctx: Awaited<ReturnType<typeof actions.loadMachineSetupContext>>) =>
+    ctx.catalogue.find((p) => p.profileId === JUN && p.version === 3)!.modes.filter((m) => m.availability === "active").map((m) => m.key);
+  const save = (modeKey: string) => actions.recordSetupSubmissionAction({
+    ...ROUTE, blockId: "block-1", machineId: "dev-j", modeKey, idempotencyKey: "save-key-0001",
+    groups: [{ groupKey: "g1", newGroupRef: null, channels: [], readings: [{ stageKey: null, fieldKey: "hf_pulse_time", value: { kind: "value" as const, value: 0.12 }, observationSource: "practitioner-entered" as const }] }],
+  });
+  const sent = () => DB.calls.filter((c) => c.fn === "record_setup_submission_with_identity");
+
+  it("before publication the picker lists Junior's three published modes; after it, all five", async () => {
+    junior();
+    contract("blend", "electrolysis", "flash");
+    expect(juniorModes(await actions.loadMachineSetupContext(ROUTE))).toEqual(["flash", "blend", "electrolysis"]);
+    contract("blend", "electrolysis", "flash", "omniblend", "thermolysis");
+    expect(juniorModes(await actions.loadMachineSetupContext(ROUTE))).toEqual(["thermolysis", "flash", "blend", "omniblend", "electrolysis"]);
+  });
+
+  it("a failed contract read offers no Junior mode, and leaves xCell Pur exactly as catalogued", async () => {
+    junior();
+    DB.errorFor.machine_profile_mode_contract = { message: "read failed" };
+    const ctx = await actions.loadMachineSetupContext(ROUTE);
+    expect(juniorModes(ctx)).toEqual([]);
+    const pur = (c: readonly { profileId: string }[]) => c.filter((p) => p.profileId === "dectro-apilus:xcell-pur");
+    expect(pur(ctx.catalogue)).toEqual(pur(synthetic.catalogueForRuntime()));
+  });
+
+  it("the SAVE path refuses an unpublished mode before anything is sent, and sends once it is published", async () => {
+    junior();
+    contract("blend", "electrolysis", "flash");
+    DB.rpcResult = { submission_id: "sub-1", groups: 1, readings: 1, reused: false };
+    const refused = await save("thermolysis");
+    expect(refused.ok).toBe(false);
+    expect(refused.ok ? "" : refused.error).toBe("That machine does not offer that mode.");
+    expect(sent()).toHaveLength(0);
+    DB.errorFor.machine_profile_mode_contract = { message: "read failed" };
+    expect((await save("thermolysis")).ok, "a failed read refuses too").toBe(false);
+    expect(sent()).toHaveLength(0);
+    delete DB.errorFor.machine_profile_mode_contract;
+    contract("blend", "electrolysis", "flash", "omniblend", "thermolysis");
+    const out = await save("thermolysis");
+    expect(out.ok, out.ok ? "" : out.error).toBe(true);
+    expect(sent()).toHaveLength(1);
+    expect((sent()[0]!.args.p_groups as Array<{ readings: Array<Record<string, unknown>> }>)[0]!.readings[0]).toMatchObject({ field_key: "hf_pulse_time", value: "0.12", decimals: 2 });
+  });
+});
+
 describe("recordSetupSubmissionAction sends ONE call for the whole save", () => {
   it("sends every group, with its own channels, in one RPC", async () => {
     synthDevice();
