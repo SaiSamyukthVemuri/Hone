@@ -1,3 +1,4 @@
+import { useRef, useState, type PointerEvent } from "react";
 import { appointmentLanes } from "@/lib/calendar/appointment-lanes";
 import { localDateString, localMinutesSinceMidnight, localTimeString, minutesToHHMM, formatClockLabel } from "@/lib/booking/tz";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
@@ -9,8 +10,14 @@ type TimeColumn = { date: string; person: DeskPerson; heading: string; visits: D
 
 export function DeskTimeGrid({ today, timezone, columns, bookableIds, onVisit, onBook }: {
   today: string; timezone: string; columns: TimeColumn[]; bookableIds: string[];
-  onVisit: (row: DeskScheduleRow) => void; onBook: (date: string, person: string, time: string) => void;
+  onVisit: (row: DeskScheduleRow) => void; onBook: (date: string, person: string, time: string, duration?: number) => void;
 }) {
+  const drag = useRef<{ key: string; start: number; pointerId: number } | null>(null);
+  const [selection, setSelection] = useState<{ key: string; from: number; to: number } | null>(null);
+  function point(event: PointerEvent<HTMLElement>, firstHour: number, lastHour: number) {
+    const y = event.clientY - event.currentTarget.getBoundingClientRect().top;
+    return Math.max(firstHour * 60, Math.min(lastHour * 60 - 15, firstHour * 60 + Math.floor(y / 15) * 15));
+  }
   const layout = columns.map(column => {
     const cards = column.visits.map(row => {
       const start = new Date(row.startsAt), end = new Date(row.endsAt);
@@ -29,28 +36,63 @@ export function DeskTimeGrid({ today, timezone, columns, bookableIds, onVisit, o
   return <div className="overflow-x-auto rounded-xl border border-line" aria-label="Appointment time grid">
     <div className="grid" style={{ gridTemplateColumns: `3.5rem repeat(${columns.length}, minmax(9rem,1fr))` }}>
       <div />
-      {columns.map(({ date, person, heading }) => <div key={date + person.id} className="flex items-center gap-2 border-l border-line p-2 text-sm font-semibold">
-        <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${resolvePractitionerColor(person.color).bg}`} />{heading}</div>)}
+      {columns.map(({ date, person, heading }) => <div key={date + person.id} className={`flex items-center gap-2 border-l border-line p-2 text-sm font-semibold ${resolvePractitionerColor(person.color).bg} ${resolvePractitionerColor(person.color).text}`}>
+        <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full bg-white/70`} />{heading}{heading !== person.name && <span className="text-xs">{person.name}</span>}</div>)}
       <div className="text-right text-xs text-fg-muted">
         {hours.map(h => <div key={h} className="h-[60px] border-t border-line pr-1 pt-1">{formatClockLabel(minutesToHHMM(h * 60), "12h")}</div>)}
       </div>
       {layout.map(({ date, person, cards, lanes }) => {
-        return <div key={date + person.id} className="relative border-l border-line">
-          {hours.map(h => <div key={h} className="h-[60px] border-t border-line">
-            {date >= today && bookableIds.includes(person.id) && <button type="button" className="block h-full w-full hover:bg-surface-sunken focus-visible:bg-surface-sunken"
-              aria-label={`Find an opening with ${person.name} on ${date} from ${formatClockLabel(minutesToHHMM(h * 60), "12h")}`}
-              onClick={event => {
-                const bounds = event.currentTarget.getBoundingClientRect();
-                const quarter = event.detail && bounds.height ? Math.min(3, Math.max(0, Math.floor((event.clientY - bounds.top) * 4 / bounds.height))) : 0;
-                onBook(date, person.id, minutesToHHMM(h * 60 + 15 * quarter));
-              }} />}
+        const key = date + person.id;
+        const color = resolvePractitionerColor(person.color);
+        const bookable = date >= today && bookableIds.includes(person.id);
+        const occupied = (from: number, to: number) => cards.some(card => from < card.top + card.height && to > card.top);
+        return <div key={key} className="relative select-none border-l border-line"
+          onPointerDown={event => {
+            if (!bookable || event.pointerType !== "mouse" || event.button !== 0 || !(event.target as HTMLElement).closest("[data-desk-slot]")) return;
+            drag.current = { key, start: point(event, firstHour, lastHour), pointerId: event.pointerId };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={event => {
+            const current = drag.current;
+            if (current?.key !== key || current.pointerId !== event.pointerId) return;
+            const end = point(event, firstHour, lastHour);
+            const from = Math.min(current.start, end), to = Math.max(current.start, end) + 15;
+            setSelection(occupied(from, to) ? null : { key, from, to });
+          }}
+          onPointerCancel={() => { drag.current = null; setSelection(null); }}
+          onLostPointerCapture={() => { drag.current = null; setSelection(null); }}
+          onPointerUp={event => {
+            const current = drag.current;
+            if (current?.key !== key || current.pointerId !== event.pointerId) return;
+            drag.current = null;
+            setSelection(null);
+            const end = point(event, firstHour, lastHour);
+            const from = Math.min(current.start, end), to = Math.max(current.start, end) + 15;
+            if (!occupied(from, to)) onBook(date, person.id, minutesToHHMM(from), end === current.start ? undefined : to - from);
+          }}>
+          {hours.map(h => <div key={h} className="grid h-[60px] grid-rows-4 border-t border-line">
+            {bookable && [0, 15, 30, 45].map(offset => {
+              const start = h * 60 + offset;
+              return <button key={start} type="button" data-desk-slot disabled={occupied(start, start + 15)}
+                className="block w-full enabled:hover:bg-sky-100 focus-visible:bg-sky-100"
+                aria-label={`Find an opening with ${person.name} on ${date} from ${formatClockLabel(minutesToHHMM(start), "12h")}`}
+                onClick={event => {
+                  // Mouse gestures are handled by pointer capture; touch and keyboard use the native click.
+                  if (typeof PointerEvent === "undefined" || !(event.nativeEvent instanceof PointerEvent) || event.nativeEvent.pointerType !== "mouse" || event.detail === 0) {
+                    onBook(date, person.id, minutesToHHMM(start));
+                  }
+                }} />;
+            })}
           </div>)}
+          {selection?.key === key && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bg-sky-200/70"
+            style={{ top: selection.from - firstHour * 60, height: selection.to - selection.from }} />}
           {cards.map(({ row, id, top, height }) => {
             const lane = lanes.get(id)!;
             const description = `${formatStudioTime(row.startsAt, timezone)}–${formatStudioTime(row.endsAt, timezone)} · ${row.clientName} · ${row.serviceName} · ${row.practitionerName}`;
             return <button key={id} type="button" title={description} aria-label={description} onClick={() => onVisit(row)}
-              className="absolute overflow-hidden rounded-md border border-line bg-surface-sunken px-1.5 text-left text-xs leading-tight hover:border-fg-muted focus:z-10"
+              className="absolute overflow-hidden rounded-md border border-line bg-surface-sunken pl-2 pr-1.5 text-left text-xs leading-tight hover:border-fg-muted focus:z-10"
               style={{ top: top - firstHour * 60, height, left: `calc(${lane.column * 100 / lane.columns}% + 1px)`, width: `calc(${100 / lane.columns}% - 2px)` }}>
+              <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${color.bg}`} />
               <span className="block truncate font-semibold">{row.clientName}</span>
               {height >= 26 && <span className="block truncate">{formatStudioTime(row.startsAt, timezone)}–{formatStudioTime(row.endsAt, timezone)}</span>}
               {height >= 46 && <span className="block truncate text-fg-muted">{row.serviceName}</span>}

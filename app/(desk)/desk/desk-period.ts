@@ -26,8 +26,8 @@ export function deskDateLabel(date: string, options: Intl.DateTimeFormatOptions)
   return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 }
 
-export function deskRoster(active: { id: string; name: string }[], rows: DeskScheduleRow[]): DeskPerson[] {
-  const people = new Map<string, DeskPerson>(active.map(p => [p.id, { ...p, color: null }]));
+export function deskRoster(active: { id: string; name: string; color?: string | null }[], rows: DeskScheduleRow[]): DeskPerson[] {
+  const people = new Map<string, DeskPerson>(active.map(p => [p.id, { ...p, color: p.color ?? null }]));
   for (const row of rows) {
     const id = row.practitionerId ?? UNASSIGNED;
     const person = people.get(id);

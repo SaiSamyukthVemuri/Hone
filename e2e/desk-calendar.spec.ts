@@ -44,8 +44,9 @@ test("reception sees client names, opens contact details, and books an afternoon
   const details = page.getByRole("dialog", { name: "Appointment details" });
   await expect(details).toContainText(clientName);
   await expect(details).toContainText(studio.serviceName);
-  await expect(details).toContainText(studio.clientEmail);
-  await expect(details).toContainText(phone);
+  await expect(details).toContainText("•••0188");
+  await expect(details).not.toContainText(studio.clientEmail);
+  await expect(details).not.toContainText(phone);
   await details.getByRole("button", { name: "Close" }).click();
 
   // Tomorrow has one owner visit and zero for the member. Filtering the owner
@@ -62,7 +63,7 @@ test("reception sees client names, opens contact details, and books an afternoon
     await expect(page).toHaveURL(new RegExp(`view=${mode.toLowerCase()}`));
     await expect(visit.first()).toBeVisible();
   }
-  await page.getByRole("button", { name: "Find an opening", exact: true }).first().click();
+  await page.getByRole("button", { name: "Find time", exact: true }).first().click();
   const book = page.getByRole("region", { name: "Desk booking" });
   await expect(book.getByLabel("From", { exact: true })).toHaveValue(date);
   await book.getByRole("combobox", { name: "Service", exact: true }).selectOption(serviceId);
@@ -87,7 +88,8 @@ test("reception sees client names, opens contact details, and books an afternoon
   await expect(added).toBeVisible();
   await added.click();
   await expect(details).toContainText(returningName);
-  await expect(details).toContainText(returningEmail);
+  await expect(details).toContainText(/•••@.{2}….{3}/);
+  await expect(details).not.toContainText(returningEmail);
   expect(readResendLedger(mail).filter(message => message.to === returningEmail)).toEqual([]);
 });
 
@@ -114,7 +116,7 @@ test("a late view change replaces the calendar, not an open booking panel or wha
   await expect.poll(() => heldMonthResponses).toBe(1);
   await expect(week, "the Month view has not committed yet").toHaveAttribute("aria-current", "page");
 
-  await page.getByRole("button", { name: "Find an opening", exact: true }).first().click();
+  await page.getByRole("button", { name: "Find time", exact: true }).first().click();
   const book = page.getByRole("region", { name: "Desk booking" });
   const typedDate = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
   await book.getByRole("combobox", { name: "Time of day", exact: true }).selectOption({ label: "Noon onward" });

@@ -39,7 +39,7 @@ function buttons() { return Array.from(el.querySelectorAll("button")); }
 
 describe("receptionist calendar interactions", () => {
   it("shows names and per-practitioner counts, filters the agenda, and retrieves only the opened visit's contacts", async () => {
-    contact.mockResolvedValue({ ok:true, phone:"555-0100", email:"sam@example.com" });
+    contact.mockResolvedValue({ ok:true, phone:"•••0100", email:"•••@ex…com" });
     render("month");
     const cell = el.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')!;
     expect(cell.getAttribute("aria-label")).toContain("2 visits, Maya 2, Chloe 0");
@@ -49,8 +49,17 @@ describe("receptionist calendar interactions", () => {
     act(() => checkbox.click());
     await act(async () => buttons().find(b => b.getAttribute("aria-label")?.includes(visit.clientName))!.click());
     expect(contact).toHaveBeenCalledExactlyOnceWith({ studioId:"studio", appointmentId:visit.appointmentId });
-    expect(el.querySelector("dialog")?.textContent).toContain("sam@example.com");
-    act(() => buttons().find(b => b.textContent === "Close")!.click());expect(el.textContent).not.toContain("sam@example.com");
+    expect(el.querySelector('dialog[aria-labelledby="desk-visit-title"]')?.textContent).toContain("•••@ex…com");
+    act(() => buttons().find(b => b.textContent === "Close")!.click());expect(el.textContent).not.toContain("•••@ex…com");
+  });
+  it("shows the full client and practitioner names in Week before any details are opened", () => {
+    render("week", [{ ...visit, clientName: "Alexandria Catherine Rowan-Santiago" }]);
+    const card = buttons().find(b => b.title.includes("Alexandria"))!;
+    expect(card.textContent).toContain("Alexandria Catherine Rowan-Santiago");
+    expect(card.textContent).toContain("Maya");
+    expect(card.textContent).toContain("Short visit");
+    expect(card.querySelector("strong")?.className).not.toContain("truncate");
+    expect(contact).not.toHaveBeenCalled();
   });
   it("renders adjacent quarter-hour appointments at their occupied height, both using the full column", () => {
     render("day");

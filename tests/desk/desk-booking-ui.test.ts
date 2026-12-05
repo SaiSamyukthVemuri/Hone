@@ -80,6 +80,23 @@ describe("booking from the receptionist desk", () => {
     expect(el.textContent).not.toContain("•••1234");
   });
 
+  it("uses the selected grid time and never substitutes the next opening", async () => {
+    const choices = { ...options, services: [{ id: "other", name: "Consultation", durationMinutes: 15 }, ...options.services] };
+    act(() => root.render(createElement(DeskBooking, { key: "grid", studioId: "studio", options: choices, initiallyOpen: true,
+      initialDate: slot.date, initialPractitionerId: "pr", initialStartTime: "13:30", initialDuration: 45 })));
+    expect(el.querySelector("select")?.value).toBe("svc");
+    api.findDeskOpeningsAction.mockResolvedValueOnce({ ok: true, openings: [{ ...slot, localTime: "13:45" }] });
+    await click(/^Check selected time$/);
+    expect(el.textContent).toContain("The selected time is unavailable");
+    expect(el.querySelector("input[placeholder]")).toBeNull();
+    await click(/^Check selected time$/);
+    await chooseClient();
+    await click(/^Book appointment for/);
+    expect(api.bookDeskOpeningAction).toHaveBeenCalledExactlyOnceWith({
+      studioId: "studio", clientId: "c1", serviceId: "svc", practitionerId: "pr", start: slot.start, end: slot.end,
+    });
+  });
+
   it("starts with the selected date, time and visible staff and compares each practitioner's earliest match", async () => {
     const choices = { ...options, practitioners: [...options.practitioners, { id: "colleague", name: "Jo" }, { id: "hidden", name: "Kelly" }] };
     const second = { ...slot, start: "2099-07-23T18:00:00Z", end: "2099-07-23T18:45:00Z" };

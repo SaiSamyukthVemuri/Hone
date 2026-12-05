@@ -28,6 +28,8 @@ let el: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   Element.prototype.scrollIntoView = vi.fn();
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
   el = document.createElement("div"); document.body.append(el); root = createRoot(el);
 });
 afterEach(() => { act(() => root.unmount()); el.remove(); vi.unstubAllGlobals(); });
@@ -58,6 +60,7 @@ describe("the picked day and the booked notice belong to one period", () => {
   it("the Booked for notice is reset with the period and does not come back on return", () => {
     render(MONDAY_WEEK);
     expect(notice()).toBeUndefined();
+    act(() => Array.from(el.querySelectorAll("button")).find(button => button.textContent === "Find time")!.click());
     act(() => el.querySelector<HTMLButtonElement>("[data-testid='book-thursday']")!.click());
     expect(notice(), "the booked notice should show for the booked day").toBe("Booked for Thursday, June 18, 2099.");
     expect(pressedDay()[0].getAttribute("aria-label")).toMatch(/June 18, 2099/);
