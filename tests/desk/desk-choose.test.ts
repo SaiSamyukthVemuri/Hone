@@ -117,6 +117,14 @@ describe("refusals", () => {
     expect(await outcome(requireReceptionistChoice())).toBe("/no-access");
     expect(state.set).toEqual([]);
   });
+
+  it("active receptionist rows the per-studio gate allows none of (Front Desk off for those studios): /no-access names that reason", async () => {
+    state.rows = [row(1), row(2)];
+    state.blocked = ["s1", "s2"];
+    expect(await outcome(requireReceptionistChoice())).toBe("/no-access?reason=front-desk-off");
+    expect(await outcome(requireReceptionistWithStudio())).toBe("/no-access?reason=front-desk-off");
+    expect(state.set).toEqual([]);
+  });
 });
 
 describe("a single studio skips the chooser", () => {

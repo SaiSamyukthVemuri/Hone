@@ -12,10 +12,14 @@ export type EntrySupabase = {
   rpc: (fn: "front_desk_access") => PromiseLike<{ data: unknown; error: unknown }>;
 };
 
-// The one read of the user's own active receptionist rows (RLS-scoped). Null on a failed read.
-async function ownReceptionistRows(supabase: EntrySupabase, userId: string, limit: number): Promise<{ studio_id: string }[] | null> {
-  const r = await supabase.from("studio_receptionists").select("id, studio_id").eq("user_id", userId).eq("active", true).limit(limit);
-  return r.error ? null : ((r.data ?? []) as { studio_id: string }[]);
+// The one read of the user's own receptionist rows (RLS-scoped: 0216 lets a user read their own rows, active or not). Active rows only unless
+// `includeEnded`. Null on a failed read.
+async function ownReceptionistRows(
+  supabase: EntrySupabase, userId: string, limit: number, includeEnded = false,
+): Promise<{ studio_id: string; active?: unknown }[] | null> {
+  const mine = supabase.from("studio_receptionists").select("id, studio_id, active").eq("user_id", userId);
+  const r = await (includeEnded ? mine : mine.eq("active", true)).limit(limit);
+  return r.error ? null : ((r.data ?? []) as { studio_id: string; active?: unknown }[]);
 }
 
 export async function deskEntryAvailable(supabase: EntrySupabase, userId: string): Promise<boolean> {
@@ -42,5 +46,23 @@ export async function receptionistDeskIsOff(supabase: EntrySupabase, userId: str
     return !!rows && rows.length > 0;
   } catch {
     return false;
+  }
+}
+
+export type ReceptionistStanding = "none" | "active" | "ended";
+
+/**
+ * What the signed-in user's OWN receptionist rows say, active or not (the 0216 policy lets a user read their own rows, and nobody else's): "none"
+ * (no row at all), "active" (at least one active row) or "ended" (rows, none active: the owner removed them). Read whatever the desk flag says,
+ * so the /no-access page can tell a receptionist the owner removed that their access has ended. Null on a failed read.
+ */
+export async function receptionistStanding(supabase: EntrySupabase, userId: string): Promise<ReceptionistStanding | null> {
+  try {
+    const rows = await ownReceptionistRows(supabase, userId, 50, true);
+    if (!rows) return null;
+    if (rows.length === 0) return "none";
+    return rows.some((row) => row.active === true) ? "active" : "ended";
+  } catch {
+    return null;
   }
 }

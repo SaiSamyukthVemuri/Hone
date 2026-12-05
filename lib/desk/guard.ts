@@ -3,7 +3,7 @@ import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { readSelectedStudioId } from "@/lib/supabase/selected-studio";
-import { isDeskEnabled } from "@/lib/desk/flag";
+import { FRONT_DESK_OFF_REASON, isDeskEnabled } from "@/lib/desk/flag";
 import { resolveDeskMembership, type ReceptionistRow } from "@/lib/desk/membership";
 import { frontDeskStudioIds, type AccessSupabase } from "@/lib/desk/access";
 
@@ -18,7 +18,9 @@ import { frontDeskStudioIds, type AccessSupabase } from "@/lib/desk/access";
 
 export type DeskIdentity = { studioId: string; receptionistId: string; displayName: string };
 
-type DeskRows = { kind: "anonymous" } | { kind: "authenticated"; rows: ReceptionistRow[] };
+// `paused`: the user holds active receptionist rows, but the per-studio gate allows none of them (Front Desk switched off, or no seat). The
+// refusal then names that condition instead of sending a receptionist to the generic no-access page.
+type DeskRows = { kind: "anonymous" } | { kind: "authenticated"; rows: ReceptionistRow[]; paused: boolean };
 
 const loadDeskRows = cache(async (): Promise<DeskRows> => {
   const supabase = await createClient();
@@ -34,13 +36,16 @@ const loadDeskRows = cache(async (): Promise<DeskRows> => {
   // The per-studio gate (0390): only studios where the Front Desk is switched on for the studio AND this receptionist holds a seat. A row
   // outside that set is as good as absent, so a switched-off, revoked or expired studio fails the very next request.
   const allowed = await frontDeskStudioIds(supabase as unknown as AccessSupabase);
-  const rows = [...((data ?? []) as ReceptionistRow[]).filter((row) => allowed.has(row.studio_id))].sort((a, b) => (a.studio_id < b.studio_id ? -1 : a.studio_id > b.studio_id ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return { kind: "authenticated", rows };
+  const active = (data ?? []) as ReceptionistRow[];
+  const rows = [...active.filter((row) => allowed.has(row.studio_id))].sort((a, b) => (a.studio_id < b.studio_id ? -1 : a.studio_id > b.studio_id ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { kind: "authenticated", rows, paused: active.length > 0 && rows.length === 0 };
 });
+
+const noAccess = (identity: { paused: boolean }) => (identity.paused ? `/no-access?reason=${FRONT_DESK_OFF_REASON}` : "/no-access");
 
 /**
  * For pages, layouts and server components. Flag off: 404 (the desk does not exist). Then: anonymous -> /login; no
- * active receptionist row -> /no-access; two or more studios with no valid selection -> /desk/choose (the receptionist chooser).
+ * active receptionist row -> /no-access (with reason front-desk-off when active rows exist but the per-studio gate allows none); two or more studios with no valid selection -> /desk/choose (the receptionist chooser).
  *
  * A layout's redirect does not stop its page from running, so EVERY desk page and layout calls this itself
  * (tests/desk/desk-source-contract.test.ts pins it).
@@ -50,7 +55,7 @@ export async function requireReceptionistWithStudio(): Promise<DeskIdentity> {
   const identity = await loadDeskRows();
   if (identity.kind === "anonymous") redirect("/login");
   const membership = resolveDeskMembership(identity.rows, await readSelectedStudioId());
-  if (membership.kind === "none") redirect("/no-access");
+  if (membership.kind === "none") redirect(noAccess(identity));
   if (membership.kind === "choose") redirect("/desk/choose");
   // Billing never blocks a receptionist from the desk: records stay open and the database refuses only
   // NEW bookings and unscheduled sessions (0387), which the desk shows as neutral text.
@@ -66,7 +71,7 @@ export async function requireReceptionistChoice(): Promise<ReceptionistRow[]> {
   if (!isDeskEnabled()) notFound();
   const identity = await loadDeskRows();
   if (identity.kind === "anonymous") redirect("/login");
-  if (identity.rows.length === 0) redirect("/no-access");
+  if (identity.rows.length === 0) redirect(noAccess(identity));
   if (identity.rows.length === 1) redirect("/desk");
   return identity.rows;
 }

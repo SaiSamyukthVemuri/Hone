@@ -2,8 +2,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { listActiveStudioMemberships } from "@/lib/supabase/queries";
 import Link from "next/link";
-import { deskEntryAvailable, receptionistDeskIsOff, type EntrySupabase } from "@/lib/desk/entry";
-import { DESK_NOT_ENABLED_REASON } from "@/lib/desk/flag";
+import { deskEntryAvailable, receptionistDeskIsOff, receptionistStanding, type EntrySupabase } from "@/lib/desk/entry";
+import { DESK_NOT_ENABLED_REASON, isDeskEnabled } from "@/lib/desk/flag";
 import { signOutFromGate, switchStudioAction } from "./actions";
 
 // Invite-only "no studio access yet" gate (PR #253). Hone is invite-only
@@ -60,6 +60,13 @@ export default async function NoAccessPage({
   const deskOff =
     memberships.length === 0 &&
     (reason === DESK_NOT_ENABLED_REASON || (await receptionistDeskIsOff(supabase as unknown as EntrySupabase, user.id)));
+  // The user's own receptionist rows, active or not (row security: their own only). Null on a failed read, which says nothing about them.
+  const standing = memberships.length === 0 ? await receptionistStanding(supabase as unknown as EntrySupabase, user.id) : "none";
+  // An active receptionist the per-studio gate turns away (Front Desk switched off for the studio, or no seat): the desk guard sends them here
+  // with reason front-desk-off, but the words follow their own rows, not the editable reason.
+  const deskPaused = !deskOff && !deskOpen && standing === "active" && isDeskEnabled();
+  // Rows, none active: the owner removed this receptionist.
+  const deskEnded = !deskOff && standing === "ended";
   // Safe, self-scoped copy for the reconciliation edge cases (no DB/Auth text,
   // no cross-tenant information). These only apply to a 0-membership user.
   const inviteIssue =
@@ -72,6 +79,10 @@ export default async function NoAccessPage({
       ? "Front Desk isn't available yet"
       : inviteIssue
       ? "We couldn't finish setting up your access"
+      : deskPaused
+      ? "Front Desk is off for this studio"
+      : deskEnded
+      ? "Your front desk access has ended"
       : "No studio access yet";
   const body = multiple
     ? "Your account is an active member of more than one studio. Choose which studio you want to work in. You can switch anytime from the account menu."
@@ -83,6 +94,10 @@ export default async function NoAccessPage({
         ? "There is more than one pending invitation for your account. Please contact the studio or Hone support so it can be resolved."
         : reason === "front-desk-unavailable"
           ? "The front desk isn't available for this studio yet. Your invitation is still waiting. Please ask the studio owner, who can contact Hone."
+        : deskPaused
+          ? "Front Desk isn't available for your studio right now. Ask the studio owner, who can contact Hone."
+        : deskEnded
+          ? "Your front desk access has ended. Ask the studio owner if you think this is a mistake."
         : "Hone is currently invite-only for supervised studios. Use the email address your studio invitation was sent to, or contact Hone if you believe you should have access.";
 
   return (

@@ -100,8 +100,14 @@ describe("requireReceptionistWithStudio", () => {
 });
 
 describe("the per-studio Front Desk gate (0390)", () => {
-  it("a studio whose Front Desk is off, or where the receptionist holds no seat, is as good as absent: /no-access", async () => {
+  it("a studio whose Front Desk is off, or where the receptionist holds no seat, is as good as absent: /no-access, naming that reason", async () => {
     state.rows = [{ id: "r1", studio_id: "s1", display_name: "Desk" }];
+    state.allowed = [];
+    expect(await where()).toBe("/no-access?reason=front-desk-off");
+  });
+
+  it("the reason is only for an ACTIVE receptionist the gate turns away: no active row at all is the plain /no-access", async () => {
+    state.rows = [];
     state.allowed = [];
     expect(await where()).toBe("/no-access");
   });
