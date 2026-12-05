@@ -22,6 +22,7 @@ import { isCanonicalRetryKey, NON_CANONICAL_KEY_MESSAGE } from "@/lib/machines/r
 import { guardXcellRollout, submissionReceiptLookup } from "@/lib/machines/xcell-rollout-guard";
 import { validateSubmittedReadings } from "@/lib/machines/validate-submitted-readings";
 import { catalogueForRuntime } from "@/lib/machines/synthetic-profile";
+import { gatedProfilesFor, offerPublishedModesOnly } from "@/lib/machines/published-offer";
 import {
   isMissingCommand,
   MACHINE_CHOICE_NOT_STORABLE_YET,
@@ -33,7 +34,10 @@ import {
 } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
-import { xcellMultiplexRoute, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
+import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
+import { readStudioMachineSettings, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
+import { applyEnabledMachines } from "@/lib/machines/enabled-machines";
+import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
 import {
   restoreSelectionFromRecordedSetup,
@@ -242,6 +246,8 @@ export type MachineSetupContext = {
   legacyMachine: LegacyMachineOffer | null;
   /** MultiPlex as a mode of the one xCell choice: the xCell Pur unit to route it through, or null (nothing changes). */
   multiplexRoute: XcellMultiplexRoute | null;
+  /** The studio's default machine for a NEW area while the owner's switches apply (0419). The lowest-priority preselect. */
+  defaultMachine: Preselect;
 };
 
 const ANONYMOUS: MachineSetupContext = {
@@ -264,9 +270,29 @@ const ANONYMOUS: MachineSetupContext = {
   restoredSelection: null,
   legacyMachine: null,
   multiplexRoute: null,
+  defaultMachine: null,
 };
 
 /** Everything the panel needs, derived entirely on the server. */
+// THE PUBLICATION GATE (HON-81; lib/machines/published-offer.ts). The catalogue the picker receives, and the one a save is checked against,
+// offer a 3G first-slice mode only once its contract row is published. Production publication runs only from a commit already on
+// production, so this code is live before those contracts. Reads only the gated profiles among `profileIds`; a failed read fails CLOSED for
+// those profiles and touches no other (xCell Pur, the synthetic profile). Saved charts render against the full catalogue, unaffected.
+async function offeredCatalogue(db: MachineDb, profileIds: readonly string[]): Promise<MachineProfile[]> {
+  const catalogue = [...catalogueForRuntime()];
+  const reads = await Promise.all(
+    gatedProfilesFor(catalogue, profileIds).map(async (p) => {
+      try {
+        const published = await publishedModesFor(db, p.profileId, p.version);
+        return [p.profileId, published.ok ? published.value : null] as const;
+      } catch {
+        return [p.profileId, null] as const;
+      }
+    }),
+  );
+  return offerPublishedModesOnly(catalogue, new Map(reads));
+}
+
 export async function loadMachineSetupContext(input: {
   /** Route values. Authorized below against the server-derived studio. */
   clientId: string;
@@ -293,9 +319,8 @@ export async function loadMachineSetupContext(input: {
   await assertSessionForClient(scope.studioId, input.clientId, input.sessionId);
 
   const db = await machineDb();
-  const catalogue = [...catalogueForRuntime()];
-
   const inventory = await listStudioDevices(db, scope.studioId);
+  const catalogue = await offeredCatalogue(db, inventory.devices.map((d) => d.profileId));
 
   // RESOLVED AGAINST THE CURRENT INVENTORY AND CATALOGUE, not forwarded raw.
   //
@@ -472,6 +497,23 @@ export async function loadMachineSetupContext(input: {
   // MULTIPLEX AS A MODE OF THE ONE xCELL CHOICE (HON-71). A route only where the existing choice is offered, the contract row is
   // PUBLISHED and the studio has a usable unit; a failed read means no route, and the studio's form is exactly what it was.
   let multiplexRoute: XcellMultiplexRoute | null = null;
+  // THE OWNER'S SWITCHES (0419), read once. Null (the machine_switches rollout is off for this studio, or the read failed) changes nothing
+  // below. When XCell Pur is on, the xCell choice is offered by the switch even for a studio with no xCell history.
+  let switches: StudioMachineSettings | null = null;
+  try {
+    const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
+    switches = await readStudioMachineSettings(scope.studioId, studioMachineRpc);
+  } catch {
+    switches = null;
+  }
+  const xcellSwitch: XcellModelSwitch = switches ? { available: true, enabled: switches.enabled.includes(XCELL_PUR_PROFILE_ID) } : { available: false };
+  if (xcellSwitch.available && xcellSwitch.enabled && !legacyMachine) legacyMachine = legacyMachineOffer(catalogue);
+  // THE SWITCH OFF APPLIES TO A NEW AREA: history alone must not keep offering the existing xCell choice (and with it MultiPlex) once the owner
+  // switched the xCell off. An EXISTING area keeps the machine it was charted with, so this is for a new area only.
+  // The same OFF applies to the xCell Pur UNIT: without the legacy wrapper the picker would list a live unit as an ordinary native machine, and a new
+  // MultiPlex area could be saved from it. It is withheld from a NEW area with its remembered and suggested selections (an existing area keeps its own).
+  const xcellOffForNewArea = xcellSwitch.available && !xcellSwitch.enabled && !input.blockId;
+  if (xcellOffForNewArea) legacyMachine = null;
   // PLATFORM ROLLOUT. Only a studio that is OFFERED the legacy xCell choice has anything to gate, so the rollout and
   // the existing-block read happen ONLY then: a studio with no xCell history makes no rollout read and keeps its own reason, so a rollout
   // outage (or a deploy ahead of the migration) cannot degrade machine setup for every studio. An EXISTING MultiPlex block keeps its route
@@ -509,15 +551,27 @@ export async function loadMachineSetupContext(input: {
     const placeholders = await listUnspecifiedMachines(db, scope.studioId);
     unspecifiedUnits = placeholders.ok ? placeholders.value : [];
     const savedUnitId = input.blockId ? await blockStoredUnitId(db, input.blockId, input.sessionId) : null;
-    multiplexRoute = xcellMultiplexRoute({
-      savedUnitId,
-      legacyOffered: legacyMachine !== null,
-      registeredUnitAllowed,
-      catalogue,
-      devices: inventory.devices,
-      unspecifiedUnits,
-      studioId: scope.studioId,
-      publishedModes: published && published.ok ? published.value : null,
+    let clientLastUnitId: string | null = null;
+    if (xcellSwitch.available && xcellSwitch.enabled) {
+      try {
+        clientLastUnitId = (await readClientLastMachine(input.clientId))?.deviceId ?? null;
+      } catch {
+        clientLastUnitId = null;
+      }
+    }
+    multiplexRoute = resolveXcellMultiplexOffer({
+      switchState: xcellSwitch,
+      clientLastUnitId,
+      route: {
+        savedUnitId,
+        legacyOffered: legacyMachine !== null,
+        registeredUnitAllowed,
+        catalogue,
+        devices: inventory.devices,
+        unspecifiedUnits,
+        studioId: scope.studioId,
+        publishedModes: published && published.ok ? published.value : null,
+      },
     });
   } catch {
     multiplexRoute = null;
@@ -571,14 +625,30 @@ export async function loadMachineSetupContext(input: {
   // WHEN THE ROLLOUT COULD NOT BE READ, THE xCELL UNIT IS WITHHELD WHOLE, not only its legacy-choice wrapper: with the wrapper gone the picker
   // would list a registered xCell Pur unit as an ordinary machine, and a new setup saved from it would be recorded under the native identity
   // while it is unknown whether this studio may use it. Every selection that could point at such a unit is withheld with it.
-  const offered = withholdXcellUnits({ rollout: rolloutUnavailable ? "unavailable" : rolloutOff ? "off" : "available", devices: inventory.devices, remembered, suggestedMachine, restoredSelection, clientLastMachine });
+  const offered = withholdXcellUnits({ rollout: rolloutUnavailable ? "unavailable" : rolloutOff || xcellOffForNewArea ? "off" : "available", devices: inventory.devices, remembered, suggestedMachine, restoredSelection, clientLastMachine });
+
+  // THE OWNER'S SWITCHES ON A NEW AREA'S PICKER: only enabled models are listed, and the studio default is the lowest-priority preselect. An
+  // EXISTING area keeps every machine it was charted with, so a saved treatment on a model now off still reopens with its readings.
+  const selectableIds = new Set(selectableDevices(scope, offered.devices, catalogue).map((x) => x.device.deviceId));
+  const enabledOnly = applyEnabledMachines({
+    settings: switches,
+    creating: !input.blockId,
+    devices: offered.devices,
+    legacyOffered: legacyMachine !== null,
+    remembered: offered.remembered,
+    suggestedMachine: offered.suggestedMachine,
+    clientLastMachine: offered.clientLastMachine,
+    isSelectable: (d) => selectableIds.has(d.deviceId),
+  });
+  // XCell Pur off withdraws the existing xCell entry (above, for a new area); MultiPlex keeps its own placeholder route, as before the switches.
+  if (!enabledOnly.legacyOffered) legacyMachine = null;
 
   return {
     scope,
-    devices: routeUnit ? [...offered.devices, routeUnit] : offered.devices,
+    devices: routeUnit ? [...enabledOnly.devices, routeUnit] : enabledOnly.devices,
     inventoryReason: rolloutUnavailable ? ROLLOUT_UNAVAILABLE_MESSAGE : inventory.reason,
     rolloutNotice: rolloutUnavailable ? ROLLOUT_UNAVAILABLE_MESSAGE : null,
-    remembered: offered.remembered,
+    remembered: enabledOnly.remembered,
     rememberedUnavailable,
     persistence,
     catalogue,
@@ -588,11 +658,12 @@ export async function loadMachineSetupContext(input: {
     priorSetupUnavailable,
     recordedSetupUnavailable,
     unitNames,
-    suggestedMachine: offered.suggestedMachine,
+    suggestedMachine: enabledOnly.suggestedMachine,
     restoredSelection: offered.restoredSelection,
     legacyMachine,
     multiplexRoute,
-    clientLastMachine: offered.clientLastMachine,
+    clientLastMachine: enabledOnly.clientLastMachine,
+    defaultMachine: enabledOnly.defaultMachine,
   };
 }
 
@@ -1001,7 +1072,8 @@ export async function recordReadingsAction(input: {
   // THE CURRENT VERSION (Codex, #860 4308488012): `activeModes` below reads
   // the modes OFF this profile, so a first-match v1 offers a superseded
   // mode list for a unit whose contract has moved on.
-  const profile = currentProfile(catalogueForRuntime(), device.profileId);
+  // THE PUBLICATION GATE holds here too, not only in the picker: a 3G first-slice mode whose contract is unpublished (or unreadable) is refused.
+  const profile = currentProfile(await offeredCatalogue(db, [device.profileId]), device.profileId);
   const mode = profile
     ? activeModes(profile).find((m) => m.key === input.modeKey)
     : undefined;
@@ -1239,7 +1311,8 @@ export async function recordSetupSubmissionAction(input: {
   // THE CURRENT VERSION (Codex, #860 4308488012): `activeModes` below reads
   // the modes OFF this profile, so a first-match v1 offers a superseded
   // mode list for a unit whose contract has moved on.
-  const profile = currentProfile(catalogueForRuntime(), device.profileId);
+  // THE PUBLICATION GATE holds here too, not only in the picker: a 3G first-slice mode whose contract is unpublished (or unreadable) is refused.
+  const profile = currentProfile(await offeredCatalogue(db, [device.profileId]), device.profileId);
   const mode = profile
     ? activeModes(profile).find((m) => m.key === input.modeKey)
     : undefined;
@@ -1487,7 +1560,7 @@ export async function listSelectableForCaller(): Promise<
   if (!scope) return [];
   const db = await machineDb();
   const inventory = await listStudioDevices(db, scope.studioId);
-  return selectableDevices(scope, inventory.devices, catalogueForRuntime()).map(
+  return selectableDevices(scope, inventory.devices, await offeredCatalogue(db, inventory.devices.map((d) => d.profileId))).map(
     ({ device, profile }) => ({
       deviceId: device.deviceId,
       displayName: device.displayName,

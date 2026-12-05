@@ -241,5 +241,12 @@ describe("rollback", () => {
           insert into public.platform_rollouts (key) values ('${k}') on conflict do nothing;`);
       }
     }
+    // Likewise 0419 (machine switches): its key, the key list that names it, and its refusal of mode 'all'.
+    if ((await adminQuery(`select to_regclass('public.studio_machine_models') as t`)).rows[0].t) {
+      await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
+        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments', 'machine_switches'));
+        alter table public.platform_rollouts add constraint platform_rollouts_machine_switches_mode_check check (key <> 'machine_switches' or mode in ('off', 'pilot'));
+        insert into public.platform_rollouts (key) values ('machine_switches') on conflict do nothing;`);
+    }
   });
 });

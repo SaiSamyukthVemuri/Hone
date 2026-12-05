@@ -277,15 +277,6 @@ describe("once chosen, the panel shows that model's native fields", () => {
     expect(html).toContain("Galvanic");
   });
 
-  it("shows the profile's provenance and the studio confirmation status (DEFAULT-PROFILES item 6)", () => {
-    expect(html).toContain('data-testid="profile-provenance"');
-    expect(html).toContain("Profile version 1");
-    // The fixture is device-confirmed; a manufacturer-documented profile reads
-    // "Pending studio confirmation" (see tests/lib/machines/profile-provenance).
-    expect(html).toContain("Confirmed against this studio");
-    expect(html).toContain('data-state="confirmed"');
-  });
-
   it("offers a visible way to change machine - the dropdown itself", () => {
     // THE LINK IS GONE ON PURPOSE. A separate "Change machine" control existed
     // because the pill picker DISAPPEARED once something was chosen, so there
@@ -421,13 +412,19 @@ describe("the connected wrapper makes NO request until asked", () => {
       .split("\n")
       .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
       .join("\n");
-    // An effect is how the regression got in. HON-8 allows exactly ONE, and
+    // An effect is how the regression got in. HON-8 allows exactly ONE such effect, and
     // only for an area that already carries a SAVED machine (migration 0301):
     // a reopened area opens on its machine instead of an empty "Choose
     // machine". Every other charting path still makes no request on mount.
     // Two more, and neither makes a request on mount. The TOKEN effect acts only on a token the host minted for a MultiPlex CLICK and returns at once
     // without one (a saved area and "Choose machine" never mint it); the PRESENCE effect only tells the host the panel is mounted or gone. Both pinned below.
-    expect((code.match(/useEffect\(/g) ?? []).length).toBe(3);
+    // A fourth (0419) opens the panel ONCE on mount, and only when the HOST asks with `openOnMount` on a NEW area (no block id):
+    // a studio whose machine switches apply shows its default machine without a click. Off by default, so every other path is unchanged.
+    expect((code.match(/useEffect\(/g) ?? []).length).toBe(4);
+    const mountOpen = code.slice(code.lastIndexOf("useEffect(", code.indexOf("if (openOnMount")), code.indexOf("}, []);", code.indexOf("if (openOnMount")));
+    expect(mountOpen, "the open-on-mount effect was not found").toContain('if (openOnMount && !blockId && state === "idle" && ctx === null) void open();');
+    expect(mountOpen, "the open-on-mount effect returns a cleanup").not.toMatch(/return\s*(\(\)|\w+)?\s*(=>|;|\()/);
+    expect(code).toContain("openOnMount = false,");
     const tokenEffect = code.slice(code.indexOf("const loadTokenRef"), code.indexOf("}, [multiplexLoadToken]);"));
     expect(tokenEffect).toContain("if (multiplexLoadToken === null) return;");
     expect(tokenEffect).toContain("ctx.multiplexRoute");

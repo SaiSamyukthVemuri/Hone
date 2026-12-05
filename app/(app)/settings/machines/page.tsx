@@ -14,6 +14,10 @@ import {
   type RegisterResult,
 } from "@/components/machines/machine-register-form";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
+import { StudioMachinesForm } from "@/components/machines/studio-machines-form";
+import { readStudioMachineSwitches, STUDIO_MACHINE_MODELS } from "@/lib/machines/studio-machine-settings";
+import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
+import { setStudioMachineDefaultAction, setStudioMachineModelAction } from "./switch-actions";
 
 export default async function MachineSettingsPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
@@ -45,6 +49,10 @@ export default async function MachineSettingsPage() {
     label: machineModelLabel(p),
   }));
 
+  // THE OWNER'S SWITCHES (0419). Shown only while the machine_switches rollout is on for this studio; a failed read says so rather than
+  // showing every machine as off.
+  const switches = await readStudioMachineSwitches(studio.id, studioMachineRpc);
+
   async function register(input: {
     profileId: string;
     displayName: string;
@@ -69,6 +77,24 @@ export default async function MachineSettingsPage() {
           {OWNER_INPUT_REQUEST}
         </p>
       </section>
+
+      {switches.kind !== "off" && (
+        <section aria-labelledby="studio-machines-heading">
+          <h3 id="studio-machines-heading" className="text-sm font-semibold">Machines used in treatments</h3>
+          <div className="mt-3">
+            {switches.kind === "on" ? (
+              <StudioMachinesForm
+                models={STUDIO_MACHINE_MODELS.map((m) => ({ modelId: m.modelId, family: m.family, name: m.name, chartable: m.chartable }))}
+                initial={{ enabled: [...switches.settings.enabled], defaultModel: switches.settings.defaultModel }}
+                setModel={setStudioMachineModelAction}
+                setDefault={setStudioMachineDefaultAction}
+              />
+            ) : (
+              <p className="text-sm text-red-700 dark:text-red-400" data-testid="studio-machines-unavailable">Your machine settings could not be loaded just now. Please reload the page.</p>
+            )}
+          </div>
+        </section>
+      )}
 
       <section aria-labelledby="register-heading">
         <h3 id="register-heading" className="text-sm font-semibold">

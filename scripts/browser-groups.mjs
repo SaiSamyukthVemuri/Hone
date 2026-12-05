@@ -69,6 +69,8 @@ export const BROWSER_GROUPS = {
       "multiplex-no-machine.spec.ts",
       "multiplex-new-area-ipad.spec.ts",
       "multiplex-copied-area-ipad.spec.ts",
+      // HON-81: the owner's machine switches on an emulated iPad (enable Senior 3G, make it the default, chart and reopen it, switch it off).
+      "machine-switches-senior-ipad.spec.ts",
       "machine-mode-then-save.spec.ts",
       // MPX-03: the LOST RESPONSE on the initial save, and pressing Save
       // again. Same surface once more, so the same group - and this one most

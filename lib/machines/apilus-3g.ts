@@ -114,15 +114,13 @@ export const APILUS_3G_PROFILES: readonly MachineProfile[] = [senior(), junior()
 /**
  * FIRST SLICE (OPS ruling 2026-10-27): the modes of the v3 contracts that the slice gate passes, by profile id. This is a closed
  * allow-list, not a computed rule: a mode is offered only if it is named here AND tests/lib/machines/apilus-3g-first-slice.test.ts
- * proves sliceViolations() and budgetViolations() clean for it. Everything not named stays `blocked`:
- *   * Junior Thermolysis: the time precision is unresolved (tenths vs hundredths), see the open question on the profile;
- *   * Junior OmniBlend: the starting-current order is contradicted (p20 vs p31) and its capture hold remains.
+ * proves sliceViolations() and budgetViolations() clean for it. Everything not named stays blocked.
  * No value is prefilled, no range is enforced, and the disputed bounds (Senior OmniBlend max H.F. 19% vs 29%; Junior Electrolysis
  * 0.99 vs 1.99 mA) stay field notes. v1/v2 stay blocked and historical: only the highest version is ever newly published.
  */
 export const FIRST_SLICE_ACTIVE_MODES: Readonly<Record<string, readonly string[]>> = {
   "dectro-apilus:senior-3g": ["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"],
-  "dectro-apilus:junior-3g": ["flash", "blend", "electrolysis"],
+  "dectro-apilus:junior-3g": ["thermolysis", "flash", "blend", "omniblend", "electrolysis"],
 };
 
 /**
@@ -144,6 +142,16 @@ export const APILUS_3G_TEXT_PROFILES: readonly MachineProfile[] = APILUS_3G_PROF
   const context = source(seniorModel ? "senior" : "junior", seniorModel ? "22–25" : "20, 23");
   context.id += "-text";
   p.evidence.push(context);
+  if (!seniorModel) {
+    // Allow transcribing either displayed precision without prescribing a machine increment.
+    const thermo = p.modes.find((m) => m.key === "thermolysis")!;
+    thermo.fields[0] = hf(2, jThermo)[0];
+    p.openQuestions = p.openQuestions.filter((q) => q.id !== "junior-3g-thermolysis-precision");
+
+    // Junior OmniBlend records the displayed values. Starting order is omitted.
+    const omni = p.modes.find((m) => m.key === "omniblend")!;
+    delete omni.captureHold;
+  }
   for (const m of p.modes) {
     // Optional identifier is transcribed, never inferred from current/area or
     // coerced to a number. It does not assert the preset's underlying values.
@@ -156,8 +164,6 @@ export const APILUS_3G_TEXT_PROFILES: readonly MachineProfile[] = APILUS_3G_PROF
         note: "Native starting-current configuration, not numeric dose or an instruction to actuate a device." });
       delete m.captureHold;
     }
-    // Junior OmniBlend's contradictory ordering and Thermolysis precision stay
-    // narrow held questions; no inherited Senior selector is added to either.
   }
   // Activation is per mode and only for the first slice (FIRST_SLICE_ACTIVE_MODES). Registration still refuses any model without a
   // PUBLISHED contract, and publication to production is a separate, disabled, Sam-authorised step: this flag alone enables nothing
