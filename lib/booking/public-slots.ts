@@ -12,6 +12,10 @@ import type { PublicRangeContext } from "@/lib/booking/public-slot-range";
 // example the owner's practitioner-hours switch) had to be remembered three
 // times. Each of them now goes through here.
 //
+// A named practitioner gets their own hours when individual hours apply
+// (capacity, or the owner's practitioner-hours switch, 0417), and the studio's
+// otherwise. Bookings stay studio-wide unless capacity is on.
+//
 // A named practitioner is validated by `validate_public_booking_slot_v2`.
 // No preference (`practitionerId` null) goes to the legacy studio-wide
 // commands. tests/db/public-choice-display-parity.db.test.ts proves, at every
@@ -19,7 +23,12 @@ import type { PublicRangeContext } from "@/lib/booking/public-slot-range";
 
 export type PublicSlotStudio = Pick<
   Studio,
-  "id" | "timezone" | "default_appointment_duration_minutes" | "buffer_minutes" | "practitioner_capacity_enabled"
+  | "id"
+  | "timezone"
+  | "default_appointment_duration_minutes"
+  | "buffer_minutes"
+  | "practitioner_capacity_enabled"
+  | "practitioner_hours_enabled"
 >;
 
 /** The studio as the slot engine reads it for a public surface. */
@@ -29,9 +38,10 @@ export function publicSlotEngineStudio(studio: PublicSlotStudio) {
     timezone: studio.timezone,
     default_appointment_duration_minutes: studio.default_appointment_duration_minutes,
     buffer_minutes: studio.buffer_minutes,
-    // Per-practitioner generation applies only while capacity is on; with it
-    // off a named practitioner gets the studio's times.
+    // Capacity: the practitioner's own hours AND their own bookings.
     practitioner_capacity_enabled: studio.practitioner_capacity_enabled,
+    // 0417 switch: the practitioner's own hours, bookings still studio-wide.
+    practitioner_hours_enabled: studio.practitioner_hours_enabled,
   };
 }
 
@@ -67,6 +77,7 @@ export function publicRangeContext(
     bufferMinutes: engine.buffer_minutes,
     serviceDurationMinutes,
     practitionerCapacityEnabled: engine.practitioner_capacity_enabled,
+    practitionerHoursEnabled: engine.practitioner_hours_enabled,
     practitionerId,
   };
 }

@@ -4,7 +4,8 @@ import { PostgrestClient } from "@supabase/postgrest-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-import { getPublicSlots, type PublicSlotStudio } from "@/lib/booking/public-slots";
+import { getPublicSlots, publicSlotEngineStudio, type PublicSlotStudio } from "@/lib/booking/public-slots";
+import { getAvailableSlots } from "@/lib/booking/slots";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "../../e2e/helpers/local-env";
 
 // HON-48 (Sam, 5 Dec): what the public booking page SHOWS must be what the
@@ -84,21 +85,25 @@ const book = (target: string, date: string, hhmm: string) =>
     [B.studioId, owner(), target, B.clientId, serviceId, `${date}T${hhmm}:00.000Z`, hash64()],
   ).then((r) => r.rows[0].result as string);
 
-function studio(capacity: boolean): PublicSlotStudio {
+function studio(capacity: boolean, hoursSwitch = false): PublicSlotStudio {
   return {
     id: B.studioId,
     timezone: "UTC",
     default_appointment_duration_minutes: DURATION,
     buffer_minutes: 0,
     practitioner_capacity_enabled: capacity,
+    practitioner_hours_enabled: hoursSwitch,
   };
 }
+
+const setSwitch = (on: boolean) =>
+  adminQuery(`update public.studios set practitioner_hours_enabled = $2 where id = $1`, [B.studioId, on]);
 
 const hhmm = (iso: string) => new Date(iso).toISOString().slice(11, 16);
 
 /** Shown and accepted times (UTC HH:MM) for one choice on one date. */
-async function shownAndAccepted(practitionerId: string | null, date: string, capacity: boolean) {
-  const shown = (await getPublicSlots(supabase, studio(capacity), date, DURATION, practitionerId)).map((s) => hhmm(s.start));
+async function shownAndAccepted(practitionerId: string | null, date: string, capacity: boolean, hoursSwitch = false) {
+  const shown = (await getPublicSlots(supabase, studio(capacity, hoursSwitch), date, DURATION, practitionerId)).map((s) => hhmm(s.start));
   const validator = practitionerId
     ? `public.validate_public_booking_slot_v2($1,$2,$3,t,t + make_interval(mins => $4))`
     : `public.validate_public_booking_slot($1,$2,$3,t,t + make_interval(mins => $4))`;
@@ -112,8 +117,8 @@ async function shownAndAccepted(practitionerId: string | null, date: string, cap
   return { shown: [...shown].sort(), accepted: accepted.sort() };
 }
 
-async function expectParity(practitionerId: string | null, date: string, capacity: boolean): Promise<string[]> {
-  const { shown, accepted } = await shownAndAccepted(practitionerId, date, capacity);
+async function expectParity(practitionerId: string | null, date: string, capacity: boolean, hoursSwitch = false): Promise<string[]> {
+  const { shown, accepted } = await shownAndAccepted(practitionerId, date, capacity, hoursSwitch);
   expect(shown, `${practitionerId ? "named" : "No preference"} ${date}: shown == accepted`).toEqual(accepted);
   return shown;
 }
@@ -156,6 +161,73 @@ describe("HON-48 — the public booking page shows exactly what the command acce
     // HON-146 changes this to "only when an eligible practitioner can take it".
     const any = await expectParity(null, DATE, true);
     expect(any).toContain("09:00");
+  });
+
+  it("capacity OFF, individual hours ON (0417): a named practitioner gets their own hours and day off; bookings stay studio-wide", async () => {
+    await p1OwnHoursAndDayOff();
+    await setCapacity(false);
+    await setSwitch(true);
+    expect(await book(owner(), DATE, "13:00")).toBe("created"); // the owner's booking blocks everyone without capacity
+
+    const named = await expectParity(p1(), DATE, false, true);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.every((t) => t >= "12:00" && t <= "14:30")).toBe(true);
+    expect(named).not.toContain("09:00"); // inside studio hours, outside p1's
+    expect(named).not.toContain("13:00");
+
+    expect(await expectParity(p1(), DAY_OFF, false, true)).toEqual([]);
+
+    const colleague = await expectParity(p2(), DATE, false, true); // no own rows: the studio's hours
+    expect(colleague).toContain("09:00");
+    expect(colleague).not.toContain("13:00");
+
+    // No preference stays studio-wide (HON-146 changes it).
+    const any = await expectParity(null, DATE, false, true);
+    expect(any).toContain("09:00");
+
+    // Turning the switch off again: the studio's hours, the day off dormant.
+    await setSwitch(false);
+    expect(await expectParity(p1(), DATE, false, false)).toContain("09:00");
+    expect(await expectParity(p1(), DAY_OFF, false, false)).toContain("09:00");
+  });
+
+  it("public reschedule of a named practitioner's booking: shown == accepted, with individual hours on and off", async () => {
+    // The reschedule page reads getAvailableSlots with the studio row (switch
+    // included), the original booking excluded, and the booking's practitioner;
+    // the command validates with validate_public_reschedule_slot.
+    await p1OwnHoursAndDayOff();
+    await setCapacity(false);
+    await setSwitch(true);
+    const made = await adminQuery(
+      `select result, appointment_id from public.create_internal_appointment_v2($1,$2,$3,$4,$5,$6::timestamptz,$7,null,null,false)`,
+      [B.studioId, owner(), p1(), B.clientId, serviceId, `${DATE}T12:00:00.000Z`, hash64()],
+    );
+    expect(made.rows[0].result).toBe("created");
+    const apptId = made.rows[0].appointment_id as string;
+
+    const reschedule = async (date: string, hoursSwitch: boolean) => {
+      const shown = (
+        await getAvailableSlots(supabase, publicSlotEngineStudio(studio(false, hoursSwitch)), date, DURATION, { sourceKind: "appointment", sourceId: apptId }, p1())
+      ).map((x) => hhmm(x.start)).sort();
+      const r = await adminQuery(
+        `select to_char(t at time zone 'UTC','HH24:MI') hm, public.validate_public_reschedule_slot($1,$2,$3,t,t + make_interval(mins => $4),$6) res
+           from (select ($5::date::timestamp + g * interval '15 minutes') at time zone 'UTC' t from generate_series(0,95) g) x`,
+        [B.studioId, p1(), serviceId, DURATION, date, apptId],
+      );
+      const accepted = r.rows.filter((x) => x.res === "ok").map((x) => x.hm as string).sort();
+      expect(shown, `reschedule ${date} switch=${hoursSwitch}: shown == accepted`).toEqual(accepted);
+      return shown;
+    };
+
+    const on = await reschedule(DATE, true);
+    expect(on).toContain("12:00"); // its own slot, freed by the exclusion
+    expect(on.every((t) => t >= "12:00" && t <= "14:30")).toBe(true);
+    expect(await reschedule(DAY_OFF, true)).toEqual([]);
+
+    await setSwitch(false);
+    const off = await reschedule(DATE, false);
+    expect(off).toContain("09:00");
+    expect(await reschedule(DAY_OFF, false)).toContain("09:00");
   });
 
   it("an ineligible named practitioner is refused by the command and offered nothing by the action's gate", async () => {
