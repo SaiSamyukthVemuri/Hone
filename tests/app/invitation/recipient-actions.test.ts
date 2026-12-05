@@ -166,6 +166,8 @@ const entryFixture = { phone: "555 0100" as string | null };
 // to READ must not be the same number it would have FALLEN BACK to.
 const studioFixture = {
   managed: false,
+  /** HON-83 / 0412: studios.suspended_at; null = active. */
+  suspendedAt: null as string | null,
   timezone: "America/Toronto",
   horizonMonths: null as number | null,
   /** The stored admission mode; undefined models a row that carries no admission columns. */
@@ -306,6 +308,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
             ? {
                 data: {
                   studio_managed_appointments: studioFixture.managed,
+                  suspended_at: studioFixture.suspendedAt,
                   slug: "studio-a",
                   name: "Studio A",
                   timezone: studioFixture.timezone,
@@ -405,6 +408,7 @@ beforeEach(() => {
   studioFixture.timezone = "America/Toronto";
   studioFixture.horizonMonths = null;
   studioFixture.managed = false;
+  studioFixture.suspendedAt = null;
   studioFixture.admissionMode = undefined;
   studioFixture.closedInvitedRule = "absent";
   serviceFixture.name = "Consultation";
@@ -1902,5 +1906,44 @@ describe("studio-managed appointments override invitation authority",()=>{
     expect(fetchPublicSlotsForDates).not.toHaveBeenCalled();
     expect(beginRecipientProof).not.toHaveBeenCalled();
     expect(publicBookAppointmentAction).not.toHaveBeenCalled();
+  });
+});
+
+describe("a suspended studio's invitation links (HON-83, Codex P2 on #1963)", () => {
+  const prove = () => cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
+  const UNAVAILABLE = { kind: "closed", reason: "studio_unavailable" };
+
+  it("every recipient action is refused with the neutral state, and nothing is sent, declined, withdrawn or booked", async () => {
+    studioFixture.suspendedAt = "2026-12-05T10:00:00.000Z";
+    prove();
+    declineInvitation.mockResolvedValue({ kind: "declined" });
+    declineWithAnswers.mockResolvedValue({ kind: "declined" });
+    requestWithdrawal.mockResolvedValue({ kind: "withdrawn" });
+    const actions = await import("@/app/invitation/[token]/actions");
+    for (const run of [
+      () => actions.loadInvitationAction(TOKEN),
+      () => actions.requestInvitationProofAction(TOKEN),
+      () => actions.submitInvitationProofAction(TOKEN, "123456"),
+      () => actions.declineInvitationAction(TOKEN),
+      () => actions.noTimesWorkAction(TOKEN, "times", "mornings"),
+      () => actions.noLongerNeedAction(TOKEN),
+      () => actions.timesDontWorkAction(TOKEN, "mornings please"),
+      () => actions.bookInvitationSlotAction(TOKEN, "2031-01-01T10:00:00Z"),
+    ]) {
+      expect(await run()).toMatchObject(UNAVAILABLE);
+    }
+    expect(fetchPublicSlotsForDates).not.toHaveBeenCalled();
+    expect(beginRecipientProof).not.toHaveBeenCalled();
+    expect(completeRecipientProof).not.toHaveBeenCalled();
+    expect(declineInvitation).not.toHaveBeenCalled();
+    expect(declineWithAnswers).not.toHaveBeenCalled();
+    expect(requestWithdrawal).not.toHaveBeenCalled();
+    expect(publicBookAppointmentAction).not.toHaveBeenCalled();
+  });
+
+  it("after restore the same invitation offers times again (nothing was consumed)", async () => {
+    studioFixture.suspendedAt = null;
+    const actions = await import("@/app/invitation/[token]/actions");
+    expect(await actions.loadInvitationAction(TOKEN)).not.toMatchObject(UNAVAILABLE);
   });
 });
