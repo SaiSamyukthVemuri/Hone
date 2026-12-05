@@ -313,8 +313,10 @@ begin
       and exists(select from public.practitioners where studio_id=p_studio and user_id=p_user and role='owner' and active)
     for update;
   if not found then return null; end if;
-  -- p_expired is supplied only by the server after checking the session at Stripe.
-  if a.restart_id is null or (p_expired=a.restart_id and a.restart_started_at+interval '31 minutes'<=now()) then
+  -- p_expired is supplied only by the server after checking at Stripe that the intent has no payable session (none, or
+  -- expired). It replaces the intent once any request that claimed it has had two minutes to create its session, so a
+  -- retry after an interrupted request gets a fresh claim time instead of an expiry under Stripe's 30-minute minimum.
+  if a.restart_id is null or (p_expired=a.restart_id and a.restart_started_at+interval '2 minutes'<=now()) then
     update public.hone_signup_attempts set restart_id=gen_random_uuid(),restart_started_at=now()
       where id=a.id returning * into a;
   end if;
