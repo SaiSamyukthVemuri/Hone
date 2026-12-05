@@ -1923,7 +1923,7 @@ describe("a suspended studio's invitation links (HON-83, Codex P2 on #1963)", ()
     for (const run of [
       () => actions.loadInvitationAction(TOKEN),
       () => actions.requestInvitationProofAction(TOKEN),
-      () => actions.submitInvitationProofAction(TOKEN, "123456"),
+      () => actions.submitInvitationProofAction(TOKEN, "123456", { maskedContact: "c•••@e.test", expiresAt: "x" }),
       () => actions.declineInvitationAction(TOKEN),
       () => actions.noTimesWorkAction(TOKEN, "times", "mornings"),
       () => actions.noLongerNeedAction(TOKEN),

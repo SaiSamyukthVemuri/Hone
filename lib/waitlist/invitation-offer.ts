@@ -248,6 +248,11 @@ export type InvitationClosedReason =
    * help: the service will still be the wrong service on the next tap.
    */
   | "studio_managed"
+  /**
+   * HON-83: the studio is suspended on Hone. The invitation is still live and nothing was used;
+   * restoring the studio makes the same link work again. Neutral: the recipient is not told why.
+   */
+  | "studio_unavailable"
   | "unsupported_offer"
   /**
    * The studio is not taking NEW-client bookings at all (admission `closed`, or

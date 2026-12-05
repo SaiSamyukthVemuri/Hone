@@ -22,6 +22,7 @@ import { after } from "next/server";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import { studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
+import { studioIsSuspended } from "@/lib/studios/suspension";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { TIMES_FEEDBACK_NOTE_MAX, waitlistTimesFeedbackEnabled } from "@/lib/waitlist/times-feedback";
 import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-gate";
@@ -260,6 +261,8 @@ async function clearCapability(): Promise<void> {
 
 type StudioContext = {
   managedAppointments: boolean;
+  /** HON-83 / 0412: the studio is suspended (absent column = active). */
+  suspended: boolean;
   slug: string;
   /** The studio's configured public booking horizon, or null for the default.
    *  Carried because the offered-day scan is bounded by it. */
@@ -464,6 +467,7 @@ async function loadStudioContext(
   if (!service?.name) return null;
   return {
     managedAppointments: studioManagesAppointments(studio),
+    suspended: studioIsSuspended(studio),
     slug: studio.slug as string,
     horizonMonths: (studio.public_booking_horizon_months as number | null) ?? null,
     delivery: {
@@ -605,6 +609,11 @@ async function loadContext(
   );
   if (!studio) {
     return { ok: false, state: { kind: "error", retryable: true } };
+  }
+  // HON-83: a suspended studio's invitation is refused on the one funnel every recipient action
+  // passes through, before any proof, decline, answer or booking. Nothing is used or changed.
+  if (studio.suspended) {
+    return { ok: false, state: { kind: "closed", reason: "studio_unavailable", presentation: studio.presentation } };
   }
   if (studio.managedAppointments) {
     return { ok: false, state: { kind: "closed", reason: "studio_managed", presentation: studio.presentation } };

@@ -298,6 +298,11 @@ const CLOSED_COPY: Record<InvitationClosedReason, { title: string; body: string 
     // honest next step is for the studio to look.
     body: "Your invitation was used, but we couldn’t confirm whether the appointment went through. Please don’t try to book again. Contact the studio and they can check whether your appointment exists.",
   },
+  studio_unavailable: {
+    title: "This invitation can’t be used online right now",
+    // HON-83. Says nothing about why. Nothing was used or changed, so it says so.
+    body: "You can’t book or reply through this link right now. Your invitation hasn’t been used and your waitlist place hasn’t changed. Please contact the studio.",
+  },
   studio_managed: {
     title: "Contact the studio to book",
     body: "Appointments are managed directly by the studio. Please contact the studio to arrange an appointment or change an existing booking. Your invitation and waitlist entry have not been changed.",
