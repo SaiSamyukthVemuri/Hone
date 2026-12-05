@@ -1469,6 +1469,19 @@ describe("the machine dropdown", () => {
     ).toBeLessThan(text.indexOf("Fixture Panel"));
   });
 
+  it("shows a unit named after its model only once in the picker and chosen summary", () => {
+    const device = { ...DEVICE, displayName: "Fixture Panel" };
+    const html = render({
+      scope: SCOPE,
+      devices: [device],
+      catalogue: CAT,
+      initialDeviceId: device.deviceId,
+    });
+    expect(html).toMatch(/<option[^>]*value="room-9"[^>]*>Fixture Panel<\/option>/);
+    const summary = html.split('data-testid="machine-chosen"')[1].split("</p>")[0];
+    expect(summary.match(/Fixture Panel/g)).toHaveLength(1);
+  });
+
   it("lists every usable unit, so a studio with two can choose", () => {
     const html = render({
       scope: SCOPE,
