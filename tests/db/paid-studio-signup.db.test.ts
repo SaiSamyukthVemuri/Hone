@@ -13,6 +13,7 @@ import {
   STUDIO_PRICE,
   subscription,
 } from "../lib/subscriptions/helpers/fake-billing-client";
+import { deliverPaidStudioAlert, paidStudioAlertKey, type PaidStudioAlertStore } from "@/lib/subscriptions/paid-studio-alert";
 
 afterAll(closePool);
 const applySql =
@@ -334,6 +335,68 @@ describe("sandbox paid signup", () => {
     expect(Math.abs(x.created - Date.now() / 1000)).toBeLessThan(30);
     await age(600);
     expect((await claim(first.id)).id).toBe(x.id); // a stale intent id never replaces the current one
+  });
+
+  // HON-84 + HON-70: ONE operator alert per paid studio, committed with the studio, deduplicated on every replay.
+  it("records ONE paid-studio alert with the studio, keeps one through replays, and sends it once (fake transport)", async () => {
+    const f = await fixture("studio");
+    const rows = async () => (await adminQuery(
+      "select a.studio_id, a.plan, a.sent_at, s.id as studio from public.hone_paid_studio_alerts a join public.hone_signup_attempts t on t.id=a.attempt_id left join public.studios s on s.id=a.studio_id where t.user_id=$1",
+      [f.user],
+    )).rows as { studio_id: string; plan: string; sent_at: string | null; studio: string | null }[];
+    const event = "evt_" + randomUUID();
+    expect(await f.receive(event)).toBe(200);
+    const [owner] = await f.memberships();
+    expect(await rows()).toEqual([{ studio_id: owner.studio_id, plan: "studio", sent_at: null, studio: owner.studio_id }]);
+    // The same event again, a different event for the same invoice, and a concurrent pair: still one studio and one alert.
+    expect(await f.receive(event)).toBe(200);
+    expect(await f.receive("evt_" + randomUUID())).toBe(200);
+    expect(await Promise.all([f.receive(event), f.receive("evt_" + randomUUID())])).toEqual([200, 200]);
+    expect(await f.memberships()).toEqual([owner]);
+    expect(await rows()).toHaveLength(1);
+
+    // Only the service worker may touch it.
+    for (const sig of ["public.claim_hone_paid_studio_alert(uuid)", "public.finish_hone_paid_studio_alert(uuid,uuid,boolean)"]) {
+      const priv = (await adminQuery(
+        `select r, has_function_privilege(r, '${sig}', 'execute') as ok from unnest(array['anon','authenticated','service_role']) r`,
+      )).rows as { r: string; ok: boolean }[];
+      expect(Object.fromEntries(priv.map((x) => [x.r, x.ok]))).toEqual({ anon: false, authenticated: false, service_role: true });
+      expect((await adminQuery(`select has_function_privilege('public','${sig}','execute') as ok`)).rows[0].ok).toBe(false);
+    }
+    expect((await adminQuery("select has_table_privilege('authenticated','public.hone_paid_studio_alerts','select') as ok")).rows[0].ok).toBe(false);
+    expect((await adminQuery("select has_table_privilege('service_role','public.hone_paid_studio_alerts','select') as ok")).rows[0].ok).toBe(false);
+
+    const attempt = f.sub.metadata.hone_attempt_id;
+    const store: PaidStudioAlertStore = {
+      async claim(p) { return (await adminQuery("select public.claim_hone_paid_studio_alert($1) as c", [p])).rows[0].c; },
+      async finish(studio, lease, sent) { await adminQuery("select public.finish_hone_paid_studio_alert($1,$2,$3)", [studio, lease, sent]); },
+    };
+    // A leased alert is not handed out twice; a wrong lease cannot finish it.
+    const first = await store.claim(attempt);
+    expect(first).toMatchObject({ studio: owner.studio_id, plan: "studio" });
+    expect(await store.claim(attempt)).toBeNull();
+    expect((await adminQuery("select public.finish_hone_paid_studio_alert($1,$2,true) as ok", [owner.studio_id, randomUUID()])).rows[0].ok).toBe(false);
+    // A failed send releases it for later (five minutes), under the same key.
+    await store.finish(first!.studio, first!.lease, false);
+    expect(await store.claim(attempt)).toBeNull();
+    await adminQuery("update public.hone_paid_studio_alerts set retry_at = now() where studio_id=$1", [owner.studio_id]);
+
+    const sends: { key?: string; to: string[]; text: string }[] = [];
+    const transport = { emails: { send: async (payload: { to: string[]; text: string }, options?: { idempotencyKey: string }) => {
+      sends.push({ key: options?.idempotencyKey, to: payload.to, text: payload.text });
+      return { data: { id: "msg_fake" }, error: null };
+    } } };
+    const deps = { store, transport, env: { OPS_ALERT_EMAILS: "oncall@hone.test" }, origin: "https://console.hone.test", from: "Hone <hello@hone.test>",
+      retry: { maxAttempts: 1, backoffMs: [0], budgetMs: 2_000, minAttemptMs: 1 } };
+    const results = await Promise.all([deliverPaidStudioAlert(attempt, deps), deliverPaidStudioAlert(attempt, deps), deliverPaidStudioAlert(attempt, deps)]);
+    expect(results.filter((r) => r === "sent")).toHaveLength(1);
+    expect(await deliverPaidStudioAlert(attempt, deps)).toBe("none");
+    expect(await f.receive(event)).toBe(200);
+    expect(await deliverPaidStudioAlert(attempt, deps)).toBe("none");
+    expect(sends).toHaveLength(1);
+    expect(sends[0]).toMatchObject({ key: paidStudioAlertKey(owner.studio_id), to: ["oncall@hone.test"] });
+    expect(sends[0].text).toContain("https://console.hone.test/admin/studios/" + owner.studio_id);
+    expect((await rows())[0].sent_at).not.toBeNull();
   });
 
   it("Stripe redelivering the SAME collected-invoice event, now and later, leaves one studio, one owner and one event row", async () => {

@@ -8,6 +8,7 @@ import {
   type Notice,
 } from "@/lib/subscriptions/notice-email";
 import { isSelfServeCheckoutEnabled } from "@/lib/subscriptions/plans";
+import { deliverPaidStudioAlertWith } from "@/lib/subscriptions/paid-studio-alert-server";
 
 export const dynamic = "force-dynamic";
 
@@ -15,9 +16,22 @@ export async function GET(req: Request) {
   if (!isAuthorizedCronRequest(req)) return new Response(null, { status: 401 });
   // This billing draft runs in a Stripe sandbox. Deliver only to the verified
   // owner whose address matches the private acceptance inbox configured here.
+  if (!isSelfServeCheckoutEnabled(process.env)) return Response.json({ enabled: false });
+  // Operator alerts for paid studios that the webhook could not send (ops list, not the owner inbox below).
+  let alerts = 0;
+  try {
+    const deliver = deliverPaidStudioAlertWith(createAdminClient());
+    for (let count = 0; count < 10; count++) {
+      const result = await deliver(null);
+      if (result === "none") break;
+      if (result === "sent") alerts++;
+      else break;
+    }
+  } catch {
+    // Retried on the next run.
+  }
   const recipient = process.env.HONE_BILLING_TEST_RECIPIENT?.trim();
-  if (!isSelfServeCheckoutEnabled(process.env) || !recipient)
-    return Response.json({ enabled: false });
+  if (!recipient) return Response.json({ enabled: false, alerts });
   let accepted = 0;
   let failures = 0;
   try {
@@ -70,7 +84,7 @@ export async function GET(req: Request) {
     failures++;
   }
   return Response.json(
-    { accepted, failures },
+    { accepted, failures, alerts },
     { status: failures ? 503 : 200 },
   );
 }
