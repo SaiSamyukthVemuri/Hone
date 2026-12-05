@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminQuery, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 
 // HON-83 / 0412. Reversible studio suspension, proved against the database.
 //
@@ -91,13 +91,15 @@ describe("the command: required reason, audit row, retry-safe", () => {
     expect(again).toMatchObject({ outcome: "replayed", event_id: first.event_id });
     const another = await suspend(a.studioId, "suspend", "Second click, new request");
     expect(another.outcome).toBe("already_suspended");
-    const ev = await adminQuery("select action, reason, actor_user_id, actor_email, studio_name, created_at from public.studio_lifecycle_events where studio_id=$1", [a.studioId]);
-    expect(ev.rows).toHaveLength(1);
-    expect(ev.rows[0]).toMatchObject({ action: "suspended", reason: "Unpaid invoice", actor_user_id: actor, actor_email: "operator@harness.local", studio_name: "Harness susa" });
+    const ev = await adminQuery("select action, outcome, reason, actor_user_id, actor_email, studio_name, created_at from public.studio_lifecycle_events where studio_id=$1 order by created_at", [a.studioId]);
+    // One change, plus the no-op second click, recorded under its own request id so it can never apply later.
+    expect(ev.rows).toHaveLength(2);
+    expect(ev.rows[0]).toMatchObject({ action: "suspended", outcome: "suspended", reason: "Unpaid invoice", actor_user_id: actor, actor_email: "operator@harness.local", studio_name: "Harness susa" });
+    expect(ev.rows[1]).toMatchObject({ action: "suspended", outcome: "already_suspended", reason: "Second click, new request" });
   });
 
   it("a request id reused for a different studio or action is refused", async () => {
-    const ev = await adminQuery("select request_id from public.studio_lifecycle_events where studio_id=$1", [a.studioId]);
+    const ev = await adminQuery("select request_id from public.studio_lifecycle_events where studio_id=$1 and outcome='suspended'", [a.studioId]);
     await expect(suspend(b.studioId, "suspend", "Unpaid invoice", ev.rows[0].request_id)).rejects.toMatchObject({ code: "22023" });
   });
 });
@@ -172,7 +174,7 @@ describe("restore", () => {
     expect((await asUser(aDesk, (q) => q("select * from public.my_suspended_studios()"))).rowCount).toBe(0);
     await asUser(aDesk, (q) => q("select * from public.receptionist_calendar_v2($1, now(), now() + interval '1 day')", [a.studioId]));
     expect((await insertAppointment(a)).rowCount).toBe(1);
-    const ev = await adminQuery("select action, reason from public.studio_lifecycle_events where studio_id=$1 order by created_at", [a.studioId]);
+    const ev = await adminQuery("select action, reason from public.studio_lifecycle_events where studio_id=$1 and outcome in ('suspended','restored') order by created_at", [a.studioId]);
     expect(ev.rows).toEqual([{ action: "suspended", reason: "Unpaid invoice" }, { action: "restored", reason: "Invoice paid" }]);
   });
 });
@@ -197,5 +199,75 @@ describe("privileges", () => {
 
   it("anon cannot call my_suspended_studios", async () => {
     await expect(asRole("anon", (q) => q("select * from public.my_suspended_studios()"))).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+describe("every request id is recorded, so a retried request can never change the studio later (Codex P2)", () => {
+  it("a restore that found the studio already active is recorded; retried after a later suspension it replays, and the studio stays suspended", async () => {
+    const s = await seedStudio("susreq");
+    const restoreReq = randomUUID();
+    expect((await suspend(s.studioId, "restore", "Early restore click", restoreReq)).outcome).toBe("already_active");
+    const rec = await adminQuery("select action, outcome from public.studio_lifecycle_events where request_id=$1", [restoreReq]);
+    expect(rec.rows).toEqual([{ action: "restored", outcome: "already_active" }]);
+    expect((await suspend(s.studioId, "suspend", "Unpaid invoice")).outcome).toBe("suspended");
+    expect((await suspend(s.studioId, "restore", "Early restore click", restoreReq)).outcome).toBe("replayed");
+    const st = await adminQuery("select suspended_at is not null as suspended from public.studios where id=$1", [s.studioId]);
+    expect(st.rows[0].suspended).toBe(true);
+    // A suspend that found it already suspended is recorded the same way, and replays after a restore.
+    const suspendReq = randomUUID();
+    expect((await suspend(s.studioId, "suspend", "Second suspend click", suspendReq)).outcome).toBe("already_suspended");
+    expect((await suspend(s.studioId, "restore", "Invoice paid")).outcome).toBe("restored");
+    expect((await suspend(s.studioId, "suspend", "Second suspend click", suspendReq)).outcome).toBe("replayed");
+    const after = await adminQuery("select suspended_at is null as active from public.studios where id=$1", [s.studioId]);
+    expect(after.rows[0].active).toBe(true);
+  });
+});
+
+describe("Google outbound sync: a suspended studio's jobs stay queued, with no attempt spent (Codex P2)", () => {
+  const SCOPES = [
+    "https://www.googleapis.com/auth/calendar.events.owned",
+    "openid",
+    "https://www.googleapis.com/auth/userinfo.email",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+  ];
+  it("the claim skips the suspended studio's pending job (attempts unchanged) and claims it after restore", async () => {
+    const g = await seedStudio("susgcal");
+    const conn = randomUUID();
+    await adminQuery(
+      `insert into public.calendar_connections (id, studio_id, practitioner_id, connection_status, is_studio_calendar_owner, write_calendar_id, granted_scopes, destination_mode)
+       values ($1,$2,$3,'connected',true,'primary',$4,'existing_owned')`,
+      [conn, g.studioId, g.practitionerId, SCOPES],
+    );
+    await adminQuery(`insert into public.calendar_connection_secrets (connection_id, studio_id, encrypted_refresh_token, encryption_key_version) values ($1,$2,'v1:1:iv:tag:ct',1)`, [conn, g.studioId]);
+    await adminQuery(`update public.studios set google_calendar_outbound_sync_enabled = true where id=$1`, [g.studioId]);
+    const job = randomUUID();
+    await adminQuery(
+      `insert into public.calendar_sync_outbox (id, studio_id, connection_id, op_type, hone_entity_type, hone_entity_id, idempotency_key)
+       values ($1,$2,$3,'event.create','appointment',$4,$5)`,
+      [job, g.studioId, conn, randomUUID(), `k-${randomUUID()}`],
+    );
+    const ready = async () => (await adminQuery("select public.calendar_connection_outbound_ready($1,$2) r", [conn, g.studioId])).rows[0].r;
+    // The worker switch is global; it is turned on only inside a rolled-back transaction, so no other suite sees it.
+    const claimedJob = async () =>
+      adminTx(async (q) => {
+        await q("insert into public.calendar_sync_control (id, worker_enabled) values (true,true) on conflict (id) do update set worker_enabled = true");
+        const r = await q("select id from public.claim_calendar_sync_op(25)");
+        const row = await q("select status, attempts from public.calendar_sync_outbox where id=$1", [job]);
+        throw Object.assign(new Error("rollback"), { result: { claimed: r.rows.some((x) => x.id === job), ...row.rows[0] } });
+      }).catch((e: { result?: { claimed: boolean; status: string; attempts: number } }) => {
+        if (!e.result) throw e;
+        return e.result;
+      });
+
+    expect(await ready()).toBe(true);
+    expect(await claimedJob()).toMatchObject({ claimed: true, status: "processing", attempts: 1 });
+
+    await suspend(g.studioId, "suspend", "Unpaid invoice");
+    expect(await ready()).toBe(false);
+    expect(await claimedJob()).toMatchObject({ claimed: false, status: "pending", attempts: 0 });
+
+    await suspend(g.studioId, "restore", "Invoice paid");
+    expect(await ready()).toBe(true);
+    expect(await claimedJob()).toMatchObject({ claimed: true, status: "processing", attempts: 1 });
   });
 });

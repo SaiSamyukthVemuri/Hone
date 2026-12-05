@@ -33,12 +33,14 @@ describe("setStudioSuspension", () => {
   });
 });
 
+const filters: string[] = [];
 function tableClient(tables: Record<string, { data: unknown; error: unknown }>) {
   return {
     from: (t: string) => {
       const res = tables[t] ?? { data: null, error: { code: "unexpected" } };
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq", "order", "limit"]) q[m] = () => q;
+      q.in = (col: string, vals: string[]) => { filters.push(`${t}.${col} in ${vals.join(",")}`); return q; };
       q.maybeSingle = async () => res;
       q.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(res).then(ok, bad);
       return q;
@@ -68,6 +70,15 @@ describe("loadStudioSuspension", () => {
       suspendedAt: "2026-12-05T10:00:00Z",
       events: [{ action: "suspended", reason: "Unpaid invoice", actorEmail: "op@example.invalid", createdAt: "2026-12-05T10:00:00Z" }],
     });
+  });
+
+  it("the history lists changes only: a recorded no-op request (already_*) is not shown as a suspension or restore", async () => {
+    filters.length = 0;
+    await loadStudioSuspension(tableClient({
+      studios: { data: { id: STUDIO, name: "S", suspended_at: null }, error: null },
+      studio_lifecycle_events: { data: [], error: null },
+    }), STUDIO);
+    expect(filters).toEqual(["studio_lifecycle_events.outcome in suspended,restored"]);
   });
 
   it("a failed read is an error, never 'active'", async () => {
