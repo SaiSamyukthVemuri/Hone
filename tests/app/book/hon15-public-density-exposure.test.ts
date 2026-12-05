@@ -223,11 +223,41 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     expect(blocked).toEqual({ ok: true, slots: [] });
   });
 
-  it("the public path is studio-wide: it never passes a practitioner, so per-practitioner availability is not exposed", async () => {
+  it("the public path is studio-wide unless the owner opted in: a practitioner reaches the slot engine only after the database offers them for the service", async () => {
+    // HON-48. Per-practitioner times are exposed to a visitor ONLY for a
+    // practitioner the database's options function returns (owner switch on,
+    // eligible for the service, publicly named). Anything else is refused before
+    // a slot is read, and No preference is the same studio-wide call as before.
     const src = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
     const slotsFn = src.slice(src.indexOf("export async function fetchPublicSlotsAction"), src.indexOf("export async function fetchNextAvailableDateAction"));
-    expect(slotsFn).not.toMatch(/practitioner/i);
-    expect(slotsFn).toMatch(/default_appointment_duration_minutes[\s\S]*params\.date,\s*service\.default_duration_minutes,\s*\)/);
+    const offeredCheck = slotsFn.indexOf("loadPractitionerChoices(");
+    const engineCall = slotsFn.indexOf("getPublicSlots(");
+    expect(offeredCheck).toBeGreaterThan(-1);
+    expect(offeredCheck).toBeLessThan(engineCall);
+    expect(slotsFn).toMatch(/if \(!offered\.some\(\(o\) => o\.id === chosen\.id\)\) \{\s*return \{ ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE \};/);
+    // The ONLY practitioner argument is the verified id (null for No preference),
+    // and the helper (HON-48, lib/booking/public-slots.ts) hands it to the engine unchanged.
+    expect(slotsFn).toMatch(/params\.date,\s*service\.default_duration_minutes,\s*chosen\.id,\s*\)/);
+    const helper = readFileSync(join(process.cwd(), "lib/booking/public-slots.ts"), "utf8");
+    expect(helper).toMatch(/serviceDurationMinutes,\s*undefined,\s*practitionerId,\s*\);/);
+    // The range context's practitioner is the caller's argument, never another field.
+    expect(helper.match(/^\s*practitionerId[^\n]*$/gm)?.map((l) => l.trim())).toEqual([
+      "practitionerId: string | null,",
+      "practitionerId,",
+      "practitionerId: string | null,",
+      "practitionerId,",
+    ]);
+    // The next-available walk follows the same rule (Codex P2 on #1978): a named
+    // practitioner reaches the range loader only after the database offers them,
+    // and the only practitioner it passes is that verified id.
+    const nextFn = src.slice(src.indexOf("export async function fetchNextAvailableDateAction"), src.indexOf("export async function publicBookAppointmentAction"));
+    const nextOfferedCheck = nextFn.indexOf("loadPractitionerChoices(");
+    const rangeCall = nextFn.indexOf("loadPublicSlotsByDate(");
+    expect(nextOfferedCheck).toBeGreaterThan(-1);
+    expect(nextOfferedCheck).toBeLessThan(rangeCall);
+    expect(nextFn).toMatch(/if \(!offered\.some\(\(o\) => o\.id === chosen\.id\)\) \{\s*return \{ ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE \};/);
+    expect(nextFn).toMatch(/publicRangeContext\(studio,\s*service\.default_duration_minutes,\s*chosen\.id\)/);
+    expect(nextFn).not.toMatch(/practitionerId:/);
   });
 
   it("the only throttle is 60 requests per minute per (IP, studio), and it FAILS OPEN when unset or when the backend errors", () => {

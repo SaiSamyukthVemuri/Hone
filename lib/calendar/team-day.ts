@@ -40,17 +40,20 @@ export type TeamDayColumn = {
   // closed or open where booking says otherwise.
   availability: { isOpen: boolean; openTime: string | null; closeTime: string | null } | null;
   closedDay: boolean;
-  // HON-48 (Sam, 4 Dec): the practitioner's OWN working hours, capacity on or
-  // off: their personal row when one applies, else the studio's (source
-  // "studio", labelled so). Drives the header and the colour band. Capacity ON
-  // this is the booking window too.
+  // HON-48: the hours shown in the header and the colour band. With individual
+  // hours ON (capacity or the owner's switch) these are the practitioner's own:
+  // their personal row when one applies, else the studio's (source "studio",
+  // labelled so), and they are the booking window too. With individual hours
+  // OFF (5 Dec) they are the studio's hours that actually apply: saved personal
+  // hours and days off are dormant and are not shown as if they applied. They
+  // return when individual hours are turned back on.
   hours: {
     window: { isOpen: boolean; openTime: string | null; closeTime: string | null } | null;
     source: "own" | "studio";
   };
-  // True when the practitioner's own hours differ from the window booking uses
-  // (only possible with capacity OFF, from personal rows retained from when it
-  // was on), so the column says booking follows the studio's hours.
+  // True when the hours shown differ from the window booking uses. Since the
+  // hours shown are the booking window in both modes (5 Dec), this stays false;
+  // it is kept as a guard so a future divergence is labelled, never silent.
   bookingFollowsStudioHours: boolean;
   // Capacity OFF: this practitioner's own blocks and breaks. Booking does not
   // apply them (0137 writes no reservation), so they are drawn apart from
@@ -83,8 +86,12 @@ export function buildTeamDay(args: {
   // Capacity OFF: booking reads studio-wide rows only (slots.ts). The column
   // still shows each practitioner's own hours and blocks, apart from that.
   capacityEnabled: boolean;
+  // 0417: whether each practitioner's OWN hours apply (capacity OR the owner's
+  // practitioner-hours switch). Defaults to capacityEnabled.
+  hoursEnabled?: boolean;
 }): TeamDay {
   const { date, dayOfWeek, tz } = args;
+  const hoursOn = args.hoursEnabled ?? args.capacityEnabled;
   const onDate = (iso: string) => localDateString(new Date(iso), tz) === date;
   // Same display rule as the week grid: cancelled appointments free their slot
   // and are hidden; confirmed, completed and no-show stay visible.
@@ -109,10 +116,12 @@ export function buildTeamDay(args: {
   ): TeamDayColumn => {
     const palette = resolvePractitionerColor(color);
     const window = active && id != null
-      ? resolvePractitionerDayAvailability({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id, capacityEnabled: args.capacityEnabled })
+      ? resolvePractitionerDayAvailability({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id, capacityEnabled: hoursOn })
       : { availability: null, closedDay: false };
     const hours = active && id != null
-      ? resolvePractitionerOwnHours({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id })
+      ? hoursOn
+        ? resolvePractitionerOwnHours({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id })
+        : { window: window.availability, source: "studio" as const }
       : { window: null, source: "studio" as const };
     const sameWindow = (a: typeof hours.window, b: typeof window.availability) =>
       a === null || b === null

@@ -294,6 +294,7 @@ export async function bookAppointmentForClientAction(
             studio.default_appointment_duration_minutes,
           buffer_minutes: studio.buffer_minutes,
           practitioner_capacity_enabled: studio.practitioner_capacity_enabled,
+          practitioner_hours_enabled: studio.practitioner_hours_enabled,
         },
         dateStr,
         service.default_duration_minutes,

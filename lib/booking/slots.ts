@@ -1,3 +1,4 @@
+import { practitionerHoursOn } from "./practitioner-hours";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   localMinutesSinceMidnight,
@@ -60,6 +61,10 @@ type StudioRow = {
   // is per-practitioner (0135 availability + the practitioner's resource_key
   // reservations). Optional/absent => today's studio-wide behaviour.
   practitioner_capacity_enabled?: boolean;
+  // Migration 0417: the owner's practitioner-hours switch. With a practitionerId
+  // it makes the WINDOW that practitioner's own hours even with capacity off;
+  // reservations stay studio-keyed unless capacity is on.
+  practitioner_hours_enabled?: boolean;
 };
 
 export type DefaultRow = {
@@ -350,6 +355,12 @@ export async function getAvailableSlots(
   // the 0134/0135 columns (practitioner_id / resource_key), so this path is
   // byte-for-byte today's studio-wide behaviour and safe before those
   // migrations are applied.
+  // 0417: the window follows the practitioner-hours rule (capacity OR the
+  // owner's switch); reservations below still follow capacity alone.
+  const hoursOn =
+    practitionerHoursOn(studio) &&
+    practitionerId !== undefined &&
+    practitionerId !== null;
   const capacityOn =
     studio.practitioner_capacity_enabled === true &&
     practitionerId !== undefined &&
@@ -411,7 +422,7 @@ export async function getAvailableSlots(
     return data as AvailabilityWindowRow | null;
   };
 
-  if (capacityOn) {
+  if (hoursOn) {
     // ON: practitioner-specific override, else studio-wide (practitioner_id NULL);
     // then default the same way. Two maybeSingle probes keep each unique.
     const pOverride = await readWindow(

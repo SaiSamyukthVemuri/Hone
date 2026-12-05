@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { Service } from "@/lib/types/database";
+import type { PractitionerChoice } from "@/lib/booking/practitioner-choice";
 import {
   formatServiceLabel,
   groupServicesByModality,
@@ -56,6 +57,8 @@ type Props = {
   studioName: string;
   studioAddress: string | null;
   services: Service[];
+  /** HON-48. Who may be chosen, by service id. Absent or empty means no picker. */
+  practitionerChoices?: Record<string, PractitionerChoice[]>;
   defaultDate: string;
   minDate: string;
   maxDate: string;
@@ -162,6 +165,7 @@ export function PublicBookForm({
   studioName,
   studioAddress,
   services,
+  practitionerChoices,
   defaultDate,
   minDate,
   maxDate,
@@ -226,6 +230,13 @@ export function PublicBookForm({
   );
   const firstServiceId = groups[0]?.services[0]?.id ?? "";
   const [serviceId, setServiceId] = useState(firstServiceId);
+  // HON-48. "" is No preference. A choice that is not on the current service's
+  // list (the service changed) reads as No preference rather than being sent.
+  const [practitionerPick, setPractitionerPick] = useState("");
+  const serviceChoices: PractitionerChoice[] = practitionerChoices?.[serviceId] ?? [];
+  const chosenPractitionerId = serviceChoices.some((c) => c.id === practitionerPick)
+    ? practitionerPick
+    : "";
   const [date, setDate] = useState(defaultDate);
   const [slots, setSlots] = useState<Slot[]>([]);
   // SCH-002: a slot READ that failed or was refused is not an empty day. Kept
@@ -276,6 +287,12 @@ export function PublicBookForm({
   const submitLockRef = useRef(false);
   // Set only by a "slot_taken" refusal, read once by the slot-fetch effect.
   const keepErrorOnRefetchRef = useRef(false);
+  // HON-48 (Codex P2). Each "Next available" search takes a number, and any
+  // change to what was asked (service, practitioner, date) moves the number on.
+  // A reply whose number is no longer current is dropped, so an answer for an
+  // earlier practitioner can never move the date or show "nothing available"
+  // for the one now chosen.
+  const nextSearchRef = useRef(0);
   // Next-available lookup state. Distinct from loadingSlots so the slot
   // panel can keep its existing "Loading slots…" message while the
   // dedicated "Next available" button shows its own pending text. When
@@ -324,6 +341,9 @@ export function PublicBookForm({
   // request-cancellation flag handles the unrelated race where slug,
   // serviceId, or date change while a fetch is in flight.
   useEffect(() => {
+    // Whatever changed, a "Next available" reply already in flight answers the
+    // old question (see nextSearchRef).
+    nextSearchRef.current += 1;
     if (clientType == null || newClientBlocked || !serviceId || !date) {
       setSlots([]);
       setPicked(null);
@@ -346,7 +366,12 @@ export function PublicBookForm({
     setNextSearched(false);
     setNoneInHorizon(false);
     startLoading(async () => {
-      const r = await fetchPublicSlotsAction({ slug, serviceId, date });
+      const r = await fetchPublicSlotsAction({
+        slug,
+        serviceId,
+        date,
+        practitionerId: chosenPractitionerId || null,
+      });
       if (cancelled) return;
       if (!r.ok) {
         setError(r.error);
@@ -359,7 +384,7 @@ export function PublicBookForm({
     return () => {
       cancelled = true;
     };
-  }, [slug, serviceId, date, clientType, newClientBlocked, slotsRetry]);
+  }, [slug, serviceId, date, clientType, newClientBlocked, slotsRetry, chosenPractitionerId]);
 
   // Availability is service-specific, so a prior service's "next available"
   // history is meaningless after a service switch: reset it. (Runs on mount
@@ -413,12 +438,16 @@ export function PublicBookForm({
     // calendar date and then clicking starts the next search from
     // that manual date.
     const startFrom = addOneDayLocal(date);
+    const search = ++nextSearchRef.current;
     startFindingNext(async () => {
       const r = await fetchNextAvailableDateAction({
         slug,
         serviceId,
         fromDate: startFrom,
+        // HON-48: search the chosen practitioner's times, as the slot list does.
+        practitionerId: chosenPractitionerId || null,
       });
+      if (search !== nextSearchRef.current) return;
       setNextSearched(true);
       if (!r.ok) {
         setError(r.error);
@@ -469,6 +498,8 @@ export function PublicBookForm({
     fd.set("slug", slug);
     fd.set("client_type", clientType);
     fd.set("service_id", serviceId);
+    // HON-48. Empty is No preference; the server re-checks a named choice.
+    fd.set("practitioner_id", chosenPractitionerId);
     fd.set("starts_at", picked.start);
     fd.set("name", name);
     fd.set("email", email);
@@ -849,6 +880,24 @@ export function PublicBookForm({
             )}
           </select>
         </Field>
+        {serviceChoices.length > 0 && (
+          <Field label="Practitioner">
+            <select
+              data-testid="practitioner-picker"
+              value={chosenPractitionerId}
+              onChange={(e) => setPractitionerPick(e.target.value)}
+              className="w-full bg-transparent py-2 text-[16px] outline-hidden focus-visible:ring-2 focus-visible:ring-[#0A0A0A] focus-visible:ring-offset-2"
+              style={{ borderBottom: "1px solid #0A0A0A" }}
+            >
+              <option value="">No preference</option>
+              {serviceChoices.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Date" required>
           <input
             type="date"

@@ -16,6 +16,7 @@ import {
   getStudioWideOverridesSafe,
 } from "@/lib/booking/studio-wide-availability";
 import { isPubliclyBookable } from "@/lib/booking/readiness";
+import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking/public-readiness";
 import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
 import { fetchAllRows } from "@/lib/export/paginate";
@@ -128,26 +129,13 @@ export async function fetchPublicSlotsForDates(params: {
       .select("id", { count: "exact", head: true })
       .eq("studio_id", studio.id)
       .eq("active", true),
-    admin
-      .from("studio_availability_default")
-      .select("is_open,open_time,close_time")
-      .eq("studio_id", studio.id),
+    // Open STUDIO-WIDE weekly days only: the rule both booking commands apply.
+    readOpenStudioWideWeeklyDays(admin, studio.id),
   ]);
   if (servicesRes.error || availabilityRes.error) {
     return { ok: false, error: "Availability could not be read." };
   }
-  const openAvailabilityDaysCount = (
-    (availabilityRes.data ?? []) as Array<{
-      is_open: boolean | null;
-      open_time: string | null;
-      close_time: string | null;
-    }>
-  ).filter(
-    (d) =>
-      d.is_open === true &&
-      typeof d.open_time === "string" &&
-      typeof d.close_time === "string",
-  ).length;
+  const openAvailabilityDaysCount = countOpenWeeklyDays(availabilityRes.data);
   if (
     !isPubliclyBookable({
       activeServicesCount: servicesRes.count ?? 0,
@@ -210,6 +198,9 @@ export type PublicRangeContext = {
   serviceDurationMinutes: number;
   /** Server-resolved original appointment context; ordinary public booking omits it. */
   practitionerCapacityEnabled?: boolean;
+  // 0417: the owner's practitioner-hours switch. With a practitionerId the window
+  // is that practitioner's own hours; reservations follow capacity alone.
+  practitionerHoursEnabled?: boolean;
   practitionerId?: string | null;
   excludeReservation?: ReservationExclusion;
 };
@@ -318,6 +309,8 @@ export async function loadSlotsForAuthorizedDates(
   if (sorted.length === 0) return { ok: true, byDate: [] };
   const tz = ctx.timezone;
   const capacityOn = ctx.practitionerCapacityEnabled === true && ctx.practitionerId != null;
+  const hoursOn =
+    (ctx.practitionerCapacityEnabled === true || ctx.practitionerHoursEnabled === true) && ctx.practitionerId != null;
   const first = sorted[0]!;
   const last = sorted[sorted.length - 1]!;
 
@@ -335,7 +328,7 @@ export async function loadSlotsForAuthorizedDates(
   try {
     // Both FAIL CLOSED by throwing on any error other than a genuinely absent
     // 0135 column, which is exactly the propagation this helper needs.
-    if (capacityOn) {
+    if (hoursOn) {
       // Reuse the existing schedule model: personal date override, studio date
       // override, personal weekday, then studio weekday. Failed reads throw;
       // only successful absence permits inheritance.

@@ -401,6 +401,25 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 320,
   },
   {
+    id: "settings-practitioner-choice",
+    title: "Let clients choose a practitioner",
+    category: "Settings",
+    href: "/settings/booking/link",
+    description:
+      "Offer your booking page's clients a choice of practitioner, or No preference. Off by default",
+    keywords: [
+      "choose a practitioner",
+      "choose practitioner",
+      "pick a practitioner",
+      "practitioner choice",
+      "no preference",
+      "any practitioner",
+      "book with",
+    ],
+    visibility: "owner",
+    priority: 329,
+  },
+  {
     id: "settings-new-client-admission",
     title: "New clients",
     category: "Settings",
