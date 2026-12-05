@@ -9,14 +9,14 @@ import {
 import type { SettingsNavItem } from "./nav";
 
 const categories = [
-  { name: "Booking & availability", ids: ["booking-link", "availability", "profile-availability", "booking-window", "studio-client-self-service", "waitlist"] },
+  { name: "Booking & availability", ids: ["booking-link", "availability", "booking-window", "studio-client-self-service", "waitlist"] },
   { name: "Messages", ids: ["studio-email", "studio-text-messages", "integrations-sms"] },
   { name: "Payments & fees", ids: ["payments-setup", "payments-card-on-file", "payments-fees"] },
   { name: "Client forms & care", ids: ["studio-client-portal", "consent", "forms-intake-preview", "forms-postcare", "forms-cancellation-policy"] },
   { name: "Studio & team", ids: ["studio-details", "team", "calendar-display", "launch"] },
   { name: "Services & machines", ids: ["services", "machines"] },
   { name: "Connections & data", ids: ["integrations-google", "integrations-marketing", "import", "data"] },
-  { name: "My profile", ids: ["profile-details", "settings-calendar-feed", "settings-google-calendar-own"] },
+  { name: "My profile", ids: ["profile-details", "profile-availability", "settings-calendar-feed", "settings-google-calendar-own"] },
 ];
 
 type OverviewDestination = { label: string; href: string; keywords: string };

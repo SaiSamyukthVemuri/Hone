@@ -44,6 +44,9 @@ describe("Settings overview", () => {
     expect(urls.sort()).toEqual(["/settings/my-availability", "/settings/profile", "/settings/profile#calendar-feed"]);
     // HON-44: no studio-wide Client forms & care section for a practitioner.
     expect(sections.map(({ name }) => name)).not.toContain("Client forms & care");
+    // HON-48 x HON-44: My availability is the practitioner's own page, so it
+    // sits under My profile and never reopens an owner-managed section.
+    expect(sections.map(({ name }) => name)).toEqual(["My profile"]);
     expect(JSON.stringify(sections)).not.toMatch(/Stripe setup|Payments & fees|settings\/team|colour picker|google-calendar/);
     expect(links(buildSettingsOverview(items, { isOwner: false, googleCalendarEnabled: true })).map((l) => l.href))
       .toContain("/settings/profile#google-calendar");
