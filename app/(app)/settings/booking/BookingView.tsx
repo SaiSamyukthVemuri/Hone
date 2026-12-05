@@ -4,6 +4,7 @@ import { PUBLIC_BOOKING_HORIZON_MONTHS_VALUES } from "@/lib/booking/horizon";
 import {
   updateStudioBookingPrefsAction,
   updateNewClientAdmissionModeAction,
+  updatePublicPractitionerChoiceAction,
 } from "./actions";
 import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
 import { BookingLinkCard } from "./BookingLinkCard";
@@ -319,6 +320,35 @@ export async function BookingView({
             <SaveButton idleLabel="Save new-client setting" />
           </form>
         )}
+      </section>
+
+      {/* HON-48. Its own form: a single owner switch, off by default. */}
+      <section id="practitioner-choice" className="flex scroll-mt-36 flex-col gap-3">
+        <form
+          action={updatePublicPractitionerChoiceAction}
+          className="flex max-w-2xl flex-col gap-3"
+        >
+          <FormDirtyGuard name="booking-practitioner-choice" token={Date.now().toString(36)} />
+          <label className="flex cursor-pointer items-start gap-3 rounded-md border border-neutral-200 p-3">
+            <input
+              type="checkbox"
+              name="public_practitioner_choice_enabled"
+              defaultChecked={studio.public_practitioner_choice_enabled === true}
+              className="mt-1"
+            />
+            <span className="flex flex-col gap-0.5">
+              <span className="text-sm font-medium">
+                Let clients choose a practitioner
+              </span>
+              <span className="text-xs text-neutral-600">
+                Your booking page offers &ldquo;No preference&rdquo; and the
+                practitioners who offer the service and have a name set in
+                their profile. Practitioner email addresses are never shown.
+              </span>
+            </span>
+          </label>
+          <SaveButton idleLabel="Save practitioner choice" />
+        </form>
       </section>
 
       <form

@@ -211,6 +211,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   },
   {
     page: "/settings/booking/link",
+    label: "Let clients choose a practitioner",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-practitioner-choice",
+  },
+  {
+    page: "/settings/booking/link",
     label: "Your booking link",
     role: "owner",
     decision: "searchable",
