@@ -839,6 +839,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: '.eq("studio_id"',
   },
   {
+    path: "lib/billing/payment-receipt-view.ts",
+    purpose: "HON-140: read one succeeded card attempt and its studio, client and card last four to show the receipt in Hone, read-only.",
+    why: "Same reads the receipt sender makes (the attempt, card and studio rows are not member-readable in full). The loader refuses any viewer whose server-derived role is not owner before its first read, scopes the attempt by id, studio_id and client_id, and writes nothing.",
+    scopeGuard: '.eq("studio_id", args.studioId)',
+  },
+  {
     path: "lib/billing/payment-refund.ts",
     purpose: "Payment / consent ledger helper.",
     why: "Invoked by authenticated actions and the signature-verified webhook; uses service-role for the payment_charge_attempts / consent RPCs and write-throughs. Scoped by the caller-supplied studio_id/client_id/appointment_id.",

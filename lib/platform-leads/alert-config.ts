@@ -44,6 +44,11 @@ const SINGLE_ADDRESS =
 
 const MAX_ADDRESS_LENGTH = 254;
 
+/** One plain, already trimmed and lower-cased address. Shared with the ops list (lib/platform-alerts/routing.ts). */
+export function isPlainAddress(address: string): boolean {
+  return address.length > 0 && address.length <= MAX_ADDRESS_LENGTH && SINGLE_ADDRESS.test(address);
+}
+
 export function resolveLeadAlertRecipients(env: Env = process.env): LeadAlertRecipients {
   const raw = env[LEAD_ALERT_RECIPIENTS_ENV] ?? "";
   if (raw.trim().length === 0) return { ok: false, code: "recipient_not_configured" };
@@ -51,7 +56,7 @@ export function resolveLeadAlertRecipients(env: Env = process.env): LeadAlertRec
   for (const piece of raw.split(",")) {
     const address = piece.trim().toLowerCase();
     // An empty piece (a stray or doubled comma) is a malformed list, not a skipped entry.
-    if (address.length === 0 || address.length > MAX_ADDRESS_LENGTH || !SINGLE_ADDRESS.test(address)) {
+    if (!isPlainAddress(address)) {
       return { ok: false, code: "recipient_not_allowlisted" };
     }
     seen.add(address);
