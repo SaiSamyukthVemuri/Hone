@@ -136,6 +136,27 @@ describe("0417 — the owner's practitioner-hours switch", () => {
     expect(await internal(p1(), "07:00")).toBe("ok");
   });
 
+  it("public reschedule: the membership gate offers exactly the validator's window, also when the practitioner works LONGER than the studio", async () => {
+    expect(await setSwitch(owner(), true)).toBe("ok");
+    expect(await myHours(p1(), p1(), "08:00", "18:00")).toBe("ok");
+    const gate = await adminQuery(
+      `select to_char(c at time zone 'UTC','HH24:MI') t from public.public_reschedule_slot_candidates($1,$2::date,30,null,$3) c order by c`,
+      [B.studioId, DATE, p1()],
+    ).then((r) => r.rows.map((x) => x.t as string));
+    expect(gate[0]).toBe("08:00");
+    expect(gate.some((t) => t >= "17:00")).toBe(true);
+    expect(await reschedule(p1(), "08:00")).toBe("ok");
+    expect(await reschedule(p1(), "07:30")).not.toBe("ok");
+  });
+
+  it("a time-only move of an inactive practitioner's appointment reads that practitioner's own window (as the move loader offers it)", async () => {
+    expect(await setSwitch(owner(), true)).toBe("ok");
+    expect(await myHours(p1(), p1())).toBe("ok");
+    await adminQuery(`update public.practitioners set active = false where id = $1`, [p1()]);
+    expect(await internal(p1(), "10:00")).toBe("ok");
+    expect(await internal(p1(), "09:00")).not.toBe("ok");
+  });
+
   it("new functions are service_role only", async () => {
     for (const fn of ["public.studio_practitioner_hours_on(uuid)", "public.set_practitioner_hours_enabled(uuid, uuid, boolean)"]) {
       const r = await adminQuery(

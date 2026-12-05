@@ -18,6 +18,8 @@ const READERS: [string, string][] = [
   ["0219_public_practitioner_selection.sql", "public_booking_slot_candidates_for_practitioner"],
   ["0222_public_practitioner_booking_command.sql", "validate_public_booking_slot_v2"],
   ["0171_public_reschedule_command_v2.sql", "validate_public_reschedule_slot"],
+  // Codex P1 (#1977): the reschedule command's membership gate moves with its validator.
+  ["0209_public_slot_candidate_buffer_window.sql", "public_reschedule_slot_candidates"],
   ["0135_practitioner_availability.sql", "guard_availability_practitioner_scope"],
   ["0150_single_row_schedule_writers_locked.sql", "validate_schedule_scope"],
 ];
@@ -46,12 +48,13 @@ describe("0417 is shaped like a sealed migration", () => {
       const normalise = (s: string) =>
         s
           .split("\n")
-          .filter((l) => !/v_hours(_on)?\s+boolean;|v_hours(_on)? :=|-- 0417|-- eligibility and the collision resource stay on capacity\.|-- owner's separate practitioner-hours switch is on|-- decides eligibility, the buffer scope and every resource key below\./.test(l))
+          .filter((l) => !/v_hours(_on)?\s+boolean;|v_hours(_on)? :=|-- 0417|-- eligibility and the collision resource stay on capacity\.|-- resource stays on capacity\.|-- owner's separate practitioner-hours switch is on|-- decides eligibility, the buffer scope and every resource key below\./.test(l))
           .join("\n")
           .replace(/v_hours_on/g, "v_cap_on")
           .replace(/studio_practitioner_hours_on\(/g, "studio_capacity_enabled(")
           .replace("if v_cap or (v_hours and p_practitioner_id is not null) then", "if v_cap then")
           .replace("if v_cap and p_service_id is not null and not exists (", "if p_service_id is not null and not exists (")
+          .replace("if v_cap and not exists (", "if not exists (")
           .replace("practitioner hours (or capacity)", "practitioner capacity");
       expect(normalise(after), name).toBe(before);
     }
@@ -62,6 +65,18 @@ describe("0417 is shaped like a sealed migration", () => {
       expect(code(body(UP, name)), name).not.toMatch(/when not v_hours/);
     }
     expect(code(body(UP, "validate_appointment_availability"))).toMatch(/appointment_buffer_conflict\(\s*p_studio_id, p_practitioner_id, v_cap,/);
+  });
+
+  it("active membership and eligibility stay capacity rules in the internal validator (time-only moves of an inactive holder)", () => {
+    const b = code(body(UP, "validate_appointment_availability"));
+    expect(b).toMatch(/if v_cap and not exists \(\s*select 1 from public\.practitioners pr/);
+    expect(b).toMatch(/if v_cap and p_service_id is not null and not exists \(/);
+  });
+
+  it("the reschedule membership gate reads the same window as the reschedule validator", () => {
+    for (const name of ["validate_public_reschedule_slot", "public_reschedule_slot_candidates"]) {
+      expect(code(body(UP, name)), name).toMatch(/v_hours_on := public\.studio_practitioner_hours_on\(p_studio_id\) and p_practitioner_id is not null;/);
+    }
   });
 
   it("new functions are SECURITY DEFINER, pinned search_path, service_role only", () => {
