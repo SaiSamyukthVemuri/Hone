@@ -31,6 +31,16 @@ import { getClinicalNotesSummary } from "@/lib/clinical-notes/queries";
 import { PinnedNotesReadonly } from "@/components/pinned-notes-readonly";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import { AppointmentLifecycleActions } from "../AppointmentLifecycleActions";
+import { canCompleteAppointment } from "@/lib/appointments/completion-authority";
+import { canHandOverAppointment, canMarkReadyForCheckout } from "@/lib/appointments/handover";
+import {
+  loadHandoverLog,
+  loadHandoverTeammates,
+  loadPractitionerNames,
+  loadReadyForCheckoutMarks,
+} from "@/lib/appointments/handover-queries";
+import { HandoverForm, ReadyForCheckoutButton } from "@/components/appointment/handover-controls";
+import { randomUUID } from "node:crypto";
 // APPOINTMENT BOUNDARY B4 (migration 0173). The governed repair surfaces that
 // replace the operational hatch 0172 closed: owner-only outcome correction and
 // the member-authorized appointment-notes correction.
@@ -433,6 +443,21 @@ export default async function AppointmentDetailPage({
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 
+  // HON-48 (0415): handover, Ready for checkout and the owner's handover log. Every read fails soft.
+  const viewer = { id: practitioner.id, role: practitioner.role };
+  const apptAssignment = { practitionerId: data.practitioner_id ?? null, status: typedStatus };
+  const showHandover = practitioner.active && canHandOverAppointment(viewer, apptAssignment);
+  const [handoverTeammates, readyMarks, handoverLog, practitionerNames] = await Promise.all([
+    showHandover
+      ? loadHandoverTeammates(supabase, studio.id, { practitionerId: data.practitioner_id ?? null, serviceId: data.service_id ?? null })
+      : Promise.resolve(null),
+    typedStatus === "completed" ? loadReadyForCheckoutMarks(supabase, studio.id, [id]) : Promise.resolve(new Map()),
+    isOwner ? loadHandoverLog(supabase, studio.id, id) : Promise.resolve([]),
+    loadPractitionerNames(supabase, studio.id),
+  ]);
+  const readyMark = readyMarks.get(id) ?? null;
+  const nameOf = (pid: string | null) => (pid ? practitionerNames.get(pid) ?? "A teammate" : "No one");
+
   return (
     <div className="flex flex-col gap-6">
       <Link
@@ -561,7 +586,61 @@ export default async function AppointmentDetailPage({
             status={typedStatus}
             startsAt={data.starts_at}
             endsAt={data.ends_at}
+            canComplete={canCompleteAppointment(practitioner, data.practitioner_id)}
           />
+        </section>
+      )}
+
+      {/* HON-48: hand the visit over to a teammate (assignee or owner). The command enforces eligibility,
+          availability and conflicts, logs the change and notifies the owner. Earlier charts keep their author. */}
+      {showHandover && handoverTeammates !== null && (
+        <section data-testid="handover-section" className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
+          <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">Hand over</h2>
+          <p className="text-xs text-neutral-500">
+            Give this appointment to a teammate who is free at this time. The time stays the same, the owner is notified,
+            and charts already written keep their author.
+          </p>
+          <HandoverForm
+            appointmentId={id}
+            currentPractitionerId={data.practitioner_id ?? null}
+            teammates={handoverTeammates}
+            requestKey={randomUUID()}
+          />
+        </section>
+      )}
+
+      {/* HON-48: Ready for checkout. Payment stays owner-only; the practitioner only says the visit is ready. */}
+      {typedStatus === "completed" && (readyMark || canMarkReadyForCheckout(viewer, apptAssignment)) && (
+        <section data-testid="ready-for-checkout-section" className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
+          <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">Checkout</h2>
+          {readyMark ? (
+            <p data-testid="ready-for-checkout-status" className="text-sm">
+              <span className="font-medium">Ready for checkout</span>
+              <span className="text-neutral-500">
+                {" · "}marked by {nameOf(readyMark.markedByPractitionerId)} · <FormattedDateTime iso={readyMark.markedAt} />
+              </span>
+            </p>
+          ) : (
+            <>
+              <p className="text-xs text-neutral-500">Let the owner know this visit is finished and ready to be checked out.</p>
+              <ReadyForCheckoutButton appointmentId={id} />
+            </>
+          )}
+        </section>
+      )}
+
+      {isOwner && handoverLog.length > 0 && (
+        <section data-testid="handover-log" className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
+          <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">Handovers</h2>
+          <ul className="flex flex-col gap-1 text-xs">
+            {handoverLog.map((h) => (
+              <li key={h.id} data-testid="handover-log-entry">
+                {nameOf(h.actorPractitionerId)} handed over from {nameOf(h.previousPractitionerId)} to {nameOf(h.newPractitionerId)}
+                {" · "}
+                <FormattedDateTime iso={h.createdAt} />
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

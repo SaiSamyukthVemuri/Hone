@@ -153,6 +153,7 @@ import type {
 } from "@/lib/types/database";
 import { DashboardGreeting } from "./DashboardGreeting";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { loadReadyForCheckoutMarks } from "@/lib/appointments/handover-queries";
 
 // ---------------------------------------------------------------------------
 // Color convention (Chloe P0 feedback). Kept here as the canonical note
@@ -556,6 +557,13 @@ export default async function DashboardPage({
   // HON-44 (Sam decision 12): payment state and checkout are owner-only. A
   // non-owner never queries payment_charge_attempts or client_pricing here (the
   // read is not issued), and the row below renders no checkout control for them.
+  // HON-48 (0415): which completed visits a practitioner marked Ready for checkout. Members may read it;
+  // fails soft to "none marked" (before 0415 is applied, or on any read error).
+  const readyMarksPromise = loadReadyForCheckoutMarks(
+    supabase,
+    studio.id,
+    dayAppointments.filter((a) => a.status === "completed").map((a) => a.id),
+  );
   const paymentStatesPromise = settleLater(
     isOwner
       ? timed("dashboard.payment-states", () => getAppointmentPaymentStates(studio.id, apptIds, studio.timezone, isOwner))
@@ -632,6 +640,7 @@ export default async function DashboardPage({
   // Quick checkout (Chloe): one bounded, tenant-scoped batch loader for the
   // visible appointments' payment state, no per-row query, no full history.
   const paymentStates = await paymentStatesPromise;
+  const readyMarks = await readyMarksPromise;
 
   // THE LOAD-BEARING RULE OF THIS CHANGE.
   //
@@ -996,6 +1005,7 @@ export default async function DashboardPage({
                   intakeStatus={intakeByClient.get(appt.client_id) ?? null}
                   linkedSession={sessionByAppointment.get(appt.id) ?? null}
                   paymentState={paymentStates.get(appt.id) ?? "unavailable"}
+                  readyForCheckout={readyMarks.has(appt.id)}
                   billed={isBilledVisit(paymentStates, appt.id)}
                   isOwner={isOwner}
                   portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
@@ -1153,6 +1163,7 @@ function AppointmentRow({
   intakeStatus,
   linkedSession,
   paymentState,
+  readyForCheckout,
   billed,
   isOwner,
   portalEnabled,
@@ -1176,6 +1187,8 @@ function AppointmentRow({
   intakeStatus: ClientIntakeForm["status"] | null;
   linkedSession: { sessionId: string; hasChartedArea: boolean } | null;
   paymentState: AppointmentPaymentState;
+  /** HON-48: a practitioner marked this completed visit Ready for checkout (0415). */
+  readyForCheckout: boolean;
   /** The visit has a split-payments bill (see isBilledVisit): its paid / unavailable badge also offers "Manage payments". */
   billed: boolean;
   // The viewer is the studio owner. Checkout is owner-only (HON-44).
@@ -1422,6 +1435,15 @@ function AppointmentRow({
               pinnedNotes={(pinnedNotes ?? []).map(({ id, text, created_by_practitioner_id }) => ({ id, text, created_by_practitioner_id }))}
               viewer={{ isOwner, practitionerId: viewerId }}
             />
+          </div>
+        )}
+        {/* HON-48: Ready for checkout, shown until the visit is settled. For the owner it sits beside Checkout; the
+            practitioner sees that their hand-off landed. Payment itself stays owner-only. */}
+        {readyForCheckout && appt.status === "completed" && !["paid", "processing", "refunded", "free"].includes(paymentState) && (
+          <div data-testid="today-ready-for-checkout" className="order-1 ml-[5.75rem] basis-full">
+            <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
+              Ready for checkout
+            </span>
           </div>
         )}
         {/* practitioner feedback (26 Nov): ONE action row. Quick checkout (owner) takes payment from the roster without opening charting;

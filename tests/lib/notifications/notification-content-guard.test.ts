@@ -49,7 +49,12 @@ const REVIEWED_READERS = [
   "lib/notifications/owner-only-events.ts",
 ];
 // The ONLY migrations that insert into the table (SQL writers). 0325 writes a fixed title and an empty body.
-const REVIEWED_INSERTING_MIGRATIONS = ["supabase/migrations/0325_waitlist_decline_followups.sql"];
+// 0415 (HON-48, owner-only types): a fixed title and a body built from staff DISPLAY names, the client's display name
+// (preferred, else stored; never the legal identity table) and the appointment time. No email, no clinical or note text.
+const REVIEWED_INSERTING_MIGRATIONS = [
+  "supabase/migrations/0325_waitlist_decline_followups.sql",
+  "supabase/migrations/0415_practitioner_handover_and_ready_for_checkout.sql",
+];
 
 const FORBIDDEN = [
   /legal[_ ]?name|legalName/i,
@@ -330,7 +335,10 @@ describe("notification content: no private, legal, clinical or intake text (real
 // NEGATIVE CONTROLS: the same scan over FORGED sources. Each must be flagged; if one passes, the guard has a hole.
 describe("negative controls: forged writers are caught", () => {
   const clean: Sources = Object.fromEntries([...REVIEWED_WRITERS, HELPER, ...REVIEWED_READERS].map((p) => [p, ""]));
-  const migOk = { "supabase/migrations/0325_waitlist_decline_followups.sql": "insert into public.practitioner_notifications (a) values (1)" };
+  const migOk = {
+    "supabase/migrations/0325_waitlist_decline_followups.sql": "insert into public.practitioner_notifications (a) values (1)",
+    "supabase/migrations/0415_practitioner_handover_and_ready_for_checkout.sql": "insert into public.practitioner_notifications (a) values (1)",
+  };
 
   it("baseline: clean files plus the pinned migration have no violations", () => {
     expect(reviewViolations({ ...clean, ...migOk })).toEqual([]);

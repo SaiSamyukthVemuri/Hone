@@ -61,6 +61,10 @@ const ALLOWED_EVENT_TYPES: ReadonlySet<PractitionerNotificationEventType> =
     "card_replaced",
     "waitlist_offer_declined",
     "waitlist_withdrawal_requested",
+    // HON-48 (0415). Written ONLY by the database commands, in the same transaction as the handover / mark,
+    // never through this helper; listed so the allowlist names every type the table carries.
+    "appointment_handed_over",
+    "appointment_ready_for_checkout",
   ]);
 
 export type RecordPractitionerNotificationInput = {

@@ -66,6 +66,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     fetchLastServiceForClientAction: "staff",
     sendPostcareEmailAction: "staff+admin",
   },
+  // HON-48 (0415): both call an authenticated command through the caller's RLS client; the command resolves the
+  // actor from auth.uid() and enforces assignee-or-owner itself.
+  "app/(app)/calendar/handover-actions.ts": {
+    handOverAppointmentAction: "staff",
+    markReadyForCheckoutAction: "staff",
+  },
   "app/(app)/calendar/appointment-repair-actions.ts": {
     loadAppointmentRepairStateAction: "staff+admin",
     revertAppointmentOutcomeAction: "staff+admin",
@@ -677,6 +683,7 @@ export const RPC_NAMES: readonly string[] = [
   "flag_payment_refund_review",
   "get_studio_payment_settings_display",
   "get_visit_payment_position",
+  "hand_over_appointment",
   "has_studio_permission",
   "import_legacy_waitlist_entry",
   "inspect_appointment_email_operation",
@@ -688,6 +695,7 @@ export const RPC_NAMES: readonly string[] = [
   "list_waitlist_times_feedback",
   "mark_appointment_complete",
   "mark_appointment_no_show",
+  "mark_appointment_ready_for_checkout",
   "mark_stripe_account_provisioning_failed",
   "mark_stripe_event_processed",
   "mark_waitlist_mobile_verified",
