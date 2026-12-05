@@ -247,7 +247,7 @@ describe("staff booking remains available while studio-managed mode is on",()=>{
 });
 
 // HON-48. A blank (or email-shaped) display name never sends the practitioner's
-// email address to the client; the client sees "Your practitioner" instead. The
+// email address to the client; the client sees "your practitioner" instead. The
 // practitioner's OWN notification still reaches their address.
 describe("HON-48 internal booking: the client confirmation never names the practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {

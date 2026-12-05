@@ -172,7 +172,7 @@ describe("wiring guard: actor is derived server-side, never from the request", (
 
   it("practitioner cancel: actor is the authenticated practitioner (client-facing name, never the email), role from the live row", () => {
     // HON-48: this email goes to the client, so a blank display name reads
-    // "Your practitioner", never the practitioner's email address.
+    // "your practitioner", never the practitioner's email address.
     expect(PRACT).toMatch(/actorName:\s*clientFacingPractitionerName\(practitioner\)/);
     expect(PRACT).not.toMatch(/actorName:\s*[^\n]*practitioner\.email/);
     expect(PRACT).toMatch(/actorRole:\s*practitioner\.role === "owner" \? "owner" : "practitioner"/);

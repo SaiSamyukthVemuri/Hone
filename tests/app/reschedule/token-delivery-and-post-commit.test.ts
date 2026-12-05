@@ -637,7 +637,7 @@ describe("0171 — the raw token never reaches a log", () => {
 });
 
 // HON-48. A blank (or email-shaped) display name never sends the practitioner's
-// email address to the client; the reschedule confirmation says "Your practitioner".
+// email address to the client; the reschedule confirmation says "your practitioner".
 describe("HON-48 reschedule: the client confirmation never names the practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
     practitionerRow.display_name = displayName;

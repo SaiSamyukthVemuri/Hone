@@ -439,7 +439,7 @@ describe("archived clients do not crowd out eligible ones in the scan budget (MS
 });
 
 // HON-48. A blank (or email-shaped) display name never sends the practitioner's
-// email address in a client reminder; the reminder says "Your practitioner".
+// email address in a client reminder; the reminder says "your practitioner".
 describe("HON-48 reminders: a client reminder never names the practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
     (h.APPT as { practitioner: unknown }).practitioner = { display_name: displayName, email: PRACTITIONER_EMAIL };

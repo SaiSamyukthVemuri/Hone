@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail } from "./practitioner-name-leak-helpers";
 
 // HON-48. The "appointment updated" email names the appointment's (new)
-// practitioner. A blank or email-shaped display name says "Your practitioner"
+// practitioner. A blank or email-shaped display name says "your practitioner"
 // and never puts an email address in the subject, text or html. Synthetic data.
 
 const sent = vi.hoisted(() => [] as Array<{ subject: string; html: string; text: string }>);

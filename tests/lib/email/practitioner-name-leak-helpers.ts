@@ -7,7 +7,7 @@ import { buildClientConfirmationEmail } from "@/lib/email/templates/appointment"
 // carried no name). Neither may put the address in front of a client.
 
 export const PRACTITIONER_EMAIL = "private.practitioner@example.test";
-export const CLIENT_FALLBACK = "Your practitioner";
+export const CLIENT_FALLBACK = "your practitioner";
 
 // The practitioner rows that previously leaked the address.
 export const LEAKY_PRACTITIONERS = [

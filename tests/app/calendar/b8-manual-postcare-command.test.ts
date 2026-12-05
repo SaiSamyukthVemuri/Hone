@@ -410,7 +410,7 @@ describe("B8 deployment skew — STATE A: new app, old (0176) database", () => {
 });
 
 // HON-48. The aftercare email signs off with the practitioner who performed the
-// visit. A blank (or email-shaped) display name says "Your practitioner" and
+// visit. A blank (or email-shaped) display name says "your practitioner" and
 // never carries an email address.
 describe("HON-48 manual postcare: the client email never names the practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {

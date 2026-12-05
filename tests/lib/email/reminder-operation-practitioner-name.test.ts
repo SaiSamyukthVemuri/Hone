@@ -3,7 +3,7 @@ import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPract
 
 // HON-48. The operation-governed 24h/2h reminder renders from a sealed
 // projection that carries the practitioner's display name AND email. A blank or
-// email-shaped display name says "Your practitioner"; the email address never
+// email-shaped display name says "your practitioner"; the email address never
 // reaches the subject, text or html. Synthetic data, no provider call.
 
 function projection(practitioner: { display_name: string | null; email: string | null } | null) {

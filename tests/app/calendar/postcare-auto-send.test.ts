@@ -290,7 +290,7 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
 });
 
 // HON-48. The automatic aftercare email names the practitioner who performed the
-// visit. A blank (or email-shaped) display name says "Your practitioner".
+// visit. A blank (or email-shaped) display name says "your practitioner".
 describe("HON-48 automatic postcare: the client email never names the practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
     const calls: RpcCall[] = [];

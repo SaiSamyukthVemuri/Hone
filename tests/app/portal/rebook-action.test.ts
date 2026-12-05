@@ -1640,7 +1640,7 @@ describe("9844333201179 advisory read failures defer only to the locked command"
 });
 
 // HON-48. A blank (or email-shaped) display name never sends the practitioner's
-// email address to the client; the confirmation says "Your practitioner".
+// email address to the client; the confirmation says "your practitioner".
 describe("HON-48 portal rebook: the client confirmation never names the practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
     practitionerRow.display_name = displayName;
