@@ -434,6 +434,8 @@ export function PublicBookForm({
         slug,
         serviceId,
         fromDate: startFrom,
+        // HON-48: search the chosen practitioner's times, as the slot list does.
+        practitionerId: chosenPractitionerId || null,
       });
       setNextSearched(true);
       if (!r.ok) {

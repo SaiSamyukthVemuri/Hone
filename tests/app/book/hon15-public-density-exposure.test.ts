@@ -237,9 +237,16 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     expect(slotsFn).toMatch(/if \(!offered\.some\(\(o\) => o\.id === chosen\.id\)\) \{\s*return \{ ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE \};/);
     // The ONLY practitioner argument is the verified id (null for No preference).
     expect(slotsFn).toMatch(/params\.date,\s*service\.default_duration_minutes,\s*undefined,\s*chosen\.id,\s*\)/);
-    // The next-available walk stays studio-wide: it takes no practitioner.
+    // The next-available walk follows the same rule (Codex P2 on #1978): a named
+    // practitioner reaches the range loader only after the database offers them,
+    // and the only practitioner it passes is that verified id.
     const nextFn = src.slice(src.indexOf("export async function fetchNextAvailableDateAction"), src.indexOf("export async function publicBookAppointmentAction"));
-    expect(nextFn).not.toMatch(/practitioner/i);
+    const nextOfferedCheck = nextFn.indexOf("loadPractitionerChoices(");
+    const rangeCall = nextFn.indexOf("loadPublicSlotsByDate(");
+    expect(nextOfferedCheck).toBeGreaterThan(-1);
+    expect(nextOfferedCheck).toBeLessThan(rangeCall);
+    expect(nextFn).toMatch(/if \(!offered\.some\(\(o\) => o\.id === chosen\.id\)\) \{\s*return \{ ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE \};/);
+    expect(nextFn.match(/practitionerId:\s*[^,\n]+/g)).toEqual(["practitionerId: chosen.id"]);
   });
 
   it("the only throttle is 60 requests per minute per (IP, studio), and it FAILS OPEN when unset or when the backend errors", () => {

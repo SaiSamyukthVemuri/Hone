@@ -345,6 +345,9 @@ export async function fetchNextAvailableDateAction(params: {
   slug: string;
   serviceId: string;
   fromDate: string;
+  // HON-48. A chosen practitioner, or absent for No preference. Same rule as
+  // fetchPublicSlotsAction: refused unless the database offers it.
+  practitionerId?: string | null;
 }): Promise<
   { ok: true; date: string | null } | { ok: false; error: string }
 > {
@@ -384,6 +387,17 @@ export async function fetchNextAvailableDateAction(params: {
     return { ok: false, error: PUBLIC_BOOKING_GENERIC_ERROR };
   }
   if (!service) return { ok: false, error: "Service not found." };
+
+  // HON-48 (Codex P2). The search must be the chosen practitioner's, or a
+  // visitor is sent to a day that practitioner has no time on.
+  const chosen = parseChosenPractitionerId(params.practitionerId);
+  if (!chosen.ok) return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+  if (chosen.id) {
+    const offered = await loadPractitionerChoices(admin, studio.id, params.serviceId);
+    if (!offered.some((o) => o.id === chosen.id)) {
+      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+    }
+  }
 
   const today = todayInTz(studio.timezone);
   const horizon = horizonRangeInStudioTz(
@@ -427,6 +441,10 @@ export async function fetchNextAvailableDateAction(params: {
       publicBookingHorizonMonths: studio.public_booking_horizon_months,
       bufferMinutes: studio.buffer_minutes,
       serviceDurationMinutes: service.default_duration_minutes,
+      // Per-practitioner generation applies only while capacity is on, exactly
+      // as in fetchPublicSlotsAction; with capacity off the times are the studio's.
+      practitionerCapacityEnabled: studio.practitioner_capacity_enabled,
+      practitionerId: chosen.id,
     },
     dates,
     nowRef,

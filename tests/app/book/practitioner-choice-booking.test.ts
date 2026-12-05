@@ -275,6 +275,14 @@ vi.mock("@/lib/booking/slots", () => ({
   },
   filterFutureSlots: (s: unknown[]) => s,
 }));
+// HON-48 (Codex P2): next-available searches must carry the chosen practitioner.
+const rangeCalls: Array<Record<string, unknown>> = [];
+vi.mock("@/lib/booking/public-slot-range", () => ({
+  loadPublicSlotsByDate: async (_admin: unknown, ctx: Record<string, unknown>) => {
+    rangeCalls.push(ctx);
+    return { ok: true, byDate: [{ date: "2029-01-02", slots: [] }] };
+  },
+}));
 vi.mock("@/lib/booking/readiness", () => ({
   isPubliclyBookable: () => true,
   UNAVAILABLE_PUBLIC_BOOKING_MESSAGE: "unavailable",
@@ -419,6 +427,7 @@ beforeEach(() => {
   scenario.offered = [];
   scenario.commandResult = "created";
   slotCalls.length = 0;
+  rangeCalls.length = 0;
   errSpy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
     consoleErrors.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
   });
@@ -558,5 +567,43 @@ describe("HON-48: slot discovery for a named practitioner", () => {
     const r = await slots(PRACTITIONER_ID);
     expect(r).toEqual({ ok: false, error: NOT_OFFERED });
     expect(slotCalls).toEqual([]);
+  });
+});
+
+describe("HON-48: next available for a named practitioner (Codex P2)", () => {
+  const next = async (practitionerId?: string | null) => {
+    const { fetchNextAvailableDateAction } = await import("@/app/book/[slug]/actions");
+    return fetchNextAvailableDateAction({
+      slug: "test-studio",
+      serviceId: SERVICE_ID,
+      fromDate: START_ISO.slice(0, 10),
+      practitionerId,
+    });
+  };
+
+  it("No preference searches studio-wide and asks for no practitioner list", async () => {
+    expect(await next(null)).toEqual({ ok: true, date: "2029-01-02" });
+    expect(fns()).not.toContain("public_booking_practitioner_options_for_service");
+    expect(rangeCalls).toHaveLength(1);
+    expect(rangeCalls[0].practitionerId ?? null).toBeNull();
+  });
+
+  it("an offered practitioner's search is that practitioner's, under the studio's capacity flag", async () => {
+    offerBoth();
+    scenario.flags = { practitioner_capacity_enabled: true };
+    expect(await next(PRACTITIONER_ID)).toEqual({ ok: true, date: "2029-01-02" });
+    expect(rangeCalls).toHaveLength(1);
+    expect(rangeCalls[0].practitionerId).toBe(PRACTITIONER_ID);
+    expect(rangeCalls[0].practitionerCapacityEnabled).toBe(true);
+  });
+
+  it("a practitioner who is not offered is refused before any search", async () => {
+    expect(await next(PRACTITIONER_ID)).toEqual({ ok: false, error: NOT_OFFERED });
+    expect(rangeCalls).toEqual([]);
+  });
+
+  it("a malformed id is refused before any search", async () => {
+    expect((await next("not-a-uuid")).ok).toBe(false);
+    expect(rangeCalls).toEqual([]);
   });
 });
