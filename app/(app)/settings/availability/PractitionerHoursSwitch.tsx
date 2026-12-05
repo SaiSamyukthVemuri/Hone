@@ -43,9 +43,10 @@ export function PractitionerHoursSwitch({ enabled }: { enabled: boolean }) {
           <span className="font-medium">Individual practitioner hours</span>
           <span id="practitioner-hours-help" className="text-sm text-neutral-500">
             Each practitioner can set their own weekly hours, days off and one-off
-            changes, and booking uses them. Bookings, blocked time and breaks still
-            apply to the whole studio. Turning this off keeps saved hours but stops
-            using them.
+            changes. The calendar, staff booking and rescheduling use them; online
+            booking keeps the studio&rsquo;s hours. Bookings, blocked time and breaks
+            still apply to the whole studio. Turning this off keeps saved hours but
+            stops using them.
           </span>
         </span>
       </label>
