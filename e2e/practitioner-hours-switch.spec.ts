@@ -15,8 +15,11 @@ import { randomUUID } from "node:crypto";
 // HON-48 slice 1b (0417): the owner's "Individual practitioner hours" switch.
 // Capacity mode stays OFF throughout. The owner turns the switch on; a
 // practitioner sets their own hours in My availability; Calendar Day and staff
-// booking use those hours; and a booking for another practitioner still blocks
-// the time (bookings stay studio-wide). Desktop and iPad portrait.
+// booking use those hours; a booking for another practitioner still blocks
+// the time (bookings stay studio-wide); the owner still edits the studio hours
+// and a practitioner's hours; and the practitioner sees the studio hours read
+// only in both modes and their own hours in Calendar Day. Desktop and iPad
+// portrait.
 // Synthetic studio on the LOCAL stack. Never Willow / production data.
 
 const SHOTS = process.env.HON48_SCREENSHOT_DIR;
@@ -38,6 +41,11 @@ for (const size of SIZES) {
     let clientId: string;
     let pat: { email: string; displayName: string; practitionerId: string };
 
+    // The read-only studio-hours row for the test's weekday, on My availability.
+    const studioDay = (page: Page) =>
+      page.getByTestId("studio-hours").locator("div")
+        .filter({ has: page.locator("dt", { hasText: new RegExp(`^${DAY_NAMES[dow]}$`) }) })
+        .locator("dd");
     const shot = async (page: Page, name: string) => {
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/1b-${size.name}-${name}.png`, fullPage: true });
     };
@@ -61,6 +69,9 @@ for (const size of SIZES) {
       await loginByMagicLink(page, pat.email);
       await page.goto("/settings/my-availability");
       await expect(page.getByTestId("shared-hours-notice")).toBeVisible();
+      await expect(studioDay(page)).toHaveText("9:00 AM – 5:00 PM");
+      await expect(page.getByTestId("studio-hours").getByRole("button")).toHaveCount(0);
+      await shot(page, "practitioner-shared-hours");
     });
 
     test("the owner turns on individual practitioner hours", async ({ page }) => {
@@ -90,6 +101,9 @@ for (const size of SIZES) {
       await expect(page.getByRole("status").filter({ hasText: /Saved .* hours/ })).toBeVisible();
       await expect(page.getByTestId("hours-only-blocks-note")).toBeVisible();
       await expect(page.getByRole("heading", { name: "Repeating breaks" })).toHaveCount(0);
+      // The studio's own hours for that weekday stay visible, read only.
+      await expect(studioDay(page)).toHaveText("9:00 AM – 5:00 PM");
+      await expect(page.getByTestId("studio-hours").getByRole("button")).toHaveCount(0);
       await shot(page, "practitioner-my-availability");
     });
 
@@ -124,6 +138,40 @@ for (const size of SIZES) {
       await page.getByLabel("Practitioner").selectOption({ label: pat.displayName });
       await expect(slots.first()).toHaveText("10:00 AM", { timeout: 20_000 });
       await expect(page.getByRole("button", { name: "11:00 AM", exact: true })).toHaveCount(0);
+    });
+
+    test("with the switch on, the owner still edits the studio hours and a practitioner's hours", async ({ page }) => {
+      await loginAsOwner(page, seed);
+      await page.goto("/settings/availability");
+      await page.getByRole("button", { name: `Edit ${DAY_NAMES[dow]}` }).click();
+      await page.getByLabel(`${DAY_NAMES[dow]} opens`).fill("08:00");
+      await page.getByLabel(`${DAY_NAMES[dow]} closes`).fill("18:00");
+      await page.getByRole("button", { name: /^Save$/ }).click();
+      await expect.poll(async () => (await sql<{ h: string }>(
+        "select open_time::text || '-' || close_time::text as h from public.studio_availability_default " +
+          "where studio_id=$1 and practitioner_id is null and day_of_week=$2",
+        [seed.studioId, dow],
+      ))[0]?.h).toBe("08:00:00-18:00:00");
+
+      await page.getByRole("navigation", { name: "Schedule scope" }).getByRole("link", { name: pat.displayName }).click();
+      await expect(page.getByText(`${pat.displayName}’s weekly hours`)).toBeVisible();
+      const item = page.locator("li").filter({ has: page.getByText(DAY_NAMES[dow], { exact: true }) }).first();
+      await item.getByRole("button", { name: /^(Customize|Edit)$/ }).click();
+      await item.getByLabel(`Open time for ${DAY_NAMES[dow]}`).fill("11:00");
+      await item.getByLabel(`Close time for ${DAY_NAMES[dow]}`).fill("15:00");
+      await item.getByRole("button", { name: /^Save$/ }).click();
+      await expect(page.getByRole("status").filter({ hasText: /Saved .* hours/ })).toBeVisible();
+      await shot(page, "owner-edits-practitioner");
+    });
+
+    test("the practitioner sees the owner's changes: studio hours read only, their own hours in Calendar Day", async ({ page }) => {
+      await loginByMagicLink(page, pat.email);
+      await page.goto("/settings/my-availability");
+      await expect(studioDay(page)).toHaveText("8:00 AM – 6:00 PM");
+      await page.goto(`/calendar?view=day&day=${day}`);
+      const own = page.locator(`[data-testid="team-day-column-header"][data-practitioner-id="${pat.practitionerId}"]`);
+      await expect(own).toContainText("11:00 AM – 3:00 PM");
+      await shot(page, "practitioner-calendar-day");
     });
   });
 }

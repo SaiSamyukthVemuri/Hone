@@ -43,10 +43,15 @@ const STUDIO_ROWS = [row(1, "09:00:00", "17:00:00"), row(6, "10:00:00", "14:00:0
 // Pat's own Monday is 10:00-14:00, so the editor no longer shows the studio's Monday.
 const PAT_ROWS = [row(1, "10:00:00", "14:00:00")];
 
-function setup(opts: { capacity: boolean; role?: "owner" | "practitioner" }) {
+function setup(opts: { capacity: boolean; hoursSwitch?: boolean; role?: "owner" | "practitioner" }) {
   session.requirePractitionerWithStudio.mockResolvedValue({
     practitioner: { id: "p1", role: opts.role ?? "practitioner", display_name: "Pat", color: "blue" },
-    studio: { id: "s1", timezone: "UTC", practitioner_capacity_enabled: opts.capacity },
+    studio: {
+      id: "s1",
+      timezone: "UTC",
+      practitioner_capacity_enabled: opts.capacity,
+      practitioner_hours_enabled: opts.hoursSwitch ?? false,
+    },
   });
   loaders.studioWideDefaults.mockResolvedValue(STUDIO_ROWS);
   loaders.loadScopedAvailability.mockResolvedValue({ week: computeEffectiveWeek(STUDIO_ROWS, PAT_ROWS), overrides: [] });
@@ -88,6 +93,17 @@ describe("My availability: the studio's weekly hours, read only", () => {
     expect(html).toContain("Pat’s weekly hours");
     const block = studioHours(html);
     // The studio's Monday, not Pat's customized one.
+    expect(block).toMatch(/Monday<\/dt><dd[^>]*>9:00 AM – 5:00 PM</);
+    expect(block).toContain("Days you have not customized use these hours.");
+    expect(block).not.toMatch(/<(button|input|select|form)\b/);
+  });
+
+  it("with the owner's hours switch on and capacity off (0417), shows the editor and the studio hours", async () => {
+    setup({ capacity: false, hoursSwitch: true });
+    const html = await render();
+    expect(html).toContain("Pat’s weekly hours");
+    expect(html).toContain('data-testid="hours-only-blocks-note"');
+    const block = studioHours(html);
     expect(block).toMatch(/Monday<\/dt><dd[^>]*>9:00 AM – 5:00 PM</);
     expect(block).toContain("Days you have not customized use these hours.");
     expect(block).not.toMatch(/<(button|input|select|form)\b/);
