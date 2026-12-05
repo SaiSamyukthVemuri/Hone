@@ -275,13 +275,21 @@ export async function uploadTreatmentImageAction(
     // So a recorded photo whose object is missing gets it back from these
     // sanitized bytes (the same picked file): an overlapping attempt's cleanup
     // can remove the object, but whichever attempt checks last restores it.
-    const ensureObject = async (): Promise<void> => {
+    // It reports whether the object is there: a refused restoring upload (a
+    // transient storage error) must NOT read as success, or the browser drops
+    // its retained file while the recorded photo has no image. Callers answer
+    // a false with the same retryable failure as a refused first upload.
+    const restoreFailed: UploadImageResult = { ok: false, error: "Could not store the image. Please retry." };
+    const ensureObject = async (): Promise<boolean> => {
       const { data: present } = await admin.storage.from(TREATMENT_IMAGES_BUCKET).exists(storagePath);
-      if (present) return;
-      await admin.storage.from(TREATMENT_IMAGES_BUCKET).upload(storagePath, sanitized.bytes, {
-        contentType: sanitized.contentType,
-        upsert: true,
-      });
+      if (present) return true;
+      const { error: restoreErr } = await admin.storage
+        .from(TREATMENT_IMAGES_BUCKET)
+        .upload(storagePath, sanitized.bytes, {
+          contentType: sanitized.contentType,
+          upsert: true,
+        });
+      return !restoreErr;
     };
     // Idempotent retry: a photo already recorded under this id for the same
     // client and visit is a success with nothing stored again. Any other row
@@ -293,7 +301,7 @@ export async function uploadTreatmentImageAction(
         if (!isSameUpload(existing, clientId, sessionId, sessionBlockId)) {
           return { ok: false, error: "Could not upload the image." };
         }
-        await ensureObject();
+        if (!(await ensureObject())) return restoreFailed;
         return finish(id);
       }
     }
@@ -361,10 +369,11 @@ export async function uploadTreatmentImageAction(
       const winner = await findUploadInStudio(admin, studio.id, id);
       if (winner) {
         // Same client = same path; never write an object for another client's row.
-        if (winner.client_id === clientId) await ensureObject();
+        const restored = winner.client_id !== clientId || (await ensureObject());
         if (!isSameUpload(winner, clientId, sessionId, sessionBlockId)) {
           return { ok: false, error: "Could not upload the image." };
         }
+        if (!restored) return restoreFailed;
         return finish(id);
       }
     }
@@ -380,8 +389,10 @@ export async function uploadTreatmentImageAction(
       if (requestedUploadId) {
         const recorded = await findUploadInStudio(admin, studio.id, id);
         if (recorded) {
-          if (recorded.client_id === clientId) await ensureObject();
-          if (isSameUpload(recorded, clientId, sessionId, sessionBlockId)) return finish(id);
+          const restored = recorded.client_id !== clientId || (await ensureObject());
+          if (isSameUpload(recorded, clientId, sessionId, sessionBlockId)) {
+            return restored ? finish(id) : restoreFailed;
+          }
           return { ok: false, error: "Could not upload the image." };
         }
       }
@@ -406,7 +417,7 @@ export async function uploadTreatmentImageAction(
 
     // An overlapping same-id attempt's cleanup may have removed the object
     // between this attempt's upload and its insert. Restore it.
-    if (requestedUploadId) await ensureObject();
+    if (requestedUploadId && !(await ensureObject())) return restoreFailed;
 
     // PERF-IMG-03. The grid derivative is uploaded LAST, only once the metadata
     // insert has succeeded. That ordering is deliberate: the failure path above

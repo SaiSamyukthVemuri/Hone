@@ -26,6 +26,8 @@ let beforeRemove: (() => Promise<void>) | null = null;
 let beforeInsert: (() => Promise<void>) | null = null;
 let insertFailsOnce = false;
 let labelFails = false;
+// Codex P2 on #1951: storage refuses the RESTORING upload (a transient 503).
+let restoreFails = false;
 const labelCalls: Array<{ id: string; stage: string }> = [];
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -112,6 +114,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           if (objects.has(path) && !opts?.upsert) {
             return { error: { statusCode: "409", error: "Duplicate", message: "The resource already exists" } };
           }
+          if (restoreFails && opts?.upsert) {
+            return { error: { statusCode: "503", error: "Unavailable", message: "Service unavailable" } };
+          }
           objects.set(path, bytes);
           return { error: null };
         }),
@@ -166,6 +171,7 @@ afterEach(() => {
   beforeInsert = null;
   insertFailsOnce = false;
   labelFails = false;
+  restoreFails = false;
   labelCalls.length = 0;
   vi.clearAllMocks();
 });
@@ -266,6 +272,37 @@ describe("same-id attempts never leave a recorded photo without its object", () 
     expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
     expect(rows.size).toBe(1);
     expect(objects.has(EXPECTED_PATH)).toBe(true);
+  });
+});
+
+// Codex P2 on #1951 (actions.ts:284): the restoring upload's result was ignored,
+// so a storage refusal still reported success, the browser dropped its retained
+// file, and the gallery row pointed at a missing photo. A failed restore is a
+// retryable failure, and it never touches the recorded row.
+describe("a restore that storage refuses is a retryable failure", () => {
+  it("retry of a recorded photo whose object is missing: the 503 is reported, the row stays", async () => {
+    expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
+    objects.delete(EXPECTED_PATH);
+    restoreFails = true;
+    const r = await uploadTreatmentImageAction(formData());
+    expect(r).toEqual({ ok: false, error: "Could not store the image. Please retry." });
+    expect(rows.size).toBe(1);
+    expect(objects.has(EXPECTED_PATH)).toBe(false);
+    // The next retry, with storage back, restores it and reports success.
+    restoreFails = false;
+    expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
+    expect(objects.has(EXPECTED_PATH)).toBe(true);
+  });
+
+  it("cleanup removed the object after the row was recorded, and the put-back is refused: not a success", async () => {
+    objects.set(EXPECTED_PATH, Buffer.from("sanitized-bytes"));
+    beforeInsert = async () => {
+      objects.delete(EXPECTED_PATH);
+      restoreFails = true;
+    };
+    const r = await uploadTreatmentImageAction(formData());
+    expect(r).toEqual({ ok: false, error: "Could not store the image. Please retry." });
+    expect(rows.size).toBe(1);
   });
 });
 
