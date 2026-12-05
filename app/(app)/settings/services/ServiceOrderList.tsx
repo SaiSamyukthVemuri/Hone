@@ -311,10 +311,9 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
             const isCurrent = current === id;
             return (
               <div id={`service-editor-${id}`} key={id} hidden={!isCurrent}>
-                {(isCurrent || visited.has(id)) && (
+                {(isCurrent || visited.has(id)) && (<>
                   <div key={formKeys[id] ?? 0}>
                     {row ? row.editor : createEditor}
-                    {row?.practitioners}
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
                       {row && <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs text-fg-muted">{row.active ? "Visible in booking" : "Hidden from booking"}</span>
@@ -329,7 +328,9 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
                       }}>Discard edits</Button>
                     </div>
                   </div>
-                )}
+                  {/* HON-48 A1: OUTSIDE the formKeys reset above, so saving or discarding the service details never remounts it and drops unsaved choices. */}
+                  {row?.practitioners}
+                </>)}
               </div>
             );
           })}
