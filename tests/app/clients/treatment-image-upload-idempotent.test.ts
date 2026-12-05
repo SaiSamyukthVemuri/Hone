@@ -14,12 +14,19 @@ const CLIENT = "22222222-2222-2222-2222-222222222222";
 const OTHER_CLIENT = "33333333-3333-3333-3333-333333333333";
 const PRACT = "44444444-4444-4444-4444-444444444444";
 const UPLOAD_ID = "5b0e8d1c-7f3a-4c2e-9a6b-1d2e3f405162";
+const SESSION = "66666666-6666-4666-8666-666666666666";
 
 type Row = { id: string; studio_id: string; client_id: string; session_id: string | null; session_block_id: string | null; deleted_at: string | null; storage_path: string };
 const rows = new Map<string, Row>();
 const objects = new Map<string, Buffer>();
 const removed: string[] = [];
 let insertRaceOnce = false;
+// Interleaving hooks (Codex P2 round 2): run another attempt at a chosen point.
+let beforeRemove: (() => Promise<void>) | null = null;
+let beforeInsert: (() => Promise<void>) | null = null;
+let insertFailsOnce = false;
+let labelFails = false;
+const labelCalls: Array<{ id: string; stage: string }> = [];
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -42,6 +49,9 @@ function chainFor(table: string) {
     if (table === "clients") {
       return { data: filters.id === CLIENT || filters.id === OTHER_CLIENT ? { id: filters.id } : null, error: null };
     }
+    if (table === "sessions") {
+      return { data: filters.id === SESSION ? { id: SESSION } : null, error: null };
+    }
     if (table === "treatment_images") {
       const row = rows.get(String(filters.id));
       const match = row && Object.entries(filters).every(([k, v]) => (row as Record<string, unknown>)[k] === v);
@@ -56,8 +66,22 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
     from: vi.fn((table: string) => chainFor(table)),
     rpc: vi.fn(async (name: string, p: Record<string, unknown>) => {
+      if (name === "set_treatment_image_capture_stage") {
+        labelCalls.push({ id: String(p.p_image_id), stage: String(p.p_stage) });
+        return labelFails ? { data: null, error: { code: "XX000", message: "label failed" } } : { data: true, error: null };
+      }
       if (name !== "create_treatment_image_metadata") return { data: true, error: null };
       const id = String(p.p_id);
+      if (beforeInsert) {
+        const hook = beforeInsert;
+        beforeInsert = null;
+        await hook();
+      }
+      if (insertFailsOnce) {
+        // A transient metadata failure (not a duplicate key).
+        insertFailsOnce = false;
+        return { data: null, error: { code: "08006", message: "connection failure" } };
+      }
       if (insertRaceOnce) {
         // A concurrent request with the same id recorded the row first.
         insertRaceOnce = false;
@@ -91,7 +115,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           objects.set(path, bytes);
           return { error: null };
         }),
+        exists: vi.fn(async (path: string) => ({ data: objects.has(path), error: null })),
         remove: vi.fn(async (paths: string[]) => {
+          if (beforeRemove) {
+            const hook = beforeRemove;
+            beforeRemove = null;
+            await hook();
+          }
           for (const p of paths) {
             objects.delete(p);
             removed.push(p);
@@ -113,9 +143,13 @@ vi.mock("@/lib/images/treatment-image-sanitize", () => ({
 
 import { uploadTreatmentImageAction } from "@/app/(app)/clients/[id]/images/actions";
 
-function formData(uploadId: string | null = UPLOAD_ID, clientId = CLIENT): FormData {
+function formData(uploadId: string | null = UPLOAD_ID, clientId = CLIENT, stage?: "before" | "after"): FormData {
   const fd = new FormData();
   fd.set("clientId", clientId);
+  if (stage) {
+    fd.set("sessionId", SESSION);
+    fd.set("captureStage", stage);
+  }
   if (uploadId !== null) fd.set("uploadId", uploadId);
   fd.set("file", new File([Buffer.from("original-bytes")], "photo.jpg", { type: "image/jpeg" }));
   return fd;
@@ -128,6 +162,11 @@ afterEach(() => {
   objects.clear();
   removed.length = 0;
   insertRaceOnce = false;
+  beforeRemove = null;
+  beforeInsert = null;
+  insertFailsOnce = false;
+  labelFails = false;
+  labelCalls.length = 0;
   vi.clearAllMocks();
 });
 
@@ -200,3 +239,57 @@ describe("upload retry with the same upload id", () => {
     expect([...rows.keys()][0]).not.toBe(UPLOAD_ID);
   });
 });
+
+// Codex P2 round 2 on #1951 (actions.ts:320): a disconnected attempt A is still
+// running when its retry B starts. A's metadata insert fails and its cleanup
+// removes the shared object. The photo B recorded must still have its object.
+describe("same-id attempts never leave a recorded photo without its object", () => {
+  it("B records the photo while A is about to remove the object: the object survives", async () => {
+    insertFailsOnce = true; // A's insert fails transiently
+    let b: Awaited<ReturnType<typeof uploadTreatmentImageAction>> | null = null;
+    beforeRemove = async () => {
+      // B runs to completion between A's failed insert and A's removal.
+      b = await uploadTreatmentImageAction(formData());
+    };
+    await uploadTreatmentImageAction(formData());
+    expect(b).toEqual({ ok: true });
+    expect(rows.size).toBe(1);
+    expect(objects.has(EXPECTED_PATH)).toBe(true);
+  });
+
+  it("A removes the object just before B records the photo: B puts the object back", async () => {
+    objects.set(EXPECTED_PATH, Buffer.from("sanitized-bytes")); // A's stored, unrecorded object
+    beforeInsert = async () => {
+      // A's cleanup lands after B's upload, right before B's insert.
+      objects.delete(EXPECTED_PATH);
+    };
+    expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
+    expect(rows.size).toBe(1);
+    expect(objects.has(EXPECTED_PATH)).toBe(true);
+  });
+});
+
+// Codex P2 round 2 on #1951 (actions.ts:255): the first attempt recorded the
+// photo but its label failed (labelNotSaved), and that response was lost. The
+// retry must not hide the warning.
+describe("a same-id retry keeps the capture-stage outcome", () => {
+  it("re-attempts the label on retry and reports success when it now saves", async () => {
+    labelFails = true;
+    expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"))).toEqual({ ok: true, labelNotSaved: true });
+    labelFails = false;
+    expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"))).toEqual({ ok: true });
+    expect(labelCalls).toEqual([
+      { id: UPLOAD_ID, stage: "before" },
+      { id: UPLOAD_ID, stage: "before" },
+    ]);
+    expect(rows.size).toBe(1);
+  });
+
+  it("still reports labelNotSaved on retry when the label cannot be saved", async () => {
+    labelFails = true;
+    await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"));
+    expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"))).toEqual({ ok: true, labelNotSaved: true });
+    expect(rows.size).toBe(1);
+  });
+});
+
