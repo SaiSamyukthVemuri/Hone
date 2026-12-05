@@ -12,6 +12,7 @@ import { PR_CONTEXT_QUERY, parseActivity, parseBranchRules, parseCompare, parseH
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { bindBase } from "../../../scripts/eng/v2/adapter/internal/bind/base.mjs";
+// @ts-expect-error - .mjs utilities ship without type declarations
 import { POLICY, createReaders } from "../../../scripts/eng/v2/adapter/internal/github/index.mjs";
 
 // ===========================================================================
