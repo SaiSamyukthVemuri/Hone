@@ -56,6 +56,16 @@ describe("before suspension (the open session works)", () => {
     expect(await sees(aMember.userId, "select id from public.clients where studio_id=$1", [a.studioId])).toBe(1);
     expect(await sees(a.userId, "select id from public.clients where studio_id=$1", [b.studioId])).toBe(1);
   });
+
+  it("A's practitioner can start a session (so the refusal below is caused by suspension)", async () => {
+    const r = await asUser(aMember.userId, (q) => q("select * from public.start_session($1,'electrolysis',null,null,$2)", [a.clientId, a.studioId]));
+    expect(r.rowCount).toBe(1);
+  });
+
+  it("A's receptionist reads the desk calendar and booking options (so the refusal below is caused by suspension)", async () => {
+    await asUser(aDesk, (q) => q("select * from public.receptionist_calendar_v2($1, now(), now() + interval '1 day')", [a.studioId]));
+    await asUser(aDesk, (q) => q("select * from public.receptionist_booking_options($1)", [a.studioId]));
+  });
 });
 
 describe("the command: required reason, audit row, retry-safe", () => {
@@ -113,8 +123,9 @@ describe("while A is suspended", () => {
     expect((await asUser(a.userId, (q) => q("select public.is_studio_member($1) m", [b.studioId]))).rows[0].m).toBe(true);
   });
 
-  it("a receptionist of A is refused by every desk projection", async () => {
-    await expect(asUser(aDesk, (q) => q("select * from public.receptionist_calendar($1, now(), now() + interval '1 day')", [a.studioId]))).rejects.toMatchObject({ code: "42501" });
+  it("a receptionist of A is refused by the desk projections they could read before", async () => {
+    await expect(asUser(aDesk, (q) => q("select * from public.receptionist_calendar_v2($1, now(), now() + interval '1 day')", [a.studioId]))).rejects.toMatchObject({ code: "42501" });
+    await expect(asUser(aDesk, (q) => q("select * from public.receptionist_booking_options($1)", [a.studioId]))).rejects.toMatchObject({ code: "42501" });
   });
 
   it("session write commands refuse A's practitioner", async () => {
@@ -159,7 +170,7 @@ describe("restore", () => {
     expect(await sees(a.userId, "select id from public.clients where studio_id=$1", [a.studioId])).toBe(1);
     expect(await sees(aMember.userId, "select id from public.practitioners where studio_id=$1", [a.studioId])).toBe(2);
     expect((await asUser(aDesk, (q) => q("select * from public.my_suspended_studios()"))).rowCount).toBe(0);
-    await asUser(aDesk, (q) => q("select * from public.receptionist_calendar($1, now(), now() + interval '1 day')", [a.studioId]));
+    await asUser(aDesk, (q) => q("select * from public.receptionist_calendar_v2($1, now(), now() + interval '1 day')", [a.studioId]));
     expect((await insertAppointment(a)).rowCount).toBe(1);
     const ev = await adminQuery("select action, reason from public.studio_lifecycle_events where studio_id=$1 order by created_at", [a.studioId]);
     expect(ev.rows).toEqual([{ action: "suspended", reason: "Unpaid invoice" }, { action: "restored", reason: "Invoice paid" }]);

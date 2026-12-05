@@ -926,7 +926,7 @@ describe("classifier - the public booking surface selects every spec that books 
   };
 
   it("a change to the public booking ACTION selects all audited public-booking specs", () => {
-    expect(PUBLIC_BOOKING_SPECS).toHaveLength(25);
+    expect(PUBLIC_BOOKING_SPECS).toHaveLength(26); // HON-83 added studio-suspension.spec.ts
     const selected = new Set(specsFor("app/book/[slug]/actions.ts"));
     const missing = PUBLIC_BOOKING_SPECS.filter((s: string) => !selected.has(s));
     expect(missing, "public-booking specs not selected for a change to the action").toEqual([]);

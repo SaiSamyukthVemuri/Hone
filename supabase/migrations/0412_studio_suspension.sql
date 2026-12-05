@@ -34,10 +34,10 @@ set local lock_timeout = '5s';
 -- ---------------------------------------------------------------------------
 -- 1. State
 -- ---------------------------------------------------------------------------
+-- Null: active. Non-null: suspended since this time. Written only by set_studio_suspension
+-- (studios_suspension_guard). No column comment: public.studios carries an approved comment
+-- inventory (0205, tests/db/new-studio-admission-default.db.test.ts).
 alter table public.studios add column if not exists suspended_at timestamptz;
-
-comment on column public.studios.suspended_at is
-  'HON-83/0412. Null: active. Non-null: suspended since this time. Written only by set_studio_suspension (studios_suspension_guard).';
 
 -- ---------------------------------------------------------------------------
 -- 2. Audit record
