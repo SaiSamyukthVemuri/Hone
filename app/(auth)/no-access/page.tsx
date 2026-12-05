@@ -14,6 +14,11 @@ import Link from "next/link";
 import { deskEntryAvailable, type EntrySupabase } from "@/lib/desk/entry";
 import { signOutFromGate, switchStudioAction } from "./actions";
 
+// The checkout and restart server actions run under this page's ceiling. It keeps a request that holds the two-minute checkout
+// lease from outliving it, and a restart request that may create a session (started within 60 s of its intent) from outliving
+// the 120 s replacement fence. Tied to the lease in tests/lib/subscriptions/checkout-lease-time-bound.test.ts.
+export const maxDuration = 45;
+
 // Invite-only "no studio access yet" gate (PR #253). Hone is invite-only
 // for supervised studios. A signed-in user with NO active practitioner
 // row (e.g. an uninvited Google sign-in, auth.users exists but

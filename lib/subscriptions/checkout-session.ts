@@ -68,6 +68,9 @@ export interface ExistingCheckoutState {
 /** Stripe's minimum Checkout Session lifetime is 30 minutes; one minute of slack. */
 export const CHECKOUT_SESSION_TTL_SECONDS = 31 * 60;
 
+/** The checkout generation lease and the restart replacement fence: 0387's and 0389's `interval '2 minutes'`. */
+export const CHECKOUT_LEASE_SECONDS = 120;
+
 export interface CheckoutRequest {
   client: BillingStripeClient;
   env: SubscriptionEnv;

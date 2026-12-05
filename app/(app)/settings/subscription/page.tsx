@@ -11,6 +11,11 @@ import { openOwnerBilling, payOutstandingInvoice, restartSubscription, updateBil
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { InvoiceHistory } from "./invoice-history";
 
+// The checkout and restart server actions run under this page's ceiling. It keeps a request that holds the two-minute checkout
+// lease from outliving it, and a restart request that may create a session (started within 60 s of its intent) from outliving
+// the 120 s replacement fence. Tied to the lease in tests/lib/subscriptions/checkout-lease-time-bound.test.ts.
+export const maxDuration = 45;
+
 const states = {
   canceling: { label: "Cancellation pending", tone: "warning" },
   canceled: { label: "Canceled", tone: "neutral" },

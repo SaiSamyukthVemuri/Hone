@@ -148,6 +148,20 @@ function subscriptionRefOf(obj: Record<string, unknown>): string | null {
  * Builds the real adapter. Reads only the HONE_BILLING_* variables from the
  * env it is given. It makes no network call until a method is invoked.
  */
+// Every Stripe call the billing client makes is bounded, so a request holding the two-minute checkout lease (0387) cannot still
+// be talking to Stripe after the lease lapses. One call's worst case is every attempt running to the timeout, plus the longest wait
+// stripe-node honours between attempts (it obeys Stripe's Retry-After up to 60 s; its own backoff is at most 5 s). The function
+// ceiling (maxDuration on the pages that run the checkout and restart actions) bounds the whole request below that again.
+export const BILLING_STRIPE_TIMEOUT_MS = 15_000;
+export const BILLING_STRIPE_MAX_NETWORK_RETRIES = 1;
+export const STRIPE_NODE_MAX_RETRY_WAIT_SECONDS = 60;
+export function billingStripeWorstCaseCallMs() {
+  return (
+    BILLING_STRIPE_TIMEOUT_MS * (1 + BILLING_STRIPE_MAX_NETWORK_RETRIES) +
+    BILLING_STRIPE_MAX_NETWORK_RETRIES * STRIPE_NODE_MAX_RETRY_WAIT_SECONDS * 1000
+  );
+}
+
 export function createBillingStripeClient(
   env: Readonly<Record<string, string | undefined>>,
 ) {
@@ -161,6 +175,8 @@ export function createBillingStripeClient(
     apiVersion: BILLING_STRIPE_API_VERSION,
     typescript: true,
     appInfo: { name: "Hone billing" },
+    timeout: BILLING_STRIPE_TIMEOUT_MS,
+    maxNetworkRetries: BILLING_STRIPE_MAX_NETWORK_RETRIES,
   });
 
   return {
@@ -270,6 +286,8 @@ export function createBillingStripeClient(
       id: string;
       created: number;
       session: string | null;
+      /** A restart's Stripe customer: its sessions are created for that customer, so only theirs are listed. */
+      customer?: string | null;
     }) {
       if (attempt.session)
         return stripe.checkout.sessions.retrieve(attempt.session);
@@ -279,6 +297,9 @@ export function createBillingStripeClient(
       // first match is the attempt's latest session; the walk ends at the attempt's own creation.
       for await (const session of stripe.checkout.sessions.list({
         created: { gte: attempt.created - 60 },
+        // A first signup has no Stripe customer yet, and the list cannot filter by metadata (only the eventually consistent
+        // Search API can), so its walk is bounded by time alone. A restart names its customer, which narrows it to the studio.
+        ...(attempt.customer ? { customer: attempt.customer } : {}),
         limit: 100,
       })) {
         if ((session.metadata?.hone_restart_id ?? session.metadata?.hone_attempt_id) === attempt.id) return session;
