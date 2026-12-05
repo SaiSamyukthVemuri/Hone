@@ -3,7 +3,7 @@ import { signInAsDesk } from "./helpers/desk";
 import { loginAsOwner } from "./helpers/flows";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
 import {
-  getE2eServiceId, getOwnerPractitionerId, seedE2eClient,
+  getE2eServiceId, getOwnerPractitionerId, getStudioTimezone, seedE2eClient,
   seedE2eMember, seedE2eStudio, sql,
 } from "./helpers/seed";
 
@@ -292,7 +292,8 @@ async function deskJourney(page: Page, browser: import("@playwright/test").Brows
   }
 
   // Owner parity: the owner's own Calendar shows the same appointment, practitioner, client and time.
-  const ownerContext = await browser.newContext();
+  // The owner's appointment page shows times in the viewer's own timezone (components/formatted-date-time.tsx), so the owner sits in the studio's.
+  const ownerContext = await browser.newContext({ timezoneId: await getStudioTimezone(studio.studioId) });
   try {
     const owner = await ownerContext.newPage();
     await loginAsOwner(owner, studio);
