@@ -231,9 +231,14 @@ for (const size of SIZES) {
       const own = page.locator(`[data-testid="team-day-column-header"][data-practitioner-id="${pat.practitionerId}"]`);
       await page.goto(`/calendar?view=day&day=${day}`);
       await expect(own).toContainText("10:00 AM – 2:00 PM");
+      // A practitioner's first Calendar visit settles on their own selection: the
+      // sidebar replaces the URL with ?people=. Let it land before navigating on.
+      await page.waitForURL(/[?&]people=/);
       await shot(page, "practitioner-calendar-day");
+      // On the day off their column is left out and the day says so.
       await page.goto(`/calendar?view=day&day=${offDay}`);
-      await expect(own).toContainText("Off today");
+      await expect(page.getByTestId("team-day-not-working")).toContainText(pat.displayName);
+      await expect(own).toHaveCount(0);
       await shot(page, "practitioner-calendar-day-off");
     });
   });
