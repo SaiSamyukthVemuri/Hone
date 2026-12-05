@@ -52,6 +52,14 @@ commit:
 
 The other eight vendored files remain byte-identical to Layer 1.
 
+The reviewed bytes of each patched file (sha256). Any later edit to a patched file updates its row here in the
+same commit, after review:
+
+| File | Layer | sha256 |
+|---|---|---|
+| `prototype/PICKER.md` | patched | `2d6941e227a7aa69a61c44e72e30dcb7ab84adf873712dd806e5dbe7953956f8` |
+| `emil-design-eng/SKILL.md` | patched | `14366cc8b2565eb3331561401f33bedac9544b727794d20b0cfaac3f75521c21` |
+
 | Patch | Commit | Scope |
 |---|---|---|
 | 1 | `1a6ba35e` | the three original Codex P2s — deviations 1, 2, 3 below |
@@ -163,5 +171,5 @@ upstream, drop it here and note the upstream revision that absorbed it.
 ## Enforcement
 
 `tests/docs/vendored-skills-pin.test.ts` holds this record and the bytes together: every unpatched file must match its
-Layer 1 sha256 above, the two patched files must differ from it and still carry all four fixes, and the file list must
-match the table. A re-pull from upstream, or an unrecorded edit, goes red until this record is updated with it.
+Layer 1 sha256 above, the two patched files must match their Layer 2 sha256 and still carry all four fixes, the picker's
+restore code is run as written against out-of-range and malformed `?v` values, and the file list must match the table. A re-pull from upstream, or an unrecorded edit, goes red until this record is updated with it.

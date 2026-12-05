@@ -15,6 +15,22 @@ const sha = (rel: string) => createHash("sha256").update(readFileSync(path.join(
 /** Layer 1 table rows: | `file` | `sha256` | */
 const LAYER1 = new Map([...PATCHES.matchAll(/^\| `([\w-]+\/[\w-]+\.md)` \| `([0-9a-f]{64})` \|$/gm)].map((m) => [m[1], m[2]]));
 const PATCHED = ["prototype/PICKER.md", "emil-design-eng/SKILL.md"];
+/** Layer 2 payload rows: | `file` | patched | `sha256` | — the reviewed bytes of each patched file. */
+const LAYER2 = new Map(
+  [...PATCHES.matchAll(/^\| `([\w-]+\/[\w-]+\.md)` \| patched \| `([0-9a-f]{64})` \|$/gm)].map((m) => [m[1], m[2]]),
+);
+
+/**
+ * The restore expression from PICKER.md, run as written: everything from `const requested` to the `: 0;` that ends
+ * `initial`. Returns the 0-based variant the picker would show for a raw `?v` value and a variant count.
+ */
+function pickerRestore(picker: string): (raw: string | null, count: number) => number {
+  const m = picker.match(/const requested = [\s\S]*?\n\s*: 0;/);
+  if (!m) throw new Error("PICKER.md restore expression not found");
+  // Evaluates the vendored snippet under test, nothing else.
+  const run = new Function("raw", "variants", `${m[0]}\nreturn initial;`) as (raw: string | null, v: unknown[]) => number;
+  return (raw, count) => run(raw, Array.from({ length: count }));
+}
 
 function vendoredFiles(): string[] {
   return readdirSync(ROOT)
@@ -42,6 +58,19 @@ describe("vendored skills match HONE_PATCHES.md", () => {
     expect(picker).toMatch(/shiftKey/);
     // Deviation 3: the spring is driven by a MotionValue, not a plain number.
     expect(readFileSync(path.join(ROOT, "emil-design-eng/SKILL.md"), "utf8")).toMatch(/useMotionValue/);
+  });
+
+  it("each patched file is byte-identical to its reviewed Layer 2 payload", () => {
+    expect([...LAYER2.keys()].sort()).toEqual([...PATCHED].sort());
+    for (const f of PATCHED) expect(sha(f), f).toBe(LAYER2.get(f));
+  });
+
+  it("the picker's restore code itself falls back to variant 1 for anything out of range or malformed", () => {
+    const restore = pickerRestore(readFileSync(path.join(ROOT, "prototype/PICKER.md"), "utf8"));
+    expect(["1", "2", "3", "02"].map((v) => restore(v, 3))).toEqual([0, 1, 2, 1]);
+    for (const bad of [null, "0", "4", "99", "9007199254740993", "2abc", "2.5", "1e2", " 2", "-2", ""]) {
+      expect(restore(bad, 3), String(bad)).toBe(0);
+    }
   });
 
   it("deviation 4's decision: the accepted ?v shape is a complete decimal string, so 02 restores variant 2", () => {
