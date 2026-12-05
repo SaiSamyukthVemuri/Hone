@@ -52,6 +52,8 @@ type ExistingUpload = {
   session_id: string | null;
   session_block_id: string | null;
   deleted_at: string | null;
+  // The photo's current Before/After label; null = unlabelled.
+  capture_stage?: string | null;
 };
 
 // The row already recorded under this id IN THIS STUDIO, archived or not.
@@ -64,7 +66,7 @@ async function findUploadInStudio(
 ): Promise<ExistingUpload | null> {
   const { data, error } = await admin
     .from("treatment_images")
-    .select("client_id, session_id, session_block_id, deleted_at")
+    .select("client_id, session_id, session_block_id, deleted_at, capture_stage")
     .eq("id", id)
     .eq("studio_id", studioId)
     .maybeSingle();
@@ -265,8 +267,16 @@ export async function uploadTreatmentImageAction(
     const admin = createAdminClient();
     const rawStage = String(formData.get("captureStage") ?? "");
     // A recorded photo: apply (or re-attempt) its label and report honestly.
-    const finish = async (imageId: string): Promise<UploadImageResult> => {
-      const labelNotSaved = await labelNotSavedAfter(supabase, { id: imageId, clientId, sessionId, rawStage });
+    //
+    // `recorded` is the row an earlier or overlapping attempt already recorded. Its label is replayed only while that photo is still
+    // unlabelled, meaning the original labelling is still unapplied. A photo that already carries a label keeps it: the command overwrites
+    // the current label, so replaying would silently undo a later Before/After correction (by this or another practitioner). A photo
+    // cleared back to unlabelled cannot be told apart from one never labelled, and is labelled again.
+    const finish = async (imageId: string, recorded?: ExistingUpload): Promise<UploadImageResult> => {
+      const alreadyLabelled = recorded?.capture_stage != null;
+      const labelNotSaved = alreadyLabelled
+        ? false
+        : await labelNotSavedAfter(supabase, { id: imageId, clientId, sessionId, rawStage });
       revalidatePath(`/clients/${clientId}/images`);
       return labelNotSaved ? { ok: true, labelNotSaved: true } : { ok: true };
     };
@@ -302,7 +312,7 @@ export async function uploadTreatmentImageAction(
           return { ok: false, error: "Could not upload the image." };
         }
         if (!(await ensureObject())) return restoreFailed;
-        return finish(id);
+        return finish(id, existing);
       }
     }
 
@@ -374,7 +384,7 @@ export async function uploadTreatmentImageAction(
           return { ok: false, error: "Could not upload the image." };
         }
         if (!restored) return restoreFailed;
-        return finish(id);
+        return finish(id, winner);
       }
     }
     if (insErr) {
@@ -391,7 +401,7 @@ export async function uploadTreatmentImageAction(
         if (recorded) {
           const restored = recorded.client_id !== clientId || (await ensureObject());
           if (isSameUpload(recorded, clientId, sessionId, sessionBlockId)) {
-            return restored ? finish(id) : restoreFailed;
+            return restored ? finish(id, recorded) : restoreFailed;
           }
           return { ok: false, error: "Could not upload the image." };
         }

@@ -16,7 +16,7 @@ const PRACT = "44444444-4444-4444-4444-444444444444";
 const UPLOAD_ID = "5b0e8d1c-7f3a-4c2e-9a6b-1d2e3f405162";
 const SESSION = "66666666-6666-4666-8666-666666666666";
 
-type Row = { id: string; studio_id: string; client_id: string; session_id: string | null; session_block_id: string | null; deleted_at: string | null; storage_path: string };
+type Row = { id: string; studio_id: string; client_id: string; session_id: string | null; session_block_id: string | null; deleted_at: string | null; storage_path: string; capture_stage?: string | null };
 const rows = new Map<string, Row>();
 const objects = new Map<string, Buffer>();
 const removed: string[] = [];
@@ -70,7 +70,10 @@ vi.mock("@/lib/supabase/server", () => ({
     rpc: vi.fn(async (name: string, p: Record<string, unknown>) => {
       if (name === "set_treatment_image_capture_stage") {
         labelCalls.push({ id: String(p.p_image_id), stage: String(p.p_stage) });
-        return labelFails ? { data: null, error: { code: "XX000", message: "label failed" } } : { data: true, error: null };
+        if (labelFails) return { data: null, error: { code: "XX000", message: "label failed" } };
+        const row = rows.get(String(p.p_image_id));
+        if (row) row.capture_stage = String(p.p_stage); // the command overwrites the current label
+        return { data: true, error: null };
       }
       if (name !== "create_treatment_image_metadata") return { data: true, error: null };
       const id = String(p.p_id);
@@ -320,6 +323,27 @@ describe("a same-id retry keeps the capture-stage outcome", () => {
       { id: UPLOAD_ID, stage: "before" },
     ]);
     expect(rows.size).toBe(1);
+  });
+
+  // Codex P2 on #1951 (actions.ts:269): the already-recorded retry replayed the original label unconditionally, so a Before saved,
+  // response lost, then corrected to After by a practitioner, flipped back to Before on retry. The replay is only for a photo whose
+  // original label operation is still unapplied (still unlabelled).
+  it("keeps a later correction: Before saved, response lost, corrected to After, retry leaves After", async () => {
+    expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"))).toEqual({ ok: true });
+    expect(rows.get(UPLOAD_ID)?.capture_stage).toBe("before");
+    rows.get(UPLOAD_ID)!.capture_stage = "after"; // CaptureStageControl, by this or another practitioner
+    labelCalls.length = 0;
+    expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"))).toEqual({ ok: true });
+    expect(rows.get(UPLOAD_ID)?.capture_stage).toBe("after");
+    expect(labelCalls).toEqual([]);
+  });
+
+  it("keeps the same label without writing it again when the retry finds it already saved", async () => {
+    await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "after"));
+    labelCalls.length = 0;
+    expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "after"))).toEqual({ ok: true });
+    expect(rows.get(UPLOAD_ID)?.capture_stage).toBe("after");
+    expect(labelCalls).toEqual([]);
   });
 
   it("still reports labelNotSaved on retry when the label cannot be saved", async () => {
