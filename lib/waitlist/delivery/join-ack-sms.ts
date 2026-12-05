@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely, type SendSmsResult } from "@/lib/sms/twilio";
+import { STUDIO_NOT_ALLOWLISTED, studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
 import {
   claimWaitlistJoinAckSms,
@@ -108,7 +109,9 @@ export async function sendWaitlistJoinAckSms(args: {
     return { state: "not_claimed", reason: claim.result };
   }
 
+  // HON-93: a studio outside HONE_SMS_STUDIO_ALLOWLIST sends nothing on the shared sender; the claimed row is settled as skipped.
   const skip =
+    (studioMaySendSms(args.studio.id) ? null : STUDIO_NOT_ALLOWLISTED) ??
     eligibilitySkip(claim.target) ??
     (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null);
   if (skip) {
