@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { Resend } from "resend";
 import { createProjectedEmailOperationDispatchAdapter } from "./operation-dispatch";
 import { parseEmailOperationAuthority, parseEmailOperationRender, type EmailOperationRender } from "./operation-state";
@@ -991,7 +992,7 @@ export function buildAppointmentEmailOperationPayload(projection: EmailOperation
     // projection carries the raw address only, so visibility is read separately
     // and an unreadable value hides the address.
     studioAddress: appointmentEmailAddress({ address: p.studio.address, address_visibility: addressVisibility }),
-    practitionerName: p.practitioner?.display_name?.trim() || p.practitioner?.email || null,
+    practitionerName: clientFacingPractitionerName(p.practitioner), // HON-48: never the email
     serviceName: p.service?.name ?? "Appointment", preCareInstructions: p.service?.pre_care_instructions ?? null,
     durationMinutes: p.appointment.duration_minutes, startsAt: new Date(p.appointment.starts_at), endsAt: new Date(p.appointment.ends_at),
     timezone: p.studio.timezone,
