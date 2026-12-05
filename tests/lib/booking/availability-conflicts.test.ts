@@ -170,3 +170,37 @@ describe("findPractitionerAvailabilityConflicts reads the whole window", () => {
     expect(await findPractitionerAvailabilityConflicts(client, studio, "p1")).toEqual([]);
   });
 });
+
+// Codex P2 on #1975: the end is compared as the ACTUAL local wall-clock end,
+// the way the DB validator (0152) reads it, never start + elapsed minutes.
+describe("appointmentsOutsideHours across DST", () => {
+  const TZ = "America/New_York";
+  const weekWith = (open: string, close: string) =>
+    computeEffectiveWeek(
+      Array.from({ length: 7 }, (_, d) => row(d, open, close)),
+      null,
+    );
+  function row(d: number, open: string, close: string) {
+    return { id: `x${d}`, studio_id: "s", practitioner_id: null, day_of_week: d, is_open: true, open_time: open, close_time: close } as unknown as StudioAvailabilityDefault;
+  }
+
+  it("spring forward: 06:30Z-07:30Z on 2027-03-14 ends at 03:30 local, outside a 01:00-03:00 window", () => {
+    const out = appointmentsOutsideHours({
+      appointments: [{ starts_at: "2027-03-14T06:30:00.000Z", ends_at: "2027-03-14T07:30:00.000Z" }],
+      week: weekWith("01:00", "03:00"),
+      overrides: [],
+      timezone: TZ,
+    });
+    expect(out).toHaveLength(1);
+  });
+
+  it("fall back: 05:30Z-06:30Z on 2027-11-07 ends at 01:30 local, inside a 01:00-02:00 window", () => {
+    const out = appointmentsOutsideHours({
+      appointments: [{ starts_at: "2027-11-07T05:30:00.000Z", ends_at: "2027-11-07T06:30:00.000Z" }],
+      week: weekWith("01:00", "02:00"),
+      overrides: [],
+      timezone: TZ,
+    });
+    expect(out).toEqual([]);
+  });
+});

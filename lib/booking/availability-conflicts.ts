@@ -45,9 +45,13 @@ export function appointmentsOutsideHours(args: {
     const window = byDate.get(date) ?? args.week[dow];
     let outside = true;
     if (window && window.is_open && window.open_time && window.close_time) {
+      // Both ends as ACTUAL local wall-clock times, exactly as the DB validator
+      // (0152) reads them: start + elapsed minutes is wrong across a DST change.
+      // An appointment that ends on a later local date is outside the day.
       const startMin = localMinutesSinceMidnight(localTimeString(start, args.timezone));
-      const endMin = startMin + Math.round((end.getTime() - start.getTime()) / 60000);
+      const endMin = localMinutesSinceMidnight(localTimeString(end, args.timezone));
       outside =
+        localDateString(end, args.timezone) !== date ||
         startMin < localMinutesSinceMidnight(window.open_time) ||
         endMin > localMinutesSinceMidnight(window.close_time);
     }
