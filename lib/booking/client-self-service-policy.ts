@@ -30,6 +30,8 @@
 // PURE AND ISOMORPHIC: email templates, server actions, pages and tests import
 // it. The server-only loader lives in client-self-service-policy-store.ts.
 
+import { studioIsSuspended } from "@/lib/studios/suspension";
+
 export type ClientSelfServicePolicy = {
   /** Client may cancel online with their appointment token. */
   cancellation: boolean;
@@ -56,6 +58,7 @@ export type ClientSelfServiceStudioFlags = {
 };
 
 export type ClientSelfServicePolicyColumns = {
+  suspended_at?: unknown;
   client_cancellation_enabled?: unknown;
   client_reschedule_enabled?: unknown;
   client_portal_enabled?: unknown;
@@ -78,6 +81,12 @@ export function clientSelfServicePolicyFromStudio(
   studio: ClientSelfServicePolicyColumns | null | undefined,
 ): ClientSelfServicePolicy {
   if (!studio) return DEFAULT_CLIENT_SELF_SERVICE_POLICY;
+  // HON-83. A suspended studio offers clients nothing online: no portal (and so no portal
+  // rebook or returning-client online booking), no online cancel or reschedule. The saved
+  // preferences are untouched, so restoring brings them back exactly.
+  if (studioIsSuspended(studio)) {
+    return { cancellation: false, reschedule: false, portal: false };
+  }
   if (studioManagesAppointments(studio)) {
     return { cancellation: false, reschedule: false, portal: false };
   }
@@ -150,6 +159,11 @@ export function clientPortalDisabledMessage(studioName?: string | null): string 
  * matches an existing client, and naming the reason there would confirm that
  * the email belongs to a client of this studio.
  */
+/** HON-83: an intake link of a studio that cannot take it online right now. Neutral: never says why. */
+export function clientIntakeUnavailableMessage(studioName?: string | null): string {
+  return `This form can't be completed online right now. Your answers so far are kept. Please contact ${contact(studioName)} directly.`;
+}
+
 export function clientOnlineBookingDisabledMessage(
   studioName?: string | null,
 ): string {

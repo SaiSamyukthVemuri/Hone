@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { studioIsSuspended } from "@/lib/studios/suspension";
 import { buildIcsFeed, type IcsEvent } from "@/lib/booking/ical";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { hashCalendarFeedToken } from "@/lib/calendar-feed/token";
@@ -100,6 +101,18 @@ export async function GET(
     return new NextResponse("Not found", { status: 404 });
   }
 
+  // HON-83. A suspended studio's staff have no access, and this feed is read with the service
+  // role, so it checks itself. `*` keeps the read working before 0412 adds the column. An
+  // unreadable studio is not evidence of "active": it answers 404 like every other failure here.
+  const { data: studioState, error: sErr } = await admin
+    .from("studios")
+    .select("*")
+    .eq("id", practitioner.studio_id)
+    .maybeSingle();
+  if (sErr || !studioState || studioIsSuspended(studioState)) {
+    return new NextResponse("Not found", { status: 404 });
+  }
+
   const windowStart = new Date(
     Date.now() - FEED_WINDOW_DAYS * 24 * 60 * 60 * 1000,
   ).toISOString();
@@ -132,12 +145,8 @@ export async function GET(
   // Studio address is the same value already displayed on the public
   // booking page, so including it in LOCATION does not leak anything
   // not already publicly visible.
-  const { data: studio } = await admin
-    .from("studios")
-    .select("address")
-    .eq("id", practitioner.studio_id)
-    .maybeSingle();
-  const location = studio?.address?.trim() || undefined;
+  const studioAddress = (studioState as { address?: unknown }).address;
+  const location = (typeof studioAddress === "string" ? studioAddress.trim() : "") || undefined;
 
   type Row = {
     id: string;

@@ -28,6 +28,7 @@ import {
   type JobResult,
 } from "./job-result";
 import { recordWorkerRun, type WorkerHeartbeat } from "./worker-heartbeat";
+import { studioIsSuspended } from "@/lib/studios/suspension";
 
 // Google Calendar: Phase B2.3-c2: the PRODUCTION worker-drain runtime.
 //
@@ -352,13 +353,15 @@ const productionCrypto: TokenCrypto = {
 function makeOutboundReader(admin: AdminLike): (studioId: string) => Promise<boolean> {
   return async (studioId: string) => {
     try {
+      // HON-83: `*`, not a column list, so this read keeps working before 0412 adds suspended_at.
+      // A suspended studio is read exactly like the flag being off (retry_ineligible): nothing is sent to Google.
       const { data, error } = await admin
         .from("studios")
-        .select("id")
+        .select("*")
         .eq("id", studioId)
         .eq("google_calendar_outbound_sync_enabled", true)
         .maybeSingle();
-      return !error && Boolean(data);
+      return !error && Boolean(data) && !studioIsSuspended(data);
     } catch {
       return false;
     }

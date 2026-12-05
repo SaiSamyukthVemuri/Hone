@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 302,
-    "last": "0408_portal_redesign_default.sql",
-    "sha256": "27e3f407895f08e4f921f958fd2a923b51a262e5042a3f9207e6d80c67ef9588"
+    "count": 303,
+    "last": "0412_studio_suspension.sql",
+    "sha256": "8de34fa63e09e1a8d848e068f6369a9d56189b6ceed3835b87e99f0520d93b53"
   },
   "public": {
     "tables": [
@@ -118,6 +118,7 @@
       "studio_client_id_photo_settings",
       "studio_client_id_photo_switch_log",
       "studio_legal_name_access",
+      "studio_lifecycle_events",
       "studio_machines",
       "studio_manual_fee_setting_changes",
       "studio_onboarding",
@@ -212,6 +213,7 @@
       "assert_session_studio_for_actor",
       "assert_session_writable",
       "assert_setup_scope",
+      "assert_studio_not_suspended",
       "audit_actor_is_caller",
       "audit_client_pricing_change",
       "audit_pinned_note_delete",
@@ -441,6 +443,7 @@
       "move_appointment_core",
       "move_or_reassign_appointment",
       "my_pending_invitation",
+      "my_suspended_studios",
       "new_client_waitlist_entries_erase_on_remove",
       "new_client_waitlist_entries_record_event",
       "new_client_waitlist_entries_server_timestamps",
@@ -560,6 +563,7 @@
       "redeem_new_client_waitlist_invitation",
       "redeem_new_client_waitlist_invitation_verified",
       "redeem_waitlist_preference_grant",
+      "refuse_new_rows_for_suspended_studio",
       "refuse_treatment_setup_capture_update",
       "refuse_treatment_setup_reading_update",
       "refuse_unspecified_machine_change",
@@ -638,6 +642,7 @@
       "set_studio_payment_jurisdiction",
       "set_studio_receptionist_active",
       "set_studio_require_card_on_file",
+      "set_studio_suspension",
       "set_studio_waitlist_admission_policy",
       "set_treatment_image_capture_stage",
       "set_treatment_image_note",
@@ -668,6 +673,7 @@
       "studio_capacity_enabled",
       "studio_client_id_photo_switch_log_write",
       "studio_has_gone_live",
+      "studio_is_suspended",
       "studio_membership_kind_lock",
       "studio_named_stripe_accounts",
       "studio_price_write_jurisdiction_lock",
@@ -678,6 +684,7 @@
       "studio_sms_senders_transition_guard",
       "studios_admission_mode_guard",
       "studios_manual_fee_setting_audit",
+      "studios_suspension_guard",
       "supersede_appointment_settlement",
       "support_delivery_concerns",
       "support_delivery_incidents",

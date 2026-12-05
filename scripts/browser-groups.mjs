@@ -506,6 +506,8 @@ export const BROWSER_GROUPS = {
       "onboarding.spec.ts",
       "quick-import.spec.ts",
       "welcome-email-admin.spec.ts",
+      // HON-83: admin Suspend/Restore, then the suspended studio's staff, portal and public booking, desktop and phone.
+      "studio-suspension.spec.ts",
       // HON-124 item 7. Settings > Consent forms buttons: hover, pressed, keyboard focus, tap size.
       "consent-templates-feedback.spec.ts",
       // HON-124 item 7. The six admin header controls: hover, pressed, keyboard focus, 44px, no sideways scroll at 390 px.
@@ -676,6 +678,7 @@ export const PUBLIC_BOOKING_SPECS = [
   "public-reschedule-v2.spec.ts",
   "safe-willow-appointment-lifecycle.spec.ts",
   "safe-willow-contract.spec.ts",
+  "studio-suspension.spec.ts",
   "twilio-egress-fake.spec.ts",
   "ui-r01-interaction-foundations.spec.ts",
   "ui03-blocked-reason.spec.ts",

@@ -452,6 +452,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/admin/studios/[id]/actions.ts": {
     resendWelcomeEmailAction: "not_staff(platform_admin)+admin",
   },
+  // HON-83. Both delegate to changeSuspension, which re-checks isAdmin and then uses the service-role client for the
+  // 0412 set_studio_suspension command (the census reads only the entry's own calls, like the rollouts actions).
+  "app/admin/studios/[id]/suspension-actions.ts": {
+    restoreStudioAction: "not_staff(platform_admin)",
+    suspendStudioAction: "not_staff(platform_admin)",
+  },
   "app/admin/studios/new/actions.ts": {
     createStudioWithOwnerInvite: "not_staff(platform_admin)+admin",
   },
@@ -651,6 +657,8 @@ export const RPC_NAMES: readonly string[] = [
   "create_or_claim_stripe_customer_provisioning",
   "create_practitioner_waitlist_entry",
   "create_public_appointment",
+  "set_studio_suspension",
+  "my_suspended_studios",
   "create_public_appointment_for_new_client",
   "create_recurring_break_rule_and_materialize",
   "create_treatment_image_metadata",
@@ -873,6 +881,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   create_or_claim_stripe_customer_provisioning: "--sD",
   create_practitioner_waitlist_entry: "--sD",
   create_public_appointment: "--sD",
+  set_studio_suspension: "--sD",
+  my_suspended_studios: "-u-D",
   create_public_appointment_for_new_client: "--sD",
   create_recurring_break_rule_and_materialize: "--sD",
   create_treatment_image_metadata: "-u-D",

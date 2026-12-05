@@ -35,6 +35,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { createUpstashReminderScanCoordinator, runReminderScanBatch, ReminderScanReadFailure, type ReminderScanPass, type ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
+import { studioIsSuspended } from "@/lib/studios/suspension";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, type SentColumn, type AttemptsColumn } from "@/lib/cron/reminder-candidate-query";
 import {
   recoverLeadAlertsOnReminderTrigger,
@@ -246,6 +247,9 @@ async function sendReminderPass(opts: {
     opts.kind === "24h" ? "reminder_24h" : "reminder_2h";
 
   if (!appt.studio) return;
+  // HON-83. A suspended studio's clients get no reminder. Skipped BEFORE the claim, so no attempt
+  // is spent: a reminder whose window is still open when the studio is restored is sent then.
+  if (studioIsSuspended(appt.studio)) { stats.skipped += 1; return; }
   if (!appt.client?.email) return;
   // MSG-ARCH-01: an archived client is not messaged automatically. Selection
   // is only a snapshot; the live re-read after the claim below is the fence.
@@ -542,6 +546,8 @@ async function sendSmsReminderPass(opts: {
     opts.kind === "24h" ? "send_24h_sms_reminders" : "send_2h_sms_reminders";
 
   if (!appt.studio) return;
+  // HON-83. Same as the email pass: skipped before any claim, no attempt spent.
+  if (studioIsSuspended(appt.studio)) { stats.skipped += 1; return; }
   if (!(appt.studio as unknown as Record<string, boolean>)[studioToggle]) {
     // Studio toggle is off: skip without an attempt counter bump.
     // We do not call into the SMS helper because the gate inside it

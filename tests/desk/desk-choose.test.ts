@@ -22,6 +22,7 @@ vi.mock("@/lib/supabase/selected-studio", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: state.user } }) },
+    rpc: async () => ({ data: [], error: null }), // HON-83 my_suspended_studios: none suspended
     from: () => {
       let rows = state.rows;
       const q: Record<string, unknown> = {};

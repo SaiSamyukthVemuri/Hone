@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { readSelectedStudioId } from "@/lib/supabase/selected-studio";
 import { isDeskEnabled } from "@/lib/desk/flag";
 import { resolveDeskMembership, type ReceptionistRow } from "@/lib/desk/membership";
+import { loadMySuspendedStudios } from "@/lib/admin/studio-suspension";
 
 // The ONLY identity guard the desk routes use. requirePractitionerWithStudio() is untouched: a receptionist-only user
 // is still sent to /no-access by every app page. Reads studio_receptionists through the signed-in client, so row-level
@@ -30,7 +31,11 @@ const loadDeskRows = cache(async (): Promise<DeskRows> => {
   if (error) throw new Error("Failed to load receptionist membership");
   // A fixed order, so the chooser's positional labels ("Studio 1", "Studio 2") mean the same studio on every load and a
   // receptionist cannot open the wrong one because the database returned the rows in another order.
-  const rows = [...((data ?? []) as ReceptionistRow[])].sort((a, b) => (a.studio_id < b.studio_id ? -1 : a.studio_id > b.studio_id ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // HON-83. A receptionist still reads their own row while the studio is suspended (the self-select policy does not
+  // go through is_studio_member), so a suspended studio is dropped here; the database refuses its desk projections too
+  // (receptionist_actor_id, 0412). A failed suspension read throws: it is never "not suspended".
+  const suspended = new Set((await loadMySuspendedStudios(supabase)).map((s) => s.studioId));
+  const rows = [...((data ?? []) as ReceptionistRow[])].filter((r) => !suspended.has(r.studio_id)).sort((a, b) => (a.studio_id < b.studio_id ? -1 : a.studio_id > b.studio_id ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return { kind: "authenticated", rows };
 });
 

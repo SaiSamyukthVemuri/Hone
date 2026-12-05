@@ -4,6 +4,8 @@ import { listActiveStudioMemberships } from "@/lib/supabase/queries";
 import Link from "next/link";
 import { deskEntryAvailable, type EntrySupabase } from "@/lib/desk/entry";
 import { signOutFromGate, switchStudioAction } from "./actions";
+import { loadMySuspendedStudios } from "@/lib/admin/studio-suspension";
+import { studioSuspendedStaffMessage } from "@/lib/studios/suspension";
 
 // Invite-only "no studio access yet" gate (PR #253). Hone is invite-only
 // for supervised studios. A signed-in user with NO active practitioner
@@ -57,16 +59,29 @@ export default async function NoAccessPage({
   const deskOpen = memberships.length === 0 && (await deskEntryAvailable(supabase as unknown as EntrySupabase, user.id));
   // Safe, self-scoped copy for the reconciliation edge cases (no DB/Auth text,
   // no cross-tenant information). These only apply to a 0-membership user.
+  // HON-83. A suspended studio's staff are refused by row security, so they land here with no
+  // usable membership. Say why, instead of the invite-only copy. Informative only: a failed read
+  // falls back to the generic copy (access is already refused either way).
+  const suspended =
+    memberships.length === 0
+      ? await loadMySuspendedStudios(supabase).catch(() => [])
+      : [];
+  const isSuspended = suspended.length > 0;
   const inviteIssue =
+    !isSuspended &&
     !multiple &&
     (reason === "invite-conflict" || reason === "invite-ambiguous");
 
-  const heading = multiple
+  const heading = isSuspended
+    ? "Studio suspended"
+    : multiple
     ? "Choose a studio"
     : inviteIssue
       ? "We couldn't finish setting up your access"
       : "No studio access yet";
-  const body = multiple
+  const body = isSuspended
+    ? studioSuspendedStaffMessage(suspended.map((s) => s.studioName))
+    : multiple
     ? "Your account is an active member of more than one studio. Choose which studio you want to work in. You can switch anytime from the account menu."
     : reason === "invite-conflict"
       ? "This invitation couldn't be completed automatically. Please contact the studio or Hone support so it can be sorted out."

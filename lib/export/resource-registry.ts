@@ -1132,6 +1132,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Hone operator (platform administrator) action log. Hone's own accountability record.",
   },
+  studio_lifecycle_events: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone operator record of suspending and restoring a studio: who, when and why. Hone's own accountability record; it holds no studio-authored content.",
+  },
 
   // derived
   studio_calendar_reservations: {

@@ -1,5 +1,7 @@
 "use server";
 
+import { studioIsSuspended } from "@/lib/studios/suspension";
+import { clientIntakeUnavailableMessage } from "@/lib/booking/client-self-service-policy";
 import { isDeepStrictEqual } from "node:util";
 
 import { headers } from "next/headers";
@@ -127,7 +129,7 @@ export async function saveIntakeStepAction(payload: {
     // from the intake row the verified token addresses, never from the
     // request, so a claim can only ever be checked against ITS OWN studio's
     // forms.
-    .select("id, status, responses, studio_id, client_id, revision, questionnaire_snapshot")
+    .select("id, status, responses, studio_id, client_id, revision, questionnaire_snapshot, studio:studios(*)")
     .eq("id", v.intake_id)
     .is("deleted_at", null)
     .maybeSingle();
@@ -136,6 +138,13 @@ export async function saveIntakeStepAction(payload: {
     return { ok: false, error: INTAKE_GENERIC_ERROR };
   }
   if (!existing) return { ok: false, error: "Intake not found." };
+  // HON-83: a suspended studio takes no intake online. Nothing is written; restore reopens the link.
+  {
+    const intakeStudio = (Array.isArray(existing.studio) ? existing.studio[0] : existing.studio) as { name?: string } | null | undefined;
+    if (studioIsSuspended(intakeStudio)) {
+      return { ok: false, error: clientIntakeUnavailableMessage(intakeStudio?.name ?? null) };
+    }
+  }
   if (existing.status === "submitted" || existing.status === "reviewed") {
     return { ok: false, code: "terminal", error: INTAKE_TERMINAL };
   }
@@ -227,7 +236,7 @@ export async function submitIntakeAction(payload: {
   const admin = createAdminClient();
   const { data: existing, error: lookupErr } = await admin
     .from("client_intake_forms")
-    .select("id, status, responses, studio_id, client_id, revision, questionnaire_snapshot")
+    .select("id, status, responses, studio_id, client_id, revision, questionnaire_snapshot, studio:studios(*)")
     .eq("id", v.intake_id)
     .is("deleted_at", null)
     .maybeSingle();
@@ -236,6 +245,13 @@ export async function submitIntakeAction(payload: {
     return { ok: false, error: INTAKE_GENERIC_ERROR };
   }
   if (!existing) return { ok: false, error: "Intake not found." };
+  // HON-83: a suspended studio takes no intake online. Nothing is written; restore reopens the link.
+  {
+    const intakeStudio = (Array.isArray(existing.studio) ? existing.studio[0] : existing.studio) as { name?: string } | null | undefined;
+    if (studioIsSuspended(intakeStudio)) {
+      return { ok: false, error: clientIntakeUnavailableMessage(intakeStudio?.name ?? null) };
+    }
+  }
   if (existing.status === "submitted" || existing.status === "reviewed") {
     return { ok: false, code: "terminal", error: INTAKE_TERMINAL };
   }
