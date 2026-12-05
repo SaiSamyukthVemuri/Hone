@@ -60,7 +60,7 @@ function realCase(n: 800 | 810) {
   const key = parsePrKey(load(keyFile), { expectedNumber: n }).key;
   const compare = ok(parseCompare(load(`base/compare-${n}.json`), { baseSha: key.baseSha }));
   const prContext = ok(parsePrContext(load(`base/pr-context-${n}.json`), { expectedNumber: n }));
-  const base = ok(bindBase({ key, productionRef: PROD, compare, prContext }));
+  const base = ok(bindBase({ key, productionRefs: [PROD], compare, prContext }));
   const headBranchPrs = ok(parseHeadBranchPrs(load(`base/head-branch-prs-${n}.json`), { headRef: key.headRef }));
   const runs = ok(parseWorkflowRuns(load(`ci/runs-${n}.json`), { workflowId: WORKFLOW, headSha: key.headSha }));
   const jobsByRunId: Record<string, any> = {};

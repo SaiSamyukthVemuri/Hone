@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 303,
-    "last": "0415_practitioner_handover_and_ready_for_checkout.sql",
-    "sha256": "0d837ada44dcfe7274ed247caeb48caffedc813bd5ca604348d6be27ab2710f4"
+    "count": 304,
+    "last": "0416_public_practitioner_choice.sql",
+    "sha256": "42cef21f4ce82697dc369105e99406458e32808a9b95aa1d8ef7b14d3320e87b"
   },
   "public": {
     "tables": [
@@ -485,6 +485,7 @@
       "process_email_provider_event",
       "public_booking_local_to_utc",
       "public_booking_practitioner_options",
+      "public_booking_practitioner_options_for_service",
       "public_booking_slot_candidates",
       "public_booking_slot_candidates_for_practitioner",
       "public_booking_tz_offset_minutes",
