@@ -74,7 +74,9 @@ for (const viewport of [
       const client = await browser.newPage({ viewport: viewport.size });
       await openPortalSession(client, s);
       await client.goto("/portal");
-      await expect(client.getByText(/Online client access isn.t available/)).toHaveCount(0);
+      // Positive control: the session works before the suspension (no bounce to sign-in).
+      await expect(client).toHaveURL(/\/portal(\?.*)?$/);
+      await shot(client, "portal-before");
 
       const operator = await browser.newPage({ viewport: viewport.size });
       await loginOperator(operator);
@@ -92,9 +94,13 @@ for (const viewport of [
       await expect(staff.getByText(`${s.studioName} is suspended on Hone`)).toBeVisible();
       await shot(staff, "staff-suspended");
 
-      // The portal client is refused with the neutral copy (the reason is not disclosed).
+      // The portal client's open session is refused (sent to sign-in, as for a studio that turned
+      // the portal off), and the studio's sign-in page says online access isn't available. The
+      // reason is not disclosed to clients.
       await client.goto("/portal");
-      await expect(client.getByText(/Online client access isn.t available/)).toBeVisible();
+      await expect(client).toHaveURL(/\/portal\/login/);
+      await client.goto(`/portal/login?studio=${s.slug}`);
+      await expect(client.getByRole("heading", { name: "Online access isn\u2019t available" })).toBeVisible();
       await shot(client, "portal-suspended");
 
       // Public booking shows no form.
@@ -108,8 +114,9 @@ for (const viewport of [
       await staff.goto("/dashboard");
       await expect(staff).toHaveURL(/dashboard/);
       await client.goto("/portal");
-      await expect(client.getByText(/Online client access isn.t available/)).toHaveCount(0);
+      await expect(client).toHaveURL(/\/portal(\?.*)?$/);
       await client.goto(`/book/${s.slug}`);
+      await expect(client.getByRole("heading", { level: 1, name: s.studioName })).toBeVisible();
       await expect(client.getByTestId("booking-unavailable")).toHaveCount(0);
 
       const events = await sql<{ action: string; reason: string }>(
