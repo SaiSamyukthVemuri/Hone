@@ -9,6 +9,10 @@ import {
   WAITLIST_SMS_FREQUENCY,
   APPOINTMENT_SMS_AUDIENCE,
   WAITLIST_SMS_AUDIENCE,
+  PUBLIC_SMS_HELP_LINE,
+  PUBLIC_SMS_OPT_OUT_LINES,
+  PUBLIC_SMS_OPT_OUT_REPLY_LINES,
+  PUBLIC_SMS_START_LINES,
 } from "@/lib/sms/appointment-sms-copy";
 
 // PUBLIC, no login. The SMS program terms a carrier or reviewer can open. Wording comes from the same constants the form, the route and
@@ -61,9 +65,11 @@ export default function SmsTermsPage() {
           </a>
           .
         </li>
-        <li>
-          Reply <strong>STOP</strong> (or STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT) to opt out. STOP opts that number out of every matching client and waitlist record at that time, across studios. Email may still be used.
-        </li>
+        {/* HON-93: built from the words the inbound route matches and the replies it sends (lib/sms/appointment-sms-copy.ts). */}
+        <li>{PUBLIC_SMS_HELP_LINE}</li>
+        {[...PUBLIC_SMS_OPT_OUT_LINES, ...PUBLIC_SMS_OPT_OUT_REPLY_LINES, ...PUBLIC_SMS_START_LINES].map((line) => (
+          <li key={line}>{line}</li>
+        ))}
       </UL>
       <H2 id="carriers">Carriers and delivery</H2>
       <P>

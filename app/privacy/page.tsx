@@ -6,6 +6,7 @@ import {
   UL,
   PolicyLayout,
 } from "@/app/_components/PolicyLayout";
+import { PUBLIC_SMS_STOP_SCOPE } from "@/lib/sms/appointment-sms-copy";
 
 export const metadata: Metadata = {
   title: { absolute: "Privacy Policy | Hone" },
@@ -296,8 +297,9 @@ export default function PrivacyPolicyPage() {
         <li>
           <strong>Help and opting out:</strong> reply <strong>HELP</strong> for
           help, or email support@hone.care. Reply <strong>STOP</strong> at any
-          time to opt out; this opts that number out of every matching client and waitlist record at that time, across studios, and email may still be used for
-          appointment messages.
+          time to opt out. {PUBLIC_SMS_STOP_SCOPE} Email may still be used for
+          appointment messages. See section 9 for what we keep so that we can
+          honour it.
         </li>
         <li>
           <strong>Not a condition of booking:</strong> the box is optional and
@@ -582,6 +584,49 @@ export default function PrivacyPolicyPage() {
         Requests for permanent deletion are handled case by case through the
         process above, or through your practitioner where they are the
         controller of the record.
+      </P>
+      {/* HON-93: the paragraphs below are the Privacy lane's reviewed wording (4a, retention wording A, removal wording B, 4b).
+          Never add a fixed retention period, an automatic purge or an automatic deletion claim: the code has none (0410's ledger is
+          append-only with no expiry). SHARED-SENDER DEPENDENCY: like PUBLIC_SMS_STOP_SCOPE, this text assumes one Hone-wide sender; it must
+          be rewritten for tested per-number behaviour before studio-specific numbers go live (the per-studio senders PR, migration 0423). */}
+      <P>
+        <strong>Text-message opt-outs.</strong> When you reply STOP to a text
+        from Hone, or send a clear request such as &ldquo;stop texting
+        me&rdquo;, we keep a short record so that we keep honouring it: your
+        phone number, the Hone number you replied to (when we can tell which),
+        whether you sent STOP or START, the time, and the text provider&rsquo;s
+        message ID. We do not keep the words of your reply. This record is not
+        held in any one studio&rsquo;s or client&rsquo;s file. It stays when a
+        studio archives or deletes a client record, when a client record is
+        erased, and when a studio closes, because it is what stops us texting
+        you again, at any studio and including if your number is later added
+        to a new client or waitlist record. Replying START to the same Hone
+        number lifts the block for texts you have already agreed to receive; it
+        does not delete the record, and it does not give consent you did not
+        give.
+      </P>
+      <P>
+        We keep this record for as long as Hone sends text messages and do not
+        set a fixed deletion date.
+      </P>
+      {/* HON-93, Sam's decision (5 Dec 2026): removal requests, Privacy's wording B, then the data-minimisation sentence Sam asked for.
+          Privacy approves the final text and reviews whether every field named in the paragraph above is needed; a field it finds
+          unneeded is dropped from this wording and raised as a code follow-up. */}
+      <P>
+        Because this record is what keeps us from texting you again, we keep it
+        even when you ask us to delete your information. You can still email
+        privacy@hone.care with questions about it. We keep only what we need to
+        honour your opt-out.
+      </P>
+      <P>
+        <strong>Text-message consent.</strong> If you agree to appointment
+        texts on a booking form, we keep a record of your agreement for that
+        studio: your phone number, which texts you agreed to, the exact wording
+        you saw and its version, and the time. It is kept with the client
+        record, so it is archived with it and removed if that record is
+        permanently deleted. A log entry for each STOP we act on is kept in the
+        studio&rsquo;s activity log, showing the time and a partly hidden form
+        of your number.
       </P>
       <P>
         A <strong>stored new-client waitlist entry</strong> &mdash; one held for
