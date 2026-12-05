@@ -101,7 +101,7 @@ it("saving the service details keeps unsaved practitioner choices (the practitio
       editor: createElement(ServiceSaveForm, {
         serviceId: "svc-id", title: "Electrolysis 30",
         saveAction: async () => ({ ok: true as const }),
-      }, createElement("input", { name: "name", defaultValue: "Electrolysis 30" })),
+      } as unknown as Parameters<typeof ServiceSaveForm>[0], createElement("input", { name: "name", defaultValue: "Electrolysis 30" })),
       practitioners: createElement(ServicePractitionersForm, {
         action: async () => ({ ok: true as const }), serviceId: "svc-id", serviceName: "Electrolysis 30",
         practitioners: PRACTITIONERS, eligibleIds: ["owner-id", "ana-id"],
