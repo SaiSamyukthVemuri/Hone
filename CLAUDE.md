@@ -482,6 +482,16 @@ never a blanket reset or email-domain deletion.
   repository script (`npm ci` included) may precede the login in its job, so no
   PR-controlled process exists while the credential does (Codex P2 4353990804,
   4354172124, 4354428027).
+- **Second sanctioned credential: post-merge proof (HON-73, Sam, 2026-12-05).**
+  On a push to production, the `postmerge-proof` job reads, GET-only, whether
+  the merged PR head already passed each heavy job on the same tree. It holds
+  the workflow's own token at job level with exactly `contents`, `actions` and
+  `pull-requests: read`, runs only on push, checks out nothing, runs no
+  repository code, and passes the token to one step through one env entry
+  (`PROOF_READ_TOKEN`). It is **shadow-only**: it logs what would be skipped,
+  and every job still runs. `github.token` anywhere else is refused by
+  `tests/ci/ci-config.test.ts`; its shape is pinned there and in
+  `tests/ci/postmerge-proof.test.ts`.
 - Codex exact-head review (`npm run eng -- status <pr>`) is **operator-side**. Do
   not wire it into a workflow: it needs a GitHub API credential, which is exactly
   what the posture above removes.
