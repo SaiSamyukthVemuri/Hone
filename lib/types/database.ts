@@ -62,6 +62,10 @@ export type Studio = {
   // flag above. Default OFF; operator-controlled. Legacy/Configuring/Live/
   // Draining are derived from the pair. Optional for rows loaded before 0136.
   practitioner_capacity_booking_enabled?: boolean;
+  // Migration 0417 (HON-48): the owner's practitioner-hours switch. Per-practitioner
+  // weekly hours and date overrides apply without capacity mode. Default OFF.
+  // Read it through lib/booking/practitioner-hours. Optional for pre-0417 rows.
+  practitioner_hours_enabled?: boolean;
   // Migration 0140 (first-time onboarding experience): studio-scoped kill-switch
   // for the guided owner onboarding v2 (welcome email, auto-opening wizard,
   // pinned setup-progress card, celebration). Default OFF; operator-controlled

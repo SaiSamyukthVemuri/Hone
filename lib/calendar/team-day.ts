@@ -83,6 +83,9 @@ export function buildTeamDay(args: {
   // Capacity OFF: booking reads studio-wide rows only (slots.ts). The column
   // still shows each practitioner's own hours and blocks, apart from that.
   capacityEnabled: boolean;
+  // 0417: whether each practitioner's OWN hours apply (capacity OR the owner's
+  // practitioner-hours switch). Defaults to capacityEnabled.
+  hoursEnabled?: boolean;
 }): TeamDay {
   const { date, dayOfWeek, tz } = args;
   const onDate = (iso: string) => localDateString(new Date(iso), tz) === date;
@@ -109,7 +112,7 @@ export function buildTeamDay(args: {
   ): TeamDayColumn => {
     const palette = resolvePractitionerColor(color);
     const window = active && id != null
-      ? resolvePractitionerDayAvailability({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id, capacityEnabled: args.capacityEnabled })
+      ? resolvePractitionerDayAvailability({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id, capacityEnabled: args.hoursEnabled ?? args.capacityEnabled })
       : { availability: null, closedDay: false };
     const hours = active && id != null
       ? resolvePractitionerOwnHours({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id })

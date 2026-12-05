@@ -210,6 +210,9 @@ export type PublicRangeContext = {
   serviceDurationMinutes: number;
   /** Server-resolved original appointment context; ordinary public booking omits it. */
   practitionerCapacityEnabled?: boolean;
+  // 0417: the owner's practitioner-hours switch. With a practitionerId the window
+  // is that practitioner's own hours; reservations follow capacity alone.
+  practitionerHoursEnabled?: boolean;
   practitionerId?: string | null;
   excludeReservation?: ReservationExclusion;
 };
@@ -318,6 +321,8 @@ export async function loadSlotsForAuthorizedDates(
   if (sorted.length === 0) return { ok: true, byDate: [] };
   const tz = ctx.timezone;
   const capacityOn = ctx.practitionerCapacityEnabled === true && ctx.practitionerId != null;
+  const hoursOn =
+    (ctx.practitionerCapacityEnabled === true || ctx.practitionerHoursEnabled === true) && ctx.practitionerId != null;
   const first = sorted[0]!;
   const last = sorted[sorted.length - 1]!;
 
@@ -335,7 +340,7 @@ export async function loadSlotsForAuthorizedDates(
   try {
     // Both FAIL CLOSED by throwing on any error other than a genuinely absent
     // 0135 column, which is exactly the propagation this helper needs.
-    if (capacityOn) {
+    if (hoursOn) {
       // Reuse the existing schedule model: personal date override, studio date
       // override, personal weekday, then studio weekday. Failed reads throw;
       // only successful absence permits inheritance.

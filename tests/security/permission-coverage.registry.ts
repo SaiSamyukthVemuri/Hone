@@ -283,6 +283,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     updateRecurringBreakRuleAction: "staff+admin",
     toggleRecurringBreakRuleActiveAction: "staff+admin",
     deleteRecurringBreakRuleAction: "staff+admin",
+    setPractitionerHoursEnabledAction: "owner?(ownerOrFailure)+admin",
   },
   "app/(app)/settings/booking/actions.ts": {
     updateStudioBookingPrefsAction: "staff",
@@ -782,6 +783,7 @@ export const RPC_NAMES: readonly string[] = [
   "set_studio_receptionist_active",
   "set_treatment_image_capture_stage",
   "set_treatment_image_note",
+  "set_practitioner_hours_enabled",
   "set_waitlist_entry_availability",
   "settle_postcare_send",
   "settle_sms_message",
@@ -1007,6 +1009,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   set_studio_receptionist_active: "--sD",
   set_treatment_image_capture_stage: "-u-D",
   set_treatment_image_note: "-u-D",
+  set_practitioner_hours_enabled: "--sD",
   set_waitlist_entry_availability: "--sD",
   settle_postcare_send: "--sD",
   settle_sms_message: "--sD",

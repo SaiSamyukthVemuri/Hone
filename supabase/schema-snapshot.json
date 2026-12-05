@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 303,
-    "last": "0414_practitioner_self_availability.sql",
-    "sha256": "0e83d64aa5f55556275f8445bd8f1335c4ded14d51556a6bbbdaaca1ac02efe4"
+    "count": 304,
+    "last": "0417_practitioner_hours_switch.sql",
+    "sha256": "ef363a2917d4e6ec66546815629504f6f87582b86e8472fc2110d4041e10162d"
   },
   "public": {
     "tables": [
@@ -632,6 +632,7 @@
       "set_own_default_machine_frequency",
       "set_platform_rollout_mode",
       "set_practitioner_active_locked",
+      "set_practitioner_hours_enabled",
       "set_receptionist_legal_name_access",
       "set_reservation_resource_key_default",
       "set_service_practitioner_eligibility_locked",
@@ -675,6 +676,7 @@
       "studio_has_gone_live",
       "studio_membership_kind_lock",
       "studio_named_stripe_accounts",
+      "studio_practitioner_hours_on",
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_membership_guard",
       "studio_sms_lease_window",
