@@ -219,6 +219,8 @@ export const BROWSER_GROUPS = {
       "book-next-available-fast.spec.ts",
       // The public page after a staff change still lists the opening one buffer after an existing visit.
       "public-booking-after-staff-change.spec.ts",
+      // HON-48: the public "choose a practitioner" step (owner switch, list, named booking, No preference).
+      "public-practitioner-choice.spec.ts",
       // 0171: the public reschedule v2 contract (policy hash, exclusion,
       // duration authority, same-time, duplicate submit, post-commit success).
       "public-reschedule-v2.spec.ts",
@@ -673,6 +675,7 @@ export const PUBLIC_BOOKING_SPECS = [
   "public-booking-slot-read-failure.spec.ts",
   "public-cancel-policy-change.spec.ts",
   "public-pages-contact-faq-mobile.spec.ts",
+  "public-practitioner-choice.spec.ts",
   "public-reschedule-v2.spec.ts",
   "safe-willow-appointment-lifecycle.spec.ts",
   "safe-willow-contract.spec.ts",
