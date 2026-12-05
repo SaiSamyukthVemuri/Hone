@@ -7,6 +7,7 @@ import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import { invitePractitionerAction } from "./actions";
 import { fieldControlClass } from "@/components/ui/field";
 import { CopyButton } from "@/components/copy-button";
+import { FRONT_DESK_FULL_MESSAGE, FRONT_DESK_OFF_MESSAGE } from "@/lib/team-seats/errors";
 
 type Status =
   | { kind: "idle" }
@@ -18,16 +19,23 @@ function buildShareMessage(email: string): string {
   return `Tell ${email}: visit hone.care, click Sign in, use ${email}. They will be added to your team automatically.`;
 }
 
+// "unknown" (could not be read) and "available" leave the choice open: the database refuses a receptionist invitation when the Front Desk is off
+// or no seat is free, so this prop only decides what to OFFER and what to say.
+export type ReceptionistInvites = "available" | "off" | "full" | "unknown";
+
 export function InviteForm({
   seats = null,
   deskEnabled = false,
+  receptionistInvites = "unknown",
 }: {
   seats?: TeamSeats | null;
   deskEnabled?: boolean;
+  receptionistInvites?: ReceptionistInvites;
 }) {
+  const deskRefuses = receptionistInvites === "off" || receptionistInvites === "full";
   const canInvitePractitioner = !seats || hasTeamSeat(seats, "practitioner");
   const showReceptionist = !seats || (seats.receptionist_limit > 0 && deskEnabled);
-  const canInviteReceptionist = showReceptionist && (!seats || hasTeamSeat(seats, "receptionist"));
+  const canInviteReceptionist = showReceptionist && !deskRefuses && (!seats || hasTeamSeat(seats, "receptionist"));
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const defaultRole = canInvitePractitioner ? "practitioner" : "receptionist";
@@ -133,8 +141,17 @@ export function InviteForm({
         >
           <option value="practitioner" disabled={!canInvitePractitioner}>Practitioner</option>
           <option value="owner" disabled={!canInvitePractitioner}>Owner</option>
-          {showReceptionist && <option value="receptionist" disabled={!canInviteReceptionist}>Receptionist (front desk)</option>}
+          {showReceptionist && (
+            <option value="receptionist" disabled={!canInviteReceptionist}>
+              Receptionist (front desk){receptionistInvites === "off" ? " - not switched on" : receptionistInvites === "full" ? " - no free seat" : ""}
+            </option>
+          )}
         </select>
+        {showReceptionist && deskRefuses && (
+          <span id="invite-role-desk-note" className="text-sm text-neutral-600 dark:text-neutral-400">
+            {receptionistInvites === "off" ? FRONT_DESK_OFF_MESSAGE : FRONT_DESK_FULL_MESSAGE}
+          </span>
+        )}
       </label>
       <div className="flex items-center gap-3">
         <button

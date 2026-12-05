@@ -6,13 +6,10 @@ Built by [Saltkiln](https://saltkiln.com). Pilot studio: **Willow Electrolysis**
 
 ## Status
 
-> **Reconciled 2026-07-27; migration line updated 2026-08-02.** Production migration max **0165**
-> (`0163` = intake INSERT boundary and `0162` = intake review transition integrity, both applied
-> and verified 2026-08-02 and now frozen; repository and hosted migration state match; next
-> number is `0164`. Earlier: `0159` =
-> signed-clinical-record retirement, `0160` = immutable clinical lineage and `0161` = service
-> order RPC + widened calendar-colour CHECK, all applied and verified 2026-07-30;
-> `0158` deliberately skipped and will never be applied); last runtime-bearing
+> **Reconciled 2026-07-27.** Migration state is not restated here: `npm run migration:state`
+> derives the repository max and the next free number, and
+> [docs/production/migration-state.json](docs/production/migration-state.json) records what
+> production has applied (`0158` is permanently skipped). Last runtime-bearing
 > application HEAD **`96b28d62a5f3b9acd67d00b24c80caebd6a66e5d`** (PR #478 merge, whole-session
 > copy), serving `hone.care`. One live studio with real clients: **Willow Electrolysis**.
 >

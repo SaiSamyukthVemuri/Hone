@@ -1,0 +1,13 @@
+# Code owners for Hone. GitHub requests a review from these owners on every PR
+# that touches a matching path. The production ruleset does not require a
+# code-owner review yet (one collaborator; an author cannot approve their own
+# PR), so this file records ownership until a second reviewer identity exists.
+# tests/ci/repo-hardening.test.ts checks every rule and path below.
+
+*                       @SaiSamyukthVemuri
+
+# CI, repository settings files and required-check manifest
+/.github/               @SaiSamyukthVemuri
+
+# Database schema, RLS and grants
+/supabase/migrations/   @SaiSamyukthVemuri

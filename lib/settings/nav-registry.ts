@@ -100,12 +100,12 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     group: "studio",
     label: "Forms & postcare",
     href: "/settings/forms",
-    roles: BOTH,
+    // HON-44: studio-wide, owner-managed. A practitioner reviews a client's own
+    // intake and consent from that client, never from Settings.
+    roles: OWNER,
     children: [
-      // The postcare and policy editors render for an owner only; a practitioner
-      // keeps the read-only intake preview.
       { id: "forms-postcare", label: "Postcare", href: "/settings/forms/postcare", roles: OWNER },
-      { id: "forms-intake-preview", label: "Intake form preview", href: "/settings/forms/intake-preview" },
+      { id: "forms-intake-preview", label: "Intake form preview", href: "/settings/forms/intake-preview", roles: OWNER },
       { id: "forms-cancellation-policy", label: "Cancellation and no-show policy", href: "/settings/forms/cancellation-policy", roles: OWNER },
     ],
     order: 20,

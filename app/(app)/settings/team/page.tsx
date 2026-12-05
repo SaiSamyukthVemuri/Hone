@@ -38,6 +38,7 @@ async function getReceptionists(studioId: string): Promise<ReceptionistRow[]> {
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { shouldShowReviewLink } from "@/lib/appointments/review-link";
+import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
 
 function relativeTime(iso: string): string {
   const then = new Date(iso).getTime();
@@ -78,11 +79,13 @@ export default async function TeamSettingsPage() {
     return <OwnerOnlyNotice>Only studio owners can manage the team.</OwnerOnlyNotice>;
   }
 
-  const [practitioners, invitations, seats, receptionists] = await Promise.all([
+  const [practitioners, invitations, seats, receptionists, receptionistInvites] = await Promise.all([
     getPractitionersForStudio(studio.id),
     getPendingInvitations(studio.id),
     getOwnerTeamSeats(studio.id),
     getReceptionists(studio.id),
+    // Read only after the owner check, for the server-resolved studio. Fails open: the invite action reports the database's refusal.
+    readReceptionistInvites(studio.id),
   ]);
 
   const showReviewLink = await shouldShowReviewLink(studio.id);
@@ -115,7 +118,7 @@ export default async function TeamSettingsPage() {
             <p className="text-neutral-500">The owner counts as a practitioner. Pending invites reserve seats until accepted or revoked.</p>
           </div>
         )}
-        <InviteForm seats={seats} deskEnabled={isDeskEnabled()} />
+        <InviteForm seats={seats} deskEnabled={isDeskEnabled()} receptionistInvites={receptionistInvites} />
       </section>
 
       <PendingInvitations invitations={invitations} />

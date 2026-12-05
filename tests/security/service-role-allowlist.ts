@@ -455,6 +455,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "p_actor_user_id",
   },
   {
+    path: "lib/team-seats/front-desk-rollout.ts",
+    purpose: "The Team page's per-request read of whether Front Desk is switched on for the owner's own studio, to decide whether to offer a receptionist invitation.",
+    why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the page derived from the signed-in owner. It is read-only, never cached, and decides only what to offer: the database guard still refuses the invitation itself.",
+    scopeGuard: "platform_rollout_enabled_for",
+  },
+  {
     path: "lib/rollouts/charting-rollout.ts",
     purpose: "The server's per-request read of whether a studio is enabled for xCell MultiPlex and New view.",
     why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the CALLER derived from its own authenticated scope. It is read-only, never cached, and fails closed.",

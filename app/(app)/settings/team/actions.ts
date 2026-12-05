@@ -13,10 +13,12 @@ import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
+import { seatRefusalMessage } from "@/lib/team-seats/errors";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_ROLES: ReadonlyArray<InvitationRole> = ["owner", "practitioner", "receptionist"];
 const PG_UNIQUE_VIOLATION = "23505";
+const PG_RAISE_EXCEPTION = "P0001";
 
 export type InviteResult =
   | { ok: true; email: string }
@@ -208,6 +210,10 @@ export async function invitePractitionerAction(
   if (error) {
     const seatError = seatLimitMessage(error.code);
     if (seatError) return { ok: false, error: seatError };
+    // The front-desk guard on pending_invitations refuses a receptionist invitation while Front Desk is off for the studio or no seat is free.
+    // Say which, in plain words; any other refusal keeps the generic message below.
+    const seatRefusal = error.code === PG_RAISE_EXCEPTION ? seatRefusalMessage(error) : null;
+    if (seatRefusal) return { ok: false, error: seatRefusal };
     if (error.code === PG_UNIQUE_VIOLATION) {
       return {
         ok: false,

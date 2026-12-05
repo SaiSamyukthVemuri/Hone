@@ -306,7 +306,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     href: "/settings/forms/intake-preview",
     description: "Preview the client health intake form step by step",
     keywords: ["intake", "intake form", "forms", "health form", "questionnaire", "medical history", "preview form", "fitzpatrick"],
-    visibility: "practitioner",
+    visibility: "owner",
     priority: 230,
   },
   {
@@ -866,7 +866,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     href: "/settings/forms/intake-preview",
     description: "Step through the health intake form exactly as a client sees it",
     keywords: ["intake form preview", "preview intake", "see the intake", "intake questions", "health form", "questionnaire", "what do clients fill in"],
-    visibility: "practitioner",
+    visibility: "owner",
     priority: 232,
   },
 
