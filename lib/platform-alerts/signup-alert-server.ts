@@ -71,10 +71,10 @@ function afterResponse(work: () => Promise<unknown>): void {
 /** At most this many owed alerts per recovery run (the 0413 command caps it at 50 too). */
 export const SIGNUP_ALERT_SWEEP_LIMIT = 25;
 
-/** Recovery path: the daily cron sends whatever is still owed. Awaited; never throws. */
-export async function sweepOwedSignupAlerts(): Promise<SignupAlertSummary> {
+/** Recovery path: the daily cron sends whatever is still owed, finishing by `deadlineMs`. Awaited; never throws. */
+export async function sweepOwedSignupAlerts(deadlineMs?: number): Promise<SignupAlertSummary> {
   try {
-    return await sweepSignupAlerts(serverDeps(), SIGNUP_ALERT_SWEEP_LIMIT);
+    return await sweepSignupAlerts(serverDeps(), SIGNUP_ALERT_SWEEP_LIMIT, { deadlineMs });
   } catch {
     return { claimed: 0, sent: 0, skipped: "store_unavailable" };
   }

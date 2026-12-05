@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { sweepPlatformLeadAlerts } from "@/lib/platform-leads/alert-delivery";
 import { sweepOwedSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
+import { CRON_DEADLINE_MARGIN_MS } from "@/lib/platform-alerts/signup-alert";
 
 // ---------------------------------------------------------------------------
 // /api/cron/lead-alerts (LEAD-ALERT-01, #826)
@@ -33,7 +34,9 @@ export async function GET(req: Request) {
   if (!isAuthorizedCronRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
+  // The signup sweep must finish inside this invocation: its deadline is the route's own limit, minus a margin, counted from now.
+  const deadlineMs = Date.now() + maxDuration * 1000 - CRON_DEADLINE_MARGIN_MS;
   const summary = await sweepPlatformLeadAlerts();
-  const signups = await sweepOwedSignupAlerts();
+  const signups = await sweepOwedSignupAlerts(deadlineMs);
   return NextResponse.json({ ...summary, signups }, { status: summary.ok ? 200 : 500 });
 }

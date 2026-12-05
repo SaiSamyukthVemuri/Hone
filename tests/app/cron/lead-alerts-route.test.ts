@@ -39,7 +39,8 @@ vi.mock("@/lib/platform-leads/alert-delivery", () => ({
   },
 }));
 
-import { GET, maxDuration, CRON_DEADLINE_MARGIN_MS } from "@/app/api/cron/lead-alerts/route";
+import { GET, maxDuration } from "@/app/api/cron/lead-alerts/route";
+import { CRON_DEADLINE_MARGIN_MS } from "@/lib/platform-alerts/signup-alert";
 
 const SECRET = "lead-alert-route-test-secret";
 const saved = process.env.CRON_SECRET;
