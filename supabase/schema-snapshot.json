@@ -3,7 +3,7 @@
   "migrations": {
     "count": 309,
     "last": "0413_studio_signup_alerts.sql",
-    "sha256": "a7a71fe2881a2763c6c17b06cabc3cb4b772a47c46e18bdb9e45081cb5b31ac3"
+    "sha256": "50bfe97303e2425e4803c5a87594a8855d4168e86aab51665bc01c238f2ce549"
   },
   "public": {
     "tables": [
@@ -248,6 +248,7 @@
       "check_hone_new_work_allowed",
       "claim_calendar_sync_op",
       "claim_conversion_delivery",
+      "claim_due_signup_alerts",
       "claim_email_provider_events",
       "claim_email_send",
       "claim_hone_checkout_generation",

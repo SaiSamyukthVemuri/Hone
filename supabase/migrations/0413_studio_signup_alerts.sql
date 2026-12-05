@@ -5,7 +5,8 @@
 --   * the invited owner (Admin -> New studio): the owner's acceptance or sign-in reconciliation activates their owner
 --     membership, the app then drains claim_owner_signup_alerts for that signed-in owner;
 --   * the paid signup (#1878): its provisioning inserts the owner active in the same transaction as the studio, the webhook then
---     drains claim_studio_signup_alert for that studio (replays find the row already sent).
+--     drains claim_studio_signup_alert for that studio (replays find the row already sent);
+--   * the daily recovery sweep (/api/cron/lead-alerts) drains claim_due_signup_alerts: anything left owed by either path.
 --
 -- What makes a row OWED (status 'pending'): a practitioners row that is role 'owner', active, and bound to an account
 -- (user_id), for a studio that has no row yet. The trigger below writes it, whichever command activated the owner. An
@@ -29,6 +30,7 @@ create table if not exists public.studio_signup_alerts (
   attempt_id        uuid,
   attempts          integer not null default 0 check (attempts >= 0),
   activated_at      timestamptz not null default now(),
+  first_attempted_at timestamptz,
   last_attempted_at timestamptz,
   sent_at           timestamptz
 );
@@ -69,22 +71,39 @@ create trigger practitioners_note_studio_owner_activation
   for each row execute function public.note_studio_owner_activation();
 
 -- ---------------------------------------------------------------------------
--- Activation path: claim every owed alert of the studios this account is an active owner of. A row is claimable while
--- pending, or while 'sending' for longer than 15 minutes (a crashed attempt; re-sent under the SAME delivery_key, so the
--- provider answers a repeat with its original result). Concurrent claims serialize on the row: one wins.
+-- Which rows a claim may take (every claim path below uses the same rule):
+--   * pending: owed, and never possibly accepted (a pending row was only ever refused), so it may be sent at any age;
+--   * sending for longer than 15 minutes (a crashed or unrecorded attempt), re-sent under the SAME delivery_key so the provider
+--     answers a repeat with its original result, but ONLY inside the provider's idempotency window. Resend keeps a key for 24
+--     hours; the window here is 23 hours from the FIRST attempt (re-claims never extend it), leaving an hour of margin. Past
+--     it, the row is recorded 'unconfirmed' (may have been sent) and never re-sent, so an accepted-but-unrecorded email can
+--     never be mailed twice (Codex P2 on #1955).
+-- Concurrent claims serialize on the row: one wins.
+--
+-- Activation path: claim every owed alert of the studios this account is an active owner of.
 -- ---------------------------------------------------------------------------
 create or replace function public.claim_owner_signup_alerts(p_user_id uuid)
 returns table (studio_id uuid, attempt_id uuid, delivery_key uuid)
 language sql security definer
 set search_path = pg_catalog, pg_temp
 as $$
+  -- Past the provider's key window: a stale claim may have been accepted under a key the provider no longer remembers.
+  update public.studio_signup_alerts a
+     set status = 'unconfirmed'
+   where a.status = 'sending'
+     and a.last_attempted_at < now() - interval '15 minutes'
+     and a.first_attempted_at <= now() - interval '23 hours';
+
   update public.studio_signup_alerts a
      set status = 'sending',
          attempt_id = gen_random_uuid(),
+         first_attempted_at = coalesce(a.first_attempted_at, now()),
          last_attempted_at = now(),
          attempts = a.attempts + 1
    where (a.status = 'pending'
-          or (a.status = 'sending' and a.last_attempted_at < now() - interval '15 minutes'))
+          or (a.status = 'sending'
+              and a.last_attempted_at < now() - interval '15 minutes'
+              and a.first_attempted_at > now() - interval '23 hours'))
      and exists (
        select 1 from public.practitioners p
         where p.studio_id = a.studio_id
@@ -103,8 +122,15 @@ returns table (studio_id uuid, attempt_id uuid, delivery_key uuid)
 language sql security definer
 set search_path = pg_catalog, pg_temp
 as $$
-  insert into public.studio_signup_alerts as a (studio_id, status, attempt_id, last_attempted_at, attempts)
-  select p_studio_id, 'sending', gen_random_uuid(), now(), 1
+  -- Past the provider's key window: a stale claim may have been accepted under a key the provider no longer remembers.
+  update public.studio_signup_alerts a
+     set status = 'unconfirmed'
+   where a.status = 'sending'
+     and a.last_attempted_at < now() - interval '15 minutes'
+     and a.first_attempted_at <= now() - interval '23 hours';
+
+  insert into public.studio_signup_alerts as a (studio_id, status, attempt_id, first_attempted_at, last_attempted_at, attempts)
+  select p_studio_id, 'sending', gen_random_uuid(), now(), now(), 1
    where exists (
      select 1 from public.practitioners p
       where p.studio_id = p_studio_id
@@ -114,10 +140,59 @@ as $$
   on conflict on constraint studio_signup_alerts_pkey do update
      set status = 'sending',
          attempt_id = gen_random_uuid(),
+         first_attempted_at = coalesce(a.first_attempted_at, now()),
          last_attempted_at = now(),
          attempts = a.attempts + 1
    where a.status = 'pending'
-      or (a.status = 'sending' and a.last_attempted_at < now() - interval '15 minutes')
+      or (a.status = 'sending'
+              and a.last_attempted_at < now() - interval '15 minutes'
+              and a.first_attempted_at > now() - interval '23 hours')
+  returning a.studio_id, a.attempt_id, a.delivery_key;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Recovery sweep (the daily /api/cron/lead-alerts run): claim up to p_limit (1..50) owed alerts of any studio with an active
+-- owner, oldest activation first. This is what sends an alert left owed at activation: rate limited, the list not yet
+-- configured, or the store unreachable (Codex P2 on #1955). Rows another claimer holds are skipped, never waited on.
+-- ---------------------------------------------------------------------------
+create or replace function public.claim_due_signup_alerts(p_limit integer)
+returns table (studio_id uuid, attempt_id uuid, delivery_key uuid)
+language sql security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  -- Past the provider's key window: a stale claim may have been accepted under a key the provider no longer remembers.
+  update public.studio_signup_alerts a
+     set status = 'unconfirmed'
+   where a.status = 'sending'
+     and a.last_attempted_at < now() - interval '15 minutes'
+     and a.first_attempted_at <= now() - interval '23 hours';
+
+  update public.studio_signup_alerts a
+     set status = 'sending',
+         attempt_id = gen_random_uuid(),
+         first_attempted_at = coalesce(a.first_attempted_at, now()),
+         last_attempted_at = now(),
+         attempts = a.attempts + 1
+   where a.studio_id in (
+           select s.studio_id
+             from public.studio_signup_alerts s
+            where (s.status = 'pending'
+                   or (s.status = 'sending'
+                       and s.last_attempted_at < now() - interval '15 minutes'
+                       and s.first_attempted_at > now() - interval '23 hours'))
+              and exists (
+                select 1 from public.practitioners p
+                 where p.studio_id = s.studio_id
+                   and p.role = 'owner'
+                   and p.active
+                   and p.user_id is not null)
+            order by s.activated_at, s.studio_id
+            limit greatest(1, least(coalesce(p_limit, 1), 50))
+            for update skip locked)
+     and (a.status = 'pending'
+          or (a.status = 'sending'
+              and a.last_attempted_at < now() - interval '15 minutes'
+              and a.first_attempted_at > now() - interval '23 hours'))
   returning a.studio_id, a.attempt_id, a.delivery_key;
 $$;
 
@@ -151,7 +226,7 @@ $$;
 
 -- ---------------------------------------------------------------------------
 -- Authorization. Supabase's default privileges grant EXECUTE to anon, authenticated and service_role at create time, so
--- every function revokes from all of them by name. The three commands are service-role only (the trusted server adapters);
+-- every function revokes from all of them by name. The four commands are service-role only (the trusted server adapters);
 -- the trigger function is callable by nobody.
 -- ---------------------------------------------------------------------------
 revoke execute on function public.note_studio_owner_activation() from public;
@@ -170,6 +245,12 @@ revoke execute on function public.claim_studio_signup_alert(uuid) from anon;
 revoke execute on function public.claim_studio_signup_alert(uuid) from authenticated;
 revoke execute on function public.claim_studio_signup_alert(uuid) from service_role;
 grant execute on function public.claim_studio_signup_alert(uuid) to service_role;
+
+revoke execute on function public.claim_due_signup_alerts(integer) from public;
+revoke execute on function public.claim_due_signup_alerts(integer) from anon;
+revoke execute on function public.claim_due_signup_alerts(integer) from authenticated;
+revoke execute on function public.claim_due_signup_alerts(integer) from service_role;
+grant execute on function public.claim_due_signup_alerts(integer) to service_role;
 
 revoke execute on function public.record_studio_signup_alert_result(uuid, uuid, text) from public;
 revoke execute on function public.record_studio_signup_alert_result(uuid, uuid, text) from anon;

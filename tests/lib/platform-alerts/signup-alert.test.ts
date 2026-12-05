@@ -5,6 +5,7 @@ import {
   deliverOwnerSignupAlerts,
   deliverStudioSignupAlert,
   renderOwnerActivationAlert,
+  sweepSignupAlerts,
   signupAlertIdempotencyKey,
   type SignupAlertClaim,
   type SignupAlertDeps,
@@ -43,9 +44,14 @@ function harness(opts: { claims?: SignupAlertClaim[]; answers?: Array<unknown>; 
     if (opts.claimThrows) throw new Error("store down");
     return (opts.claims ?? [CLAIM])[0] ?? null;
   });
+  const claimDue = vi.fn(async (limit: number) => {
+    if (opts.claimThrows) throw new Error("store down");
+    return (opts.claims ?? [CLAIM]).slice(0, limit);
+  });
   const store: SignupAlertStore = {
     claimForOwner,
     claimForStudio,
+    claimDue,
     finish: async (c, result) => {
       finished.push({ claim: c, result });
     },
@@ -69,7 +75,7 @@ function harness(opts: { claims?: SignupAlertClaim[]; answers?: Array<unknown>; 
     retry: FAST,
     ...over,
   });
-  return { sent, finished, claimForOwner, claimForStudio, store, transport, deps };
+  return { sent, finished, claimForOwner, claimForStudio, claimDue, store, transport, deps };
 }
 
 describe("routing decides whether anything is claimed", () => {
@@ -234,6 +240,31 @@ describe("bounded retry and the recorded outcome", () => {
     expect(r).toEqual({ claimed: 1, sent: 0 });
     expect(h.sent).toEqual([]);
     expect(h.finished).toEqual([{ claim: CLAIM, result: "pending" }]);
+  });
+});
+
+describe("the recovery sweep (Codex P2 on #1955: an owed alert must not stay owed forever)", () => {
+  const second: SignupAlertClaim = { studioId: "22222222-2222-4333-8444-555555555555", attemptId: "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee", deliveryKey: "1f1f1f1f-1e1e-4d2d-8c3c-4b4b4b4b4b4b" };
+
+  it("sends every owed alert it claims, one email each, under each record's own key", async () => {
+    const h = harness({ claims: [CLAIM, second] });
+    const r = await sweepSignupAlerts(h.deps(), 10);
+    expect(h.claimDue).toHaveBeenCalledWith(10);
+    expect(r).toEqual({ claimed: 2, sent: 2 });
+    expect(h.sent.map((s) => s.key)).toEqual([signupAlertIdempotencyKey(CLAIM.deliveryKey), signupAlertIdempotencyKey(second.deliveryKey)]);
+    expect(h.finished.map((f) => f.result)).toEqual(["sent", "sent"]);
+  });
+
+  it("claims nothing while the list is unconfigured or there is no transport, so the alerts stay owed", async () => {
+    const h = harness();
+    expect(await sweepSignupAlerts(h.deps({ env: {} }), 10)).toEqual({ claimed: 0, sent: 0, skipped: "recipient_not_configured" });
+    expect(await sweepSignupAlerts(h.deps({ transport: null }), 10)).toEqual({ claimed: 0, sent: 0, skipped: "no_transport" });
+    expect(h.claimDue).not.toHaveBeenCalled();
+  });
+
+  it("a store failure is reported, never thrown", async () => {
+    const h = harness({ claimThrows: true });
+    await expect(sweepSignupAlerts(h.deps(), 10)).resolves.toEqual({ claimed: 0, sent: 0, skipped: "store_unavailable" });
   });
 });
 

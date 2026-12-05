@@ -4,6 +4,7 @@ import { adminQuery, closePool } from "./helpers/harness";
 import {
   deliverOwnerSignupAlerts,
   deliverStudioSignupAlert,
+  sweepSignupAlerts,
   type SignupAlertClaim,
   type SignupAlertDeps,
   type SignupAlertStore,
@@ -38,16 +39,22 @@ const pgStore: SignupAlertStore = {
     const x = r.rows[0];
     return x ? { studioId: x.studio_id, attemptId: x.attempt_id, deliveryKey: x.delivery_key } : null;
   },
+  async claimDue(limit) {
+    const r = await adminQuery(`select * from public.claim_due_signup_alerts($1)`, [limit]);
+    return r.rows.map((x) => ({ studioId: x.studio_id, attemptId: x.attempt_id, deliveryKey: x.delivery_key }));
+  },
   async finish(claim: SignupAlertClaim, result) {
     await adminQuery(`select public.record_studio_signup_alert_result($1, $2, $3)`, [claim.studioId, claim.attemptId, result]);
   },
 };
 
-function recorder() {
+function recorder(opts: { refuse?: () => boolean } = {}) {
   const sent: Array<{ to: string[]; subject: string; key: string | undefined }> = [];
   const transport = {
     emails: {
       send: async (p: { to: string[]; subject: string }, o?: { idempotencyKey?: string }) => {
+        // A refused request reaches no inbox: it is not counted as an email received.
+        if (opts.refuse?.()) return { data: null, error: { name: "rate_limit_exceeded" } };
         sent.push({ to: [...p.to], subject: p.subject, key: o?.idempotencyKey });
         return { data: { id: `msg_${sent.length}` }, error: null };
       },
@@ -175,5 +182,66 @@ describe("paid path: exactly one email to the founder across both email types", 
       ]);
       expect(h.perAddress(), `round ${i}`).toEqual({ [FOUNDER]: 1 });
     }
+  });
+});
+
+describe("an alert left owed is sent later, exactly once (Codex P2 on #1955)", () => {
+  // The sweep is the daily recovery run (app/api/cron/lead-alerts). Other tests' owed rows may be swept too, so each count below is
+  // for the studio under test, by its delivery key.
+  async function keyOf(studioId: string): Promise<string> {
+    const r = await adminQuery(`select delivery_key from public.studio_signup_alerts where studio_id = $1`, [studioId]);
+    return `hone-studio-signup-${r.rows[0].delivery_key}`;
+  }
+  const forStudio = (h: ReturnType<typeof recorder>, key: string) => h.sent.filter((m) => m.key === key).flatMap((m) => m.to);
+  async function sweepUntilQuiet(deps: SignupAlertDeps) {
+    for (let i = 0; i < 40; i++) if ((await sweepSignupAlerts(deps, 50)).claimed === 0) return;
+  }
+
+  it("rate-limited at activation: 0 then; the sweep sends 1; a later sweep, sign-in and paid drain send 0 more", async () => {
+    let refusing = true;
+    const h = recorder({ refuse: () => refusing });
+    const { studioId, userId } = await invitedOwner();
+    expect(await acceptAndDrain(userId, h.deps)).toBe("linked");
+    const key = await keyOf(studioId);
+    expect(forStudio(h, key)).toEqual([]);
+    refusing = false;
+    await sweepUntilQuiet(h.deps);
+    expect(forStudio(h, key)).toEqual([FOUNDER]);
+    await sweepUntilQuiet(h.deps);
+    await deliverOwnerSignupAlerts(userId, h.deps);
+    await deliverStudioSignupAlert(studioId, h.deps, paidRender);
+    expect(forStudio(h, key)).toEqual([FOUNDER]);
+  });
+
+  it("unconfigured at activation: nothing is claimed; once configured, the sweep sends 1 and no more", async () => {
+    const h = recorder();
+    const { studioId, userId } = await paidOwner();
+    await deliverStudioSignupAlert(studioId, { ...h.deps, env: {} }, paidRender);
+    await deliverOwnerSignupAlerts(userId, { ...h.deps, env: {} });
+    const key = await keyOf(studioId);
+    expect(h.sent).toEqual([]);
+    await sweepUntilQuiet(h.deps);
+    await sweepUntilQuiet(h.deps);
+    await deliverStudioSignupAlert(studioId, h.deps, paidRender);
+    expect(forStudio(h, key)).toEqual([FOUNDER]);
+  });
+
+  it("accepted but not recorded, then stale past the provider's key window: recorded unconfirmed and never re-sent", async () => {
+    const h = recorder();
+    const { studioId, userId } = await paidOwner();
+    const lostFinish: SignupAlertDeps = { ...h.deps, store: { ...pgStore, finish: async () => { throw new Error("store down"); } } };
+    await deliverStudioSignupAlert(studioId, lostFinish, paidRender);
+    const key = await keyOf(studioId);
+    expect(forStudio(h, key)).toEqual([FOUNDER]);
+    await adminQuery(
+      `update public.studio_signup_alerts set first_attempted_at = now() - interval '25 hours', last_attempted_at = now() - interval '25 hours' where studio_id = $1`,
+      [studioId],
+    );
+    await sweepUntilQuiet(h.deps);
+    await deliverOwnerSignupAlerts(userId, h.deps);
+    await deliverStudioSignupAlert(studioId, h.deps, paidRender);
+    expect(forStudio(h, key)).toEqual([FOUNDER]);
+    const r = await adminQuery(`select status from public.studio_signup_alerts where studio_id = $1`, [studioId]);
+    expect(r.rows[0].status).toBe("unconfirmed");
   });
 });

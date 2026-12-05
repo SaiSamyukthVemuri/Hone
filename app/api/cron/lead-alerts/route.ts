@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { sweepPlatformLeadAlerts } from "@/lib/platform-leads/alert-delivery";
+import { sweepOwedSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
 
 // ---------------------------------------------------------------------------
 // /api/cron/lead-alerts (LEAD-ALERT-01, #826)
@@ -16,6 +17,10 @@ import { sweepPlatformLeadAlerts } from "@/lib/platform-leads/alert-delivery";
 // It never creates or touches a lead, and it never alerts on a lead saved
 // before migration 0213: only alerts that exist are ever sent.
 //
+// HON-84 (Codex P2 on #1955): the same run then sends any new-studio signup alert left owed (rate limited, list not yet
+// configured, store unreachable), through the one-per-studio record, so it can never add a second email for a studio. Its
+// counts ride along under `signups`; it never changes the lead sweep's status code.
+//
 // Requires `Authorization: Bearer $CRON_SECRET`. The response carries counts
 // only: no ids, addresses or lead details.
 // ---------------------------------------------------------------------------
@@ -29,5 +34,6 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
   const summary = await sweepPlatformLeadAlerts();
-  return NextResponse.json(summary, { status: summary.ok ? 200 : 500 });
+  const signups = await sweepOwedSignupAlerts();
+  return NextResponse.json({ ...summary, signups }, { status: summary.ok ? 200 : 500 });
 }

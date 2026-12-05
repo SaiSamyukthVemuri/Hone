@@ -2046,12 +2046,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Migrations 0387 and 0389 (paid studio signup). Hone's own queue state for the subscription receipt, warning and pause emails: the invoice id, the kind, retry and lease instants, the send time and a payload hash. It holds no message body, no client data and no address, and no API role can read it.",
   },
-  studio_signup_alerts: {
-    kind: "excluded",
-    category: "platform",
-    reason:
-      "Migration 0413. Hone's own record that a new studio's ONE internal signup email was owed, sent or settled: the status, a random delivery key, attempt counters and instants. It holds no message body, no client data and no address, and no API role can read it.",
-  },
   machine_profile_field_contract: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -2071,6 +2065,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "platform",
     reason:
       "Hone's own operator-alert state for its sales leads, live since migration 0213 (LEAD-ALERT-01): one row per demo_requests or waitlist lead, holding only the alert's status, attempt count, lease and provider message id. The leads it points at are platform records excluded above, and the table carries no studio_id, so it is no studio's content.",
+  },
+  studio_signup_alerts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own operator-alert state for new studios (migration 0413): one row per studio saying whether Hone's internal signup email was sent, with its attempt count, timestamps and a random provider idempotency key. It is about the studio, not by or for it: it holds no client, clinical or studio-authored data, and no API role can read it, so it is no studio's content.",
   },
   studio_machines: {
     kind: "pending",

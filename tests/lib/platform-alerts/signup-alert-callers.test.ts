@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+
+// HON-84: an invitation linked by ANY sign-in path must start the owner's signup-alert drain, or a newly active owner's studio is
+// announced only by the daily recovery sweep. Every app file that calls one of the two invitation-linking commands must also call
+// scheduleOwnerSignupAlerts. A new sign-in path (for example the self-serve email-code sign-in on #1878) fails here until it does.
+
+const LINKING = /\.rpc\(\s*["'](reconcile_my_pending_invitation|admin_accept_pending_invitation)["']/;
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const p = path.join(dir, name);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else if (/\.(ts|tsx)$/.test(name)) out.push(p);
+  }
+  return out;
+}
+
+describe("every invitation-linking sign-in path schedules the signup alert", () => {
+  const callers = [...walk("app"), ...walk("lib")].filter((f) => LINKING.test(readFileSync(f, "utf8")));
+
+  it("finds the linking callers (guards the guard)", () => {
+    expect(callers.map((f) => f.split(path.sep).join("/")).sort()).toEqual(
+      expect.arrayContaining(["app/(auth)/accept-invitation/actions.ts", "app/(auth)/auth/callback/route.ts"]),
+    );
+  });
+
+  it("each one calls scheduleOwnerSignupAlerts", () => {
+    const missing = callers.filter((f) => !/\bscheduleOwnerSignupAlerts\(/.test(readFileSync(f, "utf8")));
+    expect(missing, "add scheduleOwnerSignupAlerts(user.id) after a linked or already_linked answer").toEqual([]);
+  });
+});
