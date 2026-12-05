@@ -273,6 +273,9 @@ describe("the set of installed appointment_audit writers is pinned", () => {
     "cancel_appointment_core",
     "create_appointment_core",
     "create_public_appointment",
+    // HON-48 / 0415: the practitioner handover writes its 'reassigned' row in the same transaction as the change.
+    // Its behaviour (actor, from/to, refusal writes nothing) is proved in practitioner-handover.db.test.ts.
+    "hand_over_appointment",
     "mark_appointment_complete",
     "mark_appointment_no_show",
     "move_appointment_core",
@@ -357,7 +360,10 @@ describe("the set of installed appointment_audit writers is pinned", () => {
         // Its callers (revert_appointment_outcome, set_appointment_notes) are
         // B4 commands with their own suite,
         // tests/db/appointment-repair-commands.db.test.ts.
-        n !== "write_appointment_audit",
+        n !== "write_appointment_audit" &&
+        // HON-48 / 0415: the handover command has its own suite, tests/db/practitioner-handover.db.test.ts,
+        // which asserts its audit row (actor, from/to) and that a refusal writes none.
+        n !== "hand_over_appointment",
     );
     expect(DRIVEN).toHaveLength(8);
     for (const d of DRIVEN) {
@@ -965,7 +971,8 @@ describe("T5.3 actor model — internal practitioner commands", () => {
     {
       name: "mark_appointment_complete",
       run: async (f) => {
-        const a = await mkAppt(f, { startsAt: at(-9, 9) });
+        // 0415: a non-owner completes only an appointment assigned to them.
+        const a = await mkAppt(f, { startsAt: at(-9, 9), practitionerId: f.memberId });
         await adminQuery(`select public.mark_appointment_complete($1,$2,$3)`, [
           a.id,
           f.studioId,
