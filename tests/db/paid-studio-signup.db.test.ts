@@ -13,7 +13,8 @@ import {
   STUDIO_PRICE,
   subscription,
 } from "../lib/subscriptions/helpers/fake-billing-client";
-import { deliverPaidStudioAlert, paidStudioAlertKey, type PaidStudioAlertStore } from "@/lib/subscriptions/paid-studio-alert";
+import { drainPaidSignupAlert, type PaidSignupAlertStore } from "@/lib/subscriptions/paid-studio-alert";
+import { deliverOwnerSignupAlerts, deliverStudioSignupAlert, signupAlertIdempotencyKey, type SignupAlertDeps, type SignupAlertStore } from "@/lib/platform-alerts/signup-alert";
 
 afterAll(closePool);
 const applySql =
@@ -337,67 +338,90 @@ describe("sandbox paid signup", () => {
     expect((await claim(first.id)).id).toBe(x.id); // a stale intent id never replaces the current one
   });
 
-  // HON-84 + HON-70: ONE operator alert per paid studio, committed with the studio, deduplicated on every replay.
-  it("records ONE paid-studio alert with the studio, keeps one through replays, and sends it once (fake transport)", async () => {
+  // HON-84 + HON-70 (5 Dec): ONE signup email per new studio, across both paths (0413). A paid studio owes it from the moment it is
+  // provisioned; Stripe replays, concurrent drains, the worker and a later owner sign-in send zero more. Fake transport only.
+  it("one paid studio gives exactly ONE signup email to the signup address, through every replay and both paths", async () => {
     const f = await fixture("studio");
-    const rows = async () => (await adminQuery(
-      "select a.studio_id, a.plan, a.sent_at, s.id as studio from public.hone_paid_studio_alerts a join public.hone_signup_attempts t on t.id=a.attempt_id left join public.studios s on s.id=a.studio_id where t.user_id=$1",
-      [f.user],
-    )).rows as { studio_id: string; plan: string; sent_at: string | null; studio: string | null }[];
     const event = "evt_" + randomUUID();
     expect(await f.receive(event)).toBe(200);
     const [owner] = await f.memberships();
-    expect(await rows()).toEqual([{ studio_id: owner.studio_id, plan: "studio", sent_at: null, studio: owner.studio_id }]);
-    // The same event again, a different event for the same invoice, and a concurrent pair: still one studio and one alert.
-    expect(await f.receive(event)).toBe(200);
-    expect(await f.receive("evt_" + randomUUID())).toBe(200);
-    expect(await Promise.all([f.receive(event), f.receive("evt_" + randomUUID())])).toEqual([200, 200]);
-    expect(await f.memberships()).toEqual([owner]);
-    expect(await rows()).toHaveLength(1);
+    const attempt = f.sub.metadata.hone_attempt_id;
+    // Provisioning owes the one email (0413's trigger, same transaction) and starts the paid path's retry state (0389).
+    const record = async () => (await adminQuery("select status, delivery_key from public.studio_signup_alerts where studio_id=$1", [owner.studio_id])).rows;
+    expect(await record()).toEqual([{ status: "pending", delivery_key: expect.any(String) }]);
+    const due = async () => (await adminQuery("select signup_alert_due_at from public.hone_signup_attempts where id=$1", [attempt])).rows[0].signup_alert_due_at;
+    expect(await due()).not.toBeNull();
 
-    // Only the service worker may touch it.
-    for (const sig of ["public.claim_hone_paid_studio_alert(uuid)", "public.finish_hone_paid_studio_alert(uuid,uuid,boolean)"]) {
+    // Only the service worker may touch the paid path's commands.
+    for (const sig of ["public.claim_hone_paid_signup_alert(uuid)", "public.finish_hone_paid_signup_alert(uuid,boolean)"]) {
       const priv = (await adminQuery(
         `select r, has_function_privilege(r, '${sig}', 'execute') as ok from unnest(array['anon','authenticated','service_role']) r`,
       )).rows as { r: string; ok: boolean }[];
       expect(Object.fromEntries(priv.map((x) => [x.r, x.ok]))).toEqual({ anon: false, authenticated: false, service_role: true });
       expect((await adminQuery(`select has_function_privilege('public','${sig}','execute') as ok`)).rows[0].ok).toBe(false);
     }
-    expect((await adminQuery("select has_table_privilege('authenticated','public.hone_paid_studio_alerts','select') as ok")).rows[0].ok).toBe(false);
-    expect((await adminQuery("select has_table_privilege('service_role','public.hone_paid_studio_alerts','select') as ok")).rows[0].ok).toBe(false);
 
-    const attempt = f.sub.metadata.hone_attempt_id;
-    const store: PaidStudioAlertStore = {
-      async claim(p) { return (await adminQuery("select public.claim_hone_paid_studio_alert($1) as c", [p])).rows[0].c; },
-      async finish(studio, lease, sent) { await adminQuery("select public.finish_hone_paid_studio_alert($1,$2,$3)", [studio, lease, sent]); },
+    const paidStore: PaidSignupAlertStore = {
+      async claim(p) { return (await adminQuery("select public.claim_hone_paid_signup_alert($1) as c", [p])).rows[0].c; },
+      async finish(a, settled) { await adminQuery("select public.finish_hone_paid_signup_alert($1,$2)", [a, settled]); },
     };
-    // A leased alert is not handed out twice; a wrong lease cannot finish it.
-    const first = await store.claim(attempt);
-    expect(first).toMatchObject({ studio: owner.studio_id, plan: "studio" });
-    expect(await store.claim(attempt)).toBeNull();
-    expect((await adminQuery("select public.finish_hone_paid_studio_alert($1,$2,true) as ok", [owner.studio_id, randomUUID()])).rows[0].ok).toBe(false);
-    // A failed send releases it for later (five minutes), under the same key.
-    await store.finish(first!.studio, first!.lease, false);
-    expect(await store.claim(attempt)).toBeNull();
-    await adminQuery("update public.hone_paid_studio_alerts set retry_at = now() where studio_id=$1", [owner.studio_id]);
-
-    const sends: { key?: string; to: string[]; text: string }[] = [];
-    const transport = { emails: { send: async (payload: { to: string[]; text: string }, options?: { idempotencyKey: string }) => {
-      sends.push({ key: options?.idempotencyKey, to: payload.to, text: payload.text });
+    const toClaim = (x: { studio_id: string; attempt_id: string; delivery_key: string }) => ({ studioId: x.studio_id, attemptId: x.attempt_id, deliveryKey: x.delivery_key });
+    const signupStore: SignupAlertStore = {
+      async claimForOwner(user) { return (await adminQuery("select * from public.claim_owner_signup_alerts($1)", [user])).rows.map(toClaim); },
+      async claimForStudio(studio) { const r = (await adminQuery("select * from public.claim_studio_signup_alert($1)", [studio])).rows[0]; return r ? toClaim(r) : null; },
+      async finish(c, result) { await adminQuery("select public.record_studio_signup_alert_result($1,$2,$3)", [c.studioId, c.attemptId, result]); },
+    };
+    const sends: { to: string[]; subject: string; text: string; key?: string }[] = [];
+    let accept = false;
+    const transport = { emails: { send: async (p: { to: string[]; subject: string; text: string }, o?: { idempotencyKey?: string }) => {
+      if (!accept) return { data: null, error: { name: "rate_limit_exceeded" } };
+      sends.push({ to: p.to, subject: p.subject, text: p.text, key: o?.idempotencyKey });
       return { data: { id: "msg_fake" }, error: null };
     } } };
-    const deps = { store, transport, env: { OPS_ALERT_EMAILS: "oncall@hone.test" }, origin: "https://console.hone.test", from: "Hone <hello@hone.test>",
-      retry: { maxAttempts: 1, backoffMs: [0], budgetMs: 2_000, minAttemptMs: 1 } };
-    const results = await Promise.all([deliverPaidStudioAlert(attempt, deps), deliverPaidStudioAlert(attempt, deps), deliverPaidStudioAlert(attempt, deps)]);
-    expect(results.filter((r) => r === "sent")).toHaveLength(1);
-    expect(await deliverPaidStudioAlert(attempt, deps)).toBe("none");
-    expect(await f.receive(event)).toBe(200);
-    expect(await deliverPaidStudioAlert(attempt, deps)).toBe("none");
+    const deps = (env: Record<string, string>): SignupAlertDeps => ({ store: signupStore, transport, env, from: "Hone <hello@hone.test>",
+      retry: { maxAttempts: 1, backoffMs: [0], budgetMs: 2_000, minAttemptMs: 1 } });
+    const configured = deps({ SIGNUP_ALERT_RECIPIENTS: "signups@hone.test" });
+    // Scoped to this attempt: other tests in this file leave their own paid studios owed.
+    const drain = (env: SignupAlertDeps) =>
+      drainPaidSignupAlert(attempt, { store: paidStore, send: (studio, render) => deliverStudioSignupAlert(studio, env, render), origin: "https://console.hone.test" });
+    const ready = () => adminQuery("update public.hone_signup_attempts set signup_alert_due_at=now() where id=$1 and signup_alert_due_at is not null", [attempt]);
+
+    // The signup list is not configured: nothing is claimed or sent, and the email stays owed on both records.
+    expect(await drain(deps({}))).toBe("retry");
+    expect((await record())[0].status).toBe("pending");
+    expect(await due()).not.toBeNull();
+    // The provider refuses in a way that may pass: still owed.
+    await ready();
+    expect(await drain(configured)).toBe("retry");
+    expect((await record())[0].status).toBe("pending");
+    // Accepted: ONE email, then settled everywhere. Three concurrent drains (webhook replays, the worker) still send one.
+    accept = true;
+    await ready();
+    const results = await Promise.all([drain(configured), drain(configured), drain(configured)]);
+    expect(results.filter((r) => r === "settled")).toHaveLength(1);
     expect(sends).toHaveLength(1);
-    expect(sends[0]).toMatchObject({ key: paidStudioAlertKey(owner.studio_id), to: ["oncall@hone.test"] });
+    expect(sends[0].to).toEqual(["signups@hone.test"]);
+    expect(sends[0].key).toBe(signupAlertIdempotencyKey((await record())[0].delivery_key));
+    expect(sends[0].subject).toMatch(/^Paid Hone studio created \(Studio, /);
     expect(sends[0].text).toContain("https://console.hone.test/admin/studios");
-    expect(sends[0].text).not.toContain(owner.studio_id);
-    expect((await rows())[0].sent_at).not.toBeNull();
+    expect(sends[0].subject + sends[0].text).not.toContain(owner.studio_id);
+    expect((await record())[0].status).toBe("sent");
+    expect(await due()).toBeNull();
+
+    // Stripe replays (the same event, a new event, a concurrent pair), each followed by the webhook's drain: zero more.
+    for (const e of [event, "evt_" + randomUUID()]) {
+      expect(await f.receive(e)).toBe(200);
+      expect(await drain(configured)).toBe("none");
+    }
+    expect(await Promise.all([f.receive(event), f.receive("evt_" + randomUUID())])).toEqual([200, 200]);
+    // Even if the paid path's retry state were due again, 0413 claims nothing more: settled, nothing sent.
+    await adminQuery("update public.hone_signup_attempts set signup_alert_due_at=now() where id=$1", [attempt]);
+    expect(await drain(configured)).toBe("settled");
+    // The owner's later sign-ins (the activation path) claim nothing either.
+    expect(await deliverOwnerSignupAlerts(f.user, configured)).toEqual({ claimed: 0, sent: 0 });
+    expect(await deliverOwnerSignupAlerts(f.user, configured)).toEqual({ claimed: 0, sent: 0 });
+    expect(await f.memberships()).toEqual([owner]);
+    expect(sends).toHaveLength(1);
   });
 
   it("Stripe redelivering the SAME collected-invoice event, now and later, leaves one studio, one owner and one event row", async () => {

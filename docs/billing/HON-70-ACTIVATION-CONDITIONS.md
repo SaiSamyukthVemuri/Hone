@@ -7,6 +7,12 @@ separate decision from activation.
 
 Where the flag is defined: `isSelfServeCheckoutEnabled` in `lib/subscriptions/plans.ts`.
 
+**Paid signup stays OFF until migration 0413 is applied** (HON-84, #1955). A paid studio's announcement is the
+one internal signup email per new studio, and 0413's `studio_signup_alerts` record is what keeps it to one
+across the paid path and the owner-activation path. Without 0413 the paid path's call finds no record: it sends
+nothing and keeps the studio owed (`signup_alert_due_at`), so the email would arrive only once 0413 is applied.
+The recipients come from `SIGNUP_ALERT_RECIPIENTS`.
+
 ## What turning the flag on does today
 * `/signup` becomes a real page (otherwise a 404) and sends a verification email to ANY
   well-formed address, with `shouldCreateUser: true`. **This deliberately reverses the PR #189

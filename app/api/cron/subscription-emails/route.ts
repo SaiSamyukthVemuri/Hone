@@ -8,7 +8,7 @@ import {
   type Notice,
 } from "@/lib/subscriptions/notice-email";
 import { isSelfServeCheckoutEnabled } from "@/lib/subscriptions/plans";
-import { deliverPaidStudioAlertWith } from "@/lib/subscriptions/paid-studio-alert-server";
+import { drainPaidSignupAlertWith } from "@/lib/subscriptions/paid-studio-alert-server";
 
 export const dynamic = "force-dynamic";
 
@@ -17,15 +17,14 @@ export async function GET(req: Request) {
   // This billing draft runs in a Stripe sandbox. Deliver only to the verified
   // owner whose address matches the private acceptance inbox configured here.
   if (!isSelfServeCheckoutEnabled(process.env)) return Response.json({ enabled: false });
-  // Operator alerts for paid studios that the webhook could not send (ops list, not the owner inbox below).
+  // Paid studios whose ONE signup email (HON-84, 0413) the webhook could not settle: ask again. Never the owner inbox below.
   let alerts = 0;
   try {
-    const deliver = deliverPaidStudioAlertWith(createAdminClient());
+    const drain = drainPaidSignupAlertWith(createAdminClient());
     for (let count = 0; count < 10; count++) {
-      const result = await deliver(null);
+      const result = await drain(null);
       if (result === "none") break;
-      if (result === "sent") alerts++;
-      else break;
+      if (result === "settled") alerts++;
     }
   } catch {
     // Retried on the next run.

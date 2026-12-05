@@ -2,11 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/cron/subscription-emails/route";
 import { ENV_ON, SOLO_PRICE } from "./helpers/fake-billing-client";
 
-const { rpc, readInvoice, send } = vi.hoisted(() => ({
+const { rpc, readInvoice, send, sendSignup } = vi.hoisted(() => ({
   rpc: vi.fn(),
   readInvoice: vi.fn(),
   send: vi.fn(),
+  sendSignup: vi.fn(),
 }));
+// HON-84: the one-per-studio signup email (0413) is #1955's; this worker only asks it again for paid studios still owed.
+vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ sendStudioSignupAlert: sendSignup }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ rpc }),
 }));
@@ -46,7 +49,7 @@ describe("subscription mail worker", () => {
     vi.stubEnv("HONE_BILLING_TEST_RECIPIENT", "");
     rpc.mockResolvedValueOnce({ data: null });
     expect(await (await GET(request())).json()).toEqual({ enabled: false, alerts: 0 });
-    expect(rpc.mock.calls.map((call) => call[0])).toEqual(["claim_hone_paid_studio_alert"]);
+    expect(rpc.mock.calls.map((call) => call[0])).toEqual(["claim_hone_paid_signup_alert"]);
   });
   it("sends the verified owner's receipt, then acknowledges the provider acceptance", async () => {
     setup();
@@ -90,7 +93,7 @@ describe("subscription mail worker", () => {
     expect(result.status).toBe(200);
     expect(await result.json()).toEqual({ accepted: 1, failures: 0, alerts: 0 });
     expect(rpc.mock.calls.map((call) => call[0])).toEqual([
-      "claim_hone_paid_studio_alert",
+      "claim_hone_paid_signup_alert",
       "claim_hone_subscription_notice",
       "authorize_hone_subscription_notice",
       "finish_hone_subscription_notice",
@@ -114,27 +117,31 @@ describe("subscription mail worker", () => {
     );
   });
 
-  it("sends a paid-studio alert the webhook could not, once, to the ops list under the studio's key", async () => {
+  it("asks again for a paid studio's signup email the webhook could not settle, and settles it once sent", async () => {
     setup();
     vi.stubEnv("HONE_BILLING_TEST_RECIPIENT", "");
-    vi.stubEnv("OPS_ALERT_EMAILS", "oncall@hone.test");
     const studio = "5a0e4e1c-7b55-4d2b-9c43-1f1e2d3c4b5a";
+    const attempt = "0c7b1a8e-2f4d-4e6a-9b1c-3d5e7f9a1b2c";
     rpc
-      .mockResolvedValueOnce({ data: { studio, plan: "solo", created: "2026-12-05T14:00:00+00:00", lease: "lease-1" } })
+      .mockResolvedValueOnce({ data: { attempt, studio, plan: "solo", created: "2026-12-05T14:00:00+00:00" } })
       .mockResolvedValueOnce({ data: true })
       .mockResolvedValueOnce({ data: null });
-    send.mockResolvedValue({ data: { id: "mail-2" }, error: null });
+    sendSignup.mockImplementation(async (_studio: string, render: () => { subject: string; text: string }) => {
+      render();
+      return { claimed: 1, sent: 1 };
+    });
     expect(await (await GET(request())).json()).toEqual({ enabled: false, alerts: 1 });
     expect(rpc.mock.calls.map((call) => call[0])).toEqual([
-      "claim_hone_paid_studio_alert",
-      "finish_hone_paid_studio_alert",
-      "claim_hone_paid_studio_alert",
+      "claim_hone_paid_signup_alert",
+      "finish_hone_paid_signup_alert",
+      "claim_hone_paid_signup_alert",
     ]);
-    expect(rpc.mock.calls[1][1]).toEqual({ p_studio: studio, p_lease: "lease-1", p_sent: true });
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({ to: ["oncall@hone.test"], subject: "Paid Hone studio created (Solo, 2026-12-05 14:00 UTC)", text: expect.stringContaining("https://hone.example.test/admin/studios") }),
-      { idempotencyKey: "hone-paid-studio-created-" + studio },
-    );
+    expect(rpc.mock.calls[1][1]).toEqual({ p_attempt: attempt, p_settled: true });
+    expect(sendSignup).toHaveBeenCalledTimes(1);
+    expect(sendSignup.mock.calls[0][0]).toBe(studio);
+    const message = sendSignup.mock.calls[0][1]();
+    expect(message.subject).toBe("Paid Hone studio created (Solo, 2026-12-05 14:00 UTC)");
+    expect(message.text).toContain("https://hone.example.test/admin/studios");
+    expect(send).not.toHaveBeenCalled();
   });
 });

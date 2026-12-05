@@ -1,152 +1,161 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   alertAfterBillingApply,
-  deliverPaidStudioAlert,
-  paidStudioAlertKey,
+  drainPaidSignupAlert,
+  paidSignupAlertSettled,
   renderPaidStudioAlert,
-  type PaidStudioAlertClaim,
-  type PaidStudioAlertStore,
+  type PaidSignupAlertClaim,
+  type PaidSignupAlertStore,
 } from "@/lib/subscriptions/paid-studio-alert";
 import type { PaidInvoiceCommand } from "@/lib/subscriptions/paid-signup";
+import type { SignupAlertMessage, SignupAlertSummary } from "@/lib/platform-alerts/signup-alert";
 
-// HON-84 + HON-70: ONE operator email when a verified paid signup's payment is confirmed and its studio is created.
-// Fake transport and an in-memory store only: nothing is sent. Only .test addresses and origins appear here.
+// HON-84 + HON-70 (5 Dec): a paid studio's announcement is the ONE signup email per new studio (#1955, 0413). The paid path sends
+// it through sendStudioSignupAlert with its own "Paid Hone studio created" content, and keeps only its retry state: done on
+// sent:1, or claimed:0 with no skip; anything else is retried later. In-memory store and a fake sender only: nothing is sent.
 
 const STUDIO = "5a0e4e1c-7b55-4d2b-9c43-1f1e2d3c4b5a";
 const ATTEMPT = "0c7b1a8e-2f4d-4e6a-9b1c-3d5e7f9a1b2c";
 const ORIGIN = "https://console.hone.test";
-const env = { OPS_ALERT_EMAILS: "oncall@hone.test" };
-const fast = { maxAttempts: 3, backoffMs: [0, 0], budgetMs: 2_000, minAttemptMs: 1 };
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-/** The durable record, as the database keeps it: one row per studio, claimable while unsent and unleased. */
-function memoryStore(rows: Array<{ attempt: string; studio: string; plan: string; created: string }>) {
-  const state = rows.map((r) => ({ ...r, lease: null as string | null, sent: false }));
-  let n = 0;
-  const store: PaidStudioAlertStore & { sent: () => number } = {
+/** The paid path's retry state, as 0389 keeps it on the attempt: owed until settled, claimable when due. */
+function memoryStore() {
+  const owed = new Map<string, { studio: string; plan: string; created: string; due: boolean }>([
+    [ATTEMPT, { studio: STUDIO, plan: "studio", created: "2026-12-05T14:00:00.000Z", due: true }],
+  ]);
+  const finished: Array<[string, boolean]> = [];
+  const store: PaidSignupAlertStore & { finished: typeof finished; owed: typeof owed } = {
+    finished,
+    owed,
     async claim(attempt) {
-      const r = state.find((x) => !x.sent && x.lease === null && (attempt === null || x.attempt === attempt));
-      if (!r) return null;
-      r.lease = "lease-" + ++n;
-      return { studio: r.studio, plan: r.plan, created: r.created, lease: r.lease } satisfies PaidStudioAlertClaim;
+      for (const [id, r] of owed) {
+        if (r.due && (attempt === null || attempt === id)) {
+          r.due = false; // leased
+          return { attempt: id, studio: r.studio, plan: r.plan, created: r.created } satisfies PaidSignupAlertClaim;
+        }
+      }
+      return null;
     },
-    async finish(studio, lease, sent) {
-      const r = state.find((x) => x.studio === studio && x.lease === lease);
-      if (!r) return;
-      r.lease = null;
-      if (sent) r.sent = true;
+    async finish(attempt, settled) {
+      finished.push([attempt, settled]);
+      if (settled) owed.delete(attempt);
+      else owed.get(attempt)!.due = true;
     },
-    sent: () => state.filter((x) => x.sent).length,
   };
   return store;
 }
-function transport(result: () => unknown = () => ({ data: { id: "msg_1" }, error: null })) {
-  const calls: Array<{ payload: { from: string; to: string[]; subject: string; text: string }; key?: string }> = [];
-  return {
-    calls,
-    emails: {
-      send: vi.fn(async (payload: { from: string; to: string[]; subject: string; text: string }, options?: { idempotencyKey: string }) => {
-        calls.push({ payload, key: options?.idempotencyKey });
-        return result() as never;
-      }),
-    },
-  };
+/** 0413 as seen by the paid path: the studio's one record sends once, then claims nothing. */
+function oneEmailPerStudio() {
+  const sent: SignupAlertMessage[] = [];
+  const announced = new Set<string>();
+  const send = vi.fn(async (studioId: string, render?: () => SignupAlertMessage): Promise<SignupAlertSummary> => {
+    if (announced.has(studioId)) return { claimed: 0, sent: 0 };
+    announced.add(studioId);
+    sent.push(render!());
+    return { claimed: 1, sent: 1 };
+  });
+  return { send, sent };
 }
-const row = { attempt: ATTEMPT, studio: STUDIO, plan: "studio", created: "2026-12-05T14:00:00.000Z" };
-const deps = (store: PaidStudioAlertStore, t: ReturnType<typeof transport> | null, e: Record<string, string | undefined> = env) =>
-  ({ store, transport: t, env: e, origin: ORIGIN, from: "Hone <hello@hone.test>", retry: fast });
 
-describe("the paid-studio operator alert", () => {
-  it("links to the Admin studio list on the configured origin (no record id, G-24), with the plan and amount and nothing else", () => {
-    const m = renderPaidStudioAlert({ studio: STUDIO, plan: "studio", created: row.created }, ORIGIN);
-    expect(m.text).toContain(`${ORIGIN}/admin/studios`);
-    expect(m.text + m.subject + m.html).not.toContain(STUDIO);
-    expect(m.text + m.subject + m.html).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
-    // It says "paid studio created", never "new owner signed up" (the owner-activation alert is a different email).
-    expect(m.subject).toMatch(/^Paid Hone studio created/);
-    expect(m.text).toMatch(/^Paid studio created/);
-    expect(m.text + m.subject).not.toMatch(/signed up|sign-up|new owner|activated/i);
-    expect(m.text).toContain("Studio");
-    expect(m.text).toContain("$99.00");
+describe("the paid-studio signup email content", () => {
+  it("says a paid studio was created, with the plan, amount and time, and links to the Admin studio list (no record id, G-24)", () => {
+    const m = renderPaidStudioAlert({ plan: "studio", created: "2026-12-05T14:00:00.000Z" }, ORIGIN);
     expect(m.subject).toBe("Paid Hone studio created (Studio, 2026-12-05 14:00 UTC)");
-    // No owner, studio name, email, Stripe or invoice data: the record has none of it, and the subject names no studio.
-    expect(m.text).not.toMatch(/@|cus_|sub_|in_|pi_|cs_|card|4242/);
-    expect(renderPaidStudioAlert({ studio: STUDIO, plan: "solo", created: row.created }, ORIGIN).text).toContain("$49.00");
+    expect(m.text).toMatch(/^Paid studio created/);
+    expect(m.text).toContain("$99.00 USD per month");
+    expect(m.text).toContain(`${ORIGIN}/admin/studios`);
+    expect(m.subject + m.text + (m.html ?? "")).not.toMatch(UUID);
+    expect(m.subject + m.text).not.toMatch(/signed up|sign-up|new owner|activated|@|cus_|sub_|in_|cs_/i);
+    expect(renderPaidStudioAlert({ plan: "solo", created: "2026-12-05T14:00:00.000Z" }, ORIGIN).text).toContain("$49.00 USD per month");
   });
 
-  it("is deterministic per studio, so every retry sends the same bytes under the same key", () => {
-    const a = renderPaidStudioAlert({ studio: STUDIO, plan: "studio", created: row.created }, ORIGIN);
-    expect(renderPaidStudioAlert({ studio: STUDIO, plan: "studio", created: row.created }, ORIGIN)).toEqual(a);
-    expect(paidStudioAlertKey(STUDIO)).toBe(`hone-paid-studio-created-${STUDIO}`);
+  it("is deterministic, so every attempt under the 0413 record's key sends the same bytes", () => {
+    const a = renderPaidStudioAlert({ plan: "solo", created: "2026-12-05T14:00:00+00:00" }, ORIGIN);
+    expect(renderPaidStudioAlert({ plan: "solo", created: "2026-12-05T14:00:00.000Z" }, ORIGIN)).toEqual(a);
+  });
+});
+
+describe("the done rule", () => {
+  it.each([
+    [{ claimed: 1, sent: 1 }, true],
+    [{ claimed: 0, sent: 0 }, true],
+    [{ claimed: 1, sent: 0 }, false],
+    [{ claimed: 0, sent: 0, skipped: "recipient_not_configured" }, false],
+    [{ claimed: 0, sent: 0, skipped: "no_transport" }, false],
+    [{ claimed: 0, sent: 0, skipped: "store_unavailable" }, false],
+  ] as const)("%j settled: %s", (summary, settled) => {
+    expect(paidSignupAlertSettled(summary as SignupAlertSummary)).toBe(settled);
+  });
+});
+
+describe("draining a paid studio's signup email", () => {
+  it("sends it through the one-per-studio sender with the paid content, once, then settles", async () => {
+    const store = memoryStore();
+    const one = oneEmailPerStudio();
+    expect(await drainPaidSignupAlert(ATTEMPT, { store, send: one.send, origin: ORIGIN })).toBe("settled");
+    expect(one.send).toHaveBeenCalledWith(STUDIO, expect.any(Function));
+    expect(one.sent).toHaveLength(1);
+    expect(one.sent[0].subject).toMatch(/^Paid Hone studio created/);
+    expect(store.finished).toEqual([[ATTEMPT, true]]);
+    expect(await drainPaidSignupAlert(ATTEMPT, { store, send: one.send, origin: ORIGIN })).toBe("none");
+    expect(one.send).toHaveBeenCalledTimes(1);
   });
 
-  it("sends ONE email to the ops list under the studio's key, then nothing on a second drain", async () => {
-    const store = memoryStore([row]);
-    const t = transport();
-    expect(await deliverPaidStudioAlert(ATTEMPT, deps(store, t))).toBe("sent");
-    expect(await deliverPaidStudioAlert(ATTEMPT, deps(store, t))).toBe("none");
-    expect(await deliverPaidStudioAlert(null, deps(store, t))).toBe("none");
-    expect(t.calls).toHaveLength(1);
-    expect(t.calls[0].payload.to).toEqual(["oncall@hone.test"]);
-    expect(t.calls[0].key).toBe(paidStudioAlertKey(STUDIO));
-    expect(store.sent()).toBe(1);
+  it("settles without sending when the studio was already announced (by either path)", async () => {
+    const store = memoryStore();
+    const send = vi.fn(async () => ({ claimed: 0, sent: 0 }));
+    expect(await drainPaidSignupAlert(null, { store, send, origin: ORIGIN })).toBe("settled");
+    expect(store.finished).toEqual([[ATTEMPT, true]]);
   });
 
-  it("retries a failed send later under the same key and the same bytes, and sends once when it is accepted", async () => {
-    const store = memoryStore([row]);
-    let fail = true;
-    const t = transport(() => (fail ? { data: null, error: { name: "rate_limit_exceeded" } } : { data: { id: "msg_2" }, error: null }));
-    expect(await deliverPaidStudioAlert(ATTEMPT, deps(store, t))).toBe("not_sent");
-    expect(store.sent()).toBe(0);
-    fail = false;
-    expect(await deliverPaidStudioAlert(null, deps(store, t))).toBe("sent");
-    expect(new Set(t.calls.map((c) => c.key))).toEqual(new Set([paidStudioAlertKey(STUDIO)]));
-    expect(new Set(t.calls.map((c) => JSON.stringify(c.payload))).size).toBe(1);
-    expect(store.sent()).toBe(1);
+  it.each([
+    { claimed: 1, sent: 0 },
+    { claimed: 0, sent: 0, skipped: "recipient_not_configured" as const },
+    { claimed: 0, sent: 0, skipped: "store_unavailable" as const },
+  ])("keeps it owed for a later retry on %j", async (summary) => {
+    const store = memoryStore();
+    expect(await drainPaidSignupAlert(ATTEMPT, { store, send: async () => summary, origin: ORIGIN })).toBe("retry");
+    expect(store.finished).toEqual([[ATTEMPT, false]]);
+    expect(store.owed.get(ATTEMPT)?.due).toBe(true);
   });
 
-  it("sends nothing, and keeps the alert, when the ops list is not configured or mail is unavailable", async () => {
-    const store = memoryStore([row]);
-    const t = transport();
-    expect(await deliverPaidStudioAlert(ATTEMPT, deps(store, t, {}))).toBe("not_sent");
-    expect(await deliverPaidStudioAlert(ATTEMPT, deps(store, null))).toBe("not_sent");
-    expect(t.calls).toHaveLength(0);
-    expect(store.sent()).toBe(0);
-  });
-
-  it("never throws: a store failure is reported, not raised", async () => {
-    const store: PaidStudioAlertStore = { claim: async () => { throw new Error("db down"); }, finish: async () => undefined };
-    await expect(deliverPaidStudioAlert(ATTEMPT, deps(store, transport()))).resolves.toBe("not_sent");
+  it("never throws: a failing sender or store keeps the email owed", async () => {
+    const store = memoryStore();
+    expect(await drainPaidSignupAlert(ATTEMPT, { store, send: async () => { throw new Error("boom"); }, origin: ORIGIN })).toBe("retry");
+    const broken: PaidSignupAlertStore = { claim: async () => { throw new Error("db"); }, finish: async () => undefined };
+    expect(await drainPaidSignupAlert(ATTEMPT, { store: broken, send: async () => ({ claimed: 1, sent: 1 }), origin: ORIGIN })).toBe("retry");
   });
 });
 
 describe("after a billing invoice is applied (webhook)", () => {
   const initial = { p_kind: "initial_paid", p_attempt: ATTEMPT } as PaidInvoiceCommand;
-  it.each(["provisioned", "already_provisioned", "duplicate"])("drains this attempt's alert after %s", async (result) => {
-    const deliver = vi.fn(async () => "sent" as const);
-    await alertAfterBillingApply(initial, result, deliver);
-    expect(deliver).toHaveBeenCalledWith(ATTEMPT);
+
+  it.each(["provisioned", "already_provisioned", "duplicate"])("drains this attempt's email after %s", async (result) => {
+    const drain = vi.fn(async () => "settled" as const);
+    await alertAfterBillingApply(initial, result, drain);
+    expect(drain).toHaveBeenCalledWith(ATTEMPT);
   });
 
   it("does nothing for a renewal, a restart or a refused command", async () => {
-    const deliver = vi.fn(async () => "sent" as const);
-    await alertAfterBillingApply({ ...initial, p_kind: "renewal_paid" }, "recorded", deliver);
-    await alertAfterBillingApply({ ...initial, p_restart: "restart-1" }, "restarted", deliver);
-    await alertAfterBillingApply(initial, "refused", deliver);
-    expect(deliver).not.toHaveBeenCalled();
+    const drain = vi.fn(async () => "settled" as const);
+    await alertAfterBillingApply({ ...initial, p_kind: "renewal_paid" }, "recorded", drain);
+    await alertAfterBillingApply({ ...initial, p_restart: "restart-1" }, "restarted", drain);
+    await alertAfterBillingApply(initial, "refused", drain);
+    expect(drain).not.toHaveBeenCalled();
   });
 
-  it("a redelivered provisioning event leaves exactly one alert sent", async () => {
-    const store = memoryStore([row]);
-    const t = transport();
-    const deliver = (attempt: string | null) => deliverPaidStudioAlert(attempt, deps(store, t));
-    await alertAfterBillingApply(initial, "provisioned", deliver);
-    await alertAfterBillingApply(initial, "duplicate", deliver);
-    await Promise.all([alertAfterBillingApply(initial, "duplicate", deliver), alertAfterBillingApply(initial, "already_provisioned", deliver)]);
-    expect(t.calls).toHaveLength(1);
-    expect(store.sent()).toBe(1);
+  it("Stripe replays and concurrent deliveries leave exactly ONE email for the studio", async () => {
+    const store = memoryStore();
+    const one = oneEmailPerStudio();
+    const drain = (attempt: string | null) => drainPaidSignupAlert(attempt, { store, send: one.send, origin: ORIGIN });
+    await Promise.all([alertAfterBillingApply(initial, "provisioned", drain), alertAfterBillingApply(initial, "duplicate", drain)]);
+    await alertAfterBillingApply(initial, "already_provisioned", drain);
+    await drain(null);
+    expect(one.sent).toHaveLength(1);
   });
 
-  it("an alert failure never changes the webhook's answer", async () => {
+  it("an email failure never changes the webhook's answer", async () => {
     await expect(alertAfterBillingApply(initial, "provisioned", async () => { throw new Error("boom"); })).resolves.toBeUndefined();
   });
 });

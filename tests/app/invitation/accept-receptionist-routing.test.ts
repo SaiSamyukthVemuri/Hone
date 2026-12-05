@@ -110,6 +110,7 @@ describe("the auth callback routes a reconciled receptionist the same way", () =
     await expect(invitationDestination(supabase, "/dashboard")).resolves.toEqual({
       dest,
       clearSelection: chooseStudio,
+      linked: true,
     });
   });
 });

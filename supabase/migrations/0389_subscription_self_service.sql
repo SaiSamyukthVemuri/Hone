@@ -6,7 +6,10 @@ alter table public.hone_signup_attempts
   add column change_id uuid,
   add column change_target text check (change_target in ('solo','studio','cancel')),
   add column retry_change_at timestamptz,
-  add column canceled_at timestamptz;
+  add column canceled_at timestamptz,
+  -- HON-84/HON-70: the paid path's retry state for the studio's ONE signup email (the once-only record is 0413's). Set when the
+  -- studio is provisioned; cleared once the email is settled; otherwise the next time it is due.
+  add column signup_alert_due_at timestamptz;
 alter table public.hone_renewal_invoices add column former_subscription text;
 alter table public.hone_subscription_notices add column former_subscription text;
 create index hone_pending_subscription_changes on public.hone_signup_attempts(retry_change_at) where change_target is not null;
@@ -86,24 +89,6 @@ begin
   where a.state='paid' and a.studio_id=p_studio;
 end $$;
 
--- HON-84/HON-70: ONE operator alert per paid studio. The row commits in the same transaction that creates the studio
--- (apply_hone_billing_invoice, initial_paid), so a replayed invoice.paid, a second Checkout event or a reloaded return
--- page can never create a second one. The email is sent after the commit, from this row, under one provider key per studio.
--- It holds no client or payment data: the plan, and the studio it links to.
-create table public.hone_paid_studio_alerts (
-  studio_id uuid primary key references public.studios(id) on delete cascade,
-  attempt_id uuid not null unique references public.hone_signup_attempts(id) on delete cascade,
-  plan text not null check (plan in ('solo','studio')),
-  created_at timestamptz not null default now(),
-  retry_at timestamptz not null default now(),
-  lease uuid,
-  first_send_at timestamptz,
-  sent_at timestamptz
-);
-alter table public.hone_paid_studio_alerts enable row level security;
-revoke all on public.hone_paid_studio_alerts from public, anon, authenticated, service_role;
-create index hone_paid_studio_alerts_due on public.hone_paid_studio_alerts(retry_at) where sent_at is null;
-
 create or replace function public.apply_hone_billing_invoice(p_event text, p_attempt uuid, p_user uuid, p_plan text,
   p_customer text, p_subscription text, p_invoice text, p_kind text, p_event_at timestamptz)
 returns text language plpgsql security definer set search_path = '' as $$
@@ -131,9 +116,8 @@ begin
     insert into public.practitioners(studio_id,user_id,display_name,email,role,active)
       values(new_studio,a.user_id,a.owner_name,verified_email,'owner',true);
     update public.hone_signup_attempts set state='paid',studio_id=new_studio,customer_id=p_customer,
-      subscription_id=p_subscription,session_url=null where id=a.id;
+      subscription_id=p_subscription,session_url=null,signup_alert_due_at=now() where id=a.id;
     insert into public.hone_subscription_notices(attempt_id,invoice_id,kind) values(a.id,p_invoice,'receipt');
-    insert into public.hone_paid_studio_alerts(studio_id,attempt_id,plan) values(new_studio,a.id,a.plan) on conflict do nothing;
     return 'provisioned';
   end if;
   insert into public.hone_renewal_invoices as i(invoice_id,attempt_id,failed_at,paid,settled_at)
@@ -378,40 +362,35 @@ revoke all on function public.claim_hone_restart(uuid,uuid,uuid),public.apply_ho
 grant execute on function public.claim_hone_restart(uuid,uuid,uuid),public.apply_hone_restart_invoice(text,uuid,uuid,text,text,text,text,text,timestamptz,uuid)
   to service_role;
 
--- Claim the alert of one attempt (after its webhook), or the oldest due one (the scheduled worker). A claim holds a
--- two-minute lease. Sending stops 23 hours after the first send: past the provider's idempotency window a resend could
--- mail twice, so an alert still unconfirmed then is left for an operator (it stays visible here with sent_at null).
-create function public.claim_hone_paid_studio_alert(p_attempt uuid default null)
+-- HON-84/HON-70: the paid path's retry state for the studio's ONE signup email. The email itself, and whether the studio was
+-- already announced by either path, belong to 0413 (studio_signup_alerts); this only remembers which paid studios still need
+-- the paid path to ask. A claim holds the attempt for two minutes; settled clears it, anything else makes it due in 5 minutes.
+create function public.claim_hone_paid_signup_alert(p_attempt uuid default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
-  r public.hone_paid_studio_alerts;
-  token uuid := gen_random_uuid();
+  r record;
 begin
-  select * into r from public.hone_paid_studio_alerts
-    where sent_at is null and retry_at <= now() and (p_attempt is null or attempt_id = p_attempt)
-      and (first_send_at is null or first_send_at > now() - interval '23 hours')
-    order by retry_at, studio_id limit 1 for update skip locked;
+  select a.id, a.studio_id, a.plan, s.created_at into r
+    from public.hone_signup_attempts a join public.studios s on s.id = a.studio_id
+    where a.state = 'paid' and a.signup_alert_due_at <= now() and (p_attempt is null or a.id = p_attempt)
+    order by a.signup_alert_due_at, a.id limit 1 for update of a skip locked;
   if not found then return null; end if;
-  update public.hone_paid_studio_alerts
-    set lease = token, retry_at = now() + interval '2 minutes', first_send_at = coalesce(first_send_at, now())
-    where studio_id = r.studio_id;
-  return jsonb_build_object('studio', r.studio_id, 'plan', r.plan, 'created', r.created_at, 'lease', token);
+  update public.hone_signup_attempts set signup_alert_due_at = now() + interval '2 minutes' where id = r.id;
+  return jsonb_build_object('attempt', r.id, 'studio', r.studio_id, 'plan', r.plan, 'created', r.created_at);
 end $$;
 
--- Accepted: the alert is done. Anything else: release it for a later attempt under the same key.
-create function public.finish_hone_paid_studio_alert(p_studio uuid, p_lease uuid, p_sent boolean)
+create function public.finish_hone_paid_signup_alert(p_attempt uuid, p_settled boolean)
 returns boolean language sql security definer set search_path = '' as $$
   with finished as (
-    update public.hone_paid_studio_alerts
-      set sent_at = case when p_sent then now() end, lease = null,
-          retry_at = case when p_sent then retry_at else now() + interval '5 minutes' end
-      where studio_id = p_studio and lease = p_lease and sent_at is null
-      returning studio_id)
+    update public.hone_signup_attempts
+      set signup_alert_due_at = case when p_settled then null else now() + interval '5 minutes' end
+      where id = p_attempt and state = 'paid' and signup_alert_due_at is not null
+      returning id)
   select exists(select 1 from finished);
 $$;
-revoke all on function public.claim_hone_paid_studio_alert(uuid), public.finish_hone_paid_studio_alert(uuid,uuid,boolean)
+revoke all on function public.claim_hone_paid_signup_alert(uuid), public.finish_hone_paid_signup_alert(uuid,boolean)
   from public, anon, authenticated, service_role;
-grant execute on function public.claim_hone_paid_studio_alert(uuid), public.finish_hone_paid_studio_alert(uuid,uuid,boolean)
+grant execute on function public.claim_hone_paid_signup_alert(uuid), public.finish_hone_paid_signup_alert(uuid,boolean)
   to service_role;
 
 commit;

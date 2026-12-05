@@ -5,7 +5,7 @@ do $$ begin
   if exists(select from public.hone_signup_attempts where restart_id is not null or change_id is not null or canceled_at is not null)
     then raise exception 'subscription_change_history_present'; end if;
 end $$;
-drop function public.claim_hone_paid_studio_alert(uuid), public.finish_hone_paid_studio_alert(uuid,uuid,boolean);
+drop function public.claim_hone_paid_signup_alert(uuid), public.finish_hone_paid_signup_alert(uuid,boolean);
 drop function public.claim_hone_restart(uuid,uuid,uuid),public.apply_hone_restart_invoice(text,uuid,uuid,text,text,text,text,text,timestamptz,uuid);
 drop function public.read_hone_billing_provider_ids(uuid,uuid), public.my_hone_solo_impact(uuid), public.request_hone_subscription_change(uuid,text,uuid,text),
   public.claim_hone_subscription_change(uuid),public.finish_hone_subscription_change(uuid,boolean),
@@ -139,9 +139,8 @@ where n.sent_at is null and exists (
   )
 ));
 
-alter table public.hone_signup_attempts drop column change_id, drop column change_target,
+alter table public.hone_signup_attempts drop column signup_alert_due_at, drop column change_id, drop column change_target,
   drop column retry_change_at, drop column canceled_at, drop column restart_id, drop column restart_started_at;
 alter table public.hone_renewal_invoices drop column former_subscription;
 alter table public.hone_subscription_notices drop column former_subscription;
-drop table public.hone_paid_studio_alerts;
 commit;

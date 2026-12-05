@@ -3,7 +3,7 @@
   "migrations": {
     "count": 309,
     "last": "0413_studio_signup_alerts.sql",
-    "sha256": "8eadd9a73d1c19df887c231d5ce3b594b0740bdb238329d4595ea9dc7838c175"
+    "sha256": "a7a71fe2881a2763c6c17b06cabc3cb4b772a47c46e18bdb9e45081cb5b31ac3"
   },
   "public": {
     "tables": [
@@ -63,7 +63,6 @@
       "email_provider_events",
       "google_oauth_states",
       "hone_billing_events",
-      "hone_paid_studio_alerts",
       "hone_renewal_invoices",
       "hone_signup_attempts",
       "hone_subscription_notices",
@@ -252,7 +251,7 @@
       "claim_email_provider_events",
       "claim_email_send",
       "claim_hone_checkout_generation",
-      "claim_hone_paid_studio_alert",
+      "claim_hone_paid_signup_alert",
       "claim_hone_restart",
       "claim_hone_signup",
       "claim_hone_subscription_change",
@@ -391,7 +390,7 @@
       "find_or_create_client_for_booking_payment_strict",
       "find_recurring_break_conflict",
       "find_scoped_calendar_conflict",
-      "finish_hone_paid_studio_alert",
+      "finish_hone_paid_signup_alert",
       "finish_hone_subscription_change",
       "finish_hone_subscription_notice",
       "finish_payment_refund",
