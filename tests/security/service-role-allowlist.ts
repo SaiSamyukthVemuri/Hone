@@ -409,6 +409,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "lib/rollouts/studio-front-desk.ts",
+    purpose: "Operator-only reads for Hone Admin -> Studios -> [Studio] -> Front Desk (0420): one studio's name, switch and seat numbers, the shared front_desk key, and that studio's Front Desk audit rows.",
+    why: "The rollout, seat and audit tables have no client grant, and the reads are cross-studio by nature. Every caller is a platform-admin page that has already run requirePlatformAdmin; the history read is scoped to the one studio and keeps only the admin's email, a time and numbers, never a grant reason, receptionist or client.",
+    scopeGuard: 'eq("studio_id", studioId)',
+  },
+  {
     path: "lib/team-seats/summary.ts",
     purpose: "The studio owner's own front desk entitlement summary: switch on or off and seat numbers, no reasons.",
     why: "The summary command is a service-role-only database function that re-verifies the active OWNER of the studio in the database, so a forged studio or practitioner id gets not_authorized and never another studio's numbers. The only callers run after the server has resolved the owner.",

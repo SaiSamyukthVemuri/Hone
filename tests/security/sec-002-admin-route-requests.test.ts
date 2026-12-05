@@ -128,6 +128,8 @@ type Identity = {
 
 const STUDIO_A = "synthetic-studio-a";
 const STUDIO_B = "synthetic-studio-b";
+// A page that refuses a malformed studio id before any read needs a well-formed one to reach its privileged reads.
+const STUDIO_B_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 const ORDINARY_A: Identity = {
   label: "ordinary member of studio A",
@@ -207,6 +209,12 @@ const PAGES: PageCase[] = [
     path: `/admin/studios/${STUDIO_B}`,
     load: () => import("@/app/admin/studios/[id]/page") as never,
     props: () => ({ params: Promise.resolve({ id: STUDIO_B }) }),
+    refusal: "not-found",
+  },
+  {
+    path: `/admin/studios/${STUDIO_B_ID}/front-desk`,
+    load: () => import("@/app/admin/studios/[id]/front-desk/page") as never,
+    props: () => ({ params: Promise.resolve({ id: STUDIO_B_ID }) }),
     refusal: "not-found",
   },
   {
@@ -549,7 +557,7 @@ describe("SEC-002 request level: a session minted while operator is refused afte
     };
     walk(root);
     const covered = PAGES.map((p) => {
-      const route = p.path.split("?")[0].replace(`/${STUDIO_B}`, "/[id]").replace(/^\/admin\/?/, "");
+      const route = p.path.split("?")[0].replace(`/${STUDIO_B}`, "/[id]").replace(`/${STUDIO_B_ID}`, "/[id]").replace(/^\/admin\/?/, "");
       return route === "" ? "." : route;
     });
     expect([...new Set(covered)].sort()).toEqual(onDisk.sort());

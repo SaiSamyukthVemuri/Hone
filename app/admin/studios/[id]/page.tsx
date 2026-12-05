@@ -15,6 +15,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { loadStudioActivity } from "@/lib/admin/studio-activity";
 import { loadStaffSignIns } from "@/lib/admin/staff-sign-in";
 import { StaffSignInSection, StudioActivitySection } from "./activity-sections";
+import { readStudioFrontDesk, type StudioFrontDesk } from "@/lib/rollouts/studio-front-desk";
 
 // PR #256: admin studio-detail privacy follow-up. Operator-only (the /admin
 // layout's isAdmin gate covers this page). Shows operational metadata +
@@ -187,6 +188,7 @@ export default async function AdminStudioPage({
   const paymentReport = loadStudioPaymentStatus(admin, id);
   const activityReport = loadStudioActivity(admin, id);
   const signInReport = loadStaffSignIns(admin, id);
+  const frontDeskReport = readStudioFrontDesk(studio.id);
 
   const inviteLabel =
     studio.owner_invite_status === "accepted"
@@ -322,6 +324,10 @@ export default async function AdminStudioPage({
         </p>
       </section>
 
+      <Suspense fallback={<p role="status">Loading Front Desk…</p>}>
+        {frontDeskReport.then((desk) => <FrontDeskSection studioId={studio.id} desk={desk} />)}
+      </Suspense>
+
       <Suspense fallback={<p role="status">Loading payment details…</p>}>
         {paymentReport.then((payments) => <PaymentsSection payments={payments} />)}
       </Suspense>
@@ -335,6 +341,31 @@ export default async function AdminStudioPage({
         </Link>
       </section>
     </div>
+  );
+}
+
+// The studio's Front Desk at a glance (0390, 0420); every change happens on its own page.
+function FrontDeskSection({ studioId, desk }: { studioId: string; desk: StudioFrontDesk | "not_found" | null }) {
+  const read = desk && desk !== "not_found" ? desk.listing : null;
+  return (
+    <section aria-labelledby="studio-front-desk">
+      <h2 id="studio-front-desk" className="mb-3 text-xl font-medium">Front Desk</h2>
+      {read ? (
+        <dl className="grid grid-cols-1 gap-3 rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800 sm:grid-cols-2">
+          <Row label="Status">{read.switchOn ? "On" : "Off"}</Row>
+          <Row label="Receptionist seat limit">{read.seatLimit}</Row>
+          <Row label="Active receptionists">{read.seatsActive}</Row>
+          <Row label="Pending receptionist invitations">{read.seatsReserved}</Row>
+        </dl>
+      ) : (
+        <p className="text-sm text-amber-700 dark:text-amber-300">The Front Desk setting could not be read. Nothing is shown as on.</p>
+      )}
+      <p className="mt-3 text-sm">
+        <Link href={`/admin/studios/${studioId}/front-desk`} className="underline">
+          Manage Front Desk
+        </Link>
+      </p>
+    </section>
   );
 }
 

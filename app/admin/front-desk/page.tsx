@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { PendingButton } from "@/components/pending-button";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { parseFrontDeskListing, REASON_MAX, safeNotice, SEAT_SOURCES } from "@/lib/rollouts/front-desk-admin";
+import { readFrontDeskKey } from "@/lib/rollouts/studio-front-desk";
 import { grantSeatsAction, revokeSeatsAction, setStudioFrontDeskAction, type FrontDeskActionResult } from "./actions";
 
 // Platform-admin control for the Front Desk: switch it on or off per studio and grant or revoke receptionist seats (0390). Admin-only: the layout
@@ -34,6 +36,10 @@ export default async function FrontDeskAdminPage({ searchParams }: { searchParam
   const studio = studioId ? choices.find((s) => s.id === studioId) ?? null : null;
   const read = studio ? await admin.rpc("admin_list_front_desk", { p_studio_id: studio.id }) : null;
   const listing = read && !read.error ? parseFrontDeskListing(read.data) : null;
+  // Studios still on the list while the key is off read as off everywhere, yet the key would switch them all on together, so one studio cannot be
+  // turned on by itself (0420 refuses). They are listed here with the one action that clears them.
+  const key = await readFrontDeskKey();
+  const listedWhileOff = key && key.mode === "off" ? key.listed : [];
 
   async function setOn(fd: FormData) { "use server"; finish(await setStudioFrontDeskAction(fd), idOf(fd)); }
   async function grant(fd: FormData) { "use server"; finish(await grantSeatsAction(fd), idOf(fd)); }
@@ -49,6 +55,27 @@ export default async function FrontDeskAdminPage({ searchParams }: { searchParam
         cannot use the front desk until seats are added again.
       </p>
       {sp.notice ? <p role="status" className={`mt-4 rounded border px-3 py-2 text-sm ${sp.ok === "1" ? "border-green-600" : "border-red-600"}`}>{safeNotice(sp.notice, sp.ok === "1")}</p> : null}
+      {listedWhileOff.length > 0 ? (
+        <section className="mt-6 rounded border border-amber-600 px-3 py-3 text-sm" aria-labelledby="front-desk-listed-while-off">
+          <h2 id="front-desk-listed-while-off" className="font-medium">Still on the list while Front Desk is off for every studio</h2>
+          <p className="mt-1 text-neutral-600 dark:text-neutral-400">
+            These studios read as off, but turning any studio on would turn them on too, so no studio can be turned on by itself until they are
+            taken off the list. Taking a studio off the list cancels its pending receptionist invitations and changes no other studio.
+          </p>
+          <ul className="mt-2 divide-y">
+            {listedWhileOff.map((s) => (
+              <li key={s.studioId} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                <Link href={`/admin/studios/${s.studioId}/front-desk`} className="underline">{s.name}</Link>
+                <form action={setOn}>
+                  <input type="hidden" name="studioId" value={s.studioId} />
+                  <input type="hidden" name="on" value="false" />
+                  <PendingButton className="rounded border px-3 py-1.5 text-sm">Take off the list</PendingButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <form method="get" className="mt-6 flex flex-wrap items-end gap-3">
         <label className="block min-w-0 max-w-full flex-1 text-sm">Studio
           <select name="studio" defaultValue={studio?.id ?? ""} className="mt-1 block w-full min-w-0 rounded border px-2 py-1">
@@ -65,6 +92,7 @@ export default async function FrontDeskAdminPage({ searchParams }: { searchParam
         <>
           <section className="mt-6">
             <h2 className="text-lg font-medium">{studio.name}: front desk is <span data-testid="front-desk-switch">{listing.switchOn ? "on" : "off"}</span></h2>
+            <p className="text-sm"><Link href={`/admin/studios/${studio.id}/front-desk`} className="underline">Set this studio&rsquo;s seat limit and see its changes</Link></p>
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
               {listing.seatsActive + listing.seatsReserved} of {listing.seatLimit} seats used ({listing.seatsActive} active, {listing.seatsReserved} reserved for pending invitations)
               {listing.seatsOverLimit > 0 ? `; ${listing.seatsOverLimit} over the limit` : ""}.
@@ -72,7 +100,7 @@ export default async function FrontDeskAdminPage({ searchParams }: { searchParam
             <form action={setOn} className="mt-3">
               <input type="hidden" name="studioId" value={studio.id} />
               <input type="hidden" name="on" value={listing.switchOn ? "false" : "true"} />
-              <button className="rounded border px-3 py-1.5 text-sm">{listing.switchOn ? "Switch off for this studio" : "Switch on for this studio"}</button>
+              <PendingButton className="rounded border px-3 py-1.5 text-sm">{listing.switchOn ? "Switch off for this studio" : "Switch on for this studio"}</PendingButton>
             </form>
           </section>
           <section className="mt-8">
