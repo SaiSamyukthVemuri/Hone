@@ -21,6 +21,7 @@ const s = vi.hoisted(() => ({
   rpcResult: "ok" as string,
   rpcError: null as null | { code: string; message: string },
   failOnCall: -1,
+  filler: 0,
   rpc: vi.fn(),
   adminFactory: vi.fn(),
   revalidated: [] as string[],
@@ -49,13 +50,25 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
       const filters: Array<[string, unknown]> = [];
-      const rows = () => (table === "services" ? SERVICES : table === "practitioners" ? PRACTITIONERS : [])
+      let range: [number, number] | null = null;
+      // Filler practitioners sort FIRST, so the real ones fall past PostgREST's 1,000-row cap (max_rows).
+      const filler = () => Array.from({ length: s.filler }, (_, i) => ({
+        id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, studio_id: STUDIO, active: true, role: "practitioner",
+      }));
+      const rows = () => (table === "services" ? SERVICES : table === "practitioners" ? [...filler(), ...PRACTITIONERS] : [])
         .filter((r) => filters.every(([k, v]) => (r as Record<string, unknown>)[k] === v));
+      const capped = () => {
+        const all = rows();
+        const [from, to] = range ?? [0, all.length - 1];
+        return all.slice(from, Math.min(to + 1, from + 1000));
+      };
       const q = {
         select: () => q,
         eq: (k: string, v: unknown) => { filters.push([k, v]); return q; },
+        order: () => q,
+        range: (from: number, to: number) => { range = [from, to]; return q; },
         maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
-        then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(resolve),
+        then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: capped(), error: null }).then(resolve),
       };
       return q;
     },
@@ -87,6 +100,7 @@ beforeEach(() => {
   s.rpcResult = "ok";
   s.rpcError = null;
   s.failOnCall = -1;
+  s.filler = 0;
   s.revalidated = [];
   s.adminFactory.mockReset();
   s.rpc.mockReset();
@@ -109,6 +123,14 @@ describe("owner allowed", () => {
       { fn: "set_service_practitioners_locked", p_studio_id: STUDIO, p_actor_practitioner_id: OWNER, p_service_id: SERVICE, p_practitioner_ids: [OWNER, ANA] },
     ]);
     expect(s.revalidated).toContain("/settings/services");
+  });
+
+  // Codex P2 on #1961: the roster read pages past max_rows, so a practitioner after the first 1,000 is not refused.
+  it("accepts practitioners past the 1,000-row page boundary", async () => {
+    s.filler = 1000;
+    const r = await setServicePractitionersAction(form(SERVICE, [OWNER, ANA, BEA]));
+    expect(r).toEqual({ ok: true });
+    expect(rpcCalls()[0].p_practitioner_ids).toEqual([OWNER, ANA, BEA]);
   });
 
   it("never calls the per-practitioner writer", async () => {
