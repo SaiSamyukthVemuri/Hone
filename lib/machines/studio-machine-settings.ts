@@ -1,3 +1,5 @@
+import { isMissingCommand } from "./save-attempt";
+
 /**
  * THE OWNER'S MACHINE SWITCHES (0419).
  *
@@ -47,6 +49,9 @@ export type StudioMachineSwitchesRead = { kind: "on"; settings: StudioMachineSet
 export async function readStudioMachineSwitches(studioId: string, rpc: Rpc): Promise<StudioMachineSwitchesRead> {
   try {
     const { data, error } = await rpc("get_studio_machine_choices");
+    // NOT APPLIED YET: before 0419 the command does not exist, so the switches do not apply anywhere. That is `off`, never `failed`: this
+    // code can then deploy ahead of the migration and Settings > Machines shows exactly what it showed before.
+    if (isMissingCommand(error)) return { kind: "off" };
     if (error || !Array.isArray(data)) return { kind: "failed" };
     if (!data.some((r) => !!r && typeof r === "object" && (r as ChoiceRow).studio_id === studioId)) return { kind: "off" };
     const settings = parseStudioMachineChoices(data, studioId);

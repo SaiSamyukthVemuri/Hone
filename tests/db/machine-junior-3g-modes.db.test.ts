@@ -82,31 +82,32 @@ describe("Junior 3G Thermolysis and OmniBlend save and reopen exactly", () => {
     });
   });
 
-  it("Thermolysis stores 0.1 and 0.12 exactly (table, reopen, history, next visit); a third decimal is refused; saved as Thermolysis, not Flash Thermo", async () => {
-    const studio = await seedStudio("jun-thermo");
-    const visits = [await seedSession(studio), await seedSession(studio)];
-    const next = await seedSession(studio);
+  it("Thermolysis stores 0.1 and 0.12 exactly (table, reopen, next visit; one capture each); a third decimal is refused; saved as Thermolysis, not Flash Thermo", async () => {
+    // One studio per value: inside one transaction now() is constant, so two visits of one client would tie for "latest".
+    const cases: Array<{ value: string; studio: SeededStudio; visit: { sessionId: string; blockId: string }; next: { sessionId: string; blockId: string }; third: { sessionId: string; blockId: string } }> = [];
+    for (const value of ["0.1", "0.12"]) {
+      const studio = await seedStudio("jun-thermo");
+      cases.push({ value, studio, visit: await seedSession(studio), next: await seedSession(studio), third: await seedSession(studio) });
+    }
     await asRole("service_role", async (q) => {
       await publish(q, plan);
-      await asOwner(q, studio);
-      const device = await register(q, studio);
-      for (const [i, value] of ["0.1", "0.12"].entries()) {
-        const visit = visits[i]!;
+      for (const { value, studio, visit, next, third } of cases) {
+        await asOwner(q, studio);
+        const device = await register(q, studio);
         await record(q, studio, visit, device, "thermolysis", readings(mode("thermolysis"), { hf_pulse_time: value }));
         const saved = (await table(q, visit.blockId)).find((r) => r.field_key === "hf_pulse_time");
         expect(saved).toEqual({ mode_key: "thermolysis", stage_key: null, field_key: "hf_pulse_time", value_numeric: value, value_text: null, native_unit: "s", decimals: 2, machine_profile_version: 3 });
         const reopened = (await reopen(q, visit)).find((r) => r.field_key === "hf_pulse_time")!;
         expect(reopened.value_numeric, `reopen ${value}`).toBe(value);
-        const history = (await q("select public.setup_capture_history_for_block($1) as data", [visit.blockId])).rows[0]!.data as Array<{ mode_key: string; readings?: Array<Record<string, unknown>> }>;
-        expect(history).toHaveLength(1);
-        expect(JSON.stringify(history)).toContain(`"value_numeric":"${value}"`);
+        // The capture history carries the capture, not values: one Thermolysis capture of the Junior v3 contract with its four fields.
+        const history = (await q("select public.setup_capture_history_for_block($1) as data", [visit.blockId])).rows[0]!.data as Array<Record<string, unknown>>;
+        expect(history).toEqual([expect.objectContaining({ mode_key: "thermolysis", machine_profile_id: JUN, machine_profile_version: 3, field_count: 4 })]);
+        const previous = (await q("select public.latest_setup_for_client($1,$2,$3) as data", [studio.studioId, studio.clientId, next.sessionId])).rows[0]!.data as Array<Record<string, unknown>>;
+        expect(previous.find((r) => r.field_key === "hf_pulse_time")!.value_numeric, `the next visit shows ${value} exactly`).toBe(value);
+        await q("savepoint third_decimal");
+        await expect(record(q, studio, third, device, "thermolysis", readings(mode("thermolysis"), { hf_pulse_time: "0.123" }))).rejects.toMatchObject({ code: "23514" });
+        await q("rollback to savepoint third_decimal");
       }
-      const previous = (await q("select public.latest_setup_for_client($1,$2,$3) as data", [studio.studioId, studio.clientId, next.sessionId])).rows[0]!.data as Array<Record<string, unknown>>;
-      expect(previous.find((r) => r.field_key === "hf_pulse_time")!.value_numeric, "the next visit shows the latest exactly").toBe("0.12");
-      const third = await seedSession(studio);
-      await q("savepoint third_decimal");
-      await expect(record(q, studio, third, device, "thermolysis", readings(mode("thermolysis"), { hf_pulse_time: "0.123" }))).rejects.toMatchObject({ code: "23514" });
-      await q("rollback to savepoint third_decimal");
     });
   });
 

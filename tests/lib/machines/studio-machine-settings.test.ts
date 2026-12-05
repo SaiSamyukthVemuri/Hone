@@ -38,6 +38,14 @@ describe("reading the switches", () => {
     await expect(readStudioMachineSettings(S, reads([]))).resolves.toBeNull();
   });
 
+  it("before 0419 is applied the command does not exist: that is OFF, not a failure, so this code can deploy ahead of the migration", async () => {
+    // PostgREST answers an unknown function with PGRST202; Postgres itself with 42883. Either means the switches do not exist here yet.
+    for (const code of ["PGRST202", "42883"]) {
+      await expect(readStudioMachineSwitches(S, reads(null, { message: "missing", code } as { message: string }))).resolves.toEqual({ kind: "off" });
+    }
+    await expect(readStudioMachineSwitches(S, reads(null, { message: "denied", code: "42501" } as { message: string }))).resolves.toEqual({ kind: "failed" });
+  });
+
   it("the enabled models in registry order and the one default, from this studio's rows only", async () => {
     const data = [row(SEN, true, true), row(PUR, true), row(PRO, false), row(JUN, false), row(JUN, true, true, OTHER)];
     await expect(readStudioMachineSettings(S, reads(data))).resolves.toEqual({ enabled: [PUR, SEN], defaultModel: SEN });
