@@ -7,6 +7,8 @@ import {
 import { isAnalyticsUuid } from "@/lib/analytics/ids";
 import { RETURN_TO_COOKIE, returnToDestination, returnToKeyFromCookieHeader } from "@/lib/auth/return-to";
 import { isDeskEnabled } from "@/lib/desk/flag";
+import { receptionistOnlyLandsOnDesk } from "@/lib/auth/receptionist-landing";
+import type { EntrySupabase } from "@/lib/desk/entry";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -74,6 +76,11 @@ export async function GET(request: Request) {
           // selection; middleware routes 2+ memberships w/o selection there).
           dest = "/dashboard";
           clearSelection = true;
+        }
+        // No invitation left to reconcile and no destination was asked for: a user who is only a receptionist signs in to the desk. /dashboard would
+        // send them to /no-access and its paid-signup form (they have no practitioner membership).
+        if (dest === "/dashboard" && explicitNext === null && returnKey === null && (await receptionistOnlyLandsOnDesk(supabase as unknown as EntrySupabase, data.user.id))) {
+          dest = "/desk";
         }
       } catch {
         // Never block sign-in on reconciliation.

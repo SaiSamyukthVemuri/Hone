@@ -101,7 +101,8 @@ afterAll(async () => {
 });
 
 const enableCapacity = async () => {
-  await adminQuery(`update public.studios set practitioner_capacity_enabled = true, practitioner_capacity_booking_enabled = true where id = $1`, [B.studioId]);
+  await adminQuery(`update public.studios set practitioner_capacity_enabled = true, practitioner_capacity_booking_enabled = true, public_practitioner_choice_enabled = true where id = $1`, [B.studioId]);
+  // HON-48 (0416): naming a practitioner now also needs the owner's switch. No-preference bookings do not read it.
   for (const p of B.practitioners) {
     await adminQuery(`insert into public.service_practitioners (studio_id, service_id, practitioner_id) values ($1,$2,$3) on conflict do nothing`, [B.studioId, serviceId, p.practitionerId]);
   }

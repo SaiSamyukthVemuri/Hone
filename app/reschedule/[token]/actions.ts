@@ -1,5 +1,6 @@
 "use server";
 
+import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { notificationClientName } from "@/lib/notifications/client-name";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
@@ -1135,10 +1136,9 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       )
     : null;
 
+  // Client-facing: never the practitioner's email (HON-48).
   const practitionerDisplayName =
-    assignedPractitioner?.display_name?.trim() ||
-    assignedPractitioner?.email ||
-    studioRow.name;
+    clientFacingPractitionerName(assignedPractitioner) ?? studioRow.name;
 
   // --- OPTIONAL ENRICHMENT 2: the service ---------------------------------
   // A failure passes `null`, which the email builder already tolerates.

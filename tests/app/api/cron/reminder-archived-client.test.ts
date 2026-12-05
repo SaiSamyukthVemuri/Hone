@@ -44,6 +44,8 @@ const h = vi.hoisted(() => {
     archived_at: null,
   });
   const state = {
+    // HON-48: the practitioner name each client reminder was given.
+    reminderPractitionerNames: [] as Array<string | null>,
     client: freshClient(),
     /** Runs once, at the first read AFTER discovery (the post-discovery pre-filter / refresh). */
     archiveAfterDiscovery: false,
@@ -266,8 +268,9 @@ vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
       if (ok) h.state.emailSent.add(id);
       else h.state.emailReleases.push({ id, ok });
     },
-    send24hReminderToClient: async (p: { clientEmail: string }) => {
+    send24hReminderToClient: async (p: { clientEmail: string; practitionerDisplayName: string | null }) => {
       h.state.emailSends.push(p.clientEmail);
+      h.state.reminderPractitionerNames.push(p.practitionerDisplayName);
       return { ok: true };
     },
     send2hReminderToClient: async (p: { clientEmail: string }) => {
@@ -278,6 +281,7 @@ vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
 });
 
 import { GET } from "@/app/api/cron/appointment-reminders/route";
+import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL } from "../../../lib/email/practitioner-name-leak-helpers";
 
 const ENV_KEYS = ["APPOINTMENT_SIGNING_SECRET", "VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "NEXT_PUBLIC_APP_URL"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
@@ -305,6 +309,8 @@ beforeEach(() => {
   s.emailSent = new Set();
   s.smsSentAt = new Set();
   s.emailSends = [];
+  s.reminderPractitionerNames = [];
+  (h.APPT as { practitioner: unknown }).practitioner = null;
   s.emailClaims = [];
   s.emailReleases = [];
   s.emailResults = [];
@@ -557,5 +563,26 @@ describe("archived clients do not crowd out eligible ones in the scan budget (MS
     expect(res.status).toBe(500);
     expect(h.state.queries).toBeLessThanOrEqual(8);
     expect(h.state.emailSends).toEqual([]);
+  });
+});
+
+// HON-48. A blank (or email-shaped) display name never sends the practitioner's
+// email address in a client reminder; the reminder says "your practitioner".
+describe("HON-48 reminders: a client reminder never names the practitioner by email", () => {
+  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+    (h.APPT as { practitioner: unknown }).practitioner = { display_name: displayName, email: PRACTITIONER_EMAIL };
+    await run();
+    expect(h.state.reminderPractitionerNames).toEqual([CLIENT_FALLBACK]);
+  });
+
+  it("a set display name is still used", async () => {
+    (h.APPT as { practitioner: unknown }).practitioner = { display_name: "Ana", email: PRACTITIONER_EMAIL };
+    await run();
+    expect(h.state.reminderPractitionerNames).toEqual(["Ana"]);
+  });
+
+  it("an appointment with no practitioner names none", async () => {
+    await run();
+    expect(h.state.reminderPractitionerNames).toEqual([null]);
   });
 });

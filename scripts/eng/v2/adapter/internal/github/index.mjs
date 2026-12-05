@@ -25,12 +25,18 @@ import { parseRunJobs, parseWorkflowRuns } from "./parse-ci.mjs";
 import { REVIEW_EVIDENCE_QUERY, parseReviewEvidence } from "./parse-review.mjs";
 import { ROLLUP_QUERY, parseRollup } from "./parse-rollup.mjs";
 
-/** The fixed policy V1 reads against. */
+import { NEW_PRODUCTION_BRANCH, OLD_PRODUCTION_BRANCH } from "../../../../../lib/production-branch.mjs";
+
+/**
+ * The fixed policy V1 reads against. Production answers to two names across the rename to `main`
+ * (scripts/lib/production-branch.mjs): a pull request on either is on production, and its branch rules and
+ * activity are read on the name it targets. The old name goes when that module drops it.
+ */
 export const POLICY = Object.freeze({
   owner: "SaiSamyukthVemuri",
   name: "Hone",
   repoId: 1240764106,
-  productionRef: "claude/build-hone-saas-hOex7",
+  productionRefs: Object.freeze([OLD_PRODUCTION_BRANCH, NEW_PRODUCTION_BRANCH]),
   workflowId: 289443461,
 });
 
@@ -49,10 +55,12 @@ export function createReaders({ request, policy = POLICY }) {
   // V1 reads one repository under one fixed policy (SPEC-05A §5.1): readers are never built for another owner,
   // repository, production ref or workflow, so no caller can point the history or CI reads elsewhere.
   if (canonicalJson(policy) !== canonicalJson(POLICY)) throw new Error("the reader policy is not V1's fixed policy");
-  const { owner, name, productionRef, workflowId } = policy;
-  if (!isSafeRef(productionRef) || !isPosInt(workflowId)) throw new Error("the reader policy is invalid");
+  const { owner, name, productionRefs, workflowId } = policy;
+  if (!Array.isArray(productionRefs) || productionRefs.length === 0 || !productionRefs.every(isSafeRef) || !isPosInt(workflowId)) {
+    throw new Error("the reader policy is invalid");
+  }
   const repoPath = `repos/${owner}/${name}`;
-  const ref = `refs/heads/${productionRef}`;
+  const isProduction = (r) => productionRefs.includes(r);
 
   const rest = (label, route) => request({ label, rest: `${repoPath}/${route}` });
   const graphql = (label, query, variables) => request({ label, graphql: query, variables: { owner, name, ...variables } });
@@ -81,18 +89,21 @@ export function createReaders({ request, policy = POLICY }) {
           )
         : refused("head branch"),
 
-    readBranchRules: () => via(rest("branch-rules", `rules/branches/${productionRef}`), (b) => parseBranchRules(b)),
+    readBranchRules: (productionRef) =>
+      isProduction(productionRef)
+        ? via(rest("branch-rules", `rules/branches/${productionRef}`), (b) => parseBranchRules(b))
+        : refused("production ref"),
 
-    readActivity: (activityType) =>
-      ACTIVITY_TYPES.includes(activityType)
+    readActivity: (activityType, productionRef) =>
+      ACTIVITY_TYPES.includes(activityType) && isProduction(productionRef)
         ? via(
             rest(
               `activity-${activityType}`,
-              `activity?ref=${encodeURIComponent(ref)}&activity_type=${activityType}&time_period=year&per_page=100`,
+              `activity?ref=${encodeURIComponent(`refs/heads/${productionRef}`)}&activity_type=${activityType}&time_period=year&per_page=100`,
             ),
-            (b) => parseActivity(b, { activityType, ref }),
+            (b) => parseActivity(b, { activityType, ref: `refs/heads/${productionRef}` }),
           )
-        : refused("activity type"),
+        : refused("activity type or production ref"),
 
     readCandidateRuns: (headSha) =>
       isSha40(headSha)

@@ -1,4 +1,3 @@
-import { portalRedesignEnrolled } from "@/lib/portal/presentation-server";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import "server-only";
 import { cache } from "react";
@@ -89,8 +88,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
       { id: "studio-details", label: "Studio details", href: "/settings/studio/details" },
       { id: "studio-email", label: "Email notifications", href: "/settings/studio/email" },
       { id: "studio-text-messages", label: "Text-message preferences", href: "/settings/studio/text-messages" },
-      { id: "studio-client-portal", label: "Client portal", href: "/settings/studio/client-portal",
-        visibleWhen: ({ studio }) => portalRedesignEnrolled(studio.id) },
+      { id: "studio-client-portal", label: "Client portal", href: "/settings/studio/client-portal" },
       { id: "studio-client-self-service", label: "Client self-service", href: "/settings/studio/client-self-service" },
     ],
     order: 10,
@@ -100,12 +98,12 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     group: "studio",
     label: "Forms & postcare",
     href: "/settings/forms",
-    roles: BOTH,
+    // HON-44: studio-wide, owner-managed. A practitioner reviews a client's own
+    // intake and consent from that client, never from Settings.
+    roles: OWNER,
     children: [
-      // The postcare and policy editors render for an owner only; a practitioner
-      // keeps the read-only intake preview.
       { id: "forms-postcare", label: "Postcare", href: "/settings/forms/postcare", roles: OWNER },
-      { id: "forms-intake-preview", label: "Intake form preview", href: "/settings/forms/intake-preview" },
+      { id: "forms-intake-preview", label: "Intake form preview", href: "/settings/forms/intake-preview", roles: OWNER },
       { id: "forms-cancellation-policy", label: "Cancellation and no-show policy", href: "/settings/forms/cancellation-policy", roles: OWNER },
     ],
     order: 20,
