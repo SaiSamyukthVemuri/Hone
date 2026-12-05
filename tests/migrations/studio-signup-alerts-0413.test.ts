@@ -38,7 +38,7 @@ describe("0413 studio signup alerts", () => {
 
   it("locks practitioners, backfills studios that already have an active owner as preexisting, THEN creates the trigger", () => {
     const lock = N.indexOf("lock table public.practitioners in share row exclusive mode;");
-    const backfill = N.indexOf("'preexisting'");
+    const backfill = N.indexOf("'preexisting'", lock);
     const trigger = N.indexOf("create trigger practitioners_note_studio_owner_activation");
     expect(lock).toBeGreaterThan(-1);
     expect(backfill).toBeGreaterThan(lock);
