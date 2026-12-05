@@ -20,11 +20,13 @@ const claim = (studioId: string): SignupAlertClaim => ({ studioId, attemptId: "a
 function deps(contentFor: SignupAlertDeps["contentFor"]) {
   const finished: Array<[string, SignupAlertResult]> = [];
   const sent: Array<{ subject: string; key?: string }> = [];
+  const dueQueue = [claim(PAID), claim(INVITED)];
   const d: SignupAlertDeps = {
     store: {
       claimForOwner: async () => [claim(PAID), claim(INVITED)],
       claimForStudio: async () => null,
-      claimDue: async () => [claim(PAID), claim(INVITED)],
+      // Each owed studio is claimable once, in activation order, as 0413 hands them out (the sweep claims one at a time).
+      claimDue: async (limit: number) => dueQueue.splice(0, limit),
       finish: async (c, r) => { finished.push([c.studioId, r]); },
     },
     transport: {
