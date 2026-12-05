@@ -219,24 +219,9 @@ Branch protection must never point at a dynamic shard name.
 
 ### Local testing by migration risk class
 
-1. **Privilege-only / comment-only / metadata-only** — source-contract test,
-   focused DB privilege test, one fresh DB reset, migration-state guards.
-   No full unit suite.
-2. **Additive function/RPC** — focused DB behavioural tests, affected
-   application tests, typecheck, one fresh DB reset. No full unit suite unless
-   shared runtime code changed.
-3. **Table / trigger / RLS / destructive / payment** — focused DB tests,
-   affected unit tests, one full unit suite, broader CI as appropriate.
-
-One fresh DB reset per migration head, maximum. Use the **pinned** CLI:
-
-```bash
-npx --yes supabase@2.102.0 db reset --local
-```
-
-A newer CLI's `db reset` strips Data-API grants; every authenticated query then
-fails at the privilege layer and it looks exactly like an application bug.
-Confirm `has_table_privilege(...)` before trusting a failing lane.
+How much to run locally for each migration risk class, the pinned CLI for a DB reset, and how to tell a grants
+problem from an application bug: [docs/engineering/local-db-testing.md](docs/engineering/local-db-testing.md).
+Read it before any DB reset or DB test run, and only ever against your own isolated stack (§5).
 
 ---
 
