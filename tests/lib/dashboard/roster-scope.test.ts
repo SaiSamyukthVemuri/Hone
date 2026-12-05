@@ -5,10 +5,12 @@ import {
   filterByRosterScope,
   practitionerFilterForScope,
   resolveRosterScope,
+  rosterInsightSelection,
   rosterScopeHrefs,
   rosterScopeParam,
 } from "@/lib/dashboard/roster-scope";
 import { dashboardDayHref } from "@/lib/dashboard/day-navigation";
+import { computeTimeInsights } from "@/lib/calendar/time-insights";
 
 // HON-48 B1: "Mine / Everyone" on the Dashboard's Today roster and the unfinished-visits list. PRESENTATION ONLY: the reads stay
 // studio-scoped under RLS; "Mine" only narrows what is already readable to the viewer's own appointments. Synthetic ids only.
@@ -59,6 +61,24 @@ describe("filtering narrows, never widens", () => {
   it("the unfinished-list reader gets the viewer's id for Mine and no narrowing for Everyone", () => {
     expect(practitionerFilterForScope("mine", ME)).toBe(ME);
     expect(practitionerFilterForScope("everyone", ME)).toBeNull();
+  });
+});
+
+describe("Booked time follows the choice (Codex P2 on #1964)", () => {
+  // A visit that began yesterday and runs past midnight is read separately (it is not in the day's roster), so it must be
+  // filtered by the same choice: under Mine another practitioner's late visit must not count toward the viewer's booked time.
+  const period = { start: new Date("2026-12-05T05:00:00Z"), end: new Date("2026-12-06T05:00:00Z") };
+  const rows = [
+    { id: "mine", status: "confirmed" as const, starts_at: "2026-12-05T15:00:00Z", ends_at: "2026-12-05T16:00:00Z", practitioner_id: ME },
+    { id: "theirs-crossing", status: "confirmed" as const, starts_at: "2026-12-05T04:00:00Z", ends_at: "2026-12-05T07:00:00Z", practitioner_id: OTHER },
+  ];
+
+  it("Mine counts only the viewer's minutes, a crossing visit of another practitioner included", () => {
+    expect(computeTimeInsights({ appointments: rows, period, selection: rosterInsightSelection("mine", ME) }).minutes).toBe(60);
+  });
+
+  it("Everyone counts every practitioner, the crossing part included", () => {
+    expect(computeTimeInsights({ appointments: rows, period, selection: rosterInsightSelection("everyone", ME) }).minutes).toBe(180);
   });
 });
 

@@ -35,7 +35,32 @@ describe("RosterScopeToggle", () => {
   });
 });
 
+describe("the switch acknowledges a tap at once (Codex P2 on #1964)", () => {
+  it("each choice is a PendingLink: a query-only navigation gets no route loading state, so the control itself shows pending", () => {
+    const src = readFileSync("app/(app)/dashboard/roster-scope-toggle.tsx", "utf8");
+    expect(src).toMatch(/import \{ PendingLink \} from "@\/components\/pending-link"/);
+    expect(src).toMatch(/<PendingLink\b/);
+    expect(src).not.toMatch(/<Link\b/);
+  });
+});
+
 describe("dashboard wiring", () => {
+  it("Booked time uses the same choice: each appointment's practitioner and the scope's selection (Codex P2 on #1964)", () => {
+    const strip = page.slice(page.indexOf("<SummaryStrip"), page.indexOf("/>", page.indexOf("selection:")));
+    expect(strip).toContain("selection: rosterInsightSelection(rosterScope, practitioner.id)");
+    expect(strip).not.toMatch(/practitioner_id: null/);
+  });
+
+  it("Needs attention's records follow the choice: the follow-up assistant is read for the viewer's own visits on Mine", () => {
+    expect(page).toMatch(/getMissingRecordsAssistant\(studio\.id, renderNow\.toISOString\(\), \{ practitionerId: practitionerFilterForScope\(rosterScope, practitioner\.id\) \}\)/);
+  });
+
+  it("every streaming boundary is keyed by the scope too, so switching never keeps a stale boundary (Codex P2 on #1964)", () => {
+    const keys = [...page.matchAll(/key=\{`([^`]*)`\}/g)].map((m) => m[1]).filter((k) => k.includes("${selectedDayLocal}"));
+    expect(keys.length).toBeGreaterThanOrEqual(4);
+    for (const k of keys) expect(k, k).toContain("${rosterScope}");
+  });
+
   const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
 
   it("resolves the scope from the role and the URL, and filters the roster before anything reads it", () => {
