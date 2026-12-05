@@ -34,8 +34,14 @@ describe("the HON-84 intent table", () => {
     }
   });
 
-  it("the paid-signup intents are not routed until HON-70 produces them, whatever is configured", () => {
-    for (const intent of ["owner_verified", "paid_studio_created", "subscription_attention"] as const) {
+  it("a paid studio created by HON-70's verified paid signup goes to the ops list only", () => {
+    expect(OPERATOR_ALERT_ROUTES.paid_studio_created).toEqual({ list: "ops" });
+    expect(resolveOperatorAlertRoute("paid_studio_created", both)).toEqual({ ok: true, list: "ops", recipients: ["oncall@hone.test"], dropped: 0 });
+    expect(resolveOperatorAlertRoute("paid_studio_created", { [LEADS]: "growth@hone.test" })).toEqual({ ok: false, code: "recipient_not_configured" });
+  });
+
+  it("the other paid-signup intents stay unrouted until HON-70 produces them, whatever is configured", () => {
+    for (const intent of ["owner_verified", "subscription_attention"] as const) {
       expect(OPERATOR_ALERT_ROUTES[intent]).toEqual({ list: null, awaiting: "HON-70" });
       expect(resolveOperatorAlertRoute(intent, both)).toEqual({ ok: false, code: "intent_not_routed" });
     }

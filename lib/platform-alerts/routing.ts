@@ -13,8 +13,9 @@
 //                                 must not silence it. (Before HON-84 the raw list went to the provider as-is, where one bad
 //                                 entry refused the whole send.)
 //
-// The paid-signup intents (verified owner, paid studio created, subscription attention) have no producer until HON-70's
-// self-service signup ships, so they are deliberately UNROUTED: resolving one answers intent_not_routed, whatever is configured.
+// paid_studio_created goes to the ops list: HON-70's verified paid signup produces it once per paid studio
+// (lib/subscriptions/paid-studio-alert.ts). The other paid-signup intents (verified owner, subscription attention) still have
+// no producer, so they stay deliberately UNROUTED: resolving one answers intent_not_routed, whatever is configured.
 //
 // What never decides a recipient: a form value, the request, the database or an account.
 //
@@ -44,7 +45,7 @@ export type OperatorAlertRouteSpec = { list: OperatorAlertList } | { list: null;
 export const OPERATOR_ALERT_ROUTES: Readonly<Record<OperatorAlertIntent, OperatorAlertRouteSpec>> = {
   new_lead: { list: "leads" },
   owner_verified: { list: null, awaiting: "HON-70" },
-  paid_studio_created: { list: null, awaiting: "HON-70" },
+  paid_studio_created: { list: "ops" },
   provisioning_failed: { list: "ops" },
   subscription_attention: { list: null, awaiting: "HON-70" },
   ops_critical: { list: "ops" },
