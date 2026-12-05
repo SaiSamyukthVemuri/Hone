@@ -245,8 +245,11 @@ describe("B5 attribution — created_by_practitioner_id", () => {
     expect(audit[0].actor_id).toBeNull();
     expect(audit[0].actor_practitioner_id).toBeNull();
     // And the row is genuinely assigned to the derived practitioner, proving
-    // the NULL above is not simply "nothing was written anywhere".
-    expect(row.practitioner_id).toBe(f.ownerId);
+    // the NULL above is not simply "nothing was written anywhere". HON-146
+    // (0421): the any-available resolver's pick; owner and member are equally
+    // loaded and never assigned, so its deterministic tie-break (the lower id).
+    expect(row.practitioner_id).toBe([f.ownerId, f.memberId].sort()[0]);
+    expect(row.practitioner_id).toBe(r.rows[0].practitioner_id);
   });
 });
 

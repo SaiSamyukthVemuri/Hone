@@ -21,7 +21,9 @@ import {
 //   * a named booking is attributed to that practitioner on a studio-wide
 //     calendar, and the same time then disappears for a colleague (one shared
 //     studio: attribution, not parallelism);
-//   * No preference books exactly as before (the sole active owner).
+//   * No preference books someone who offers the service and can take it
+//     (HON-146, 0421: the any-available resolver's pick; the exact pick is
+//     proved in tests/db/no-preference-availability.db.test.ts).
 //
 // Synthetic studio, never production; one studio per run.
 
@@ -145,12 +147,21 @@ test("a named booking is attributed to that practitioner and removes the time fo
   await other.close();
 });
 
-test("No preference books exactly as before: the sole active owner", async ({ page }) => {
+test("No preference books someone who offers the service, and stamps them for the rotation (HON-146)", async ({ page }) => {
   await setSwitch(true);
   await openForm(page);
   await waitForGrid(page);
   await submitFirstSlot(page, newClient("nopref"));
   await expect(page.getByText(/you.re booked|booking confirmed|confirmed/i).first()).toBeVisible({ timeout: 20_000 });
   const booked = await bookedPractitioners();
-  expect(booked[booked.length - 1]).toBe(ownerPractitionerId);
+  const assigned = booked[booked.length - 1];
+  expect([ownerPractitionerId, A.practitionerId, B.practitionerId, blank.practitionerId]).toContain(assigned);
+  expect(assigned).not.toBe(notOffering.practitionerId);
+  const stamped = await sql<{ ok: boolean }>(
+    `select pr.last_public_assignment_at = a.created_at as ok
+       from public.appointments a join public.practitioners pr on pr.id = a.practitioner_id
+      where a.studio_id = $1 order by a.created_at desc limit 1`,
+    [seed.studioId],
+  );
+  expect(stamped[0]?.ok, "the resolver's rotation records this assignment").toBe(true);
 });
