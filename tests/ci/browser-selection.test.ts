@@ -495,3 +495,97 @@ describe("ci:plan output contract", () => {
     expect(p.browser.groups.length).toBeGreaterThan(0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// HON-73: a vitest file's FILENAME must not pick browser groups. #1563 changed
+// fifteen unit-test files and a receipt, and PATH_TO_GROUP matched words in
+// their names ("admin", "calendar", "appointment", "google-calendar"), so it
+// ran 111 of 188 browser specs on four targeted shards, plus the WebKit and
+// storage-photos lanes, for no code a browser executes.
+// ---------------------------------------------------------------------------
+
+describe("HON-73: unit-test filenames select no browser group", () => {
+  const PR_1563 = [
+    "docs/production/pending-releases/1563.json",
+    "tests/app/admin/admin-console.test.ts",
+    "tests/app/admin/admin-studio-detail.test.ts",
+    "tests/app/calendar/appointment-card-refresh.test.ts",
+    "tests/app/dashboard/no-metrics-across-client-boundary.test.ts",
+    "tests/app/dashboard/onboarding-flag-off-contract.test.ts",
+    "tests/app/settings/availability-flag-off-contract.test.ts",
+    "tests/app/settings/consent/is-live-controls.test.ts",
+    "tests/app/settings/google-calendar-callback-boundary.test.ts",
+    "tests/app/settings/import/quick-import-action.test.ts",
+    "tests/app/settings/legal-name-switch-hidden.test.ts",
+    "tests/app/settings/payment-status-copy.test.ts",
+    "tests/app/settings/postcare-automation.test.ts",
+    "tests/app/settings/practitioner-identity-callers.test.ts",
+    "tests/app/settings/profile/calendar-feed-rotation.test.ts",
+    "tests/app/settings/tracking-ui-providers.test.ts",
+  ];
+
+  it("#1563's exact diff runs no browser shard, so neither the WebKit nor the storage-photos lane", () => {
+    const p = plan(...PR_1563);
+    expect(p.browser.groups).toEqual([]);
+    expect(laneRuns(p, "browser e2e")).toBe(false);
+    // The WebKit and storage-photos jobs key off browser_specs; an empty selection names none of their specs.
+    expect(p.browser.specs ?? []).toEqual([]);
+    // The classifier's own lanes are untouched: a payment- or Google-named unit test still selects its fake-provider lane.
+    expect(laneRuns(p, "payment browser")).toBe(true);
+    expect(laneRuns(p, "google browser")).toBe(true);
+  });
+
+  it("a unit test beside real app code adds none of ITS filename's groups", () => {
+    const app = "app/(app)/clients/[id]/sessions/[sessionId]/actions.ts";
+    expect(sel(app, "tests/app/admin/admin-console.test.ts").groups).toEqual(sel(app).groups);
+    expect(sel(app, "tests/app/admin/admin-console.test.ts").groups).not.toContain("owner_admin");
+  });
+
+  it("a changed e2e spec still selects its own group", () => {
+    expect(sel("e2e/move-appointment-custom-time.spec.ts").groups).toContain("booking");
+  });
+
+  it("app code that matches a rule by name still selects it (the rule is narrowed for test files only)", () => {
+    expect(sel("app/(app)/settings/google-calendar/page.tsx").groups).toContain("google");
+    expect(sel("app/(app)/calendar/move-appointment-actions.ts").groups).toEqual(expect.arrayContaining(["booking", "calendar"]));
+  });
+
+  it("a non-test helper under tests/ keeps its old selection", () => {
+    expect(sel("tests/app/helpers/appointment-fixture.ts").groups).toContain("booking");
+  });
+
+  it("no browser suite or Playwright config imports a vitest file, directly or through a tests/ helper", async () => {
+    const { readFileSync, readdirSync, existsSync, statSync } = await import("node:fs");
+    const path = await import("node:path");
+    const walk = (d: string): string[] =>
+      readdirSync(d).flatMap((n) => {
+        const p = path.join(d, n);
+        return statSync(p).isDirectory() ? (n === "node_modules" ? [] : walk(p)) : /\.(ts|tsx|mjs|js)$/.test(n) ? [p] : [];
+      });
+    const roots = readdirSync(".").filter((n) => /^e2e(-[\w]+)?$/.test(n) && statSync(n).isDirectory());
+    expect(roots, "the browser suites this guard scans").toEqual(expect.arrayContaining(["e2e", "e2e-payment", "e2e-google", "e2e-mobile"]));
+    const queue = [...roots.flatMap(walk), ...readdirSync(".").filter((n) => /^playwright.*\.config\.ts$/.test(n))];
+    const seen = new Set<string>();
+    const reached: string[] = [];
+    const resolve = (from: string, spec: string) => {
+      const base = spec.startsWith("@/") ? spec.slice(2) : path.join(path.dirname(from), spec);
+      for (const ext of ["", ".ts", ".tsx", ".mjs", ".js", "/index.ts"]) if (existsSync(base + ext) && statSync(base + ext).isFile()) return path.normalize(base + ext);
+      return null;
+    };
+    while (queue.length) {
+      const f = queue.pop()!;
+      if (seen.has(f)) continue;
+      seen.add(f);
+      for (const m of readFileSync(f, "utf8").matchAll(/(?:\bfrom|\bimport\(?|\brequire\()\s*["']((?:\.{1,2}\/|@\/)[^"']+)["']/g)) {
+        const r = resolve(f, m[1]);
+        if (!r) continue;
+        if (r.startsWith("tests/") || r.startsWith("tests" + path.sep)) reached.push(r);
+        // Follow only into tests/: app code is attributed by its own rules, and vitest files can only be reached through test helpers.
+        if (r.startsWith("tests") || roots.some((root) => r.startsWith(root))) queue.push(r);
+      }
+    }
+    // The control: the payment suite really does reach tests/ (its DB fixture), so the scan is not vacuous.
+    expect(reached.some((f) => f.startsWith(path.join("tests", "db", "helpers")))).toBe(true);
+    expect(reached.filter((f) => /\.test\.tsx?$/.test(f))).toEqual([]);
+  });
+});
