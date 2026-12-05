@@ -348,6 +348,9 @@ export const BROWSER_GROUPS = {
       "invite-only.spec.ts",
       // Connected practitioner journey (opt-in: self-skips unless MULTI_PRACTITIONER_JOURNEY_E2E=1, so a targeted lane lists it but runs nothing).
       "practitioner-journey.spec.ts",
+      // HON-44: a practitioner's Settings and navigation lack the owner-managed sections, each restricted URL is refused in place, intake
+      // review and a missing-form request still work from an assigned visit, and the owner keeps everything (desktop and iPad portrait).
+      "practitioner-settings-boundary.spec.ts",
       // FETT photos (HON-43): Photos-tab grid thumbnails survive a reload and
       // the 60 s signed-URL expiry. Here and not in `sessions` for UI-04's two
       // reasons: /clients/** has no PATH_TO_GROUP pattern (a photo diff already
@@ -761,6 +764,40 @@ export function specsForGroups(groups) {
     for (const s of BROWSER_GROUPS[g]?.specs ?? []) out.add(s);
   }
   return [...out].sort();
+}
+
+/**
+ * Most selected spec files one TARGETED shard should carry.
+ *
+ * Measured on CI, 2-5 Dec 2026 (22 targeted runs): setup ~180-262s, the
+ * `next build` inside Playwright's webServer ~210-240s, then ~17s of tests per
+ * selected spec. #1563's run 47455959776 put 111 specs on three shards (~37
+ * each) and cut shard 1 at its 19 min ceiling on both attempts, with all 134
+ * of its tests passed and none failed; 97 specs on three took 17.1 min. Split
+ * four ways, the slowest shard of that same 111-spec selection projects to
+ * 16.7 min from its own per-file JUnit times (Playwright's own --list split).
+ */
+export const TARGETED_SPECS_PER_SHARD = 25;
+
+/** Extended runs the whole suite on this many shards. */
+export const EXTENDED_SHARDS = 4;
+
+/**
+ * Shard count for the browser lane. Extended is always EXTENDED_SHARDS.
+ * Targeted keeps its three for ordinary selections and adds a shard per
+ * TARGETED_SPECS_PER_SHARD specs for large ones, but:
+ *  - never more than EXTENDED_SHARDS: a targeted subset must not cost more
+ *    runners than the whole suite does;
+ *  - never more than the selected file count: `fullyParallel: false` shards
+ *    by file, and an empty shard fails "No tests found".
+ * Above EXTENDED_SHARDS * TARGETED_SPECS_PER_SHARD specs a shard again
+ * carries more than its budget; that is a selection-breadth problem, not a
+ * shard-count one.
+ */
+export function browserShardTotal({ extended, specCount }) {
+  if (extended) return EXTENDED_SHARDS;
+  const wanted = Math.max(3, Math.ceil(specCount / TARGETED_SPECS_PER_SHARD));
+  return Math.max(1, Math.min(specCount, EXTENDED_SHARDS, wanted));
 }
 
 /**
