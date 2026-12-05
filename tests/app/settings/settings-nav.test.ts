@@ -78,19 +78,20 @@ describe("settings nav registry", () => {
       "/settings/integrations/marketing",
       "/settings/forms/postcare",
       "/settings/forms/cancellation-policy",
+      // HON-44: Client forms & care is studio-wide and owner-managed.
+      "/settings/forms/intake-preview",
       "/settings/import",
       "/settings/data",
     ]) {
       expect(practitioner).not.toContain(h);
     }
     expect(practitioner).toContain("/settings/profile");
-    expect(practitioner).toContain("/settings/forms/intake-preview");
+    expect(practitioner.filter((h) => h.startsWith("/settings/forms"))).toEqual([]);
   });
 
-  it("owner-only views of a shared group are filtered out for a practitioner", async () => {
+  it("HON-44: a practitioner gets no Forms & postcare group; the owner keeps all three views", async () => {
     const items = await resolveSettingsNav(SETTINGS_NAV, { role: "practitioner", studio });
-    const forms = items.find((i) => i.id === "forms");
-    expect(forms?.children.map((c) => c.id)).toEqual(["forms-intake-preview"]);
+    expect(items.find((i) => i.id === "forms")).toBeUndefined();
     const owner = await resolveSettingsNav(SETTINGS_NAV, { role: "owner", studio });
     expect(owner.find((i) => i.id === "forms")?.children.map((c) => c.id)).toEqual([
       "forms-postcare",
@@ -104,7 +105,7 @@ describe("settings nav registry", () => {
     const forms = owner.find((i) => i.id === "forms");
     expect(forms?.href).toBe("/settings/forms/postcare");
     const practitioner = await resolveSettingsNav(SETTINGS_NAV, { role: "practitioner", studio });
-    expect(practitioner.find((i) => i.id === "forms")?.href).toBe("/settings/forms/intake-preview");
+    expect(practitioner.find((i) => i.id === "forms")).toBeUndefined();
   });
 
   it("with no Calendar slot, a practitioner has no Calendar group (no placeholder)", async () => {

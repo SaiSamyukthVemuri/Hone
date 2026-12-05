@@ -415,6 +415,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "p_actor_user_id",
   },
   {
+    path: "lib/team-seats/front-desk-rollout.ts",
+    purpose: "The Team page's per-request read of whether Front Desk is switched on for the owner's own studio, to decide whether to offer a receptionist invitation.",
+    why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the page derived from the signed-in owner. It is read-only, never cached, and decides only what to offer: the database guard still refuses the invitation itself.",
+    scopeGuard: "platform_rollout_enabled_for",
+  },
+  {
     path: "lib/rollouts/charting-rollout.ts",
     purpose: "The server's per-request read of whether a studio is enabled for xCell MultiPlex and New view.",
     why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the CALLER derived from its own authenticated scope. It is read-only, never cached, and fails closed.",
@@ -785,6 +791,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Payment / consent ledger helper.",
     why: "Invoked by authenticated actions and the signature-verified webhook; uses service-role for the payment_charge_attempts / consent RPCs and write-throughs. Scoped by the caller-supplied studio_id/client_id/appointment_id.",
     scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "lib/billing/payment-receipt-view.ts",
+    purpose: "HON-140: read one succeeded card attempt and its studio, client and card last four to show the receipt in Hone, read-only.",
+    why: "Same reads the receipt sender makes (the attempt, card and studio rows are not member-readable in full). The loader refuses any viewer whose server-derived role is not owner before its first read, scopes the attempt by id, studio_id and client_id, and writes nothing.",
+    scopeGuard: '.eq("studio_id", args.studioId)',
   },
   {
     path: "lib/billing/payment-refund.ts",

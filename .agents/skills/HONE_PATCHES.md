@@ -52,6 +52,14 @@ commit:
 
 The other eight vendored files remain byte-identical to Layer 1.
 
+The reviewed bytes of each patched file (sha256). Any later edit to a patched file updates its row here in the
+same commit, after review:
+
+| File | Layer | sha256 |
+|---|---|---|
+| `prototype/PICKER.md` | patched | `2d6941e227a7aa69a61c44e72e30dcb7ab84adf873712dd806e5dbe7953956f8` |
+| `emil-design-eng/SKILL.md` | patched | `14366cc8b2565eb3331561401f33bedac9544b727794d20b0cfaac3f75521c21` |
+
 | Patch | Commit | Scope |
 |---|---|---|
 | 1 | `1a6ba35e` | the three original Codex P2s — deviations 1, 2, 3 below |
@@ -129,8 +137,8 @@ patch 1 had just tightened.
   falls back to variant 1.
 - **Deliberate decision on leading zeros**: `/^\d+$/` accepts `02`, and that is
   intended — `?v=02` is an unambiguous decimal `2` and restores variant 2. Stated
-  in the code comment and the behaviour contract, and pinned by its own case
-  assertion, so it is a decision rather than an accident.
+  in the code comment and the behaviour contract, and pinned by
+  `tests/docs/vendored-skills-pin.test.ts`, so it is a decision rather than an accident.
 - **Rejected**: whitespace (`%202`, `2%20`), decimals (`2.5`), prefixes (`abc2`),
   suffixes (`2abc`, `3xyz`), exponent notation (`1e2`, `1e0`), hex (`0x2`),
   `Infinity`, `NaN`, negatives (`-2`), empty, missing, `0`, out-of-range (`4`, `5`
@@ -159,3 +167,9 @@ patch, and `prototype/PICKER.md` is not referenced by the lockfile at all.
 On any future upstream re-pull, re-apply these deviations or consciously
 retire them, and update this file in the same commit. If a deviation is accepted
 upstream, drop it here and note the upstream revision that absorbed it.
+
+## Enforcement
+
+`tests/docs/vendored-skills-pin.test.ts` holds this record and the bytes together: every unpatched file must match its
+Layer 1 sha256 above, the two patched files must match their Layer 2 sha256 and still carry all four fixes, the picker's
+restore code is run as written against out-of-range and malformed `?v` values, and the file list must match the table. A re-pull from upstream, or an unrecorded edit, goes red until this record is updated with it.

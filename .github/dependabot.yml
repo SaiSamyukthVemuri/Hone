@@ -1,0 +1,25 @@
+# Dependabot version updates. They open PRs only; nothing merges without the
+# normal required checks and review. No target-branch is set, so updates follow
+# the default branch through a rename. tests/ci/repo-hardening.test.ts pins this.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    ignore:
+      # CLAUDE.md §5: supabase/setup-cli stays on v1. A major bump is its own
+      # ticket with a grants re-verification and a fresh db reset proof.
+      - dependency-name: supabase/setup-cli
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]

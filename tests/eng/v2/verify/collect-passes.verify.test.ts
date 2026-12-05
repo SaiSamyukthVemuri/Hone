@@ -637,7 +637,7 @@ describe("collector §5.3 step 0: every option is checked before the first reque
     ["a policy for another repository name", (o) => ({ ...o, policy: { ...POLICY, name: "Other" } })],
     ["a policy with another repository id", (o) => ({ ...o, policy: { ...POLICY, repoId: 1 } })],
     ["a policy with the repository id as a string", (o) => ({ ...o, policy: { ...POLICY, repoId: String(POLICY.repoId) } })],
-    ["a policy with another production ref", (o) => ({ ...o, policy: { ...POLICY, productionRef: "main" } })],
+    ["a policy with another production ref", (o) => ({ ...o, policy: { ...POLICY, productionRefs: ["main"] } })],
     ["a policy with another workflow id", (o) => ({ ...o, policy: { ...POLICY, workflowId: 1 } })],
     ["a policy with an extra field", (o) => ({ ...o, policy: { ...POLICY, extra: 1 } })],
     [
@@ -715,7 +715,7 @@ describe("collector: readers for another production ref cannot be built (§5.1, 
   it("readers for production ref 'main' cannot be built, so that history can never be bound as production's", () => {
     const fake = fakeTransport(forcePushed());
     let readers: any = null;
-    const made = noThrow(() => (readers = createReaders({ request: fake.request, policy: { ...POLICY, productionRef: "main" } })));
+    const made = noThrow(() => (readers = createReaders({ request: fake.request, policy: { ...POLICY, productionRefs: ["main"] } })));
     const built = !made.threw && readers && typeof readers === "object" && typeof readers.readActivity === "function";
     expect(built).toBe(false);
     expect(fake.log.length).toBe(0);
