@@ -126,7 +126,7 @@ describe("input and the unknown studio", () => {
     }
     expect(await mode()).toBe("off");
     expect(await listed()).toEqual([]);
-    expect((await adminQuery(`select count(*)::int as n from public.admin_action_events where target_id = $1 or studio_id = $1`, [ghost])).rows[0].n).toBe(0);
+    expect((await adminQuery(`select count(*)::int as n from public.admin_action_events where target_id = $1 or studio_id = $2`, [ghost, ghost])).rows[0].n).toBe(0);
   });
 });
 
