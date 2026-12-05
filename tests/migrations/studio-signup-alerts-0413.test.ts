@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, normalizeSql, revokedRoles } from "./helpers/grant-posture";
-import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 // 0413 (HON-84): the once-per-studio signup alert record. Source contract; behaviour is proved in
 // tests/db/studio-signup-alerts.db.test.ts and tests/db/signup-alert-delivery.db.test.ts.
@@ -19,8 +19,7 @@ const SERVICE_COMMANDS: ReadonlyArray<[string, string]> = [
 ];
 
 describe("0413 studio signup alerts", () => {
-  it("is the repository max, one file, opening its own transaction and arming lock_timeout inside it, up and down", () => {
-    expect(isRepoMax("0413")).toBe(true);
+  it("has one migration file and sets lock_timeout inside the transaction, up and down", () => {
     expect(countVersion("0413")).toBe(1);
     for (const f of [UP, DOWN]) {
       expect(f).toMatch(/^begin;$/m);

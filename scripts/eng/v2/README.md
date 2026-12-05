@@ -92,7 +92,7 @@ The runtime does **not** claim to implement the records below unchanged. These a
    - **Parameters.** Three readers take a branch or ref name, which CAP-01 forbids: the head-branch PR list
      (`pulls?head=<owner>:<headRef>`), the production rules (`rules/branches/<productionRef>`) and production
      history (`activity?ref=refs/heads/<productionRef>`). Each value comes from the coherent key (`K0.headRef`) or
-     from fixed policy (`productionRef`), never from a caller. The pulls and activity answers echo it; the rules
+     from fixed policy (`productionRefs`, the production branch's two names across its rename to `main`, matched against `K0.baseRef`), never from a caller. The pulls and activity answers echo it; the rules
      answer echoes nothing (SPEC-05A §7, R-ECHO).
    - **Added readers.** PR context (creation time, changed-file count, base-change events, associated PRs), the
      head-branch PR list, branch rules, activity (three types) and run jobs. The compare also returns its changed

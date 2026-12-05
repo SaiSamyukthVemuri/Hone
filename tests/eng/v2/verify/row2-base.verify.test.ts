@@ -568,7 +568,7 @@ describe("row 2 verify: bindBase (§2.6)", () => {
   const cmp = (file: string, baseSha: string) => parseCompare(REAL.base(file), { baseSha }).record;
 
   it("#810 on production: the value carries drift, merge base, files and the context, unchanged", () => {
-    const r = bindBase({ key: key810(), productionRef: PRODUCTION_REF, compare: cmp("compare-810.json", P0), prContext: ctx() });
+    const r = bindBase({ key: key810(), productionRefs: [PRODUCTION_REF], compare: cmp("compare-810.json", P0), prContext: ctx() });
     expect(r.ok).toBe(true);
     expect(r.value).toMatchObject({
       drift: { behindBy: 0, aheadBy: 2 },
@@ -585,7 +585,7 @@ describe("row 2 verify: bindBase (§2.6)", () => {
   it("REAL #776 targets a feature branch: base_ref", () => {
     const key776 = parsePrKey(REAL.prKey("pr-776-open-feature-base.json"), { expectedNumber: 776 }).key;
     expect(key776.baseSha).toBe(C776);
-    const r = bindBase({ key: key776, productionRef: PRODUCTION_REF, compare: cmp("compare-776-diverged.json", P0), prContext: ctxFor(key776) });
+    const r = bindBase({ key: key776, productionRefs: [PRODUCTION_REF], compare: cmp("compare-776-diverged.json", P0), prContext: ctxFor(key776) });
     failsWith(r, ["base_ref"], "#776");
   });
 
@@ -595,30 +595,30 @@ describe("row 2 verify: bindBase (§2.6)", () => {
     expect(key800.baseSha).toBe(P0);
     const stale = cmp("compare-800-behind0.json", C800_BASE);
     expect(stale).toBeTruthy();
-    const r = bindBase({ key: key800, productionRef: PRODUCTION_REF, compare: stale, prContext: ctxFor(key800) });
+    const r = bindBase({ key: key800, productionRefs: [PRODUCTION_REF], compare: stale, prContext: ctxFor(key800) });
     failsWith(r, ["malformed"], "#800 stale compare");
   });
 
   it("base_ref is decided before the compare-base check", () => {
     const key = { ...key810(), baseRef: "release/x" };
-    const r = bindBase({ key, productionRef: PRODUCTION_REF, compare: cmp("compare-800-behind0.json", C800_BASE), prContext: ctx() });
+    const r = bindBase({ key, productionRefs: [PRODUCTION_REF], compare: cmp("compare-800-behind0.json", C800_BASE), prContext: ctx() });
     failsWith(r, ["base_ref"]);
   });
 
   it("the production ref is a parameter: the same key against another production ref is base_ref", () => {
-    failsWith(bindBase({ key: key810(), productionRef: "main", compare: cmp("compare-810.json", P0), prContext: ctx() }), ["base_ref"]);
+    failsWith(bindBase({ key: key810(), productionRefs: ["main"], compare: cmp("compare-810.json", P0), prContext: ctx() }), ["base_ref"]);
   });
 
   it("'too_many' base changes and associated PRs pass through unchanged", () => {
     const raw = rawPrContextFor(golden());
     raw.data.repository.pullRequest.baseRefChanges.pageInfo.hasNextPage = true;
     raw.data.repository.object.associatedPullRequests.pageInfo.hasNextPage = true;
-    const r = bindBase({ key: key810(), productionRef: PRODUCTION_REF, compare: cmp("compare-810.json", P0), prContext: ctx(raw) });
+    const r = bindBase({ key: key810(), productionRefs: [PRODUCTION_REF], compare: cmp("compare-810.json", P0), prContext: ctx(raw) });
     expect(r.value).toMatchObject({ baseRefChanges: "too_many", associatedPrNumbers: "too_many" });
   });
 
   it("is pure over deep-frozen inputs and never throws on missing inputs", () => {
-    const args = deepFreeze({ key: key810(), productionRef: PRODUCTION_REF, compare: cmp("compare-810.json", P0), prContext: ctx() });
+    const args = deepFreeze({ key: key810(), productionRefs: [PRODUCTION_REF], compare: cmp("compare-810.json", P0), prContext: ctx() });
     const a = noThrow(() => bindBase(args));
     expect(a.threw).toBe(false);
     expect((a as any).value.ok).toBe(true);
