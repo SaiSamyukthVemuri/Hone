@@ -154,8 +154,10 @@ $$;
 -- Recovery sweep (the daily /api/cron/lead-alerts run): claim up to p_limit (1..50) owed alerts of any studio with an active
 -- owner, oldest activation first. This is what sends an alert left owed at activation: rate limited, the list not yet
 -- configured, or the store unreachable (Codex P2 on #1955). Rows another claimer holds are skipped, never waited on.
+-- p_studio_ids (optional) only NARROWS the sweep to those studios: the cron passes nothing; a caller that must not touch
+-- other studios' alerts (the DB tests, which run in parallel; an operator re-sending one studio) passes its own.
 -- ---------------------------------------------------------------------------
-create or replace function public.claim_due_signup_alerts(p_limit integer)
+create or replace function public.claim_due_signup_alerts(p_limit integer, p_studio_ids uuid[] default null)
 returns table (studio_id uuid, attempt_id uuid, delivery_key uuid)
 language sql security definer
 set search_path = pg_catalog, pg_temp
@@ -180,6 +182,7 @@ as $$
                    or (s.status = 'sending'
                        and s.last_attempted_at < now() - interval '15 minutes'
                        and s.first_attempted_at > now() - interval '23 hours'))
+              and (p_studio_ids is null or s.studio_id = any(p_studio_ids))
               and exists (
                 select 1 from public.practitioners p
                  where p.studio_id = s.studio_id
@@ -246,11 +249,11 @@ revoke execute on function public.claim_studio_signup_alert(uuid) from authentic
 revoke execute on function public.claim_studio_signup_alert(uuid) from service_role;
 grant execute on function public.claim_studio_signup_alert(uuid) to service_role;
 
-revoke execute on function public.claim_due_signup_alerts(integer) from public;
-revoke execute on function public.claim_due_signup_alerts(integer) from anon;
-revoke execute on function public.claim_due_signup_alerts(integer) from authenticated;
-revoke execute on function public.claim_due_signup_alerts(integer) from service_role;
-grant execute on function public.claim_due_signup_alerts(integer) to service_role;
+revoke execute on function public.claim_due_signup_alerts(integer, uuid[]) from public;
+revoke execute on function public.claim_due_signup_alerts(integer, uuid[]) from anon;
+revoke execute on function public.claim_due_signup_alerts(integer, uuid[]) from authenticated;
+revoke execute on function public.claim_due_signup_alerts(integer, uuid[]) from service_role;
+grant execute on function public.claim_due_signup_alerts(integer, uuid[]) to service_role;
 
 revoke execute on function public.record_studio_signup_alert_result(uuid, uuid, text) from public;
 revoke execute on function public.record_studio_signup_alert_result(uuid, uuid, text) from anon;
