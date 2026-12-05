@@ -87,7 +87,17 @@ function world(): Fixtures {
   };
 }
 
-type Result = { status: number | null; stderr: string; record: Record<string, any>; outputs: Record<string, string>; summary: string; calls: { url: string; auth: string; method: string }[] };
+type Candidate = { job: string; proven: boolean; reason: string; pr_head_seconds: number | null };
+type ProofRecord = {
+  pr?: number | null;
+  reason?: string;
+  tree?: { push: string | null; head: string | null };
+  inputs?: Record<string, { push: string | null; head: string | null }>;
+  candidates: Candidate[];
+  runs: { id: number; used: boolean }[];
+  requests: { get: string; status: number; accepted: string | null }[];
+};
+type Result = { status: number | null; stderr: string; record: ProofRecord; outputs: Record<string, string>; summary: string; calls: { url: string; auth: string; method: string }[] };
 
 function runProof(fx: Fixtures, env: Record<string, string> = {}): Result {
   const dir = mkdtempSync(path.join(tmpdir(), "hone-postmerge-proof-"));
@@ -136,18 +146,18 @@ globalThis.fetch = async (url, init = {}) => {
         PROOF_API: "https://api.github.test",
         PROOF_OUT: "postmerge-proof.json",
         ...env,
-      },
+      } as Record<string, string> as NodeJS.ProcessEnv,
     });
     const outputs: Record<string, string> = {};
     for (const line of readFileSync(out, "utf8").split("\n")) {
       const i = line.indexOf("=");
       if (i > 0) outputs[line.slice(0, i)] = line.slice(i + 1);
     }
-    let record: Record<string, any> = {};
+    let record: ProofRecord = { candidates: [], runs: [], requests: [] };
     try {
       record = JSON.parse(readFileSync(path.join(dir, "postmerge-proof.json"), "utf8"));
     } catch {
-      record = {};
+      record = { candidates: [], runs: [], requests: [] };
     }
     const calls = readFileSync(callFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
     return { status: r.status, stderr: r.stderr, record, outputs, summary: readFileSync(summary, "utf8"), calls };
@@ -222,13 +232,13 @@ describe("HON-73 post-merge proof: behaviour", () => {
     expect(r.summary).toMatch(/every job still runs/i);
     expect(r.summary).toContain(`proven at PR head ${H.slice(0, 12)}`);
     for (const n of NEVER) expect(r.summary).toContain(n);
-    const lane = r.record.candidates.find((c: any) => c.job === "db integration (local supabase)");
-    expect(lane.pr_head_seconds).toBe(600);
+    const lane = r.record.candidates.find((c) => c.job === "db integration (local supabase)");
+    expect(lane!.pr_head_seconds).toBe(600);
   });
 
   it("never names a guard job as a candidate", () => {
     const r = runProof(world());
-    const names = r.record.candidates.map((c: any) => c.job);
+    const names = r.record.candidates.map((c) => c.job);
     for (const n of NEVER) expect(names).not.toContain(n);
   });
 
@@ -240,7 +250,7 @@ describe("HON-73 post-merge proof: behaviour", () => {
       expect(c.auth).toBe("Bearer test-token");
       expect(c.url.startsWith(`https://api.github.test/repos/${REPO}/`)).toBe(true);
     }
-    expect(r.record.requests.every((q: any) => q.status === 200)).toBe(true);
+    expect(r.record.requests.every((q) => q.status === 200)).toBe(true);
   });
 
   const runAll = (fx: Fixtures, reason: RegExp, env: Record<string, string> = {}) => {
@@ -274,7 +284,7 @@ describe("HON-73 post-merge proof: behaviour", () => {
   });
 
   it("RUN_ALL: no PR, two PRs, an unmerged PR, or a PR merged as another commit", () => {
-    const base = (world()[`/commits/${S}/pulls`] as { body: any[] }).body[0];
+    const base = (world()[`/commits/${S}/pulls`] as { body: Record<string, unknown>[] }).body[0];
     for (const pulls of [[], [base, { ...base, number: 2000 }], [{ ...base, merged_at: null }], [{ ...base, merge_commit_sha: H }]]) {
       const fx = world();
       fx[`/commits/${S}/pulls`] = { body: pulls };
@@ -283,7 +293,7 @@ describe("HON-73 post-merge proof: behaviour", () => {
   });
 
   it("RUN_ALL: the PR targeted another branch, or came from a fork", () => {
-    const base = (world()[`/commits/${S}/pulls`] as { body: any[] }).body[0];
+    const base = (world()[`/commits/${S}/pulls`] as { body: Record<string, unknown>[] }).body[0];
     const other = world();
     other[`/commits/${S}/pulls`] = { body: [{ ...base, base: { ref: "feat/stack" } }] };
     runAll(other, /base is feat\/stack/);
@@ -331,7 +341,7 @@ describe("HON-73 post-merge proof: behaviour", () => {
   });
 
   it("ignores runs of another workflow, another event, another repository or still in progress", () => {
-    const base = (world()[`/actions/runs?head_sha=${H}&event=pull_request&per_page=100`] as { body: any }).body.workflow_runs[0];
+    const base = (world()[`/actions/runs?head_sha=${H}&event=pull_request&per_page=100`] as { body: { workflow_runs: Record<string, unknown>[] } }).body.workflow_runs[0];
     for (const flip of [{ path: ".github/workflows/nightly.yml" }, { event: "push" }, { head_repository: { full_name: "someone/Hone" } }, { status: "in_progress" }, { head_sha: BEFORE }]) {
       const fx = world();
       fx[`/actions/runs?head_sha=${H}&event=pull_request&per_page=100`] = { body: { workflow_runs: [{ ...base, ...flip }] } };
