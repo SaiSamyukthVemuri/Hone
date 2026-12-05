@@ -12,8 +12,12 @@ import { migrationFiles } from "./helpers/migration-state";
 // HISTORICAL_LAST is a fixed point in the past, not the current max: it never moves and never trips on a new migration.
 const HISTORICAL_LAST = 159;
 
-/** SQL with `--` line comments and `/* *\/` block comments removed, outside string literals and dollar quotes. */
-export function stripSqlComments(sql: string): string {
+/**
+ * SQL with `--` line comments and `/* *\/` block comments removed, outside string literals and dollar quotes.
+ * With `blankBodies`, the contents of every dollar-quoted body and string literal are dropped too, leaving only
+ * the executable top-level statements: text inside a function body never arms the migration's own lock timeout.
+ */
+export function stripSqlComments(sql: string, blankBodies = false): string {
   let out = "";
   let i = 0;
   while (i < sql.length) {
@@ -22,12 +26,12 @@ export function stripSqlComments(sql: string): string {
     if (dollar) {
       const end = sql.indexOf(dollar[0], i + dollar[0].length);
       const stop = end === -1 ? sql.length : end + dollar[0].length;
-      out += sql.slice(i, stop);
+      out += blankBodies ? `${dollar[0]}${dollar[0]}` : sql.slice(i, stop);
       i = stop;
     } else if (sql[i] === "'") {
       let j = i + 1;
       while (j < sql.length && !(sql[j] === "'" && sql[j + 1] !== "'")) j += sql[j] === "'" ? 2 : 1;
-      out += sql.slice(i, j + 1);
+      out += blankBodies ? "''" : sql.slice(i, j + 1);
       i = j + 1;
     } else if (rest.startsWith("--")) {
       const nl = sql.indexOf("\n", i);
@@ -44,12 +48,13 @@ export function stripSqlComments(sql: string): string {
 
 /** Why a migration's text breaks the rule, or null when it follows it. Pure. */
 export function transactionProblem(sql: string): string | null {
-  const code = stripSqlComments(sql).toLowerCase();
+  const code = stripSqlComments(sql, true).toLowerCase();
   const begin = code.search(/(^|;)\s*begin(\s+transaction|\s+work)?\s*;/);
   const commit = code.search(/(^|;)\s*commit(\s+transaction|\s+work)?\s*;\s*$/);
   if (begin === -1) return "no `begin;` of its own";
   if (commit === -1) return "does not end with `commit;`";
-  const lock = code.search(/\bset\s+local\s+lock_timeout\b/);
+  // A top-level statement of its own: at the start of the file or right after a `;`.
+  const lock = code.search(/(^|;)\s*set\s+local\s+lock_timeout\b/);
   if (lock === -1) return "no `set local lock_timeout`";
   if (lock < begin || lock > commit) return "`set local lock_timeout` is outside the transaction, so it never arms";
   return null;
@@ -81,5 +86,21 @@ describe("every migration after the historical set runs in its own transaction w
     expect(transactionProblem("begin;\ncreate table t (id int);\ncommit;\n")).toMatch(/no `set local lock_timeout`/);
     expect(transactionProblem("begin;\nset local lock_timeout = '5s';\ncreate table t (id int);\n")).toMatch(/commit/);
     expect(transactionProblem("begin;\nset local lock_timeout = '5s';\ncreate function f() returns int language sql as $$ select 1; commit; $$;\n")).toMatch(/commit/);
+  });
+
+  // Only executable top-level statements count: text inside a function body, a string literal or a comment never arms
+  // the migration's own lock timeout (Codex P2 on #1957).
+  it("does not accept a lock_timeout that is only inside a function body, a string or a comment", () => {
+    const fnBody =
+      "begin;\ncreate function public.f() returns void language plpgsql as $fn$\nbegin\n  set local lock_timeout = '5s';\nend;\n$fn$;\ncommit;\n";
+    expect(transactionProblem(fnBody)).toMatch(/no `set local lock_timeout`/);
+    const anonBody = "begin;\ncreate function public.g() returns void language sql as $$ set local lock_timeout = '5s'; $$;\ncommit;\n";
+    expect(transactionProblem(anonBody)).toMatch(/no `set local lock_timeout`/);
+    const literal = "begin;\nselect 'set local lock_timeout = 5s';\ncreate table t (id int);\ncommit;\n";
+    expect(transactionProblem(literal)).toMatch(/no `set local lock_timeout`/);
+    const comment = "begin;\n/* set local lock_timeout = '5s'; */\ncreate table t (id int);\ncommit;\n";
+    expect(transactionProblem(comment)).toMatch(/no `set local lock_timeout`/);
+    const both = fnBody.replace("begin;\n", "begin;\nset local lock_timeout = '5s';\n");
+    expect(transactionProblem(both)).toBeNull();
   });
 });
