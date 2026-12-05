@@ -19,6 +19,7 @@ import {
   isPubliclyBookable,
   UNAVAILABLE_PUBLIC_BOOKING_MESSAGE,
 } from "@/lib/booking/readiness";
+import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking/public-readiness";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
 // Public booking portal: deliberately renders WITHOUT the shared
@@ -66,13 +67,9 @@ export default async function PublicBookingPage({
         .order("sort_order", { ascending: true })
         .order("name")
         .order("id"),
-      // Soft-gate input: at least one open weekly default day. Cheap (≤7
-      // rows). Selecting only the columns we need keeps the wire small.
-      admin
-        .from("studio_availability_default")
-        .select("day_of_week,is_open,open_time,close_time")
-        .eq("studio_id", studio.id)
-        .eq("is_open", true),
+      // Soft-gate input: at least one open STUDIO-WIDE weekly day (≤7 rows), the
+      // same rule both booking commands apply (lib/booking/public-readiness.ts).
+      readOpenStudioWideWeeklyDays(admin, studio.id),
     ]);
   // Same rule for the readiness inputs. These errors used to be dropped, so a
   // failed read became "no active services" or "no open day" and an open studio
@@ -90,12 +87,7 @@ export default async function PublicBookingPage({
     );
   }
   const services = (servicesRes.data ?? []) as Service[];
-  const openAvailabilityDaysCount = (availabilityRes.data ?? []).filter(
-    (d) =>
-      d.is_open === true &&
-      typeof d.open_time === "string" &&
-      typeof d.close_time === "string",
-  ).length;
+  const openAvailabilityDaysCount = countOpenWeeklyDays(availabilityRes.data);
 
   // Public soft-gate: render the same calm copy for any incomplete
   // studio (no active services OR no open availability day). Identical

@@ -7,6 +7,8 @@ import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type Synt
 import { getPublicSlots, publicRangeContext, publicSlotEngineStudio, type PublicSlotStudio } from "@/lib/booking/public-slots";
 import { loadSlotsForAuthorizedDates } from "@/lib/booking/public-slot-range";
 import { getAvailableSlots } from "@/lib/booking/slots";
+import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking/public-readiness";
+import { isPubliclyBookable } from "@/lib/booking/readiness";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "../../e2e/helpers/local-env";
 
 // HON-48 (Sam, 5 Dec): what the public booking page SHOWS must be what the
@@ -204,6 +206,55 @@ describe("HON-48 — the public booking page shows exactly what the command acce
     await setSwitch(false);
     expect(await expectParity(p1(), DATE, false, false)).toContain("09:00");
     expect(await expectParity(p1(), DAY_OFF, false, false)).toContain("09:00");
+  });
+
+  // Codex P2 on #1977. Capacity OFF, individual hours ON, every STUDIO-WIDE weekly day closed, but p1's own
+  // Monday open. The slot engine and validate_public_booking_slot_v2 both offer p1's own hours, yet both booking
+  // commands refuse the whole studio first: no open studio-wide weekly day is `public_booking_unavailable`
+  // (0170, 0416). So what the page SHOWS is gated by the public readiness read every surface applies first
+  // (lib/booking/public-readiness.ts), and that read counts studio-wide days only: nothing is offered.
+  it("no open studio-wide weekly day: the readiness gate offers nothing, because the command refuses every time", async () => {
+    // A Monday inside the public booking horizon, so the control below can really book.
+    const now = new Date();
+    const MON = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 7 + ((8 - now.getUTCDay()) % 7)))
+      .toISOString()
+      .slice(0, 10);
+    await p1OwnHoursAndDayOff();
+    await setCapacity(false);
+    await setSwitch(true);
+    await adminQuery(
+      `update public.studio_availability_default set is_open = false where studio_id = $1 and practitioner_id is null`,
+      [B.studioId],
+    );
+    const bookV2 = (hm: string) =>
+      adminQuery(
+        `select result from public.create_public_appointment_v2($1,$2,$3,$4::timestamptz,$5,null,null,$6)`,
+        [B.studioId, B.clientId, serviceId, `${MON}T${hm}:00.000Z`, hash64(), p1()],
+      ).then((r) => r.rows[0].result as string);
+    const publiclyBookable = async () => {
+      const days = await readOpenStudioWideWeeklyDays(supabase, B.studioId);
+      expect(days.error).toBeNull();
+      return isPubliclyBookable({ activeServicesCount: 1, openAvailabilityDaysCount: countOpenWeeklyDays(days.data) });
+    };
+
+    // On their own, the engine and the validator would offer p1's own Monday...
+    const { shown: engine, accepted: validator } = await shownAndAccepted(p1(), MON, false, true);
+    expect(engine[0]).toBe("12:00");
+    expect(engine.every((t) => t >= "12:00" && t <= "14:30")).toBe(true);
+    expect(validator).toEqual(engine);
+    // ...but the command refuses every one of those times, for the whole studio.
+    for (const hm of engine) expect(await bookV2(hm), hm).toBe("public_booking_unavailable");
+    // So the gate in front of the page, the day list, "Next available" and submit says: not bookable.
+    expect(await publiclyBookable()).toBe(false);
+
+    // Control: open ONE studio-wide day (a Tuesday) and the same Monday time books with p1.
+    await adminQuery(
+      `update public.studio_availability_default set is_open = true, open_time = '09:00', close_time = '17:00'
+        where studio_id = $1 and practitioner_id is null and day_of_week = 2`,
+      [B.studioId],
+    );
+    expect(await publiclyBookable()).toBe(true);
+    expect(await bookV2("12:00")).toBe("created");
   });
 
   it("public reschedule of a named practitioner's booking: shown == accepted, with individual hours on and off", async () => {
