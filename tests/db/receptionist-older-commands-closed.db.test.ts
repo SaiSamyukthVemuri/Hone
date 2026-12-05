@@ -186,11 +186,16 @@ describe("the supported desk workflow still works with 0374, 0380, 0382 and 0376
     expect(all.every((r) => typeof r.contact_hint === "string" && String(r.contact_hint).includes("•••"))).toBe(true);
   });
 
-  it("full contact comes ONLY from the visit-contact command, for a visit of the receptionist's own studio", async () => {
+  it("a visit's contact comes ONLY from the visit-contact command, masked since 0422, for a visit of the receptionist's own studio", async () => {
     const own = await call(who.receptionist, VISIT, [A.studioId, appt.pref]);
     expect("fields" in own && own.fields).toEqual(["phone", "email"]);
-    expect(rowsOf(own)).toEqual([{ phone: PHONE.pref, email: EMAIL.pref }]);
-    expect(rowsOf(await call(who.receptionist, VISIT, [A.studioId, appt.blank]))).toEqual([{ phone: PHONE.blank, email: EMAIL.blank }]);
+    // 0422 masks what this command returns: the visit's contact is a hint (last four digits, email shape), never the stored value.
+    expect(rowsOf(own)).toEqual([{ phone: "•••0111", email: "•••@ex…est" }]);
+    const blank = await call(who.receptionist, VISIT, [A.studioId, appt.blank]);
+    expect(rowsOf(blank)).toEqual([{ phone: "•••0333", email: "•••@ex…est" }]);
+    for (const full of [...Object.values(EMAIL), ...Object.values(PHONE), "5550111", "5550333"]) {
+      expect(JSON.stringify(own).includes(full) || JSON.stringify(blank).includes(full), "full contact value").toBe(false);
+    }
     // another studio's visit id, asked through this studio, returns nothing; another studio's id is refused
     expect(rowsOf(await call(who.receptionist, VISIT, [A.studioId, appt.foreign]))).toEqual([]);
     const refused = await call(who.receptionist, VISIT, [B.studioId, appt.foreign]);

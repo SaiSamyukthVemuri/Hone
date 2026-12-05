@@ -84,6 +84,15 @@ export default defineConfig({
             testMatch: /(multiplex-(new|copied)-area-ipad|machine-switches-senior-ipad)\.spec\.ts$/,
             use: { ...devices["iPad (gen 7)"], bypassCSP: true },
           },
+          // Front Desk hour-cell taps on an emulated iPhone and iPad in WebKit (the engine behind iPhone/iPad Safari; NOT real Safari, NOT a real
+          // device). WebKit's tap ends in a click whose pointerType is "mouse", which Chromium's touch emulation never produces. The spec's describe
+          // blocks set the device; this project only picks the engine. Non-required; run it with HONE_E2E_WEBKIT=1.
+          {
+            name: "webkit-desk-calendar",
+            testMatch: /desk-calendar\.spec\.ts$/,
+            grep: /emulated (phone|iPad): tap an hour cell/,
+            use: { ...devices["Desktop Safari"], bypassCSP: true },
+          },
           // The receptionist desk on an emulated iPhone in WebKit. Its sign-in goes through e2e/helpers/desk.ts, which applies the shared WebKit localhost
           // workaround (webkit-localhost.ts) to the magic link and the redirects after it. Not wired into a CI job here; run it with HONE_E2E_WEBKIT=1.
           {
