@@ -92,3 +92,29 @@ it("the service editor shows the practitioner list beside the service form, not 
   expect(slot).not.toBeNull();
   expect(slot!.closest("form")).toBeNull();
 });
+
+it("saving the service details keeps unsaved practitioner choices (the practitioner form is outside the editor's reset)", async () => {
+  const { ServiceSaveForm } = await import("@/app/(app)/settings/services/ServiceOrderList");
+  await act(async () => root.render(createElement(ServiceOrderList, {
+    rows: [{
+      id: "svc-id", name: "Electrolysis 30", active: true, duration: 30, price: "$90.00", colorKey: null, visibility: null,
+      editor: createElement(ServiceSaveForm, {
+        serviceId: "svc-id", title: "Electrolysis 30",
+        saveAction: async () => ({ ok: true as const }),
+        children: createElement("input", { name: "name", defaultValue: "Electrolysis 30" }),
+      }),
+      practitioners: createElement(ServicePractitionersForm, {
+        action: async () => ({ ok: true as const }), serviceId: "svc-id", serviceName: "Electrolysis 30",
+        practitioners: PRACTITIONERS, eligibleIds: ["owner-id", "ana-id"],
+      }),
+    }],
+    groups: [{ label: "Menu", ids: ["svc-id"] }], createEditor: null,
+  })));
+  await act(async () => document.getElementById("service-select-svc-id")!.click());
+  await act(async () => box("bea-id").click());
+  expect(box("bea-id").checked).toBe(true);
+  const serviceForm = host.querySelector<HTMLFormElement>('form[aria-label="Edit Electrolysis 30"]')!;
+  await act(async () => serviceForm.requestSubmit());
+  expect(host.querySelector('[data-testid="service-menu-notice"]')?.textContent).toMatch(/Saved changes to Electrolysis 30/);
+  expect(box("bea-id").checked).toBe(true);
+});
