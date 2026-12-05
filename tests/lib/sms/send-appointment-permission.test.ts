@@ -15,10 +15,13 @@ type Facts = { purposes: string[]; unworded_consent: boolean; keywords: Array<Re
 
 const providerStops: Array<Record<string, unknown>> = [];
 
-function admin(facts: Facts | "error") {
+function admin(facts: Facts | "error", senderRows: unknown[] | "error" = [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: SENDER }]) {
   const rpcs: string[] = [];
   const client = {
     rpc(fn: string, args?: Record<string, unknown>) {
+      if (fn === "resolve_approved_studio_sms_sender") {
+        return Promise.resolve(senderRows === "error" ? { data: null, error: { code: "08006" } } : { data: senderRows, error: null });
+      }
       rpcs.push(fn);
       if (fn === "record_sms_provider_stop") {
         providerStops.push(args ?? {});
@@ -164,13 +167,41 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(action).toContain("sms_opt_out_source: clientSmsOptOutSource,");
   });
 
-  it("with a Messaging Service the sender is unknown: any standing STOP blocks", async () => {
-    process.env.TWILIO_MESSAGING_SERVICE_SID = "MG123";
-    const { client } = admin({
-      purposes: BOTH,
-      unworded_consent: false,
-      keywords: [{ sender: "+15550009999", last_stop_at: "2026-10-02T00:00:00Z", last_start_at: null }],
-    });
-    expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: false, skipped: true, reason: "stopped" });
+  // HON-93 / 0423: a studio sends from its own APPROVED number or not at all.
+  it("no approved sender: skipped 'no_approved_sender', no permission read, no claim, no request, no fallback to Hone's number", async () => {
+    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`; // Hone-wide values in the environment must never be used
+    const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, []);
+    expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect(rpcs).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("an unreadable or ambiguous sender is its own skip reason, and sends nothing", async () => {
+    const one = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, "error");
+    expect(await sendBookingConfirmationSmsToClient(input(one.client))).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
+    const two = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, [
+      { messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: SENDER },
+      { messaging_service_sid: `MG${"8".repeat(32)}`, phone_number: "+15550002222" },
+    ]);
+    expect(await sendBookingConfirmationSmsToClient(input(two.client))).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("the text goes through the studio's own Messaging Service, not the environment's", async () => {
+    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`;
+    const { client } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
+    expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: true, messageSid: SID });
+    const form = new URLSearchParams(String(fetchMock.mock.calls[0]![1]!.body));
+    expect(form.get("MessagingServiceSid")).toBe(`MG${"7".repeat(32)}`);
+    expect(form.has("From")).toBe(false);
+  });
+
+  it("a STOP on ANOTHER studio's number does not block this studio's number, even with the phone-wide row stamp; an unknown-sender STOP does", async () => {
+    const other = { sender: "+15550009999", last_stop_at: "2026-10-02T00:00:00Z", last_start_at: null };
+    const stamp = { sms_opted_out_at: "2026-10-02T00:00:01Z", sms_opt_out_source: "twilio_stop" };
+    const { client } = admin({ purposes: BOTH, unworded_consent: false, keywords: [other] });
+    expect(await sendBookingConfirmationSmsToClient(input(client, stamp))).toEqual({ ok: true, messageSid: SID });
+    const blocked = admin({ purposes: BOTH, unworded_consent: false, keywords: [{ ...other, sender: null as unknown as string }] });
+    expect(await sendBookingConfirmationSmsToClient(input(blocked.client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
   });
 });

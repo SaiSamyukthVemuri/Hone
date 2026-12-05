@@ -36,11 +36,13 @@ export type PhoneSuppressionAnswer = { ok: true; suppressed: boolean } | { ok: f
 export async function lookupPhoneWideSuppression(
   admin: SupabaseClient,
   phone: string,
+  /** The studio number the text would leave from (HON-93), or null when unknown (fails closed: any standing STOP blocks). */
+  sender: string | null,
 ): Promise<PhoneSuppressionAnswer> {
   const [clients, prospects, ledger] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
     readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
-    ledgerStopStands(admin, phone),
+    ledgerStopStands(admin, phone, sender),
   ]);
   if (!clients.ok || !prospects.ok || !ledger.ok) return { ok: false };
   return {

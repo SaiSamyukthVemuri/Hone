@@ -177,7 +177,7 @@ export async function recordProspectSmsConsentAction(
 
   const admin = createAdminClient();
   if (phone) {
-    const suppression = await lookupPhoneWideSuppression(admin, phone);
+    const suppression = await lookupPhoneWideSuppression(admin, phone, null);
     if (!suppression.ok) {
       logRefusal(studioId, "suppression_read_failed");
       return { ok: false, message: CHECK_FAILED };

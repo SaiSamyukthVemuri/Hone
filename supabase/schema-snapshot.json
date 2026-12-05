@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 305,
-    "last": "0416_public_practitioner_choice.sql",
-    "sha256": "d4d2f9c1fcf753ebad010b25f41cb9b296b0c9b74763cb719164e15d992cd9a2"
+    "count": 306,
+    "last": "0423_studio_sms_sender_for_send.sql",
+    "sha256": "883c2a265b17f9b82bed22cefa356b4bba7fc471c7de819d6281ab58b8454590"
   },
   "public": {
     "tables": [
@@ -596,6 +596,7 @@
       "reschedule_appointment_v3",
       "reserve_client_id_photo_path",
       "resolve_active_studio_sms_sender",
+      "resolve_approved_studio_sms_sender",
       "resolve_delivery_incident",
       "resolve_double_charge_incident",
       "resolve_new_client_waitlist_invitation",

@@ -137,6 +137,15 @@ export function rowStopStands(
   freshConsentAt: number | boolean | null = null,
 ): boolean {
   if (rowStopAt === null) return false;
+  // HON-93: the STOP route stamps every matching client row phone-wide, whichever studio number the person texted. Once the ledger holds
+  // a STOP for a DIFFERENT known number and none for an unknown sender, that stamp is explained by it and says nothing about this number:
+  // the ledger decides (this number's own STOP, if any, blocks in stopBlocks). A stamp the ledger knows nothing about (the pre-0410 deploy
+  // window) and any unknown-sender STOP keep the stamp standing, exactly as before.
+  if (sender !== null) {
+    const otherKnownStop = keywords.some((k) => k.sender !== null && k.sender !== sender && k.lastStopAt !== null);
+    const unknownStop = keywords.some((k) => k.sender === null && k.lastStopAt !== null);
+    if (otherKnownStop && !unknownStop) return false;
+  }
   // The stamp's sender is unknown, so (as for any unknown-sender STOP) a later VERIFIED worded consent to this studio also lifts it here.
   if (freshConsentAt === true) return false;
   const stamped = ms(rowStopAt);
@@ -171,11 +180,9 @@ export function smsSendVerdict(
 }
 
 /**
- * The number every studio's texts are sent from today (the Hone-wide sender), as E.164, or null when it cannot be named. sendSmsSafely
- * sends through TWILIO_MESSAGING_SERVICE_SID whenever it is set and uses TWILIO_FROM_NUMBER only otherwise, so with a Messaging Service
- * the number is unknown here (the service picks it) and this is null. Null fails closed: ANY standing STOP on that phone blocks; once a
- * START has lifted the STOP on the number the client wrote to, nothing stands and texting resumes. Per-studio senders (a later PR)
- * replace this; no new studio send path is added here.
+ * LEGACY (HON-93): the Hone-wide number from the environment. No send path uses it any more (sendSmsSafely takes the studio's own
+ * approved sender, and a studio without one sends nothing). It remains only for a caller that has no studio in hand, where null fails
+ * closed: ANY standing STOP on that phone blocks.
  */
 export function currentSmsSender(env: Record<string, string | undefined> = process.env): string | null {
   if (env.TWILIO_MESSAGING_SERVICE_SID) return null;

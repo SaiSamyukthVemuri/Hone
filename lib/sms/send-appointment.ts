@@ -29,6 +29,10 @@ import {
   type ConsentGateInput,
 } from "./consent-gate";
 import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
+import { resolveStudioSmsSender, skipReasonForSenderRefusal, type StudioSenderResolution } from "./studio-sender";
+
+/** An APPROVED studio sender (HON-93): the Messaging Service to send through and the number STOP and START are scoped to. */
+type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
 
 // SMS send helpers used by the booking, reschedule, and reminder cron
 // paths. Each top-level function follows the strict claim-then-send-
@@ -532,11 +536,20 @@ async function sendReminder(
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
+  // HON-93 / 0423: the studio's own APPROVED sender (active and A2P-verified), or no SMS at all. There is no fallback to Hone's number. A
+  // skip here is recorded as the reason and touches no claim; the email pass is separate and unaffected.
+  const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
+  if (!sender.ok) {
+    return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
+  }
+
   // 0409 / 0410: consent for THIS purpose at this studio and phone, and no standing STOP, read at send time. A scheduled reminder for a
   // phone that said STOP after it was queued stops here. A read failure is a skip (no SMS); the email pass is separate and unaffected.
+  // The STOP is read for THIS studio's number: a STOP to another studio's number does not block it.
   const permission = await checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
+    sender: sender.senderE164,
     rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
     smsType,
   });
@@ -584,6 +597,7 @@ async function sendReminder(
       smsType,
       to: gate.normalizedPhone,
       body,
+      sender,
       budget: args.ledgerBudget,
     });
   } catch {
@@ -756,6 +770,7 @@ async function sendWithLedgerRow(args: {
   smsType: SmsType;
   to: string;
   body: string;
+  sender: ApprovedSender;
   budget?: LedgerBudget;
 }): Promise<LedgeredAttempt> {
   const messageId = await boundedLedgerStep(
@@ -772,10 +787,11 @@ async function sendWithLedgerRow(args: {
   const result = await sendSmsSafely({
     to: args.to,
     body: args.body,
+    messagingServiceSid: args.sender.messagingServiceSid,
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
   });
-  // 21610: the provider already blocks this pair; Hone records it as a STOP on this sender.
-  await noteProviderOptOut(args.admin, args.to, result);
+  // 21610: the provider already blocks this pair; Hone records it as a STOP on this studio's number.
+  await noteProviderOptOut(args.admin, args.to, result, args.sender.senderE164);
   return { result, messageId };
 }
 
@@ -847,10 +863,17 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
+  // HON-93 / 0423: the studio's own APPROVED sender, or no SMS (a recorded skip; no fallback to Hone's number), before any claim.
+  const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
+  if (!sender.ok) {
+    return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
+  }
+
   // 0409 / 0410: the same send-time permission as sendReminder (consent for the purpose, no standing STOP), before any claim.
   const permission = await checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
+    sender: sender.senderE164,
     rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
     smsType: args.smsType,
   });
@@ -881,6 +904,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
       smsType: args.smsType,
       to,
       body,
+      sender,
     });
     const result = attempt.result;
     success = result.ok;

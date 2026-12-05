@@ -15,6 +15,7 @@ import {
 
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const SID = "MG0123456789abcdef0123456789abcdef";
+const NUMBER = "+14165550123";
 
 /** Minimal stub: only `.rpc` is exercised. */
 function client(rpc: ReturnType<typeof vi.fn>): SupabaseClient {
@@ -27,25 +28,25 @@ function returning(data: unknown, error: unknown = null) {
 
 describe("the happy path resolves the STUDIO's own identity", () => {
   it("returns the active sender's messaging service", async () => {
-    const rpc = returning([{ messaging_service_sid: SID }]);
+    const rpc = returning([{ messaging_service_sid: SID, phone_number: NUMBER }]);
     const r = await resolveStudioSmsSender(client(rpc), STUDIO);
-    expect(r).toEqual({ ok: true, messagingServiceSid: SID });
+    expect(r).toEqual({ ok: true, messagingServiceSid: SID, senderE164: NUMBER });
   });
 
-  it("asks 0194's command, not the table", async () => {
+  it("asks 0423's approved-sender command, not the table", async () => {
     // 0191 revoked ALL on studio_sms_senders from service_role, so a direct
     // select could never work. The command is the only route.
-    const rpc = returning([{ messaging_service_sid: SID }]);
+    const rpc = returning([{ messaging_service_sid: SID, phone_number: NUMBER }]);
     await resolveStudioSmsSender(client(rpc), STUDIO);
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith("resolve_active_studio_sms_sender", {
+    expect(rpc).toHaveBeenCalledWith("resolve_approved_studio_sms_sender", {
       p_studio_id: STUDIO,
     });
   });
 
   it("passes the studio through unchanged — no defaulting, no widening", async () => {
     const other = "22222222-2222-4222-8222-222222222222";
-    const rpc = returning([{ messaging_service_sid: SID }]);
+    const rpc = returning([{ messaging_service_sid: SID, phone_number: NUMBER }]);
     await resolveStudioSmsSender(client(rpc), other);
     expect(rpc.mock.calls[0]![1]).toEqual({ p_studio_id: other });
   });
@@ -73,8 +74,8 @@ describe("AMBIGUITY is refused, never resolved by guessing", () => {
     // studio_sms_senders_one_live_per_studio, so two rows is a VIOLATED
     // INVARIANT that must surface, not be silently narrowed.
     const rpc = returning([
-      { messaging_service_sid: SID },
-      { messaging_service_sid: "MGffffffffffffffffffffffffffffffff" },
+      { messaging_service_sid: SID, phone_number: NUMBER },
+      { messaging_service_sid: "MGffffffffffffffffffffffffffffffff", phone_number: "+14165550999" },
     ]);
     const r = await resolveStudioSmsSender(client(rpc), STUDIO);
     expect(r).toEqual({ ok: false, reason: "ambiguous_active_sender" });
@@ -82,8 +83,8 @@ describe("AMBIGUITY is refused, never resolved by guessing", () => {
 
   it("NEVER picks the first row", async () => {
     const rpc = returning([
-      { messaging_service_sid: SID },
-      { messaging_service_sid: "MGffffffffffffffffffffffffffffffff" },
+      { messaging_service_sid: SID, phone_number: NUMBER },
+      { messaging_service_sid: "MGffffffffffffffffffffffffffffffff", phone_number: "+14165550999" },
     ]);
     const r = await resolveStudioSmsSender(client(rpc), STUDIO);
     expect(r.ok).toBe(false);
@@ -110,7 +111,7 @@ describe("unreadable answers fail closed", () => {
   it("refuses an active row whose identity is blank or missing", async () => {
     for (const sid of [null, undefined, "", "   ", 42]) {
       const r = await resolveStudioSmsSender(
-        client(returning([{ messaging_service_sid: sid }])),
+        client(returning([{ messaging_service_sid: sid, phone_number: NUMBER }])),
         STUDIO,
       );
       expect(r, JSON.stringify(sid)).toEqual({ ok: false, reason: "read_failed" });
@@ -121,7 +122,7 @@ describe("unreadable answers fail closed", () => {
     // Asking would turn a caller bug into a confident "no active sender",
     // which reads as a configuration fact and would be acted on as one.
     for (const bad of ["", "   "]) {
-      const rpc = returning([{ messaging_service_sid: SID }]);
+      const rpc = returning([{ messaging_service_sid: SID, phone_number: NUMBER }]);
       const r = await resolveStudioSmsSender(client(rpc), bad);
       expect(r).toEqual({ ok: false, reason: "read_failed" });
       expect(rpc).not.toHaveBeenCalled();
@@ -159,7 +160,7 @@ describe("NO PLATFORM FALLBACK — the S3 law", () => {
       await resolveStudioSmsSender(client(returning([])), STUDIO),
       await resolveStudioSmsSender(client(returning(null, { message: "x" })), STUDIO),
       await resolveStudioSmsSender(
-        client(returning([{ messaging_service_sid: SID }, { messaging_service_sid: SID }])),
+        client(returning([{ messaging_service_sid: SID, phone_number: NUMBER }, { messaging_service_sid: SID, phone_number: NUMBER }])),
         STUDIO,
       ),
     ];
@@ -172,7 +173,7 @@ describe("NO PLATFORM FALLBACK — the S3 law", () => {
 describe("the send gate cannot be passed by a truthy object", () => {
   it("allows send only for ok:true", async () => {
     const good = await resolveStudioSmsSender(
-      client(returning([{ messaging_service_sid: SID }])),
+      client(returning([{ messaging_service_sid: SID, phone_number: NUMBER }])),
       STUDIO,
     );
     expect(studioSenderAllowsSend(good)).toBe(true);
@@ -189,11 +190,21 @@ describe("the send gate cannot be passed by a truthy object", () => {
 
 describe("this module cannot send", () => {
   it("performs exactly one RPC and no other call on the client", async () => {
-    const rpc = returning([{ messaging_service_sid: SID }]);
+    const rpc = returning([{ messaging_service_sid: SID, phone_number: NUMBER }]);
     const from = vi.fn();
     const stub = { rpc, from } as unknown as SupabaseClient;
     await resolveStudioSmsSender(stub, STUDIO);
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(from).not.toHaveBeenCalled();
+  });
+});
+
+describe("the number is part of the identity: a row without a usable E.164 number is not sendable", () => {
+  it.each([null, "", "   ", "4165550123", "+0123", 7])("refuses read_failed for number %p", async (phone) => {
+    const r = await resolveStudioSmsSender(
+      client(returning([{ messaging_service_sid: SID, phone_number: phone }])),
+      STUDIO,
+    );
+    expect(r).toEqual({ ok: false, reason: "read_failed" });
   });
 });

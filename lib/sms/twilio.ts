@@ -63,6 +63,11 @@ type SendSmsParams = {
   to: string;
   body: string;
   /**
+   * The studio's own APPROVED Messaging Service (lib/sms/studio-sender.ts). Required: there is
+   * deliberately no platform-wide fallback, so a studio with no approved sender cannot send.
+   */
+  messagingServiceSid: string;
+  /**
    * Absolute URL Twilio should POST this message's delivery-status callbacks
    * to (lib/sms/delivery-ledger.ts builds it). Omitted, Twilio reports nothing.
    */
@@ -133,8 +138,9 @@ function providerErrorCodeOf(parsed: unknown): number | undefined {
  *     either returns ok:false with retryable:false. The caller's job
  *     is to surface this once on startup (settings → launch) rather
  *     than blow up booking.
- *   - Uses TWILIO_MESSAGING_SERVICE_SID when set; otherwise falls
- *     back to TWILIO_FROM_NUMBER. Missing both also returns ok:false.
+ *   - Sends from the studio's own approved Messaging Service
+ *     (params.messagingServiceSid). There is NO fallback to a Hone-wide
+ *     service or number (HON-93): a missing sender returns ok:false.
  *   - `statusCallbackUrl`, when given, becomes Twilio's StatusCallback,
  *     so delivery reports reach /api/twilio/message-status.
  *
@@ -170,9 +176,8 @@ export async function sendSmsSafely(
     };
   }
 
-  const messagingServiceSid = process.env.TWILIO_MESSAGING_SERVICE_SID;
-  const fromNumber = process.env.TWILIO_FROM_NUMBER;
-  if (!messagingServiceSid && !fromNumber) {
+  const messagingServiceSid = params.messagingServiceSid;
+  if (typeof messagingServiceSid !== "string" || messagingServiceSid.trim() === "") {
     return {
       ok: false,
       error: "twilio_missing_sender",
@@ -184,11 +189,7 @@ export async function sendSmsSafely(
   const formBody = new URLSearchParams();
   formBody.set("To", params.to);
   formBody.set("Body", params.body);
-  if (messagingServiceSid) {
-    formBody.set("MessagingServiceSid", messagingServiceSid);
-  } else if (fromNumber) {
-    formBody.set("From", fromNumber);
-  }
+  formBody.set("MessagingServiceSid", messagingServiceSid);
   if (params.statusCallbackUrl) {
     formBody.set("StatusCallback", params.statusCallbackUrl);
   }
@@ -365,8 +366,8 @@ const STOP_KEYWORDS = new Set<string>([
 // texting. OPEN RULING (Sam, R-AMB-4); adding it is this one set. Loose wording ("stop texting me") is likewise an open ruling.
 const START_KEYWORDS = new Set<string>(["START", "UNSTOP"]);
 
-// HELP and INFO: a REPLY to the person who wrote in, never a proactive send, and it touches no data. A studio-specific HELP text comes
-// with per-studio numbers (a later PR).
+// HELP and INFO: a REPLY to the person who wrote in, never a proactive send, and it touches no data. HELP stays one generic reply for every
+// number (HON-93): there is no studio-specific HELP copy yet, so the number texted is not read for it.
 const HELP_KEYWORDS = new Set<string>(["HELP", "INFO"]);
 
 /**

@@ -267,6 +267,25 @@ describe("START", () => {
     expect(xml).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
   });
 
+  // HON-93: the number texted IS the sender. A START to this studio's number is read back against that number, not the environment's, so
+  // a STOP still standing on ANOTHER studio's number does not turn "back on" into "can't turn texts back on".
+  it("a STOP standing on another studio's number does not make START to this number say 'still blocked'", async () => {
+    const saved = process.env.TWILIO_FROM_NUMBER;
+    delete process.env.TWILIO_FROM_NUMBER;
+    delete process.env.TWILIO_MESSAGING_SERVICE_SID;
+    try {
+      h.keywordAnswer = "restored";
+      h.phoneRows = [consentingRow()];
+      h.keywords = [lifted, { sender: "+16045550999", last_stop_at: "2026-12-02T00:00:00Z", last_start_at: null }];
+      h.purposesByStudio = { s1: ["appointment_reminders"] };
+      const xml = await (await say("START")).text();
+      expect(xml).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
+    } finally {
+      if (saved === undefined) delete process.env.TWILIO_FROM_NUMBER;
+      else process.env.TWILIO_FROM_NUMBER = saved;
+    }
+  });
+
   it("restored but a legacy (unknown-sender) STOP still stands: the email line, never 'back on'", async () => {
     h.keywordAnswer = "restored";
     h.phoneRows = [consentingRow()];

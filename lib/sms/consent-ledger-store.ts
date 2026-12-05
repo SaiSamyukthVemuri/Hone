@@ -6,7 +6,6 @@ import {
   SMS_CONSENT_PURPOSES,
   rowStopStands,
   unknownSenderStopStands,
-  currentSmsSender,
   parseSmsPermissionFacts,
   purposeForSmsType,
   smsSendVerdict,
@@ -61,7 +60,7 @@ export async function checkAppointmentSmsPermission(
   if (!read.ok) return { ok: false, reason: "permission_read_failed" };
   return smsSendVerdict(read.facts, {
     purpose: purposeForSmsType(input.smsType),
-    sender: input.sender === undefined ? currentSmsSender() : input.sender,
+    sender: input.sender === undefined ? null : input.sender,
     rowStopAt: input.rowStopAt ?? null,
   });
 }
@@ -70,11 +69,12 @@ export async function checkAppointmentSmsPermission(
 export async function ledgerStopStands(
   admin: SupabaseClient,
   phone: string,
+  sender: string | null,
 ): Promise<{ ok: true; stopped: boolean } | { ok: false }> {
   const read = await readSmsPermissionFacts(admin, null, phone);
   if (!read.ok) return { ok: false };
   if (!read.facts.phone) return { ok: true, stopped: false };
-  return { ok: true, stopped: stopBlocks(read.facts.keywords, currentSmsSender()) };
+  return { ok: true, stopped: stopBlocks(read.facts.keywords, sender) };
 }
 
 /** What 0410 record_sms_keyword answered (see decideStop / decideStart), or "error" when it could not be reached. */
@@ -151,17 +151,18 @@ export const PROVIDER_UNSUBSCRIBED_ERROR = 21610;
 /**
  * Sam (4 Dec 2026): a 21610 refusal means Twilio blocks this (sender, phone) until the phone sends START to that sender, so Hone records it
  * as a STOP on that sender (0410 record_sms_provider_stop, idempotent: a retry while it stands writes nothing), even where Hone's own
- * consent would allow the text. The sender is the one this deployment sends from (null with a Messaging Service: an unknown-sender STOP).
+ * consent would allow the text. The sender is the studio number the text left from (HON-93; null only when it is not known: an unknown-sender STOP).
  * Never throws; a failed write is retried by the next refusal.
  */
 export async function noteProviderOptOut(
   admin: SupabaseClient,
   to: string,
   result: { ok: boolean; providerErrorCode?: number },
+  sender: string | null,
 ): Promise<void> {
   if (result.ok || result.providerErrorCode !== PROVIDER_UNSUBSCRIBED_ERROR) return;
   try {
-    await admin.rpc("record_sms_provider_stop", { p_sender: currentSmsSender(), p_phone: to });
+    await admin.rpc("record_sms_provider_stop", { p_sender: sender, p_phone: to });
   } catch {
     // best effort: Twilio itself still blocks the pair
   }
@@ -176,10 +177,11 @@ export async function noteProviderOptOut(
 export async function readTextingResumes(
   admin: SupabaseClient,
   phone: string,
+  /** The number the START was sent to (the inbound `To`), E.164; null when unknown (fails closed). */
+  sender: string | null,
 ): Promise<{ ok: true; resumes: boolean; stillBlocked: boolean } | { ok: false }> {
   const e164 = normalizePhoneForSms(phone);
   if (!e164) return { ok: true, resumes: false, stillBlocked: false };
-  const sender = currentSmsSender();
   try {
     const base = await readSmsPermissionFacts(admin, null, e164);
     if (!base.ok) return { ok: false };

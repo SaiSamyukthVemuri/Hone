@@ -47,8 +47,9 @@ afterEach(() => {
   }
 });
 
-const send = (statusCallbackUrl?: string | null) =>
-  sendSmsSafely({ to: "+16475550123", body: "hello", statusCallbackUrl });
+const SERVICE = `MG${"2".repeat(32)}`;
+const send = (statusCallbackUrl?: string | null, messagingServiceSid: string = SERVICE) =>
+  sendSmsSafely({ to: "+16475550123", body: "hello", statusCallbackUrl, messagingServiceSid });
 
 const sentForm = () => new URLSearchParams(String(fetchMock.mock.calls[0]![1]!.body));
 
@@ -103,9 +104,24 @@ describe("configuration gaps make no request", () => {
     delete process.env.TWILIO_AUTH_TOKEN;
     expect(await send()).toMatchObject({ ok: false, error: "twilio_not_configured", attempt: "none" });
     process.env.TWILIO_AUTH_TOKEN = "token";
-    delete process.env.TWILIO_FROM_NUMBER;
-    expect(await send()).toMatchObject({ ok: false, error: "twilio_missing_sender", attempt: "none" });
+    expect(await send(undefined, "")).toMatchObject({ ok: false, error: "twilio_missing_sender", attempt: "none" });
+    expect(await send(undefined, "   ")).toMatchObject({ ok: false, error: "twilio_missing_sender", attempt: "none" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // HON-93 (Sam, 5 Dec 2026): no fallback to Hone's own number or service. With NO sender passed, the env values are never used.
+  it("never falls back to TWILIO_FROM_NUMBER or TWILIO_MESSAGING_SERVICE_SID", async () => {
+    process.env.TWILIO_FROM_NUMBER = "+15550001111";
+    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`;
+    expect(await sendSmsSafely({ to: "+16475550123", body: "hello" } as unknown as Parameters<typeof sendSmsSafely>[0])).toMatchObject({ ok: false, error: "twilio_missing_sender", attempt: "none" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("sends through the studio's Messaging Service only, ignoring the environment's", async () => {
+    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`;
+    await send();
+    expect(sentForm().get("MessagingServiceSid")).toBe(SERVICE);
+    expect(sentForm().has("From")).toBe(false);
   });
 });
 
