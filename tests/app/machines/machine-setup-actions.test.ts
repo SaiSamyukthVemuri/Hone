@@ -758,6 +758,26 @@ describe("a 3G first-slice mode is offered, and saved, only once its contract is
     expect(pur(ctx.catalogue)).toEqual(pur(synthetic.catalogueForRuntime()));
   });
 
+  it("REGISTRATION before publication: a Junior registers on its three published modes; with none published, or a failed read, it is refused", async () => {
+    // The code is live before the two new Junior contracts (published-offer.ts), so registration must not demand them (Codex P2 on #1780).
+    const register = () => actions.registerMachineAction({ profileId: JUN, displayName: "Room 3" });
+    const wrote = () => DB.calls.filter((c) => c.fn === "register_studio_machine");
+    signIn("studio-fett", "pract-owner-a", "owner");
+    DB.rowsFor.studio_machines = [];
+    DB.rpcResult = "88888888-8888-4888-8888-888888888888";
+    contract("blend", "electrolysis", "flash");
+    const ok = await register();
+    expect(ok.ok, ok.ok ? "" : ok.error).toBe(true);
+    expect(wrote()).toHaveLength(1);
+    contract();
+    const none = await register();
+    expect(none.ok).toBe(false);
+    expect(none.ok ? "" : none.error).toMatch(/No published field contract covers/);
+    DB.errorFor.machine_profile_mode_contract = { message: "read failed" };
+    expect((await register()).ok).toBe(false);
+    expect(wrote(), "neither refusal reached the database").toHaveLength(1);
+  });
+
   it("the SAVE path refuses an unpublished mode before anything is sent, and sends once it is published", async () => {
     junior();
     contract("blend", "electrolysis", "flash");
