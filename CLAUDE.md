@@ -295,20 +295,6 @@ Confirm `has_table_privilege(...)` before trusting a failing lane.
     pstack adaptation in `docs/engineering/pstack.md`, the CI workflows,
     branch protection, permission settings or credentials.
 
-### DRAFT-DEFERRED
-
-A draft PR does not run the heavy lanes (database, browser shards, payment,
-mobile, Google, storage-photos, webkit). When the diff needs any of them, the
-stable `browser e2e (local stack)` check **fails** with
-`DRAFT-DEFERRED: draft PR: required coverage for this diff was deferred.`
-
-- It means required coverage has **not run**. It is not evidence of an
-  application defect.
-- Do not weaken tests, and do not rerun or push to the draft to make it green.
-- Mark the PR ready for review when you want full verification; the
-  `ready_for_review` run executes the required coverage on the same head.
-- The PR is **not mergeable** until all required coverage has passed.
-
 ### ENG-LOOP shepherd — advisory and read-only
 
 `npm run --silent eng -- shepherd <pr> --json` reads one PR at its exact head
@@ -388,18 +374,10 @@ migration chain from scratch, Playwright, and the `next build` inside
 Playwright's webServer. **When a shard is cancelled, check what it completed
 before assuming the diff broke something.**
 
-| Job | Budget |
-|---|---|
-| changed-path detection | 2 min |
-| validate (typecheck/lint/build/unit) | target ~10 min (measured 8-14 min on 1 Nov) · **hard timeout 25 min** |
-| db integration | 8 min |
-| targeted browser shard (×3) | target ~6 min · **hard timeout 19 min** |
-| extended browser shard (×4) | target <10 min · **hard timeout 25 min** |
-| nightly browser shard (×4) | hard timeout 25 min (same quarter-suite as extended) |
-| nightly payment / Google · mobile | hard timeout 18 min · 15 min |
-| payment browser e2e (fake stripe) | target ~10 min · **hard timeout 18 min** |
-| Google browser e2e (fake google) | hard timeout 15 min |
-| mobile completion e2e | target ~6 min · **hard timeout 15 min** |
+Each job's budget is not restated here, because a copy drifts (by Dec 2026 five rows of
+the old table here were wrong). The hard ceiling is the job's `timeout-minutes` in
+`.github/workflows/ci.yml` / `nightly.yml`, and each lane's target is in the comment above
+it; `tests/ci/ci-config.test.ts` keeps ceilings above targets.
 
 **Setup includes an apt download you do not control.** On 2026-10-23 all six
 ceiling cancellations were the Playwright system-package install crawling at
@@ -446,11 +424,13 @@ never a blanket reset or email-domain deletion.
 - A migration must open its own `begin;` / `commit;` and `set local
   lock_timeout` inside it. `supabase db push` does not wrap a file in a
   transaction, so a bare `SET LOCAL` emits `25P01` and never arms.
-- Supabase's `ALTER DEFAULT PRIVILEGES` grants EXECUTE to `anon`,
-  `authenticated` **and** `service_role` at function-create time. An
-  authenticated-only command must revoke from **all three** explicitly, by name.
-  Missed once in 0129 (`anon`) and again in 0164 (`service_role`); now pinned by
-  `tests/security/clinical-rpc-grant-guard.test.ts`.
+- A new function gets EXECUTE for `public` (PostgreSQL) and for `anon`,
+  `authenticated` **and** `service_role` (Supabase's `ALTER DEFAULT PRIVILEGES`).
+  Revoke by name from **every role that must not call it**, then grant the caller:
+  an authenticated-only command revokes from `public`, `anon` and `service_role`;
+  a service-role-only one from `public`, `anon` and `authenticated`. Missed once in
+  0129 (`anon`) and again in 0164 (`service_role`); the authenticated-only case is
+  pinned by `tests/security/clinical-rpc-grant-guard.test.ts`.
 
 ### CI supply chain
 

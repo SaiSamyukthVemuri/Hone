@@ -497,12 +497,12 @@ describe("PR CI — path-aware lane selection", () => {
     // the targeted half is now CAPPED at the selected file count, so a fixed
     // `[1,2,3]` could no longer be true. Extended is unchanged at four and is
     // still asserted -- from the expression that produces it.
-    expect(CI).toMatch(/const shardTotal = extended\s*\n\s*\?\s*4/);
+    expect(CI).toContain("const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });");
     expect(CI).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/4/);
     expect(CI).toMatch(/fromJson\(needs\.changes\.outputs\.browser_shards\)/);
   });
 
-  it("targeted coverage is split across THREE shards", () => {
+  it("targeted coverage is split across THREE shards (four past 75 specs)", () => {
     // WAS "remains a SINGLE browser job". This REPLACES that assertion rather
     // than relaxing it, and the reason is the one recorded in the test above.
     //
@@ -528,8 +528,14 @@ describe("PR CI — path-aware lane selection", () => {
     // BY FILE: `smoke`, `marketing`, `responsive` and `google` are each two
     // spec files, so a fixed three handed shard 3/3 nothing, which exits "No
     // tests found" and fails the REQUIRED aggregator on a diff that did nothing
-    // wrong. Three remains the CEILING, for the setup-cost reason above.
-    expect(CI).toMatch(/Math\.max\(1, Math\.min\(3, specs\.length\)\)/);
+    // wrong.
+    //
+    // THREE IS NO LONGER THE CEILING (run 47455959776, #1563): 111 specs on
+    // three shards cut shard 1 at its 19 min ceiling with zero failures. Past
+    // 75 specs targeted takes a fourth shard, never more than extended's four.
+    // The rule lives in browserShardTotal and is pinned by behaviour in
+    // tests/ci/browser-shard-coverage.test.ts.
+    expect(CI).toContain("m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 })");
     expect(CI).toMatch(/browser_specs \}\}\s+--shard=\$\{\{ matrix\.shard \}\}\/\$\{SHARD_TOTAL\}/);
     // That the split loses nothing, and that no group can out-shard its files,
     // is proved by test IDENTITY and by enumeration over every group rather
