@@ -77,7 +77,19 @@ export type SignupAlertDeps = {
 };
 
 export type SignupAlertSkip = OperatorAlertRouteBlock | "no_transport" | "store_unavailable";
-export type SignupAlertSummary = { claimed: number; sent: number; skipped?: SignupAlertSkip };
+export type SignupAlertSummary = { claimed: number; sent: number; skipped?: SignupAlertSkip; stoppedAtDeadline?: true };
+
+/** Kept free at the end of a cron run for its response, so the signup sweep never runs into the platform's hard stop. */
+export const CRON_DEADLINE_MARGIN_MS = 10_000;
+
+/** Room the sweep keeps per send on top of the retry budget: the claim and the result write around it. */
+export const SIGNUP_SWEEP_SEND_MARGIN_MS = 1_000;
+
+export type SignupSweepOptions = {
+  /** Epoch ms by which the sweep must have finished (the cron route's own limit, minus a margin). Absent: no time bound. */
+  deadlineMs?: number;
+  now?: () => number;
+};
 
 export function signupAlertIdempotencyKey(deliveryKey: string): string {
   return `hone-studio-signup-${deliveryKey}`;
@@ -205,16 +217,49 @@ export async function deliverOwnerSignupAlerts(userId: string, deps: SignupAlert
  * alert left owed at activation (rate limited, list not yet configured, store unreachable). Same route, key and outcome rules
  * as the other paths, and the same per-studio record, so it can never add a second email for a studio. Never throws.
  */
-export async function sweepSignupAlerts(deps: SignupAlertDeps, limit: number): Promise<SignupAlertSummary> {
+//
+// TIME-BOUNDED (Codex P2 on #1955): after an outage the owed backlog, at up to one retry budget per send, could outrun the cron's
+// execution limit. So it claims ONE row at a time, and before each claim checks that a whole send's worst case (the retry budget
+// plus SIGNUP_SWEEP_SEND_MARGIN_MS) still fits before `deadlineMs`. When it does not, it stops: nothing is claimed that cannot
+// be sent, and the rest stays owed for the next run. A studio handed back in the same run (refused, owed again) is released
+// and ends the run, so a failing provider never makes it loop.
+export async function sweepSignupAlerts(
+  deps: SignupAlertDeps,
+  limit: number,
+  options: SignupSweepOptions = {},
+): Promise<SignupAlertSummary> {
   const r = ready("owner_verified", deps);
   if (!r.ok) return { claimed: 0, sent: 0, skipped: r.skipped };
-  let claims: SignupAlertClaim[];
-  try {
-    claims = await deps.store.claimDue(limit);
-  } catch {
-    return { claimed: 0, sent: 0, skipped: "store_unavailable" };
+  const now = options.now ?? Date.now;
+  const worstSendMs = (deps.retry ?? OPS_ALERT_EMAIL_RETRY).budgetMs + SIGNUP_SWEEP_SEND_MARGIN_MS;
+  const seen = new Set<string>();
+  let claimed = 0;
+  let sent = 0;
+  while (claimed < limit) {
+    if (options.deadlineMs !== undefined && now() + worstSendMs > options.deadlineMs) {
+      return { claimed, sent, stoppedAtDeadline: true };
+    }
+    let batch: SignupAlertClaim[];
+    try {
+      batch = await deps.store.claimDue(1);
+    } catch {
+      return { claimed, sent, skipped: "store_unavailable" };
+    }
+    const claim = batch[0];
+    if (!claim) break;
+    if (seen.has(claim.studioId)) {
+      try {
+        await deps.store.finish(claim, "pending");
+      } catch {
+        // A 'sending' row left behind is re-claimable after 15 minutes under the same key.
+      }
+      break;
+    }
+    seen.add(claim.studioId);
+    claimed += 1;
+    sent += await sendClaims([claim], r, deps);
   }
-  return { claimed: claims.length, sent: await sendClaims(claims, r, deps) };
+  return { claimed, sent };
 }
 
 /**
