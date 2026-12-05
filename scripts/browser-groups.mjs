@@ -348,6 +348,9 @@ export const BROWSER_GROUPS = {
       "invite-only.spec.ts",
       // Connected practitioner journey (opt-in: self-skips unless MULTI_PRACTITIONER_JOURNEY_E2E=1, so a targeted lane lists it but runs nothing).
       "practitioner-journey.spec.ts",
+      // HON-44: a practitioner's Settings and navigation lack the owner-managed sections, each restricted URL is refused in place, intake
+      // review and a missing-form request still work from an assigned visit, and the owner keeps everything (desktop and iPad portrait).
+      "practitioner-settings-boundary.spec.ts",
       // FETT photos (HON-43): Photos-tab grid thumbnails survive a reload and
       // the 60 s signed-URL expiry. Here and not in `sessions` for UI-04's two
       // reasons: /clients/** has no PATH_TO_GROUP pattern (a photo diff already

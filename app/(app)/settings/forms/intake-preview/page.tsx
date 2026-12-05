@@ -1,6 +1,6 @@
 import { INTAKE_STEPS, type Question } from "@/lib/intake/questions";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
-import { SettingsViewHeading } from "@/components/settings/view-heading";
+import { OwnerOnlyNotice, SettingsViewHeading } from "@/components/settings/view-heading";
 import { SectionLabel } from "@/components/ui/section-label";
 
 // Forms & postcare > Intake form preview (R2: its own route). A read-only
@@ -26,7 +26,17 @@ import { SectionLabel } from "@/components/ui/section-label";
 export const metadata = { title: "Intake form preview" };
 
 export default async function IntakePreviewPage() {
-  await requirePractitionerWithStudio();
+  const { practitioner } = await requirePractitionerWithStudio();
+  // HON-44: the studio-wide form is owner-managed. A practitioner reviews a
+  // client's own submitted intake from that client (Clients > client > Intake).
+  if (practitioner.role !== "owner") {
+    return (
+      <OwnerOnlyNotice>
+        Only studio owners can manage the studio&rsquo;s client forms. To review a
+        client&rsquo;s intake or consent, open that client.
+      </OwnerOnlyNotice>
+    );
+  }
 
   return (
     <section className="flex flex-col gap-8">
