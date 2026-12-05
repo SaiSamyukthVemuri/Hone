@@ -127,6 +127,12 @@ jobs:
       # step output that is not surfaced on the job resolves to an empty string
       # downstream, which would make the flag `--shard=N/` and fail the lane.
       browser_shard_total: ${{ steps.browser.outputs.browser_shard_total }}
+      # HON-73 post-merge proof: the most shards each mode can schedule, from
+      # browserShardTotal itself, so the proof's candidate list cannot drift from
+      # the shard matrix (Codex P2 on #1967: a hand-written list missed the 4th
+      # targeted shard a selection past 75 specs gets).
+      browser_extended_shards: ${{ steps.browser.outputs.browser_extended_shards }}
+      browser_targeted_shard_max: ${{ steps.browser.outputs.browser_targeted_shard_max }}
       browser_reason: ${{ steps.browser.outputs.browser_reason }}
     steps:
       - name: Checkout repository
@@ -281,6 +287,10 @@ jobs:
                 // also silence a genuinely empty SELECTION, which is a real bug
                 // this lane should keep failing on.
                 `browser_shard_total=${shardTotal}`,
+                // HON-73: every shard count a selection could be given, whatever
+                // this diff selected. Read by the post-merge proof (shadow).
+                `browser_extended_shards=${m.browserShardTotal({ extended: true, specCount: 0 })}`,
+                `browser_targeted_shard_max=${Math.max(...Array.from({ length: 2001 }, (_, n) => m.browserShardTotal({ extended: false, specCount: n })))}`,
                 `browser_shards=[${Array.from({ length: shardTotal }, (_, i) => i + 1).join(",")}]`,
                 `browser_reason=${r.reason.replace(/\n/g," ").slice(0,300)}`,
               ].join("\n");
@@ -706,6 +716,8 @@ jobs:
           PROOF_REF: ${{ github.ref_name }}
           PROOF_API: ${{ github.api_url }}
           PROOF_OUT: postmerge-proof.json
+          PROOF_EXTENDED_SHARDS: ${{ needs.changes.outputs.browser_extended_shards }}
+          PROOF_TARGETED_SHARD_MAX: ${{ needs.changes.outputs.browser_targeted_shard_max }}
         run: |
           node --input-type=module <<'PROOF_JS'
           import { appendFileSync, writeFileSync } from "node:fs";
@@ -718,8 +730,14 @@ jobs:
           const WORKFLOW = ".github/workflows/ci.yml";
           const NEVER = ["changed-path detection", "typecheck / lint / build / test / safety gates", "records pre-flight (ledger + receipt)", "canonical production record (docs-only)", "browser e2e (local stack)"];
           const LANES = ["db integration (local supabase)", "payment browser e2e (fake stripe)", "mobile completion e2e (chromium iphone-profile)", "google browser e2e (fake google)", "storage photos (not required)", "webkit time inputs (HON-62, not required)"];
-          const EXTENDED = [1, 2, 3, 4].map((k) => `browser shard ${k} (extended)`);
-          const TARGETED = [1, 2, 3].map((k) => `browser shard ${k} (targeted)`);
+          // Shard bounds come from the changed-path job (browserShardTotal), never
+          // a hand-written list: a missing or implausible bound proves nothing.
+          const bound = (v) => (/^[1-9][0-9]?$/.test(v || "") && Number(v) <= 16 ? Number(v) : 0);
+          const N_EXTENDED = bound(E.PROOF_EXTENDED_SHARDS);
+          const N_TARGETED = bound(E.PROOF_TARGETED_SHARD_MAX);
+          const shards = (n, mode) => Array.from({ length: n }, (_, i) => `browser shard ${i + 1} (${mode})`);
+          const EXTENDED = shards(N_EXTENDED, "extended");
+          const TARGETED = shards(N_TARGETED, "targeted");
           const TESTED = /^PR tested merge pr=(\d+) base=(\S+) base_sha=([0-9a-f]{40}) head=([0-9a-f]{40}) tree=([0-9a-f]{40})$/;
           const record = { mode: "shadow", repo: REPO, sha: SHA, before: BEFORE, ref: REF, decision: "RUN_ALL", reason: "", pr: null, head: null, tree: {}, inputs: {}, runs: [], candidates: [], never: NEVER, requests: [] };
           class Unproven extends Error {}
@@ -753,6 +771,7 @@ jobs:
           }
           async function prove() {
             if (!isSha(SHA) || !isSha(BEFORE) || !REPO || !REF) throw new Unproven("push payload incomplete (sha, before, repository or ref)");
+            if (!N_EXTENDED || !N_TARGETED) throw new Unproven(`shard count unknown (extended=${JSON.stringify(E.PROOF_EXTENDED_SHARDS ?? null)}, targeted max=${JSON.stringify(E.PROOF_TARGETED_SHARD_MAX ?? null)})`);
             const commit = await get(`/git/commits/${SHA}`);
             const parents = (commit.parents || []).map((p) => p.sha);
             if (parents.length !== 1 || parents[0] !== BEFORE) throw new Unproven(`pushed commit is not one commit on top of before (parents: ${parents.join(",") || "none"})`);
@@ -811,8 +830,8 @@ jobs:
               const targeted = TARGETED.includes(job);
               const proven = targeted ? allExtended : passed.has(job);
               const reason = proven
-                ? (targeted ? "all four extended shards passed at the PR head" : `success at the PR head (run ${passed.get(job).run})`)
-                : (targeted ? "a targeted shard is proven only by all four extended shards" : "no success for this exact job at the PR head");
+                ? (targeted ? `all ${EXTENDED.length} extended shards passed at the PR head` : `success at the PR head (run ${passed.get(job).run})`)
+                : (targeted ? `a targeted shard is proven only by all ${EXTENDED.length} extended shards` : "no success for this exact job at the PR head");
               record.candidates.push({ job, proven, reason, pr_head_seconds: targeted ? null : (passed.get(job)?.seconds ?? null) });
             }
             if (!record.candidates.some((c) => c.proven)) throw new Unproven("no heavy job passed at the PR head");

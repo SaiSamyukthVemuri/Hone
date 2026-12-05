@@ -5,6 +5,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+// @ts-expect-error - .mjs utility ships without type declarations
+import { browserShardTotal as untypedShardTotal, EXTENDED_SHARDS as untypedExtendedShards } from "../../scripts/browser-groups.mjs";
 
 // js-yaml ships no types; reached the way tests/ci/ci-config.test.ts reaches it.
 const yaml = createRequire(path.resolve("package.json"))("js-yaml") as { load(src: string): unknown };
@@ -35,8 +37,14 @@ const H = "d963e2a63da045d8e2f0a0689a1753a2f9cc045b";
 const TREE = "f20a0d9e7114e6834501934f8c99364b4254b8e6";
 const RUN = 47415188201;
 
-const EXTENDED = [1, 2, 3, 4].map((k) => `browser shard ${k} (extended)`);
-const TARGETED = [1, 2, 3].map((k) => `browser shard ${k} (targeted)`);
+const browserShardTotal = untypedShardTotal as (o: { extended: boolean; specCount: number }) => number;
+const EXTENDED_SHARDS = untypedExtendedShards as number;
+// Every shard ci.yml can schedule, from the function that schedules them
+// (scripts/browser-groups.mjs). A hand-written [1, 2, 3] missed the 4th targeted
+// shard a selection past 75 specs gets (Codex P2 on #1967).
+const TARGETED_MAX = Math.max(...Array.from({ length: 2001 }, (_, n) => browserShardTotal({ extended: false, specCount: n })));
+const EXTENDED = Array.from({ length: EXTENDED_SHARDS }, (_, i) => `browser shard ${i + 1} (extended)`);
+const TARGETED = Array.from({ length: TARGETED_MAX }, (_, i) => `browser shard ${i + 1} (targeted)`);
 const LANES = [
   "db integration (local supabase)",
   "payment browser e2e (fake stripe)",
@@ -149,6 +157,8 @@ globalThis.fetch = async (url, init = {}) => {
         PROOF_REF: BRANCH,
         PROOF_API: "https://api.github.test",
         PROOF_OUT: "postmerge-proof.json",
+        PROOF_EXTENDED_SHARDS: String(EXTENDED_SHARDS),
+        PROOF_TARGETED_SHARD_MAX: String(TARGETED_MAX),
         ...env,
       } as Record<string, string> as NodeJS.ProcessEnv,
     });
@@ -441,5 +451,76 @@ describe("HON-73 post-merge proof: behaviour", () => {
     const fx = world();
     fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = { body: { total_count: 150, jobs: [job("db integration (local supabase)")] } };
     runAll(fx, /more jobs than one page/);
+  });
+});
+
+describe("HON-73 post-merge proof: candidates are every shard ci.yml can schedule (Codex P2)", () => {
+  const browserStep = () => ((jobs.changes.steps ?? []) as Step[]).find((s) => s.id === "browser")!;
+  // Run the changed-path job's own "Select browser groups" step, unchanged but
+  // for where it finds the module and the changed-file list.
+  function shardOutputs(): Record<string, string> {
+    const dir = mkdtempSync(path.join(tmpdir(), "hone-postmerge-shards-"));
+    try {
+      writeFileSync(path.join(dir, "changed.txt"), "app/(app)/settings/waitlist/page.tsx\n");
+      const out = path.join(dir, "out.txt");
+      writeFileSync(out, "");
+      const script = browserStep().run!.replace("./scripts/browser-groups.mjs", pathToFileURL(path.join(ROOT, "scripts/browser-groups.mjs")).href);
+      const r = spawnSync("bash", ["-e", "-c", script], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? dir, GITHUB_OUTPUT: out } as Record<string, string> as NodeJS.ProcessEnv,
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const o: Record<string, string> = {};
+      for (const line of readFileSync(out, "utf8").split("\n")) {
+        const i = line.indexOf("=");
+        if (i > 0) o[line.slice(0, i)] = line.slice(i + 1);
+      }
+      return o;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("a targeted selection can be given a 4th shard, so the candidates include it", () => {
+    expect(TARGETED_MAX).toBeGreaterThanOrEqual(4);
+    expect(TARGETED).toContain("browser shard 4 (targeted)");
+  });
+
+  it("the changed-path job publishes the shard bounds from browser-groups.mjs, and the proof reads exactly those", () => {
+    const o = shardOutputs();
+    expect(o.browser_extended_shards).toBe(String(EXTENDED_SHARDS));
+    expect(o.browser_targeted_shard_max).toBe(String(TARGETED_MAX));
+    const outs = (jobs.changes as unknown as { outputs: Record<string, string> }).outputs;
+    expect(outs.browser_extended_shards).toBe("${{ steps.browser.outputs.browser_extended_shards }}");
+    expect(outs.browser_targeted_shard_max).toBe("${{ steps.browser.outputs.browser_targeted_shard_max }}");
+    expect(proofStep().env?.PROOF_EXTENDED_SHARDS).toBe("${{ needs.changes.outputs.browser_extended_shards }}");
+    expect(proofStep().env?.PROOF_TARGETED_SHARD_MAX).toBe("${{ needs.changes.outputs.browser_targeted_shard_max }}");
+    // No hand-written shard list left in the proof.
+    expect(proofStep().run!).not.toMatch(/\[\s*1\s*,\s*2\s*,\s*3/);
+  });
+
+  it("the shard matrix itself is the same function's output: no shard name can exist that is not a candidate", () => {
+    for (let n = 0; n <= 2000; n++) {
+      expect(browserShardTotal({ extended: false, specCount: n })).toBeLessThanOrEqual(TARGETED_MAX);
+    }
+    expect(browserShardTotal({ extended: true, specCount: 0 })).toBe(EXTENDED.length);
+  });
+
+  it("every schedulable targeted shard, 4 included, is a candidate in the record", () => {
+    const r = runProof(world());
+    const targeted = r.record.candidates.map((c) => c.job).filter((j) => j.endsWith("(targeted)"));
+    expect(targeted).toEqual(TARGETED);
+    expect(proven(r)).toContain("browser shard 4 (targeted)");
+  });
+
+  it("RUN_ALL: missing or malformed shard bounds prove nothing", () => {
+    const bads: Record<string, string>[] = [{ PROOF_TARGETED_SHARD_MAX: "" }, { PROOF_EXTENDED_SHARDS: "" }, { PROOF_TARGETED_SHARD_MAX: "x" }, { PROOF_EXTENDED_SHARDS: "0" }, { PROOF_TARGETED_SHARD_MAX: "999" }];
+    for (const bad of bads) {
+      const r = runProof(world(), bad);
+      expect(r.status).toBe(0);
+      expect(r.outputs.decision, JSON.stringify(bad)).toBe("RUN_ALL");
+      expect(r.record.reason ?? "", JSON.stringify(bad)).toMatch(/shard count/);
+    }
   });
 });
