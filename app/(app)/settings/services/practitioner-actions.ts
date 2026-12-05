@@ -7,6 +7,7 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
+import { readAllPages } from "./service-practitioner-choices";
 
 // HON-48 A1. Owners choose which practitioners offer each service.
 //
@@ -68,13 +69,16 @@ export async function setServicePractitionersAction(formData: FormData): Promise
   const supabase = await createClient();
   const [service, roster] = await Promise.all([
     supabase.from("services").select("id").eq("id", serviceId).eq("studio_id", studio.id).maybeSingle(),
-    supabase.from("practitioners").select("id, role").eq("studio_id", studio.id).eq("active", true),
+    // Paged past max_rows like the settings loader; a truncated roster would refuse a valid choice.
+    readAllPages<{ id: string; role: string }>((from, to) => supabase
+      .from("practitioners").select("id, role").eq("studio_id", studio.id).eq("active", true)
+      .order("id").range(from, to)),
   ]);
   if (service.error) return actionFailed(userFacingDbFailure("load the service", service.error, "service_practitioners_service_read_failed"));
   if (roster.error) return actionFailed(userFacingDbFailure("load your practitioners", roster.error, "service_practitioners_roster_read_failed"));
   if (!service.data) return actionFailed(SERVICE_GONE);
 
-  const active = new Map(((roster.data ?? []) as Array<{ id: string; role: string }>).map((p) => [p.id, p.role]));
+  const active = new Map(roster.data.map((p) => [p.id, p.role]));
   if (chosen.some((id) => !active.has(id))) {
     return actionFailed(PRACTITIONER_GONE);
   }

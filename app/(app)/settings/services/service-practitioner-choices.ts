@@ -13,11 +13,39 @@ export type ServicePractitionerChoices = {
   eligibleByService: Record<string, string[]>;
 };
 
+// PostgREST caps every response at max_rows (supabase/config.toml: 1000), so an
+// unbounded read silently truncates: 101 services x 10 practitioners lost the
+// last rows, those boxes rendered unticked, and saving that service REMOVED
+// those practitioners (Codex P2 on #1961). Every read here pages in a stable
+// order until a short page. Past the ceiling it errors rather than return a
+// partial set, which callers treat as a failed read.
+export const SERVICE_PRACTITIONER_PAGE_SIZE = 1000;
+const MAX_PAGES = 50;
+
+type Page<T> = PromiseLike<{ data: T[] | null; error: { code?: string; message: string } | null }>;
+
+export async function readAllPages<T>(page: (from: number, to: number) => Page<T>): Promise<{ data: T[]; error: { code?: string; message: string } | null }> {
+  const all: T[] = [];
+  for (let n = 0; n < MAX_PAGES; n++) {
+    const from = n * SERVICE_PRACTITIONER_PAGE_SIZE;
+    const { data, error } = await page(from, from + SERVICE_PRACTITIONER_PAGE_SIZE - 1);
+    if (error) return { data: [], error };
+    const batch = data ?? [];
+    all.push(...batch);
+    if (batch.length < SERVICE_PRACTITIONER_PAGE_SIZE) return { data: all, error: null };
+  }
+  return { data: [], error: { code: "page_ceiling", message: "too many rows to read completely" } };
+}
+
 export async function loadServicePractitionerChoices(studioId: string): Promise<ServicePractitionerChoices | null> {
   const supabase = await createClient();
   const [roster, rows] = await Promise.all([
-    supabase.from("practitioners").select("id, display_name, email, role").eq("studio_id", studioId).eq("active", true),
-    supabase.from("service_practitioners").select("service_id, practitioner_id").eq("studio_id", studioId),
+    readAllPages<{ id: string; display_name: string | null; email: string | null; role: string }>((from, to) => supabase
+      .from("practitioners").select("id, display_name, email, role").eq("studio_id", studioId).eq("active", true)
+      .order("id").range(from, to)),
+    readAllPages<{ service_id: string; practitioner_id: string }>((from, to) => supabase
+      .from("service_practitioners").select("service_id, practitioner_id").eq("studio_id", studioId)
+      .order("service_id").order("practitioner_id").range(from, to)),
   ]);
   if (roster.error || rows.error) {
     console.error(JSON.stringify({
@@ -27,11 +55,11 @@ export async function loadServicePractitionerChoices(studioId: string): Promise<
     }));
     return null;
   }
-  const practitioners = ((roster.data ?? []) as Array<{ id: string; display_name: string | null; email: string | null; role: string }>)
+  const practitioners = roster.data
     .map((p) => ({ id: p.id, name: p.display_name?.trim() || p.email || "Practitioner", owner: p.role === "owner" }))
     .sort((a, b) => Number(b.owner) - Number(a.owner) || a.name.localeCompare(b.name));
   const eligibleByService: Record<string, string[]> = {};
-  for (const r of (rows.data ?? []) as Array<{ service_id: string; practitioner_id: string }>) {
+  for (const r of rows.data) {
     (eligibleByService[r.service_id] ??= []).push(r.practitioner_id);
   }
   return { practitioners, eligibleByService };
