@@ -40,4 +40,18 @@ describe("Availability page: flag-OFF contract", () => {
     // No practitioner_id QUERY in the OFF page code (comments may mention it).
     expect(offCode).not.toMatch(/practitioner_id/);
   });
+
+  it("HON-48 (5 Dec): the OFF branch's one practitioner-scoped read is the saved-hours COUNT, which only shows a line and fails closed", () => {
+    // It reads no row into the studio editor: its boolean goes to the switch's
+    // "saved hours are kept" line and nowhere else.
+    expect(offCode.match(/savedPersonalHoursExist\(/g)).toHaveLength(1);
+    expect(offCode).toMatch(/savedPersonalHoursExist\(supabase, studio\.id, null, today\)/);
+    expect(offCode).toMatch(/<PractitionerHoursSwitch enabled=\{false\} savedHoursKept=\{savedKept\} \/>/);
+    expect(offCode.match(/\bsavedKept\b/g)).toHaveLength(2);
+    const helper = readFileSync(path.join(root, "lib/booking/practitioner-hours.ts"), "utf8");
+    const fn = helper.slice(helper.indexOf("export async function savedPersonalHoursExist"));
+    expect(fn).toMatch(/select\("id", \{ count: "exact", head: true \}\)/);
+    expect(fn).toMatch(/catch \{\s*return false;\s*\}/);
+    expect(fn).toMatch(/if \(weekly\.error \|\| dated\.error\) return false;/);
+  });
 });

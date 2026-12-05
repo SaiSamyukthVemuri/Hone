@@ -136,6 +136,51 @@ describe("0417 — the owner's practitioner-hours switch", () => {
     expect(await internal(p1(), "07:00")).toBe("ok");
   });
 
+  it("off -> on round trip (5 Dec): saved hours and days off survive OFF, owner edits to studio hours do not touch them, and ON restores them", async () => {
+    const DAY_OFF = "2031-09-16";
+    const personalRows = () =>
+      adminQuery(
+        `select 'default' k, practitioner_id::text p, day_of_week::text d, is_open, open_time::text o, close_time::text c
+           from public.studio_availability_default where studio_id=$1 and practitioner_id is not null
+         union all
+         select 'override', practitioner_id::text, effective_date::text, is_open, open_time::text, close_time::text
+           from public.studio_availability_overrides where studio_id=$1 and practitioner_id is not null
+         order by 1,2,3`,
+        [B.studioId],
+      ).then((r) => r.rows);
+    expect(await setSwitch(owner(), true)).toBe("ok");
+    expect(await myHours(p1(), p1())).toBe("ok");
+    expect(
+      await one(`select public.upsert_availability_override_locked($1,$2,$2,$3::date,false,null,null,null) r`, [B.studioId, p1(), DAY_OFF]),
+    ).toBe("ok");
+    const before = await personalRows();
+    expect(before).toHaveLength(2);
+
+    expect(await setSwitch(owner(), false)).toBe("ok");
+    // The owner reshapes the studio's own hours while individual hours are off.
+    expect(
+      await one(`select public.upsert_availability_day_locked($1,$2,null,$3,true,'08:00'::time,'18:00'::time) r`, [B.studioId, owner(), DOW]),
+    ).toBe("ok");
+    expect(
+      await one(`select public.upsert_availability_override_locked($1,$2,null,$3::date,true,'11:00'::time,'16:00'::time,null) r`, [B.studioId, owner(), DAY_OFF]),
+    ).toBe("ok");
+    expect(await personalRows()).toEqual(before);
+    expect((await candidates(p1()))[0]).toBe("08:00"); // OFF: the studio's (new) hours
+
+    expect(await setSwitch(owner(), true)).toBe("ok");
+    expect(await personalRows()).toEqual(before);
+    const back = await candidates(p1());
+    expect(back[0]).toBe("10:00"); // ON: p1's own 10:00-14:00 again
+    expect(back.every((t) => t >= "10:00" && t <= "13:30")).toBe(true);
+    expect(await publicV2(p1(), "08:00")).not.toBe("ok");
+    expect(await publicV2(p1(), "10:00")).toBe("ok");
+    const dayOff = await adminQuery(
+      `select count(*)::int n from public.public_booking_slot_candidates_for_practitioner($1,$2::date,30,$3)`,
+      [B.studioId, DAY_OFF, p1()],
+    );
+    expect(dayOff.rows[0].n).toBe(0); // the saved day off is in force again
+  });
+
   it("public reschedule: the membership gate offers exactly the validator's window, also when the practitioner works LONGER than the studio", async () => {
     expect(await setSwitch(owner(), true)).toBe("ok");
     expect(await myHours(p1(), p1(), "08:00", "18:00")).toBe("ok");

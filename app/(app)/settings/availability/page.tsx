@@ -28,7 +28,7 @@ import type {
 } from "./ScopeField";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
-import { practitionerHoursOn } from "@/lib/booking/practitioner-hours";
+import { practitionerHoursOn, savedPersonalHoursExist } from "@/lib/booking/practitioner-hours";
 import { PractitionerHoursSwitch } from "./PractitionerHoursSwitch";
 
 // Flatten the loaded directory into the plain, RSC-serializable shapes the
@@ -119,7 +119,9 @@ export default async function AvailabilitySettingsPage({
     // to the legacy query only if the 0135 column is genuinely absent.
     const supabase = await createClient();
     const legacyScope: ScopeLoad = { mode: "legacy" };
-    const [defaults, overrides, blockouts, recurringRules, timedBlocks] =
+    // HON-48 (5 Dec): the one read here that names practitioner_id is a count
+    // for the "saved hours are kept" line; it answers false on any read error.
+    const [defaults, overrides, blockouts, recurringRules, timedBlocks, savedKept] =
       await Promise.all([
         studioWideDefaults(supabase, studio.id),
         studioWideOverrides(supabase, studio.id, today, ninetyDaysOut),
@@ -128,11 +130,13 @@ export default async function AvailabilitySettingsPage({
         // from a prior enable→disable cycle must stay hidden and dormant.
         getScopedRecurringBreakRulesSafe(supabase, studio.id, legacyScope),
         getScopedUpcomingTimedBlocksSafe(supabase, studio.id, nowIso, legacyScope),
+        savedPersonalHoursExist(supabase, studio.id, null, today),
       ]);
     return (
       <section className="flex flex-col gap-10">
         <Header />
-        {hoursSwitch}
+        {/* Flag off implies capacity off, so the switch is always offered here. */}
+        <PractitionerHoursSwitch enabled={false} savedHoursKept={savedKept} />
         <AvailabilityClient
           studioSlug={studio.slug}
           appOrigin={getRequiredAppOrigin()}

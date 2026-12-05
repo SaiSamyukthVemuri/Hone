@@ -11,7 +11,7 @@ import {
   getScopedRecurringBreakRulesSafe,
 } from "@/lib/booking/scoped-unavailability";
 import { addDays, resolveTimeFormat, todayInTz } from "@/lib/booking/tz";
-import { practitionerHoursOn } from "@/lib/booking/practitioner-hours";
+import { practitionerHoursOn, savedPersonalHoursExist } from "@/lib/booking/practitioner-hours";
 import { PractitionerWeekEditor } from "../availability/PractitionerWeekEditor";
 import { RecurringBreaksSection } from "../availability/RecurringBreaksSection";
 import type { ScopeDirectory } from "../availability/ScopeField";
@@ -48,7 +48,11 @@ export default async function MyAvailabilityPage() {
   const timeFormat = resolveTimeFormat(studio);
 
   if (!practitionerHoursOn(studio)) {
-    const studioWeek = computeEffectiveWeek(await studioWideDefaults(supabase, studio.id), null);
+    const [studioRows, savedKept] = await Promise.all([
+      studioWideDefaults(supabase, studio.id),
+      savedPersonalHoursExist(supabase, studio.id, practitioner.id, todayInTz(studio.timezone)),
+    ]);
+    const studioWeek = computeEffectiveWeek(studioRows, null);
     return (
       <section className="flex flex-col gap-6">
         {heading}
@@ -61,6 +65,11 @@ export default async function MyAvailabilityPage() {
         <StudioHours week={studioWeek} timeFormat={timeFormat}>
           These shared hours apply to everyone, you included.
         </StudioHours>
+        {savedKept && (
+          <p data-testid="saved-hours-kept" className="text-sm text-neutral-500">
+            Your saved hours are kept and return when individual hours are turned on.
+          </p>
+        )}
       </section>
     );
   }
