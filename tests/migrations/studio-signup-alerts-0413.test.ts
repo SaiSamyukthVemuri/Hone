@@ -14,7 +14,7 @@ const N = normalizeSql(C);
 const SERVICE_COMMANDS: ReadonlyArray<[string, string]> = [
   ["claim_owner_signup_alerts", "uuid"],
   ["claim_studio_signup_alert", "uuid"],
-  ["claim_due_signup_alerts", "integer"],
+  ["claim_due_signup_alerts", "integer,uuid[]"],
   ["record_studio_signup_alert_result", "uuid,uuid,text"],
 ];
 
@@ -74,10 +74,16 @@ describe("0413 studio signup alerts", () => {
     expect(N.match(/set status = 'unconfirmed'/g)?.length).toBeGreaterThanOrEqual(1);
   });
 
+  it("the sweep is capped at 50 per run, and an optional studio scope only ever narrows it", () => {
+    expect(N).toContain("limit greatest(1,least(coalesce(p_limit,1),50))");
+    expect(N).toContain("p_studio_ids uuid[] default null");
+    expect(N).toContain("and(p_studio_ids is null or s.studio_id = any(p_studio_ids))");
+  });
+
   it("the down file drops the trigger, the five functions and the table", () => {
     const d = normalizeSql(stripComments(DOWN));
     expect(d).toContain("drop trigger if exists practitioners_note_studio_owner_activation on public.practitioners;");
-    for (const fn of ["note_studio_owner_activation()", "claim_owner_signup_alerts(uuid)", "claim_studio_signup_alert(uuid)", "record_studio_signup_alert_result(uuid,uuid,text)", "claim_due_signup_alerts(integer)"]) {
+    for (const fn of ["note_studio_owner_activation()", "claim_owner_signup_alerts(uuid)", "claim_studio_signup_alert(uuid)", "record_studio_signup_alert_result(uuid,uuid,text)", "claim_due_signup_alerts(integer,uuid[])"]) {
       expect(d).toContain(`drop function if exists public.${fn};`);
     }
     expect(d).toContain("drop table if exists public.studio_signup_alerts;");

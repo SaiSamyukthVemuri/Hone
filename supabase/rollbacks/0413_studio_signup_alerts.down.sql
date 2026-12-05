@@ -9,7 +9,7 @@ drop trigger if exists practitioners_note_studio_owner_activation on public.prac
 drop function if exists public.note_studio_owner_activation();
 drop function if exists public.claim_owner_signup_alerts(uuid);
 drop function if exists public.claim_studio_signup_alert(uuid);
-drop function if exists public.claim_due_signup_alerts(integer);
+drop function if exists public.claim_due_signup_alerts(integer, uuid[]);
 drop function if exists public.record_studio_signup_alert_result(uuid, uuid, text);
 drop table if exists public.studio_signup_alerts;
 

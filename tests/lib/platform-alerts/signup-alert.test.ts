@@ -268,6 +268,33 @@ describe("the recovery sweep (Codex P2 on #1955: an owed alert must not stay owe
   });
 });
 
+describe("contentFor: a studio's own wording hook (#1878 supplies it for paid signups)", () => {
+  it("absent: the activation and sweep paths send the activation wording, exactly as before", async () => {
+    const h = harness();
+    await deliverOwnerSignupAlerts(USER, h.deps());
+    await sweepSignupAlerts(h.deps(), 5);
+    expect(h.sent.map((s) => s.payload.subject)).toEqual(["[Hone] New studio owner activated", "[Hone] New studio owner activated"]);
+  });
+
+  it("null for a studio: the activation wording; a message: that message, under the same key", async () => {
+    const paid = { subject: "Paid Hone studio created (Studio)", text: "Paid studio created" };
+    const h = harness();
+    await deliverOwnerSignupAlerts(USER, h.deps({ contentFor: async () => null }));
+    await sweepSignupAlerts(h.deps({ contentFor: async (studio) => (studio === STUDIO ? paid : null) }), 5);
+    expect(h.sent.map((s) => s.payload.subject)).toEqual(["[Hone] New studio owner activated", paid.subject]);
+    expect(h.sent[1].key).toBe(signupAlertIdempotencyKey(CLAIM.deliveryKey));
+  });
+
+  it("a throwing contentFor sends nothing and leaves the studio pending (never the wrong wording)", async () => {
+    const h = harness();
+    const deps = h.deps({ contentFor: async () => { throw new Error("read failed"); } });
+    expect(await deliverOwnerSignupAlerts(USER, deps)).toEqual({ claimed: 1, sent: 0 });
+    expect(await sweepSignupAlerts(deps, 5)).toEqual({ claimed: 1, sent: 0 });
+    expect(h.sent).toEqual([]);
+    expect(h.finished).toEqual([{ claim: CLAIM, result: "pending" }, { claim: CLAIM, result: "pending" }]);
+  });
+});
+
 describe("module posture", () => {
   const src = readFileSync(path.resolve(__dirname, "../../../lib/platform-alerts/signup-alert.ts"), "utf8");
   it("reads no process.env and imports no ops alert writer (callers pass the env)", () => {
