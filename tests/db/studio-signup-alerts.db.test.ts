@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, closePool, userQuery } from "./helpers/harness";
+import { adminQuery, asRole, closePool, enableFrontDesk, userQuery } from "./helpers/harness";
 
 // HON-84 / 0413: the durable once-per-studio "signup alert" record. EXACTLY ONE signup email per new studio, whichever path
 // announces it: the invited owner's activation, or (#1878) the paid signup's studio creation. Both paths claim THIS row.
@@ -139,6 +139,8 @@ describe("what makes an alert owed", () => {
     for (const role of ["practitioner", "receptionist"] as const) {
       const studio = await bareStudio(role);
       const u = await newAuthUser(role);
+      // #1878 (0390): a receptionist invitation needs the studio's Front Desk switched on and a seat.
+      if (role === "receptionist") await enableFrontDesk(studio, 1);
       await invite(studio, u.email, role);
       expect((await accept(u.id)).status).toBe("linked");
       expect(await row(studio), role).toBeNull();
