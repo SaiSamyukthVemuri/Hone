@@ -13,7 +13,7 @@ import { formatStudioTime } from "@/lib/desk/time";
 import { DeskBooking } from "./DeskBooking";
 import { DeskTimeGrid } from "./DeskTimeGrid";
 import { DeskVisitDetails } from "./DeskVisitDetails";
-import { deskDays, deskDateLabel, deskHref, deskRoster, shiftDeskDate, UNASSIGNED, type DeskView, type DeskPerson } from "./desk-period";
+import { deskDays, deskDateLabel, deskHref, deskRoster, shiftDeskDate, UNASSIGNED, type DeskView, type DeskPerson, deskBookedTime, deskCardTint } from "./desk-period";
 
 const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const fullDate = (date: string) => deskDateLabel(date, { dateStyle: "full" });
@@ -79,6 +79,8 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
   const personById = new Map(people.map(person => [person.id, person]));
   const bookableIds = (booking?.practitioners ?? []).filter(p => !hidden.includes(p.id)).map(p => p.id);
   const visible = rows.filter(r => r.status !== "cancelled" && !hidden.includes(r.practitionerId ?? UNASSIGNED));
+  const bookedTime = deskBookedTime(visible);
+  const bookedLabel = `${Math.floor(bookedTime.minutes / 60)} h ${bookedTime.minutes % 60} min · ${bookedTime.count} ${bookedTime.count === 1 ? "appointment" : "appointments"}`;
   const byDate = new Map<string, DeskScheduleRow[]>();
   for (const row of visible) {
     // Include a visit that runs through local midnight in each day it occupies.
@@ -115,7 +117,7 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
     const description = `${formatStudioTime(row.startsAt, timezone)}–${formatStudioTime(row.endsAt, timezone)} · ${row.clientName} · ${row.serviceName} · ${row.practitionerName}`;
     const color = resolvePractitionerColor(row.practitionerColor ?? person?.color);
     return <button key={row.appointmentId} type="button" aria-label={description} title={description} onClick={() => setVisit(row.appointmentId)}
-      className="relative block min-h-11 w-full overflow-hidden rounded-md border border-line bg-surface-sunken py-2.5 pl-3 pr-2 text-left text-xs hover:border-fg-muted">
+      className={`relative block min-h-11 w-full overflow-hidden rounded-md border border-line ${deskCardTint(color.token)} py-2.5 pl-3 pr-2 text-left text-xs hover:border-fg-muted`}>
       <span aria-hidden="true" data-practitioner-color={color.token} className={`absolute inset-y-0 left-0 w-1 ${color.bg}`} />
       <span className="block tabular-nums">{formatStudioTime(row.startsAt, timezone)}–{formatStudioTime(row.endsAt, timezone)}</span>
       <strong className="my-0.5 block break-words text-sm">{row.clientName}</strong>
@@ -174,6 +176,11 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
         {roster.length > 0 && <Button type="button" size="sm" variant="quiet" className="justify-self-start" onClick={() => setHidden(people.length === roster.length ? roster.map(p => p.id) : [])}>
           {people.length === roster.length ? "Clear" : "Select all"}</Button>}
       </fieldset>
+      <section aria-label="Time insights" className="hidden rounded-lg border border-line p-3 lg:block">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Time insights</h2>
+        <p className="mt-1 text-lg font-semibold">{bookedLabel}</p>
+        <p className="text-xs text-fg-muted">Booked time for selected practitioners.</p>
+      </section>
     </aside>}
     <section aria-label="Schedule" className="min-w-0 space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -226,7 +233,10 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
         columns={people.map(person => ({ date, person, heading: person.name, visits: picked.filter(row => (row.practitionerId ?? UNASSIGNED) === person.id) }))}
         onBook={bookFromGrid} onVisit={row => setVisit(row.appointmentId)} />}
       {view === "week" && <>
-        <Button type="button" size="sm" variant="quiet" onClick={() => setWeekGrid(!weekGrid)}>{weekGrid ? "Show full names" : "Show time grid"}</Button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-fg-muted">Select an appointment for details or choose + Book.</p>
+          <Button type="button" size="sm" variant="quiet" onClick={() => setWeekGrid(!weekGrid)}>{weekGrid ? "Show full names" : "Show time grid"}</Button>
+        </div>
         {weekGrid ? <DeskTimeGrid today={today} nowIso={nowIso} timezone={timezone} bookableIds={bookableIds}
           columns={days.flatMap(day => people.map(person => ({
             date: day, person, heading: deskDateLabel(day, { weekday: "short", day: "numeric" }),
@@ -246,7 +256,7 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
                   </header>
                   <div className="space-y-2 p-2">
                     {visits.map(visitButton)}
-                    {day >= today && bookableIds.length > 0 && <Button type="button" size="sm" className="w-full"
+                    {day >= today && bookableIds.length > 0 && <Button type="button" size="sm" variant="quiet" className="w-full border border-dashed border-line"
                       aria-label={`Book on ${fullDate(day)}`} onClick={() => { setDate(day); beginBooking(); }}>+ Book</Button>}
                   </div>
                 </section>;

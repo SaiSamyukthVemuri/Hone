@@ -4,7 +4,7 @@ import { localDateString, localMinutesSinceMidnight, localTimeString, minutesToH
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import { formatStudioTime } from "@/lib/desk/time";
 import type { DeskScheduleRow } from "@/lib/desk/read";
-import { type DeskPerson } from "./desk-period";
+import { deskCardTint, type DeskPerson } from "./desk-period";
 
 type TimeColumn = { date: string; person: DeskPerson; heading: string; visits: DeskScheduleRow[] };
 
@@ -177,7 +177,7 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, on
             const lane = lanes.get(id)!;
             const description = `${formatStudioTime(row.startsAt, timezone)}–${formatStudioTime(row.endsAt, timezone)} · ${row.clientName} · ${row.serviceName} · ${row.practitionerName}`;
             return <button key={id} type="button" title={description} aria-label={description} onClick={() => onVisit(row)}
-              className="absolute overflow-hidden rounded-md border border-line bg-surface-sunken pl-2 pr-1.5 text-left text-xs leading-tight hover:border-fg-muted focus:z-10"
+              className={`absolute overflow-hidden rounded-md border border-line ${deskCardTint(resolvePractitionerColor(row.practitionerColor ?? person.color).token)} pl-2 pr-1.5 text-left text-xs leading-tight hover:border-fg-muted focus:z-10`}
               style={{ top: top - firstHour * 60, height, left: `calc(${lane.column * 100 / lane.columns}% + 1px)`, width: `calc(${100 / lane.columns}% - 2px)` }}>
               <span aria-hidden="true" data-practitioner-color={resolvePractitionerColor(row.practitionerColor ?? person.color).token}
                 className={`absolute inset-y-0 left-0 w-1 ${resolvePractitionerColor(row.practitionerColor ?? person.color).bg}`} />
