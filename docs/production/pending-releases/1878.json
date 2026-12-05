@@ -7,7 +7,8 @@
     "supabase/migrations/0389_subscription_self_service.sql",
     "supabase/migrations/0390_front_desk_rollout_and_seats.sql",
     "supabase/migrations/0406_subscription_cancel_keeps_pending_change.sql",
-    "supabase/migrations/0407_release_hone_checkout_generation.sql"
+    "supabase/migrations/0407_release_hone_checkout_generation.sql",
+    "supabase/migrations/0413_studio_signup_alerts.sql"
   ],
   "release_receipt": "01-ops/1878-release-receipt.json"
 }
