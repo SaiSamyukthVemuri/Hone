@@ -779,16 +779,27 @@ jobs:
               const entry = { id: r.id, attempt: r.run_attempt, created_at: r.created_at, used: false, tested_base: null };
               record.runs.push(entry);
               if (!(r.event === "pull_request" && r.path === WORKFLOW && r.head_sha === H && r.status === "completed" && r.head_repository?.full_name === REPO)) continue;
-              const page = await get(`/actions/runs/${r.id}/jobs?per_page=100`);
+              // filter=all: a partial rerun lists only the rerun jobs under the default
+              // filter=latest, dropping the changed-path detection job that carries the
+              // tested-merge line (Codex P2 on #1967). Evidence is bound to the RUN, from
+              // any attempt; a job is proven only by its LATEST attempt.
+              const page = await get(`/actions/runs/${r.id}/jobs?filter=all&per_page=100`);
               const listed = page.jobs || [];
               if ((page.total_count ?? 0) > listed.length) throw new Unproven(`run ${r.id} has more jobs than one page`);
               // Bind the run to what it tested: this PR, into this branch, at this head, on the pushed tree.
-              const detect = listed.find((j) => j.name === "changed-path detection");
-              const line = ((detect && detect.steps) || []).map((st) => TESTED.exec(st.name || "")).find(Boolean);
-              if (!line || Number(line[1]) !== pr.number || line[2] !== REF || line[4] !== H || line[5] !== record.tree.push) continue;
+              const lines = listed
+                .filter((j) => j.name === "changed-path detection")
+                .flatMap((j) => (j.steps || []).map((st) => TESTED.exec(st.name || "")).filter(Boolean));
+              const bound = lines.length > 0 && lines.every((l) => Number(l[1]) === pr.number && l[2] === REF && l[4] === H && l[5] === record.tree.push && l[3] === lines[0][3]);
+              if (!bound) continue;
               entry.used = true;
-              entry.tested_base = line[3];
+              entry.tested_base = lines[0][3];
+              const latest = new Map();
               for (const j of listed) {
+                const prev = latest.get(j.name);
+                if (!prev || (j.run_attempt ?? 1) > (prev.run_attempt ?? 1)) latest.set(j.name, j);
+              }
+              for (const j of latest.values()) {
                 if (j.conclusion !== "success" || !j.started_at || !j.completed_at) continue;
                 passed.set(j.name, { run: r.id, seconds: Math.round((Date.parse(j.completed_at) - Date.parse(j.started_at)) / 1000) });
               }

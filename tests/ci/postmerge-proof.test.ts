@@ -56,9 +56,9 @@ const NEVER = [
 type Hit = { status?: number; body?: unknown; headers?: Record<string, string> } | "THROW";
 type Fixtures = Record<string, Hit>;
 
-function job(name: string, conclusion = "success", stepName = tested()) {
+function job(name: string, conclusion = "success", stepName = tested(), run_attempt = 1) {
   const steps = name === "changed-path detection" ? [{ name: "Checkout repository" }, { name: stepName }] : [];
-  return { name, conclusion, started_at: "2026-12-04T20:10:00Z", completed_at: "2026-12-04T20:20:00Z", steps };
+  return { name, conclusion, run_attempt, started_at: "2026-12-04T20:10:00Z", completed_at: "2026-12-04T20:20:00Z", steps };
 }
 
 /** The #1947 world: a complete proof. Each test flips exactly one link. */
@@ -81,7 +81,7 @@ function world(): Fixtures {
         ],
       },
     },
-    [`/actions/runs/${RUN}/jobs?per_page=100`]: {
+    [`/actions/runs/${RUN}/jobs?filter=all&per_page=100`]: {
       body: { total_count: 15, jobs: [...NEVER, ...EXTENDED, ...LANES].map((n) => job(n)) },
     },
   };
@@ -357,7 +357,7 @@ describe("HON-73 post-merge proof: behaviour", () => {
       tested({ base_sha: "not-a-sha" }),
     ]) {
       const fx = world();
-      fx[`/actions/runs/${RUN}/jobs?per_page=100`] = {
+      fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = {
         body: { total_count: 15, jobs: [...NEVER, ...EXTENDED, ...LANES].map((n) => job(n, "success", stepName)) },
       };
       const r = runAll(fx, /no PR run at the head is bound to PR #1947 into claude\/build-hone-saas-hOex7 on the pushed tree/);
@@ -381,7 +381,7 @@ describe("HON-73 post-merge proof: behaviour", () => {
 
   it("a job skipped or failed at the head is not proven; one missing extended shard un-proves every targeted shard", () => {
     const fx = world();
-    fx[`/actions/runs/${RUN}/jobs?per_page=100`] = {
+    fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = {
       body: {
         total_count: 15,
         jobs: [...NEVER, ...EXTENDED, ...LANES].map((n) =>
@@ -398,15 +398,48 @@ describe("HON-73 post-merge proof: behaviour", () => {
     expect(p).toContain("db integration (local supabase)");
   });
 
+  it("a partial rerun keeps the proof: the tested-merge line comes from attempt 1, the rerun shard's latest attempt passed (Codex P2)", () => {
+    const fx = world();
+    const first = [...NEVER, ...EXTENDED, ...LANES].map((n) => job(n, n === "browser shard 3 (extended)" ? "failure" : "success"));
+    const rerun = [job("browser shard 3 (extended)", "success", tested(), 2), job("browser e2e (local stack)", "success", tested(), 2)];
+    fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = { body: { total_count: first.length + rerun.length, jobs: [...rerun, ...first] } };
+    const r = runProof(fx);
+    expect(r.outputs.decision).toBe("SHADOW_WOULD_SKIP");
+    expect(proven(r)!.sort()).toEqual([...EXTENDED, ...TARGETED, ...LANES].sort());
+    expect(r.record.runs[0]).toMatchObject({ used: true, tested_base: "c".repeat(40) });
+  });
+
+  it("RUN_ALL: a job that passed in attempt 1 but failed in a later attempt is not proven", () => {
+    const fx = world();
+    const first = [...NEVER, ...EXTENDED, ...LANES].map((n) => job(n));
+    const later = [...EXTENDED, ...LANES].map((n) => job(n, "failure", tested(), 2));
+    fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = { body: { total_count: first.length + later.length, jobs: [...first, ...later] } };
+    runAll(fx, /no heavy job passed at the PR head/);
+    const one = world();
+    const laterDb = [job("db integration (local supabase)", "failure", tested(), 2)];
+    one[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = { body: { total_count: first.length + 1, jobs: [...laterDb, ...first] } };
+    const r = runProof(one);
+    expect(proven(r)).not.toContain("db integration (local supabase)");
+    expect(proven(r)).toContain("payment browser e2e (fake stripe)");
+  });
+
+  it("RUN_ALL: attempts that disagree on what was tested bind nothing", () => {
+    const fx = world();
+    const first = [...NEVER, ...EXTENDED, ...LANES].map((n) => job(n));
+    const other = [job("changed-path detection", "success", tested({ tree: "0".repeat(40) }), 2)];
+    fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = { body: { total_count: first.length + 1, jobs: [...first, ...other] } };
+    runAll(fx, /no PR run at the head is bound/);
+  });
+
   it("a targeted shard at the head never proves a targeted shard on push (the selections may differ)", () => {
     const fx = world();
-    fx[`/actions/runs/${RUN}/jobs?per_page=100`] = { body: { total_count: 8, jobs: [...NEVER, ...TARGETED].map((n) => job(n)) } };
+    fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = { body: { total_count: 8, jobs: [...NEVER, ...TARGETED].map((n) => job(n)) } };
     runAll(fx, /no heavy job passed at the PR head/);
   });
 
   it("RUN_ALL: a run whose jobs do not fit one page", () => {
     const fx = world();
-    fx[`/actions/runs/${RUN}/jobs?per_page=100`] = { body: { total_count: 150, jobs: [job("db integration (local supabase)")] } };
+    fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = { body: { total_count: 150, jobs: [job("db integration (local supabase)")] } };
     runAll(fx, /more jobs than one page/);
   });
 });
