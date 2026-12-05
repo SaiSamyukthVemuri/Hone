@@ -3,7 +3,7 @@
   "migrations": {
     "count": 304,
     "last": "0417_practitioner_hours_switch.sql",
-    "sha256": "ef363a2917d4e6ec66546815629504f6f87582b86e8472fc2110d4041e10162d"
+    "sha256": "98dc99cfd98d55a8ff7059a6ab0966bc3fc6c23dc7c64cb0eed91cec5756a61a"
   },
   "public": {
     "tables": [
