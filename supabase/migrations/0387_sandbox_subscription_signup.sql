@@ -175,13 +175,17 @@ returns integer language sql security definer set search_path = '' as $$
       and (checkout_claimed_at is null or checkout_claimed_at < now() - interval '2 minutes')
     returning checkout_generation;
 $$;
--- Expiry is refused (false) while an unbound attempt's checkout generation is leased: that request may be creating the session now,
--- and expiring under it would leave it unable to bind. The caller waits on it; a lapsed or released lease no longer blocks expiry.
-create function public.expire_hone_checkout(p_attempt uuid, p_user uuid, p_session text)
+-- Expiry is refused (false) while an unbound attempt's checkout generation is leased by ANOTHER request: that request may be creating
+-- the session now, and expiring under it would leave it unable to bind. The caller waits on it. p_generation is the generation the
+-- caller itself claimed: holding that lease, its Stripe lookup is authoritative (no other request can create a session meanwhile, and
+-- any earlier holder handed the lease back only after its create ended), so it may expire under its own lease. A lapsed or released
+-- lease no longer blocks expiry.
+create function public.expire_hone_checkout(p_attempt uuid, p_user uuid, p_session text, p_generation integer default null)
 returns boolean language sql security definer set search_path = '' as $$
-  with expired as (update public.hone_signup_attempts set state='expired',session_url=null,last_activity_at=now()
+  with expired as (update public.hone_signup_attempts set state='expired',session_url=null,checkout_claimed_at=null,last_activity_at=now()
     where id=p_attempt and user_id=p_user and state='open' and (session_id is null or session_id=p_session)
-      and (session_id is not null or checkout_claimed_at is null or checkout_claimed_at < now() - interval '2 minutes')
+      and (session_id is not null or checkout_claimed_at is null or checkout_claimed_at < now() - interval '2 minutes'
+        or (p_generation is not null and checkout_generation = p_generation))
     returning id) select exists(select 1 from expired);
 $$;
 
@@ -360,10 +364,10 @@ language sql stable security definer set search_path = '' as $$
 $$;
 
 revoke all on function public.claim_hone_signup(uuid,text,text,text),public.bind_hone_checkout(uuid,uuid,text,text),public.claim_hone_checkout_generation(uuid,uuid),
-  public.expire_hone_checkout(uuid,uuid,text), public.apply_hone_billing_invoice(text,uuid,uuid,text,text,text,text,text,timestamptz),
+  public.expire_hone_checkout(uuid,uuid,text,integer), public.apply_hone_billing_invoice(text,uuid,uuid,text,text,text,text,text,timestamptz),
   public.check_hone_new_work_allowed(), public.my_hone_billing_status(uuid) from public,anon,authenticated,service_role;
 grant execute on function public.claim_hone_signup(uuid,text,text,text),public.bind_hone_checkout(uuid,uuid,text,text),public.claim_hone_checkout_generation(uuid,uuid),
-  public.expire_hone_checkout(uuid,uuid,text), public.apply_hone_billing_invoice(text,uuid,uuid,text,text,text,text,text,timestamptz)
+  public.expire_hone_checkout(uuid,uuid,text,integer), public.apply_hone_billing_invoice(text,uuid,uuid,text,text,text,text,text,timestamptz)
   to service_role;
 grant execute on function public.my_hone_billing_status(uuid) to authenticated;
 commit;

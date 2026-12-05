@@ -111,6 +111,8 @@ it("reuses a bound checkout and refuses to start a different plan alongside it",
   expect(stripe.calls.createCheckoutSession).toHaveLength(0);
 });
 
+// Past 31 minutes an UNBOUND attempt is reconciled while this request holds the generation lease: the lookup made under it decides,
+// and the expiry passes the request's own generation (0387), so no request can open a session between that lookup and the expiry.
 it.each(["complete", "expired"] as const)(
   "reconciles an interrupted checkout reported as %s",
   async (status) => {
@@ -119,20 +121,31 @@ it.each(["complete", "expired"] as const)(
       .fn()
       .mockResolvedValue({ id: "cs_old", status });
     hooks.billing.mockReturnValue({ findAttemptSession });
-    hooks.rpc
-      .mockResolvedValueOnce({ data: a })
-      .mockResolvedValueOnce({ data: true });
+    hooks.rpc.mockImplementation(async (fn: string) =>
+      fn === "claim_hone_signup" ? { data: a } : fn === "claim_hone_checkout_generation" ? { data: 3 } : { data: true });
     await expect(submit()).rejects.toThrow(
       status === "complete" ? "confirming-payment" : "checkout-expired",
     );
     expect(findAttemptSession).toHaveBeenCalledWith(a);
     expect(hooks.rpc.mock.calls.map((c) => c[0])).toEqual(
       status === "complete"
-        ? ["claim_hone_signup"]
-        : ["claim_hone_signup", "expire_hone_checkout"],
+        ? ["claim_hone_signup", "claim_hone_checkout_generation", "release_hone_checkout_generation"]
+        : ["claim_hone_signup", "claim_hone_checkout_generation", "expire_hone_checkout"],
     );
+    if (status === "expired")
+      expect(hooks.rpc.mock.calls[2][1]).toEqual({ p_attempt: a.id, p_user: user.id, p_session: "cs_old", p_generation: 3 });
   },
 );
+
+// A BOUND attempt has exactly one session, the bound one, so it is reconciled by that session alone, with no lease.
+it("expires a bound attempt whose session Stripe reports expired, without a lease", async () => {
+  const a = { ...attempt(), created: Math.floor(Date.now() / 1000) - 3600, session: "cs_bound", url: checkoutUrl };
+  hooks.billing.mockReturnValue({ findAttemptSession: vi.fn().mockResolvedValue({ id: "cs_bound", status: "expired" }) });
+  hooks.rpc.mockImplementation(async (fn: string) => (fn === "claim_hone_signup" ? { data: a } : { data: true }));
+  await expect(submit()).rejects.toThrow("checkout-expired");
+  expect(hooks.rpc.mock.calls.map((c) => c[0])).toEqual(["claim_hone_signup", "expire_hone_checkout"]);
+  expect(hooks.rpc.mock.calls[1][1]).toMatchObject({ p_session: "cs_bound", p_generation: null });
+});
 
 it("refuses an unverified account before reserving a purchase or opening Checkout", async () => {
   hooks.user.mockResolvedValue({
@@ -256,10 +269,13 @@ it("fails closed when the lookup for an unbound earlier session fails, opening n
 // wait on the in-flight request, never report the checkout as expired.
 it("a refused expiry (another request holds the generation lease) waits on that request instead of reporting expiry", async () => {
   const a = { ...attempt(), created: Math.floor(Date.now() / 1000) - 31 * 60 - 5 };
-  hooks.billing.mockReturnValue({ findAttemptSession: vi.fn().mockResolvedValue(null) });
-  hooks.rpc.mockResolvedValueOnce({ data: a }).mockResolvedValueOnce({ data: false });
+  const findAttemptSession = vi.fn().mockResolvedValue(null);
+  hooks.billing.mockReturnValue({ findAttemptSession });
+  // The other request holds the lease: this one gets no generation, so it neither looks up nor expires.
+  hooks.rpc.mockResolvedValueOnce({ data: a }).mockResolvedValueOnce({ data: null });
   await expect(submit()).rejects.toThrow("reason=confirming-payment");
-  expect(hooks.rpc.mock.calls.map((c) => c[0])).toEqual(["claim_hone_signup", "expire_hone_checkout"]);
+  expect(hooks.rpc.mock.calls.map((c) => c[0])).toEqual(["claim_hone_signup", "claim_hone_checkout_generation"]);
+  expect(findAttemptSession).not.toHaveBeenCalled();
 });
 
 // Codex P2 (checkout-action.ts:94): Stripe created a session but binding was interrupted, and the retry arrives while that unbound
@@ -293,4 +309,192 @@ it("opens a new session once Stripe reports the unbound earlier one expired", as
   await expect(submit()).rejects.toThrow("redirect " + checkoutUrl);
   expect(stripe.calls.createCheckoutSession).toHaveLength(1);
   expect(stripe.calls.createCheckoutSession[0]).toMatchObject({ generation: 2 });
+});
+
+// Codex P2 (checkout-action.ts:69): a session created by a late retry can still be payable after the attempt passes 31 minutes.
+// A submission for the OTHER tier must not be handed that session: it would buy, and provision, a tier the owner did not pick.
+it("never hands an older attempt's open session to a submission for the other tier", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const stripe = fakeBilling({
+    prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }), [STUDIO_PRICE]: price({ id: STUDIO_PRICE, unit_amount: 9900 }) },
+    checkoutUrl,
+    prior: { id: "cs_prior", status: "open", url: checkoutUrl, expires_at: now + 20 * 60 },
+  });
+  hooks.billing.mockReturnValue(stripe);
+  hooks.rpc.mockImplementation(async (fn: string) =>
+    fn === "claim_hone_signup" ? { data: { ...attempt("solo"), created: now - 32 * 60 } } : fn === "claim_hone_checkout_generation" ? { data: 2 } : { data: true });
+  await expect(submit("studio")).rejects.toThrow("reason=checkout-open");
+  expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+  expect(hooks.rpc.mock.calls.map((c) => c[0])).not.toContain("expire_hone_checkout");
+  // The same tier is still handed its own open session.
+  await expect(submit("solo")).rejects.toThrow("redirect " + checkoutUrl);
+  expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+});
+
+// A stateful model of ONE attempt row (0387 claim/bind/expire, 0407 release) and of the Stripe sessions carrying its id, so two
+// submissions can be interleaved. Every session the model holds is payable until it expires; the invariant under test is that at
+// most one is ever open for the attempt, and that the attempt is never expired while one of its sessions can still be paid.
+function attemptModel() {
+  const nowS = () => Math.floor(Date.now() / 1000);
+  const row = { generation: 0, claimedAt: null as number | null, session: null as string | null, url: null as string | null, state: "open" };
+  const sessions: { id: string; status: string; url: string; expires_at: number; generation?: number }[] = [];
+  const newest = () => (sessions.length ? { ...sessions[sessions.length - 1] } : null);
+  const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const leased = row.claimedAt !== null && nowS() - row.claimedAt < 120;
+    switch (fn) {
+      case "claim_hone_checkout_generation":
+        if (row.state !== "open" || row.session || leased) return { data: null };
+        row.generation += 1;
+        row.claimedAt = nowS();
+        return { data: row.generation };
+      case "release_hone_checkout_generation":
+        if (row.state !== "open" || row.session || row.claimedAt === null || args.p_generation !== row.generation) return { data: false };
+        row.claimedAt = null;
+        return { data: true };
+      case "bind_hone_checkout":
+        if (row.state !== "open" || (row.session !== null && row.session !== args.p_session)) return { data: false };
+        row.session = args.p_session as string;
+        row.url = args.p_url as string;
+        return { data: true };
+      case "expire_hone_checkout":
+        // 0387: a live lease blocks expiry unless it is the caller's own generation.
+        if (row.state !== "open" || (row.session !== null && row.session !== args.p_session)) return { data: false };
+        if (row.session === null && leased && args.p_generation !== row.generation) return { data: false };
+        row.state = "expired";
+        row.claimedAt = null;
+        return { data: true };
+      default:
+        throw new Error("unexpected rpc " + fn);
+    }
+  });
+  // One Stripe client per request. `staleFirstLookup` holds the request's FIRST lookup answer (taken when it is called) until
+  // released, modelling a lookup that returns before another request's session exists. `loseResponse` creates the session at
+  // Stripe and then fails, as a dropped connection does.
+  function client(opt: { staleFirstLookup?: Promise<void>; duringFirstLookup?: () => Promise<unknown>; loseResponse?: boolean } = {}) {
+    let lookups = 0;
+    const base = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) } });
+    return Object.assign(base, {
+      findAttemptSession: vi.fn(async () => {
+        const snapshot = newest();
+        lookups += 1;
+        if (lookups === 1 && opt.staleFirstLookup) await opt.staleFirstLookup;
+        if (lookups === 1 && opt.duringFirstLookup) await opt.duringFirstLookup();
+        return snapshot as never;
+      }),
+      createCheckoutSession: vi.fn(async (params: { generation?: number; expiresAt: number }) => {
+        const id = "cs_gen_" + params.generation;
+        sessions.push({ id, status: "open", url: "https://checkout.stripe.test/c/" + id, expires_at: params.expiresAt, generation: params.generation });
+        if (opt.loseResponse) throw new Error("connection reset after Stripe created the session");
+        return { id, url: "https://checkout.stripe.test/c/" + id };
+      }),
+    });
+  }
+  // The invariant: at most one payable session for the attempt, and none once the attempt is expired.
+  function assertOnePaymentPath() {
+    const payable = sessions.filter((x) => x.status === "open" && x.expires_at > nowS());
+    expect(payable.length).toBeLessThanOrEqual(1);
+    if (row.state === "expired") expect(payable).toHaveLength(0);
+  }
+  return { row, sessions, rpc, client, assertOnePaymentPath };
+}
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+async function settle(p: Promise<unknown>) {
+  return p.then(() => "returned", (e: Error) => e.message);
+}
+
+// Codex P2 (checkout-action.ts:105): request B's lookup goes stale while request A creates a session, loses Stripe's response and
+// hands its lease back. B then claims generation 2. It must look again while holding the lease, and find A's session, instead of
+// trusting the empty answer it got before the lease and opening a second payable session.
+it("a lookup made before the lease cannot authorize a second session: B finds A's lost-response session after claiming", async () => {
+  const m = attemptModel();
+  const created = Math.floor(Date.now() / 1000) - 60;
+  hooks.rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) =>
+    fn === "claim_hone_signup" ? { data: { ...attempt(), created, session: m.row.session, url: m.row.url } } : m.rpc(fn, args));
+  const gate = deferred();
+  const clientB = m.client({ staleFirstLookup: gate.promise });
+  const clientA = m.client({ loseResponse: true });
+  hooks.billing.mockReturnValueOnce(clientB).mockReturnValueOnce(clientA);
+
+  const b = settle(submit());
+  await vi.waitFor(() => expect(clientB.findAttemptSession).toHaveBeenCalledTimes(1));
+  expect(await settle(submit())).toContain("reason=checkout-unavailable");
+  expect(m.sessions).toHaveLength(1);
+  expect(m.row.claimedAt).toBeNull();
+  gate.resolve();
+  expect(await b).toBe("redirect https://checkout.stripe.test/c/cs_gen_1");
+  expect(clientB.createCheckoutSession).not.toHaveBeenCalled();
+  m.assertOnePaymentPath();
+  expect(m.row.session).toBe("cs_gen_1");
+});
+
+// The same stale lookup on the far side of the 31-minute boundary: request A (which evaluated the attempt just before it turned 31
+// minutes old) creates a session, loses Stripe's response and hands its lease back while request B (just after the boundary) is
+// looking up. Trusting its empty answer, B would EXPIRE the attempt while A's session can still be paid, and the owner's next
+// submission would open a second one under a new attempt. B now holds the lease across its lookup and its expiry, so A cannot
+// create anything in between: A is sent to wait, B's lookup is current, and nothing payable survives the expiry.
+it("a lost-response session and an expiry past 31 minutes never leave a payable session behind an expired attempt", async () => {
+  const m = attemptModel();
+  const created = Math.floor(Date.now() / 1000) - 31 * 60 + 2;
+  let call = 0;
+  hooks.rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+    if (fn !== "claim_hone_signup") return m.rpc(fn, args);
+    call += 1;
+    // B evaluates the attempt after the boundary, A just before it.
+    return { data: { ...attempt(), created: call === 1 ? created - 10 : created, session: m.row.session, url: m.row.url } };
+  });
+  const clientA = m.client({ loseResponse: true });
+  let outcomeA = "";
+  const clientB = m.client({ duringFirstLookup: async () => (outcomeA = await settle(submit())) });
+  hooks.billing.mockReturnValueOnce(clientB).mockReturnValueOnce(clientA);
+
+  const outcomeB = await settle(submit());
+  expect(clientB.findAttemptSession).toHaveBeenCalled();
+  m.assertOnePaymentPath();
+  expect(clientB.createCheckoutSession).not.toHaveBeenCalled();
+  // A could not take the lease B held, so it opened nothing and waits; B's current lookup found nothing and expired the attempt.
+  expect(outcomeA).toContain("reason=confirming-payment");
+  expect(m.sessions).toHaveLength(0);
+  expect(outcomeB).toContain("reason=checkout-expired");
+  expect(m.row.state).toBe("expired");
+});
+
+// After claiming the lease, the fresh lookup decides: a finished payment is confirmed, a session too close to expiry is waited on,
+// and a failed lookup fails closed. Each hands the lease back and creates nothing.
+it.each([
+  ["complete", { id: "cs_prior", status: "complete", url: null, expires_at: 0 }, "reason=confirming-payment"],
+  ["open with 30s left", { id: "cs_prior", status: "open", url: checkoutUrl, expires_at: 30 }, "reason=checkout-unavailable"],
+  ["lookup failed", new Error("stripe lookup timed out"), "reason=checkout-unavailable"],
+] as const)("after the lease, an earlier session that is %s stops the request from opening another", async (_label, later, expected) => {
+  const now = Math.floor(Date.now() / 1000);
+  hooks.rpc.mockImplementation(async (fn: string) =>
+    fn === "claim_hone_signup" ? { data: attempt() } : fn === "claim_hone_checkout_generation" ? { data: 2 } : { data: true });
+  const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+  const lookup = vi.fn().mockResolvedValueOnce(null);
+  if (later instanceof Error) lookup.mockRejectedValueOnce(later);
+  else lookup.mockResolvedValueOnce({ ...later, expires_at: later.expires_at && now + later.expires_at });
+  Object.assign(stripe, { findAttemptSession: lookup });
+  hooks.billing.mockReturnValue(stripe);
+  await expect(submit()).rejects.toThrow(expected);
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+  expect(released()).toEqual([["release_hone_checkout_generation", { p_attempt: attempt().id, p_user: user.id, p_generation: 2 }]]);
+});
+
+// Generation 1 is the attempt's first claim: no earlier request ever held a generation, so no session can carry this attempt yet and
+// the happy path makes no second Stripe lookup.
+it("the first generation opens its session without a second lookup", async () => {
+  leaseRpc();
+  const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+  const lookup = vi.fn().mockResolvedValue(null);
+  Object.assign(stripe, { findAttemptSession: lookup });
+  hooks.billing.mockReturnValue(stripe);
+  await expect(submit()).rejects.toThrow("redirect " + checkoutUrl);
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(stripe.calls.createCheckoutSession).toHaveLength(1);
 });

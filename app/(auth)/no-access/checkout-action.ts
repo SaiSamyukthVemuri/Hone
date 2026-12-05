@@ -23,6 +23,28 @@ type Attempt = {
   url: string | null;
 };
 
+type FoundSession = { id: string; status: string | null; url: string | null; expires_at?: number | null; metadata?: Record<string, string> | null } | null;
+type SessionStep =
+  | { kind: "reuse"; id: string; destination: string }
+  | { kind: "wait"; destination: string }
+  | { kind: "open" };
+
+// What the attempt's existing Stripe session allows. One payment path per attempt: a finished payment is confirmed; a session still
+// open is the ONLY way to pay, handed over only for the tier the owner asked for and with over a minute left (otherwise waited on,
+// since it can still be paid); only an expired session, or none, lets a new one be opened or the attempt be expired.
+function existingSessionStep(session: FoundSession, attempt: Attempt, plan: string): SessionStep {
+  if (session?.status === "complete") return { kind: "wait", destination: "/no-access?reason=confirming-payment" };
+  if (session?.status !== "open") return { kind: "open" };
+  // The session was opened for the attempt's tier. Another tier is never handed it: that would buy, and provision, a plan the
+  // owner did not pick.
+  if (attempt.plan !== plan || (session.metadata?.hone_plan ?? attempt.plan) !== plan)
+    return { kind: "wait", destination: "/no-access?reason=checkout-open" };
+  if (session.url && (session.expires_at ?? 0) > Date.now() / 1000 + 60) return { kind: "reuse", id: session.id, destination: session.url };
+  // Under a minute left is too short to hand over, but it can still be paid. Opening another beside it would leave two payable
+  // sessions, so wait: once Stripe reports it expired, the owner's retry opens a fresh one.
+  return { kind: "wait", destination: "/no-access?reason=checkout-unavailable" };
+}
+
 export async function beginStudioCheckout(form: FormData) {
   if (!isSelfServeCheckoutEnabled(process.env)) redirect("/no-access");
   const plan = parsePlanKey(form.get("plan"));
@@ -59,23 +81,47 @@ export async function beginStudioCheckout(form: FormData) {
     });
     if (error || !data) throw new Error("claim_failed");
     const a = data as Attempt;
+    const db = admin;
+    // Claims this attempt's checkout generation and its two-minute lease, or null while another request holds it.
+    const claimLease = async () => {
+      const claimed = await db.rpc("claim_hone_checkout_generation", { p_attempt: a.id, p_user: user.id });
+      if (claimed.error) throw new Error("generation_failed");
+      const generation = typeof claimed.data === "number" ? claimed.data : null;
+      if (generation !== null) {
+        claimedGeneration = generation;
+        claimedAttempt = a.id;
+      }
+      return generation;
+    };
     if (a.state !== "open") {
       destination = "/dashboard";
     } else if (a.created + CHECKOUT_SESSION_TTL_SECONDS <= Date.now() / 1000) {
-      const previous = await client.findAttemptSession(a);
-      if (previous?.status === "complete") {
+      // Past the attempt's 31 minutes no new session is opened for it; the only question is whether one it already has can still
+      // be paid. For an UNBOUND attempt that is decided by a lookup made while holding the lease: a request that created a session
+      // and lost Stripe's response hands its lease back only after its create ended, so an earlier empty answer proves nothing,
+      // and expiring on it would leave that session payable beside the owner's next attempt.
+      const generation = a.session ? null : await claimLease();
+      if (!a.session && generation === null) {
         destination = "/no-access?reason=confirming-payment";
-      } else if (previous?.status === "open" && previous.url && (previous.expires_at ?? 0) > Date.now() / 1000 + 60) {
-        destination = previous.url;
-      } else if (!previous || previous.status === "expired") {
-        const release = await admin.rpc("expire_hone_checkout", {
-          p_attempt: a.id,
-          p_user: user.id,
-          p_session: previous?.id ?? null,
-        });
-        if (release.error) throw new Error("release_failed");
-        // Refused: another request holds a live generation lease and is creating this attempt's session. Wait on it.
-        destination = release.data === false ? "/no-access?reason=confirming-payment" : "/no-access?reason=checkout-expired";
+      } else {
+        const previous = await client.findAttemptSession(a);
+        const step = existingSessionStep(previous, a, plan);
+        if (step.kind !== "open") {
+          await releaseLease();
+          destination = step.destination;
+        } else {
+          const release = await db.rpc("expire_hone_checkout", {
+            p_attempt: a.id,
+            p_user: user.id,
+            p_session: previous?.id ?? null,
+            p_generation: generation,
+          });
+          if (release.error) throw new Error("release_failed");
+          if (release.data === false) await releaseLease();
+          else claimedGeneration = null;
+          // Refused: another request holds a live generation lease and is creating this attempt's session. Wait on it.
+          destination = release.data === false ? "/no-access?reason=confirming-payment" : "/no-access?reason=checkout-expired";
+        }
       }
     } else if (a.plan !== plan) {
       destination = "/no-access?reason=checkout-open";
@@ -84,30 +130,28 @@ export async function beginStudioCheckout(form: FormData) {
     } else {
       // A crash can leave a session at Stripe that was never bound. Reuse it rather than open a second one.
       // A failed lookup leaves that session's state unknown, so it fails closed (checkout-unavailable) rather than open another.
-      const prior = await client.findAttemptSession(a);
-      if (prior?.status === "complete") {
-        destination = "/no-access?reason=confirming-payment";
-      } else if (prior?.status === "open" && !(prior.url && (prior.expires_at ?? 0) > Date.now() / 1000 + 60)) {
-        // An unbound session with under a minute left is too short to hand over but can still be paid. Opening another beside it
-        // would leave two payable sessions, so wait: once Stripe reports it expired, the owner's retry opens a fresh one.
-        destination = "/no-access?reason=checkout-unavailable";
+      let step = existingSessionStep(await client.findAttemptSession(a), a, plan);
+      // The generation that keys the Stripe request is claimed in the database FIRST, atomically: a second
+      // overlapping submission gets none and waits on the first (confirming) instead of creating another session.
+      let generation: number | null = null;
+      if (step.kind === "open") {
+        generation = await claimLease();
+        // The lookup above was made before this request held the lease. A request that held an earlier generation may since have
+        // created a session, lost Stripe's response and handed the lease back, so look again now that no other request can create
+        // one. Generation 1 is the attempt's first claim: no earlier request held a generation, so no session can carry it yet.
+        if (generation !== null && generation > 1) {
+          step = existingSessionStep(await client.findAttemptSession(a), a, plan);
+          if (step.kind !== "open") await releaseLease();
+        }
+      }
+      if (step.kind === "wait") {
+        destination = step.destination;
       } else {
         // Expiry is measured from THIS request, never from the claim: Stripe refuses a session that
         // expires in under 30 minutes, and a retry a minute after the claim would otherwise fall below it.
         const requestSeconds = Math.floor(Date.now() / 1000);
-        const reusable = prior?.status === "open" && prior.url && (prior.expires_at ?? 0) > requestSeconds + 60;
-        // The generation that keys the Stripe request is claimed in the database FIRST, atomically: a second
-        // overlapping submission gets none and waits on the first (confirming) instead of creating another session.
-        let generation: number | null = null;
-        if (!reusable) {
-          const claimed = await admin.rpc("claim_hone_checkout_generation", { p_attempt: a.id, p_user: user.id });
-          if (claimed.error) throw new Error("generation_failed");
-          generation = typeof claimed.data === "number" ? claimed.data : null;
-          claimedGeneration = generation;
-          claimedAttempt = a.id;
-        }
-        const result = reusable
-          ? { ok: true as const, sessionId: prior!.id, url: prior!.url as string }
+        const result = step.kind === "reuse"
+          ? { ok: true as const, sessionId: step.id, url: step.destination }
           : generation === null
             ? { ok: false as const, reason: "in_flight" }
             : await createSubscriptionCheckout({
@@ -120,12 +164,13 @@ export async function beginStudioCheckout(form: FormData) {
                 generation,
                 nowSeconds: requestSeconds,
               });
-        if (!result.ok && generation === null && !reusable) destination = "/no-access?reason=confirming-payment";
+        if (!result.ok && generation === null) destination = "/no-access?reason=confirming-payment";
         // Price retrieval or session creation failed AFTER this request took the lease: give it back so the owner's retry is not
-        // told to wait on a request that has already ended. A session Stripe may have created is found by lookup on the retry.
+        // told to wait on a request that has already ended. A session Stripe may have created is found by the retry's lookup,
+        // which it makes while holding the lease.
         if (!result.ok && generation !== null) await releaseLease();
         if (result.ok) {
-          const bound = await admin.rpc("bind_hone_checkout", {
+          const bound = await db.rpc("bind_hone_checkout", {
             p_attempt: a.id,
             p_user: user.id,
             p_session: result.sessionId,

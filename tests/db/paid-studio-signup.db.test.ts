@@ -255,6 +255,46 @@ describe("sandbox paid signup", () => {
     expect(await state()).toBe("expired");
   });
 
+  // HON-70 lease invariant (the expired-branch twin of Codex P2 checkout-action.ts:105): past 31 minutes the action claims the lease,
+  // looks the attempt up at Stripe while holding it, and expires under that SAME lease, so no request can create a session between
+  // its lookup and the expiry. The expiry is allowed only for the caller's own, current generation; any other lease still blocks it.
+  it("expires an unbound attempt under the caller's own lease, and under no one else's", async () => {
+    const user = randomUUID();
+    await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, user + "@example.test"]);
+    const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','Test studio','Test owner') as a", [user])).rows[0].a;
+    await adminQuery("update public.hone_signup_attempts set created_at = now() - interval '32 minutes' where id=$1", [attempt.id]);
+    const sig = "public.expire_hone_checkout(uuid,uuid,text,integer)";
+    const priv = (await adminQuery(
+      `select r, has_function_privilege(r, '${sig}', 'execute') as ok from unnest(array['anon','authenticated','service_role']) r`,
+    )).rows as { r: string; ok: boolean }[];
+    expect(Object.fromEntries(priv.map((x) => [x.r, x.ok]))).toEqual({ anon: false, authenticated: false, service_role: true });
+    expect((await adminQuery(`select has_function_privilege('public','${sig}','execute') as ok`)).rows[0].ok).toBe(false);
+    expect((await adminQuery("select count(*)::int as n from pg_proc where proname='expire_hone_checkout'")).rows[0].n).toBe(1);
+    const claim = async () => (await adminQuery("select public.claim_hone_checkout_generation($1,$2) as g", [attempt.id, user])).rows[0].g as number | null;
+    const expire = async (g: number | null) => (await adminQuery("select public.expire_hone_checkout($1,$2,null,$3) as e", [attempt.id, user, g])).rows[0].e as boolean;
+    const row = async () => (await adminQuery("select state, checkout_claimed_at from public.hone_signup_attempts where id=$1", [attempt.id])).rows[0];
+    expect(await claim()).toBe(1);
+    expect(await claim()).toBeNull(); // generation 1's holder is the only one who can act now
+    expect(await expire(null)).toBe(false); // a caller holding no lease is refused, as before
+    expect(await expire(2)).toBe(false); // a generation that was never claimed is not this lease
+    expect((await row()).state).toBe("open");
+    expect(await expire(1)).toBe(true); // the holder, whose lookup was made under this lease, expires the attempt
+    const after = await row();
+    expect(after.state).toBe("expired");
+    expect(after.checkout_claimed_at).toBeNull();
+    expect(await claim()).toBeNull(); // and no generation, so no session, can follow an expiry
+    // A stale generation cannot expire under a newer holder's lease.
+    const user2 = randomUUID();
+    await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user2, user2 + "@example.test"]);
+    const a2 = (await adminQuery("select public.claim_hone_signup($1,'solo','Test studio','Test owner') as a", [user2])).rows[0].a;
+    const g = async () => (await adminQuery("select public.claim_hone_checkout_generation($1,$2) as g", [a2.id, user2])).rows[0].g as number | null;
+    expect(await g()).toBe(1);
+    expect((await adminQuery("select public.release_hone_checkout_generation($1,$2,1) as r", [a2.id, user2])).rows[0].r).toBe(true);
+    expect(await g()).toBe(2);
+    expect((await adminQuery("select public.expire_hone_checkout($1,$2,null,1) as e", [a2.id, user2])).rows[0].e).toBe(false);
+    expect((await adminQuery("select state from public.hone_signup_attempts where id=$1", [a2.id])).rows[0].state).toBe("open");
+  });
+
   it("never provisions a second studio or owner for a second COMPLETED Checkout of the same attempt", async () => {
     const f = await fixture("studio");
     expect(await f.receive("evt_" + randomUUID())).toBe(200);

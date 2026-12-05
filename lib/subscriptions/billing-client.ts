@@ -273,9 +273,12 @@ export function createBillingStripeClient(
     }) {
       if (attempt.session)
         return stripe.checkout.sessions.retrieve(attempt.session);
-      // A crash can occur after Stripe creates the session but before its ID is stored.
+      // A crash can occur after Stripe creates the session but before its ID is stored. The search has no upper bound: a retry
+      // that began just before the attempt turned 31 minutes old can create its session later than that, and a session the
+      // lookup cannot see would be read as "nothing to recover" and expired or opened beside. Stripe lists newest first, so the
+      // first match is the attempt's latest session; the walk ends at the attempt's own creation.
       for await (const session of stripe.checkout.sessions.list({
-        created: { gte: attempt.created - 60, lte: attempt.created + 1860 },
+        created: { gte: attempt.created - 60 },
         limit: 100,
       })) {
         if ((session.metadata?.hone_restart_id ?? session.metadata?.hone_attempt_id) === attempt.id) return session;

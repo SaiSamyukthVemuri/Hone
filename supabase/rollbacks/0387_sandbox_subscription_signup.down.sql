@@ -24,6 +24,6 @@ drop function public.apply_hone_billing_invoice(text,uuid,uuid,text,text,text,te
 drop function public.claim_hone_signup(uuid,text,text,text);
 drop function public.claim_hone_checkout_generation(uuid,uuid);
 drop function public.bind_hone_checkout(uuid,uuid,text,text);
-drop function public.expire_hone_checkout(uuid,uuid,text);
+drop function public.expire_hone_checkout(uuid,uuid,text,integer);
 drop table public.hone_renewal_invoices,public.hone_billing_events,public.hone_signup_attempts;
 commit;
