@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 308,
-    "last": "0408_portal_redesign_default.sql",
-    "sha256": "1fad88042e5ec3e6672f1febd8faa2e70130885a2910a207464f1ee45e936ed5"
+    "count": 309,
+    "last": "0413_studio_signup_alerts.sql",
+    "sha256": "8eadd9a73d1c19df887c231d5ce3b594b0740bdb238329d4595ea9dc7838c175"
   },
   "public": {
     "tables": [
@@ -134,6 +134,7 @@
       "studio_receptionists",
       "studio_recurring_break_occurrences",
       "studio_recurring_break_rules",
+      "studio_signup_alerts",
       "studio_sms_sender_campaign_bindings",
       "studio_sms_sender_registrations",
       "studio_sms_sender_stop_preflights",
@@ -260,6 +261,7 @@
       "claim_new_client_waitlist_entries",
       "claim_new_client_waitlist_entries_ordered",
       "claim_new_client_waitlist_entry",
+      "claim_owner_signup_alerts",
       "claim_payment_method_cleanup_sessions",
       "claim_platform_lead_alert",
       "claim_postcare_send",
@@ -268,6 +270,7 @@
       "claim_sms_send",
       "claim_stripe_account_country_alert",
       "claim_stripe_event",
+      "claim_studio_signup_alert",
       "claim_studio_sms_provisioning",
       "claim_waitlist_batch_items",
       "claim_waitlist_invitation_sms",
@@ -485,6 +488,7 @@
       "new_client_waitlist_invitations_no_delete",
       "new_client_waitlist_invitations_server_timestamps",
       "new_client_waitlist_resolve_owner",
+      "note_studio_owner_activation",
       "on_practitioner_change_refan",
       "on_studio_capacity_flag_change",
       "open_new_client_waitlist_admission_round",
@@ -584,6 +588,7 @@
       "record_sms_result",
       "record_stripe_account_jurisdiction",
       "record_studio_export_audit_governed",
+      "record_studio_signup_alert_result",
       "record_studio_sms_campaign_binding",
       "record_studio_sms_sender_registration",
       "record_studio_sms_stop_preflight",

@@ -7,12 +7,15 @@ export async function invitationDestination(
 ) {
   let dest = next;
   let clearSelection = false;
+  // A membership is linked to this account (just now, or already): the caller may owe that studio's signup alert (HON-84).
+  let linked = false;
   try {
     const { data: rec } = await supabase.rpc("reconcile_my_pending_invitation");
     const status =
       rec && typeof rec === "object"
         ? (rec as { status?: string; choose_studio?: boolean; role?: string })
         : null;
+    linked = status?.status === "linked" || status?.status === "already_linked";
     if (status?.status === "acceptance_required") {
       dest = "/accept-invitation";
     } else if (status?.status === "conflict") {
@@ -39,5 +42,5 @@ export async function invitationDestination(
     // Never block sign-in on reconciliation.
   }
 
-  return { dest, clearSelection };
+  return { dest, clearSelection, linked };
 }

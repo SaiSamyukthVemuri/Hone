@@ -1,0 +1,340 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { adminQuery, asRole, closePool, userQuery } from "./helpers/harness";
+
+// HON-84 / 0413: the durable once-per-studio "signup alert" record. EXACTLY ONE signup email per new studio, whichever path
+// announces it: the invited owner's activation, or (#1878) the paid signup's studio creation. Both paths claim THIS row.
+//
+// * A row is OWED (pending) the first time a studio has an active owner bound to a signed-in account, whichever path
+//   activated it: the invitation acceptance command, the sign-in reconciliation, or a direct provisioning insert (the shape
+//   #1878's paid signup uses). Nothing is owed for an invitation alone, a receptionist or practitioner, or a later owner.
+// * claim_owner_signup_alerts (activation path, by owner) and claim_studio_signup_alert (paid path, by studio) hand each owed
+//   row to ONE claimer across BOTH commands; a repeat, a replay or a concurrent claim on either gets nothing.
+// * record_studio_signup_alert_result is compare-and-set on the claim's attempt.
+// * Browser roles can neither read the record nor call the commands.
+
+afterAll(async () => {
+  await closePool();
+});
+
+const tag = () => randomUUID().slice(0, 8);
+
+async function newAuthUser(prefix: string): Promise<{ id: string; email: string }> {
+  const id = randomUUID();
+  const email = `${prefix}-${tag()}@harness.local`;
+  await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [id, email]);
+  return { id, email };
+}
+
+async function bareStudio(label: string): Promise<string> {
+  const id = randomUUID();
+  await adminQuery(`insert into public.studios (id, name, owner_email) values ($1, $2, $3)`, [
+    id,
+    `Harness ${label} ${tag()}`,
+    `${label}-${tag()}@harness.local`,
+  ]);
+  return id;
+}
+
+async function invite(studioId: string, email: string, role: "owner" | "practitioner" | "receptionist"): Promise<void> {
+  await adminQuery(
+    `insert into public.pending_invitations (studio_id, email, role, display_name) values ($1, $2, $3, 'Invited')`,
+    [studioId, email, role],
+  );
+}
+
+async function accept(userId: string): Promise<Record<string, unknown>> {
+  const r = await adminQuery(`select public.admin_accept_pending_invitation($1) as r`, [userId]);
+  return r.rows[0].r as Record<string, unknown>;
+}
+
+async function reconcile(userId: string): Promise<Record<string, unknown>> {
+  const r = await userQuery(userId, `select public.reconcile_my_pending_invitation() as r`);
+  return r.rows[0].r as Record<string, unknown>;
+}
+
+type Claimed = { studio_id: string; attempt_id: string; delivery_key: string };
+
+async function claim(userId: string): Promise<Claimed[]> {
+  const r = await adminQuery(`select * from public.claim_owner_signup_alerts($1)`, [userId]);
+  return r.rows as Claimed[];
+}
+
+async function claimStudio(studioId: string): Promise<Claimed | null> {
+  const r = await adminQuery(`select * from public.claim_studio_signup_alert($1)`, [studioId]);
+  return (r.rows[0] as Claimed | undefined) ?? null;
+}
+
+async function record(studioId: string, attemptId: string, status: string): Promise<boolean> {
+  const r = await adminQuery(`select public.record_studio_signup_alert_result($1, $2, $3) as applied`, [studioId, attemptId, status]);
+  return r.rows[0].applied === true;
+}
+
+async function row(studioId: string) {
+  const r = await adminQuery(
+    `select status, attempts, delivery_key, attempt_id, sent_at from public.studio_signup_alerts where studio_id = $1`,
+    [studioId],
+  );
+  return r.rows[0] ?? null;
+}
+
+async function insertOwner(studioId: string, userId: string, email: string, active = true): Promise<string> {
+  const id = randomUUID();
+  await adminQuery(
+    `insert into public.practitioners (id, studio_id, user_id, display_name, email, role, active) values ($1, $2, $3, 'Owner', $4, 'owner', $5)`,
+    [id, studioId, userId, email, active],
+  );
+  return id;
+}
+
+describe("what makes an alert owed", () => {
+  it("an invitation alone owes nothing; the owner's acceptance owes exactly one", async () => {
+    const studio = await bareStudio("invited");
+    const owner = await newAuthUser("owner");
+    await invite(studio, owner.email, "owner");
+    expect(await row(studio)).toBeNull();
+
+    expect((await accept(owner.id)).status).toBe("linked");
+    expect(await row(studio)).toMatchObject({ status: "pending", attempts: 0 });
+  });
+
+  it("an owner invitation linked automatically at sign-in (reconciliation) owes one too", async () => {
+    const elsewhere = await bareStudio("evidence");
+    const target = await bareStudio("target");
+    const owner = await newAuthUser("recon");
+    // Current-version acceptance evidence from another studio lets reconciliation link without a consent screen.
+    await adminQuery(
+      `insert into public.practitioners (studio_id, user_id, display_name, email, role, active,
+         terms_accepted_at, terms_version, privacy_accepted_at, privacy_version)
+       values ($1, $2, 'P', $3, 'practitioner', true, now(), public.current_terms_version(), now(), public.current_privacy_version())`,
+      [elsewhere, owner.id, owner.email],
+    );
+    await invite(target, owner.email, "owner");
+    expect((await reconcile(owner.id)).status).toBe("linked");
+    expect(await row(target)).toMatchObject({ status: "pending" });
+    // A practitioner membership never owes one.
+    expect(await row(elsewhere)).toBeNull();
+  });
+
+  it("a paid-signup provisioning insert (the #1878 0387 shape: owner, active, in one statement) owes exactly one", async () => {
+    const studio = await bareStudio("paid");
+    const owner = await newAuthUser("paid");
+    await insertOwner(studio, owner.id, owner.email);
+    expect(await row(studio)).toMatchObject({ status: "pending", attempts: 0 });
+    const first = await claim(owner.id);
+    expect(first.map((c) => c.studio_id)).toEqual([studio]);
+    expect(await claim(owner.id)).toEqual([]);
+    expect(await record(studio, first[0].attempt_id, "sent")).toBe(true);
+    expect(await claim(owner.id)).toEqual([]);
+    const r = await adminQuery(`select count(*)::int as n from public.studio_signup_alerts where studio_id = $1`, [studio]);
+    expect(r.rows[0].n).toBe(1);
+  });
+
+  it("receptionist and practitioner acceptances owe nothing", async () => {
+    for (const role of ["practitioner", "receptionist"] as const) {
+      const studio = await bareStudio(role);
+      const u = await newAuthUser(role);
+      await invite(studio, u.email, role);
+      expect((await accept(u.id)).status).toBe("linked");
+      expect(await row(studio), role).toBeNull();
+    }
+  });
+
+  it("an inactive owner row owes nothing until it becomes active", async () => {
+    const studio = await bareStudio("inactive");
+    const u = await newAuthUser("inactive");
+    const id = await insertOwner(studio, u.id, u.email, false);
+    expect(await row(studio)).toBeNull();
+    await adminQuery(`update public.practitioners set active = true where id = $1`, [id]);
+    expect(await row(studio)).toMatchObject({ status: "pending" });
+  });
+
+  it("is keyed on the studio: a deactivate/reactivate, a second owner or a role change never owes a second one", async () => {
+    const studio = await bareStudio("keyed");
+    const a = await newAuthUser("a");
+    const id = await insertOwner(studio, a.id, a.email);
+    const [c] = await claim(a.id);
+    expect(await record(studio, c.attempt_id, "sent")).toBe(true);
+    const before = await row(studio);
+
+    await adminQuery(`update public.practitioners set active = false where id = $1`, [id]);
+    await adminQuery(`update public.practitioners set active = true where id = $1`, [id]);
+    const b = await newAuthUser("b");
+    await insertOwner(studio, b.id, b.email);
+    const p = await newAuthUser("p");
+    const pid = randomUUID();
+    await adminQuery(
+      `insert into public.practitioners (id, studio_id, user_id, display_name, email, role, active) values ($1, $2, $3, 'P', $4, 'practitioner', true)`,
+      [pid, studio, p.id, p.email],
+    );
+    await adminQuery(`update public.practitioners set role = 'owner' where id = $1`, [pid]);
+
+    expect(await row(studio)).toEqual(before);
+    expect(await claim(a.id)).toEqual([]);
+    expect(await claim(b.id)).toEqual([]);
+  });
+});
+
+describe("claim: one claimer per owed alert", () => {
+  it("only an active owner of the studio can have its alert claimed on their behalf", async () => {
+    const studio = await bareStudio("whose");
+    const owner = await newAuthUser("owner");
+    const stranger = await newAuthUser("stranger");
+    await insertOwner(studio, owner.id, owner.email);
+    expect(await claim(stranger.id)).toEqual([]);
+    expect(await row(studio)).toMatchObject({ status: "pending", attempts: 0 });
+    expect(await claim(owner.id)).toHaveLength(1);
+  });
+
+  it("concurrent claims for the same owner hand the alert out exactly once", async () => {
+    const studio = await bareStudio("race");
+    const owner = await newAuthUser("race");
+    await insertOwner(studio, owner.id, owner.email);
+    const results = await Promise.all(Array.from({ length: 6 }, () => claim(owner.id)));
+    expect(results.flat()).toHaveLength(1);
+    expect(await row(studio)).toMatchObject({ status: "sending", attempts: 1 });
+  });
+
+  it("a live claim is not re-claimable; a stale one (15 minutes) is, under the SAME delivery key", async () => {
+    const studio = await bareStudio("stale");
+    const owner = await newAuthUser("stale");
+    await insertOwner(studio, owner.id, owner.email);
+    const [first] = await claim(owner.id);
+    expect(await claim(owner.id)).toEqual([]);
+    await adminQuery(
+      `update public.studio_signup_alerts set last_attempted_at = now() - interval '16 minutes' where studio_id = $1`,
+      [studio],
+    );
+    const [second] = await claim(owner.id);
+    expect(second.delivery_key).toBe(first.delivery_key);
+    expect(second.attempt_id).not.toBe(first.attempt_id);
+    // The superseded attempt can no longer write its result.
+    expect(await record(studio, first.attempt_id, "sent")).toBe(false);
+    expect(await record(studio, second.attempt_id, "sent")).toBe(true);
+    expect(await row(studio)).toMatchObject({ status: "sent", attempts: 2 });
+  });
+
+  it("pending goes back to the pool; sent, unconfirmed and failed are final", async () => {
+    for (const final of ["sent", "unconfirmed", "failed"]) {
+      const studio = await bareStudio(final);
+      const owner = await newAuthUser(final);
+      await insertOwner(studio, owner.id, owner.email);
+      const [c] = await claim(owner.id);
+      expect(await record(studio, c.attempt_id, final)).toBe(true);
+      expect(await claim(owner.id), final).toEqual([]);
+      expect((await row(studio)).status).toBe(final);
+    }
+    const studio = await bareStudio("again");
+    const owner = await newAuthUser("again");
+    await insertOwner(studio, owner.id, owner.email);
+    const [c] = await claim(owner.id);
+    expect(await record(studio, c.attempt_id, "pending")).toBe(true);
+    const [again] = await claim(owner.id);
+    expect(again.delivery_key).toBe(c.delivery_key);
+  });
+
+  it("sent_at is stamped only by a sent result, and an unknown status is refused", async () => {
+    const studio = await bareStudio("stamp");
+    const owner = await newAuthUser("stamp");
+    await insertOwner(studio, owner.id, owner.email);
+    const [c] = await claim(owner.id);
+    await expect(record(studio, c.attempt_id, "preexisting")).rejects.toThrow(/invalid/i);
+    await expect(record(studio, c.attempt_id, "sending")).rejects.toThrow(/invalid/i);
+    expect(await record(studio, c.attempt_id, "sent")).toBe(true);
+    expect((await row(studio)).sent_at).not.toBeNull();
+  });
+});
+
+describe("the paid path claims the same record by studio (#1878's provisioning, Stripe replays)", () => {
+  it("provisioning owes one; the studio claim takes it; a replay, an owner sign-in drain and a second claim get nothing", async () => {
+    const studio = await bareStudio("paid-claim");
+    const owner = await newAuthUser("paid-claim");
+    await insertOwner(studio, owner.id, owner.email);
+    const first = await claimStudio(studio);
+    expect(first?.studio_id).toBe(studio);
+    expect(await claimStudio(studio)).toBeNull();
+    expect(await claim(owner.id)).toEqual([]);
+    expect(await record(studio, first!.attempt_id, "sent")).toBe(true);
+    expect(await claimStudio(studio)).toBeNull();
+    expect(await claim(owner.id)).toEqual([]);
+    expect(await row(studio)).toMatchObject({ status: "sent", attempts: 1 });
+  });
+
+  it("an owner-path claim first leaves nothing for the paid path (either order, one email)", async () => {
+    const studio = await bareStudio("owner-first");
+    const owner = await newAuthUser("owner-first");
+    await insertOwner(studio, owner.id, owner.email);
+    expect(await claim(owner.id)).toHaveLength(1);
+    expect(await claimStudio(studio)).toBeNull();
+  });
+
+  it("a concurrent pair, one claim on each path, hands the record out once", async () => {
+    for (let i = 0; i < 5; i++) {
+      const studio = await bareStudio(`pair-${i}`);
+      const owner = await newAuthUser(`pair-${i}`);
+      await insertOwner(studio, owner.id, owner.email);
+      const [byStudio, byOwner, byStudio2, byOwner2] = await Promise.all([claimStudio(studio), claim(owner.id), claimStudio(studio), claim(owner.id)]);
+      const won = [byStudio, byStudio2].filter(Boolean).length + byOwner.length + byOwner2.length;
+      expect(won, `round ${i}`).toBe(1);
+      expect(await row(studio)).toMatchObject({ status: "sending", attempts: 1 });
+    }
+  });
+
+  it("a studio with no active owner, or one that was announced before 0413 (preexisting), is never claimed by studio", async () => {
+    const empty = await bareStudio("no-owner");
+    expect(await claimStudio(empty)).toBeNull();
+    expect(await row(empty)).toBeNull();
+
+    const old = await bareStudio("preexisting");
+    const owner = await newAuthUser("preexisting");
+    await insertOwner(old, owner.id, owner.email);
+    await adminQuery(`update public.studio_signup_alerts set status = 'preexisting' where studio_id = $1`, [old]);
+    expect(await claimStudio(old)).toBeNull();
+    expect(await claim(owner.id)).toEqual([]);
+  });
+
+  it("claims by studio even when the row is missing (an owner activated while the trigger was absent), at most once", async () => {
+    const studio = await bareStudio("missing-row");
+    const owner = await newAuthUser("missing-row");
+    await insertOwner(studio, owner.id, owner.email);
+    await adminQuery(`delete from public.studio_signup_alerts where studio_id = $1`, [studio]);
+    const [a, b] = await Promise.all([claimStudio(studio), claimStudio(studio)]);
+    expect([a, b].filter(Boolean)).toHaveLength(1);
+  });
+});
+
+describe("privileges", () => {
+  it("anon and authenticated can call neither command, and cannot read the record", async () => {
+    const u = await newAuthUser("probe");
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (q) => q(`select * from public.claim_owner_signup_alerts($1)`, [u.id]))).rejects.toThrow(
+        /permission denied/i,
+      );
+      await expect(asRole(role, (q) => q(`select * from public.claim_studio_signup_alert($1)`, [randomUUID()]))).rejects.toThrow(
+        /permission denied/i,
+      );
+      await expect(
+        asRole(role, (q) => q(`select public.record_studio_signup_alert_result($1, $2, 'sent')`, [randomUUID(), randomUUID()])),
+      ).rejects.toThrow(/permission denied/i);
+      await expect(asRole(role, (q) => q(`select * from public.studio_signup_alerts`))).rejects.toThrow(/permission denied/i);
+    }
+  });
+
+  it("service_role can call both commands but cannot read or write the table directly", async () => {
+    const u = await newAuthUser("svc");
+    await expect(asRole("service_role", (q) => q(`select * from public.claim_owner_signup_alerts($1)`, [u.id]))).resolves.toBeTruthy();
+    await expect(asRole("service_role", (q) => q(`select * from public.claim_studio_signup_alert($1)`, [randomUUID()]))).resolves.toBeTruthy();
+    await expect(
+      asRole("service_role", (q) => q(`select public.record_studio_signup_alert_result($1, $2, 'sent')`, [randomUUID(), randomUUID()])),
+    ).resolves.toBeTruthy();
+    await expect(asRole("service_role", (q) => q(`select * from public.studio_signup_alerts`))).rejects.toThrow(/permission denied/i);
+  });
+
+  it("no browser or service role can execute the trigger function", async () => {
+    const r = await adminQuery(
+      `select r.rolname, has_function_privilege(r.rolname, 'public.note_studio_owner_activation()', 'execute') as can
+         from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role')`,
+    );
+    expect(r.rows.filter((x) => x.can)).toEqual([]);
+  });
+});

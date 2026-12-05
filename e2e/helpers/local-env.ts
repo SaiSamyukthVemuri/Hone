@@ -238,6 +238,10 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   // receives to this file (outside the repo, under the OS temp dir). A spec
   // reads it through e2e/helpers/resend-ledger.ts to prove who was emailed.
   HONE_E2E_FAKE_RESEND_LEDGER: resendLedgerPath(E2E_WORKTREE, E2E_APP_PORT),
+  // HON-84: the one-per-studio signup email goes to a harness inbox that asks the fake to ACCEPT, so its single send is
+  // observable in the ledger (e2e/studio-signup-alert.spec.ts). It is sent only when an owner invitation is linked, never on an
+  // ordinary sign-in, so other specs' ledgers are unaffected unless they accept an owner invitation.
+  SIGNUP_ALERT_RECIPIENTS: "success+signup-alerts@harness.local",
   // A global MODE override, when the outer process sets one, forces every
   // recipient. Specs do NOT rely on it (it would apply to the whole server);
   // it exists for a deliberate whole-run refusal sweep.
