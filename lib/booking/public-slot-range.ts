@@ -16,6 +16,7 @@ import {
   getStudioWideOverridesSafe,
 } from "@/lib/booking/studio-wide-availability";
 import { isPubliclyBookable } from "@/lib/booking/readiness";
+import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking/public-readiness";
 import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
 import { fetchAllRows } from "@/lib/export/paginate";
@@ -128,26 +129,13 @@ export async function fetchPublicSlotsForDates(params: {
       .select("id", { count: "exact", head: true })
       .eq("studio_id", studio.id)
       .eq("active", true),
-    admin
-      .from("studio_availability_default")
-      .select("is_open,open_time,close_time")
-      .eq("studio_id", studio.id),
+    // Open STUDIO-WIDE weekly days only: the rule both booking commands apply.
+    readOpenStudioWideWeeklyDays(admin, studio.id),
   ]);
   if (servicesRes.error || availabilityRes.error) {
     return { ok: false, error: "Availability could not be read." };
   }
-  const openAvailabilityDaysCount = (
-    (availabilityRes.data ?? []) as Array<{
-      is_open: boolean | null;
-      open_time: string | null;
-      close_time: string | null;
-    }>
-  ).filter(
-    (d) =>
-      d.is_open === true &&
-      typeof d.open_time === "string" &&
-      typeof d.close_time === "string",
-  ).length;
+  const openAvailabilityDaysCount = countOpenWeeklyDays(availabilityRes.data);
   if (
     !isPubliclyBookable({
       activeServicesCount: servicesRes.count ?? 0,

@@ -214,6 +214,11 @@ describe("HON-48 — the public booking page shows exactly what the command acce
   // (0170, 0416). So what the page SHOWS is gated by the public readiness read every surface applies first
   // (lib/booking/public-readiness.ts), and that read counts studio-wide days only: nothing is offered.
   it("no open studio-wide weekly day: the readiness gate offers nothing, because the command refuses every time", async () => {
+    // A Monday inside the public booking horizon, so the control below can really book.
+    const now = new Date();
+    const MON = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 7 + ((8 - now.getUTCDay()) % 7)))
+      .toISOString()
+      .slice(0, 10);
     await p1OwnHoursAndDayOff();
     await setCapacity(false);
     await setSwitch(true);
@@ -224,7 +229,7 @@ describe("HON-48 — the public booking page shows exactly what the command acce
     const bookV2 = (hm: string) =>
       adminQuery(
         `select result from public.create_public_appointment_v2($1,$2,$3,$4::timestamptz,$5,null,null,$6)`,
-        [B.studioId, B.clientId, serviceId, `${DATE}T${hm}:00.000Z`, hash64(), p1()],
+        [B.studioId, B.clientId, serviceId, `${MON}T${hm}:00.000Z`, hash64(), p1()],
       ).then((r) => r.rows[0].result as string);
     const publiclyBookable = async () => {
       const days = await readOpenStudioWideWeeklyDays(supabase, B.studioId);
@@ -233,7 +238,7 @@ describe("HON-48 — the public booking page shows exactly what the command acce
     };
 
     // On their own, the engine and the validator would offer p1's own Monday...
-    const { shown: engine, accepted: validator } = await shownAndAccepted(p1(), DATE, false, true);
+    const { shown: engine, accepted: validator } = await shownAndAccepted(p1(), MON, false, true);
     expect(engine[0]).toBe("12:00");
     expect(engine.every((t) => t >= "12:00" && t <= "14:30")).toBe(true);
     expect(validator).toEqual(engine);

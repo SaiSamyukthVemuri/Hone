@@ -24,6 +24,7 @@ import {
 } from "@/lib/booking/practitioner-choice";
 import { throwIfSlotReadFaulted } from "@/lib/booking/e2e-slot-read-fault";
 import { getPublicSlots, publicRangeContext } from "@/lib/booking/public-slots";
+import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking/public-readiness";
 import {
   filterFutureSlots,
   type Slot,
@@ -2267,7 +2268,10 @@ function formatDayLabel(d: Date, tz: string): string {
 
 // Public booking readiness probe. Two small admin-scoped reads:
 //   * head:true exact count on services where active=true
-//   * the day-of-week defaults marked is_open with both times present
+//   * the STUDIO-WIDE day-of-week defaults marked is_open with both times
+//     present (lib/booking/public-readiness.ts): the rule both booking commands
+//     apply, so a studio whose only open weekly hours are a practitioner's own
+//     is refused here, not at every submit (Codex P2 on #1977)
 // Mirrors the dashboard checklist and the /book/[slug] page gate, so
 // every public surface enforces the same predicate.
 async function loadPublicReadiness(
@@ -2281,18 +2285,9 @@ async function loadPublicReadiness(
         .select("id", { count: "exact", head: true })
         .eq("studio_id", studioId)
         .eq("active", true),
-      admin
-        .from("studio_availability_default")
-        .select("is_open,open_time,close_time")
-        .eq("studio_id", studioId)
-        .eq("is_open", true),
+      readOpenStudioWideWeeklyDays(admin, studioId),
     ]);
-  const openAvailabilityDaysCount = (availabilityRows ?? []).filter(
-    (d) =>
-      d.is_open === true &&
-      typeof d.open_time === "string" &&
-      typeof d.close_time === "string",
-  ).length;
+  const openAvailabilityDaysCount = countOpenWeeklyDays(availabilityRows);
   return {
     bookable: isPubliclyBookable({
       activeServicesCount: activeServicesCount ?? 0,
