@@ -68,6 +68,12 @@ export type SignupAlertDeps = {
   env: Readonly<Record<string, string | undefined>>;
   from: string;
   retry?: RetryPolicy;
+  /**
+   * #1878: the paid content for a studio created by a paid signup, or null for any other studio. Lets the activation path and the
+   * sweep announce a paid studio with the same "Paid Hone studio created" wording (and bytes) the paid path uses. A failed read
+   * sends nothing and leaves the studio owed, so a paid studio is never announced with the activation wording.
+   */
+  contentFor?: (studioId: string) => Promise<SignupAlertMessage | null>;
 };
 
 export type SignupAlertSkip = OperatorAlertRouteBlock | "no_transport" | "store_unavailable";
@@ -159,6 +165,29 @@ async function sendOne(
 }
 
 /** Activation path: send the owed signup alert of every studio this signed-in account is an active owner of. Never throws. */
+/** Send each claim with its studio's content: the paid wording for a paid signup's studio, otherwise the activation wording. */
+async function sendClaims(claims: SignupAlertClaim[], r: Extract<Ready, { ok: true }>, deps: SignupAlertDeps): Promise<number> {
+  let sent = 0;
+  for (const claim of claims) {
+    let content: SignupAlertMessage | null = null;
+    if (deps.contentFor) {
+      try {
+        content = await deps.contentFor(claim.studioId);
+      } catch {
+        try {
+          await deps.store.finish(claim, "pending");
+        } catch {
+          // A 'sending' row left behind is re-claimable after 15 minutes under the same key.
+        }
+        continue;
+      }
+    }
+    const message = content;
+    if (await sendOne(claim, message ? () => message : () => renderOwnerActivationAlert(deps.env), r, deps)) sent += 1;
+  }
+  return sent;
+}
+
 export async function deliverOwnerSignupAlerts(userId: string, deps: SignupAlertDeps): Promise<SignupAlertSummary> {
   const r = ready("owner_verified", deps);
   if (!r.ok) return { claimed: 0, sent: 0, skipped: r.skipped };
@@ -168,11 +197,7 @@ export async function deliverOwnerSignupAlerts(userId: string, deps: SignupAlert
   } catch {
     return { claimed: 0, sent: 0, skipped: "store_unavailable" };
   }
-  let sent = 0;
-  for (const claim of claims) {
-    if (await sendOne(claim, () => renderOwnerActivationAlert(deps.env), r, deps)) sent += 1;
-  }
-  return { claimed: claims.length, sent };
+  return { claimed: claims.length, sent: await sendClaims(claims, r, deps) };
 }
 
 /**
@@ -189,11 +214,7 @@ export async function sweepSignupAlerts(deps: SignupAlertDeps, limit: number): P
   } catch {
     return { claimed: 0, sent: 0, skipped: "store_unavailable" };
   }
-  let sent = 0;
-  for (const claim of claims) {
-    if (await sendOne(claim, () => renderOwnerActivationAlert(deps.env), r, deps)) sent += 1;
-  }
-  return { claimed: claims.length, sent };
+  return { claimed: claims.length, sent: await sendClaims(claims, r, deps) };
 }
 
 /**
