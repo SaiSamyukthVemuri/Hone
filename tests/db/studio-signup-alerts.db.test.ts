@@ -65,8 +65,10 @@ async function claimStudio(studioId: string): Promise<Claimed | null> {
   return (r.rows[0] as Claimed | undefined) ?? null;
 }
 
-async function claimDue(limit = 50): Promise<Claimed[]> {
-  const r = await adminQuery(`select * from public.claim_due_signup_alerts($1)`, [limit]);
+// Every sweep here is SCOPED to the test's own studios: other DB files (and #1878's) sweep in parallel, and an unscoped claim
+// here would take, and leave 'sending', a studio another file is waiting to send (the cross-file race found on #1878's full run).
+async function claimDue(limit: number, studios: string[]): Promise<Claimed[]> {
+  const r = await adminQuery(`select * from public.claim_due_signup_alerts($1, $2::uuid[])`, [limit, studios]);
   return r.rows as Claimed[];
 }
 
@@ -335,7 +337,7 @@ describe("the provider's idempotency window bounds stale-claim recovery (Codex P
   it("past the window no claim path re-sends it, and it is recorded unconfirmed", async () => {
     for (const path of ["owner", "studio", "due"] as const) {
       const { studio, owner } = await staleSending("23 hours 1 minute");
-      const got = path === "owner" ? await claim(owner.id) : path === "studio" ? await claimStudio(studio) : (await claimDue()).filter((x) => x.studio_id === studio);
+      const got = path === "owner" ? await claim(owner.id) : path === "studio" ? await claimStudio(studio) : (await claimDue(50, [studio])).filter((x) => x.studio_id === studio);
       expect(got === null || (Array.isArray(got) && got.length === 0), path).toBe(true);
       expect((await row(studio)).status, path).toBe("unconfirmed");
       expect(await claim(owner.id), path).toEqual([]);
@@ -379,19 +381,32 @@ describe("the recovery sweep claims owed alerts across studios (Codex P2 on #195
     // Oldest activation first: put all three far in the past, so a full database's other owed rows cannot crowd them out.
     await adminQuery(`update public.studio_signup_alerts set activated_at = '2000-01-01T00:00:00Z' where studio_id = any($1::uuid[])`, [[owed, done, old]]);
     const mine = (rows: Claimed[]) => rows.map((x) => x.studio_id).filter((id) => [owed, done, old].includes(id));
-    expect(mine(await claimDue(50))).toEqual([owed]);
-    expect(mine(await claimDue(50))).toEqual([]);
+    expect(mine(await claimDue(50, [owed, done, old]))).toEqual([owed]);
+    expect(mine(await claimDue(50, [owed, done, old]))).toEqual([]);
   });
 
-  it("bounds each run by its limit (1 to 50)", async () => {
+  it("bounds each run by its limit (at least 1)", async () => {
+    const studios: string[] = [];
     for (let i = 0; i < 3; i++) {
       const s = await bareStudio(`lim-${i}`);
       const o = await newAuthUser(`lim-${i}`);
       await insertOwner(s, o.id, o.email);
+      studios.push(s);
     }
-    expect((await claimDue(2)).length).toBeLessThanOrEqual(2);
-    expect((await claimDue(0)).length).toBeLessThanOrEqual(1);
-    expect((await claimDue(500)).length).toBeLessThanOrEqual(50);
+    expect(await claimDue(2, studios)).toHaveLength(2);
+    expect(await claimDue(0, studios)).toHaveLength(1);
+    expect(await claimDue(50, studios)).toHaveLength(0);
+  });
+
+  it("a scoped sweep never claims an owed row outside its scope", async () => {
+    const inside = await bareStudio("scope-in");
+    const outside = await bareStudio("scope-out");
+    for (const s of [inside, outside]) {
+      const o = await newAuthUser("scope");
+      await insertOwner(s, o.id, o.email);
+    }
+    expect((await claimDue(50, [inside])).map((x) => x.studio_id)).toEqual([inside]);
+    expect(await row(outside)).toMatchObject({ status: "pending", attempts: 0 });
   });
 
   it("two concurrent sweeps and an owner drain hand each owed row out once", async () => {
@@ -404,7 +419,7 @@ describe("the recovery sweep claims owed alerts across studios (Codex P2 on #195
       studios.push(s);
       owners.push(o.id);
     }
-    const results = await Promise.all([claimDue(50), claimDue(50), ...owners.map((o) => claim(o)), ...studios.map((s) => claimStudio(s))]);
+    const results = await Promise.all([claimDue(50, studios), claimDue(50, studios), ...owners.map((o) => claim(o)), ...studios.map((s) => claimStudio(s))]);
     const handed = results.flatMap((r) => (r === null ? [] : Array.isArray(r) ? r : [r])).map((x) => x.studio_id).filter((id) => studios.includes(id));
     expect(handed.sort()).toEqual([...studios].sort());
   });
@@ -420,7 +435,7 @@ describe("privileges", () => {
       await expect(asRole(role, (q) => q(`select * from public.claim_studio_signup_alert($1)`, [randomUUID()]))).rejects.toThrow(
         /permission denied/i,
       );
-      await expect(asRole(role, (q) => q(`select * from public.claim_due_signup_alerts(1)`))).rejects.toThrow(/permission denied/i);
+      await expect(asRole(role, (q) => q(`select * from public.claim_due_signup_alerts(1, null)`))).rejects.toThrow(/permission denied/i);
       await expect(
         asRole(role, (q) => q(`select public.record_studio_signup_alert_result($1, $2, 'sent')`, [randomUUID(), randomUUID()])),
       ).rejects.toThrow(/permission denied/i);

@@ -39,8 +39,9 @@ const pgStore: SignupAlertStore = {
     const x = r.rows[0];
     return x ? { studioId: x.studio_id, attemptId: x.attempt_id, deliveryKey: x.delivery_key } : null;
   },
+  // Unscoped here; the sweep tests below scope it to their own studio (see scoped()), because other DB files sweep in parallel.
   async claimDue(limit) {
-    const r = await adminQuery(`select * from public.claim_due_signup_alerts($1)`, [limit]);
+    const r = await adminQuery(`select * from public.claim_due_signup_alerts($1, null)`, [limit]);
     return r.rows.map((x) => ({ studioId: x.studio_id, attemptId: x.attempt_id, deliveryKey: x.delivery_key }));
   },
   async finish(claim: SignupAlertClaim, result) {
@@ -193,8 +194,16 @@ describe("an alert left owed is sent later, exactly once (Codex P2 on #1955)", (
     return `hone-studio-signup-${r.rows[0].delivery_key}`;
   }
   const forStudio = (h: ReturnType<typeof recorder>, key: string) => h.sent.filter((m) => m.key === key).flatMap((m) => m.to);
-  async function sweepUntilQuiet(deps: SignupAlertDeps) {
-    for (let i = 0; i < 40; i++) if ((await sweepSignupAlerts(deps, 50)).claimed === 0) return;
+  // The sweep, scoped to the studio under test: other DB files sweep in parallel and must not take, or be taken by, this one.
+  async function sweepUntilQuiet(deps: SignupAlertDeps, studioId: string) {
+    const store: SignupAlertStore = {
+      ...deps.store,
+      async claimDue(limit) {
+        const r = await adminQuery(`select * from public.claim_due_signup_alerts($1, $2::uuid[])`, [limit, [studioId]]);
+        return r.rows.map((x) => ({ studioId: x.studio_id, attemptId: x.attempt_id, deliveryKey: x.delivery_key }));
+      },
+    };
+    for (let i = 0; i < 5; i++) if ((await sweepSignupAlerts({ ...deps, store }, 50)).claimed === 0) return;
   }
 
   it("rate-limited at activation: 0 then; the sweep sends 1; a later sweep, sign-in and paid drain send 0 more", async () => {
@@ -205,9 +214,9 @@ describe("an alert left owed is sent later, exactly once (Codex P2 on #1955)", (
     const key = await keyOf(studioId);
     expect(forStudio(h, key)).toEqual([]);
     refusing = false;
-    await sweepUntilQuiet(h.deps);
+    await sweepUntilQuiet(h.deps, studioId);
     expect(forStudio(h, key)).toEqual([FOUNDER]);
-    await sweepUntilQuiet(h.deps);
+    await sweepUntilQuiet(h.deps, studioId);
     await deliverOwnerSignupAlerts(userId, h.deps);
     await deliverStudioSignupAlert(studioId, h.deps, paidRender);
     expect(forStudio(h, key)).toEqual([FOUNDER]);
@@ -220,8 +229,8 @@ describe("an alert left owed is sent later, exactly once (Codex P2 on #1955)", (
     await deliverOwnerSignupAlerts(userId, { ...h.deps, env: {} });
     const key = await keyOf(studioId);
     expect(h.sent).toEqual([]);
-    await sweepUntilQuiet(h.deps);
-    await sweepUntilQuiet(h.deps);
+    await sweepUntilQuiet(h.deps, studioId);
+    await sweepUntilQuiet(h.deps, studioId);
     await deliverStudioSignupAlert(studioId, h.deps, paidRender);
     expect(forStudio(h, key)).toEqual([FOUNDER]);
   });
@@ -237,7 +246,7 @@ describe("an alert left owed is sent later, exactly once (Codex P2 on #1955)", (
       `update public.studio_signup_alerts set first_attempted_at = now() - interval '25 hours', last_attempted_at = now() - interval '25 hours' where studio_id = $1`,
       [studioId],
     );
-    await sweepUntilQuiet(h.deps);
+    await sweepUntilQuiet(h.deps, studioId);
     await deliverOwnerSignupAlerts(userId, h.deps);
     await deliverStudioSignupAlert(studioId, h.deps, paidRender);
     expect(forStudio(h, key)).toEqual([FOUNDER]);
