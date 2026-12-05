@@ -271,6 +271,15 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   },
 
   // ----------------------------------------------------------- availability
+  // HON-48: My availability. One searchable destination; its controls are the
+  // reused weekly-hours and date-override editors, scoped to the signed-in user.
+  {
+    page: "/settings/my-availability",
+    label: "My availability",
+    role: "practitioner",
+    decision: "searchable",
+    entryId: "settings-my-availability",
+  },
   {
     page: "/settings/availability",
     label: "Weekly hours",
