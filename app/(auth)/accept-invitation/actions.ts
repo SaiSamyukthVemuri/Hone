@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
 import { isDeskEnabled } from "@/lib/desk/flag";
+import { scheduleOwnerSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
 
 export type AcceptState = { error: string } | null;
 
@@ -59,6 +60,10 @@ export async function acceptInvitationAction(
   if (res.status !== "linked" && res.status !== "already_linked") {
     return { error: "Something went wrong. Please try again." };
   }
+
+  // HON-84: the acceptance is confirmed. If it activated a studio's owner, that studio's one signup email is owed (0413); send
+  // it after the response. A repeated submission finds nothing owed.
+  scheduleOwnerSignupAlerts(user.id);
 
   // A front-desk acceptance lands on the desk, whatever other memberships the person holds: the practitioner gate only reroutes users with NO
   // practitioner membership, so a practitioner elsewhere would otherwise stay in the practitioner app. Reached only after the success check above, so an
