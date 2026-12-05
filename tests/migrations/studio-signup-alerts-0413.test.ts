@@ -14,6 +14,7 @@ const N = normalizeSql(C);
 const SERVICE_COMMANDS: ReadonlyArray<[string, string]> = [
   ["claim_owner_signup_alerts", "uuid"],
   ["claim_studio_signup_alert", "uuid"],
+  ["claim_due_signup_alerts", "integer"],
   ["record_studio_signup_alert_result", "uuid,uuid,text"],
 ];
 
@@ -58,17 +59,25 @@ describe("0413 studio signup alerts", () => {
 
   it("every function is security definer with a pinned search_path", () => {
     const defs = C.match(/create or replace function[\s\S]*?\$\$;/g) ?? [];
-    expect(defs).toHaveLength(4);
+    expect(defs).toHaveLength(5);
     for (const d of defs) {
       expect(d).toMatch(/security definer/);
       expect(d).toMatch(/set search_path = pg_catalog, pg_temp/);
     }
   });
 
-  it("the down file drops the trigger, the four functions and the table", () => {
+  it("bounds stale-claim recovery by the provider's 24-hour key window, measured from the FIRST attempt (Codex P2 on #1955)", () => {
+    expect(N).toContain("first_attempted_at timestamptz");
+    expect(N).toContain("first_attempted_at = coalesce(a.first_attempted_at,now())");
+    // Every claim path: reclaim a stale 'sending' only inside the window; past it, unconfirmed (never re-sent).
+    expect(N.match(/a\.first_attempted_at > now\(\)- interval '23 hours'/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(N.match(/set status = 'unconfirmed'/g)?.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("the down file drops the trigger, the five functions and the table", () => {
     const d = normalizeSql(stripComments(DOWN));
     expect(d).toContain("drop trigger if exists practitioners_note_studio_owner_activation on public.practitioners;");
-    for (const fn of ["note_studio_owner_activation()", "claim_owner_signup_alerts(uuid)", "claim_studio_signup_alert(uuid)", "record_studio_signup_alert_result(uuid,uuid,text)"]) {
+    for (const fn of ["note_studio_owner_activation()", "claim_owner_signup_alerts(uuid)", "claim_studio_signup_alert(uuid)", "record_studio_signup_alert_result(uuid,uuid,text)", "claim_due_signup_alerts(integer)"]) {
       expect(d).toContain(`drop function if exists public.${fn};`);
     }
     expect(d).toContain("drop table if exists public.studio_signup_alerts;");

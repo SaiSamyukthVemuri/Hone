@@ -65,6 +65,11 @@ async function claimStudio(studioId: string): Promise<Claimed | null> {
   return (r.rows[0] as Claimed | undefined) ?? null;
 }
 
+async function claimDue(limit = 50): Promise<Claimed[]> {
+  const r = await adminQuery(`select * from public.claim_due_signup_alerts($1)`, [limit]);
+  return r.rows as Claimed[];
+}
+
 async function record(studioId: string, attemptId: string, status: string): Promise<boolean> {
   const r = await adminQuery(`select public.record_studio_signup_alert_result($1, $2, $3) as applied`, [studioId, attemptId, status]);
   return r.rows[0].applied === true;
@@ -303,6 +308,108 @@ describe("the paid path claims the same record by studio (#1878's provisioning, 
   });
 });
 
+describe("the provider's idempotency window bounds stale-claim recovery (Codex P2 on #1955)", () => {
+  // Resend keeps an idempotency key for 24 hours. A 'sending' row whose FIRST attempt is older than 23 hours may have been
+  // accepted under a key the provider no longer remembers, so re-sending could mail twice: it becomes unconfirmed, never re-sent.
+  async function staleSending(firstAttemptAgo: string) {
+    const studio = await bareStudio("window");
+    const owner = await newAuthUser("window");
+    await insertOwner(studio, owner.id, owner.email);
+    const [c] = await claim(owner.id);
+    await adminQuery(
+      `update public.studio_signup_alerts
+          set first_attempted_at = now() - $2::interval, last_attempted_at = now() - interval '16 minutes'
+        where studio_id = $1`,
+      [studio, firstAttemptAgo],
+    );
+    return { studio, owner, c };
+  }
+
+  it("inside the window a stale claim is recovered under the same key", async () => {
+    const { studio, owner, c } = await staleSending("22 hours");
+    const [again] = await claim(owner.id);
+    expect(again.delivery_key).toBe(c.delivery_key);
+    expect(await row(studio)).toMatchObject({ status: "sending", attempts: 2 });
+  });
+
+  it("past the window no claim path re-sends it, and it is recorded unconfirmed", async () => {
+    for (const path of ["owner", "studio", "due"] as const) {
+      const { studio, owner } = await staleSending("23 hours 1 minute");
+      const got = path === "owner" ? await claim(owner.id) : path === "studio" ? await claimStudio(studio) : (await claimDue()).filter((x) => x.studio_id === studio);
+      expect(got === null || (Array.isArray(got) && got.length === 0), path).toBe(true);
+      expect((await row(studio)).status, path).toBe("unconfirmed");
+      expect(await claim(owner.id), path).toEqual([]);
+    }
+  });
+
+  it("the window runs from the FIRST attempt: re-claims never extend it", async () => {
+    const { studio, owner } = await staleSending("22 hours");
+    await claim(owner.id); // recovered once, inside the window
+    await adminQuery(`update public.studio_signup_alerts set last_attempted_at = now() - interval '2 hours', first_attempted_at = first_attempted_at - interval '2 hours' where studio_id = $1`, [studio]);
+    expect(await claim(owner.id)).toEqual([]);
+    expect((await row(studio)).status).toBe("unconfirmed");
+  });
+
+  it("a pending row (only ever refused, never possibly accepted) stays sendable at any age", async () => {
+    const studio = await bareStudio("old-pending");
+    const owner = await newAuthUser("old-pending");
+    await insertOwner(studio, owner.id, owner.email);
+    const [c] = await claim(owner.id);
+    expect(await record(studio, c.attempt_id, "pending")).toBe(true);
+    await adminQuery(`update public.studio_signup_alerts set first_attempted_at = now() - interval '5 days' where studio_id = $1`, [studio]);
+    expect(await claim(owner.id)).toHaveLength(1);
+  });
+});
+
+describe("the recovery sweep claims owed alerts across studios (Codex P2 on #1955)", () => {
+  it("claims owed rows (pending, or a stale claim inside the window), never preexisting, sent or ownerless ones", async () => {
+    const owed = await bareStudio("due-owed");
+    const o1 = await newAuthUser("due-owed");
+    await insertOwner(owed, o1.id, o1.email);
+    const done = await bareStudio("due-done");
+    const o2 = await newAuthUser("due-done");
+    await insertOwner(done, o2.id, o2.email);
+    const [c2] = await claim(o2.id);
+    await record(done, c2.attempt_id, "sent");
+    const old = await bareStudio("due-old");
+    const o3 = await newAuthUser("due-old");
+    await insertOwner(old, o3.id, o3.email);
+    await adminQuery(`update public.studio_signup_alerts set status = 'preexisting' where studio_id = $1`, [old]);
+
+    const mine = (rows: Claimed[]) => rows.map((x) => x.studio_id).filter((id) => [owed, done, old].includes(id));
+    const got: string[] = [];
+    for (let i = 0; i < 20 && !got.includes(owed); i++) got.push(...mine(await claimDue(50)));
+    expect(got).toEqual([owed]);
+    expect(mine(await claimDue(50))).toEqual([]);
+  });
+
+  it("bounds each run by its limit (1 to 50)", async () => {
+    for (let i = 0; i < 3; i++) {
+      const s = await bareStudio(`lim-${i}`);
+      const o = await newAuthUser(`lim-${i}`);
+      await insertOwner(s, o.id, o.email);
+    }
+    expect((await claimDue(2)).length).toBeLessThanOrEqual(2);
+    expect((await claimDue(0)).length).toBeLessThanOrEqual(1);
+    expect((await claimDue(500)).length).toBeLessThanOrEqual(50);
+  });
+
+  it("two concurrent sweeps and an owner drain hand each owed row out once", async () => {
+    const studios: string[] = [];
+    const owners: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const s = await bareStudio(`sweep-${i}`);
+      const o = await newAuthUser(`sweep-${i}`);
+      await insertOwner(s, o.id, o.email);
+      studios.push(s);
+      owners.push(o.id);
+    }
+    const results = await Promise.all([claimDue(50), claimDue(50), ...owners.map((o) => claim(o)), ...studios.map((s) => claimStudio(s))]);
+    const handed = results.flatMap((r) => (r === null ? [] : Array.isArray(r) ? r : [r])).map((x) => x.studio_id).filter((id) => studios.includes(id));
+    expect(handed.sort()).toEqual([...studios].sort());
+  });
+});
+
 describe("privileges", () => {
   it("anon and authenticated can call neither command, and cannot read the record", async () => {
     const u = await newAuthUser("probe");
@@ -313,6 +420,7 @@ describe("privileges", () => {
       await expect(asRole(role, (q) => q(`select * from public.claim_studio_signup_alert($1)`, [randomUUID()]))).rejects.toThrow(
         /permission denied/i,
       );
+      await expect(asRole(role, (q) => q(`select * from public.claim_due_signup_alerts(1)`))).rejects.toThrow(/permission denied/i);
       await expect(
         asRole(role, (q) => q(`select public.record_studio_signup_alert_result($1, $2, 'sent')`, [randomUUID(), randomUUID()])),
       ).rejects.toThrow(/permission denied/i);
