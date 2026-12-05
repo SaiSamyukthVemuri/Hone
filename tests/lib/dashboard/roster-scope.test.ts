@@ -5,6 +5,7 @@ import {
   filterByRosterScope,
   practitionerFilterForScope,
   resolveRosterScope,
+  rosterScopeHrefs,
   rosterScopeParam,
 } from "@/lib/dashboard/roster-scope";
 import { dashboardDayHref } from "@/lib/dashboard/day-navigation";
@@ -79,5 +80,16 @@ describe("the URL carries a choice only when it differs from the viewer's defaul
     );
     expect(dashboardDayHref({ day: "2026-12-05", todayLocal: "2026-12-05", who: null })).toBe("/dashboard");
     expect(dashboardDayHref({ day: "2026-12-05", todayLocal: "2026-12-05" })).toBe("/dashboard");
+  });
+
+  it("the switch targets keep the day and period, and each lands on its own scope", () => {
+    expect(rosterScopeHrefs({ day: "2026-12-06", todayLocal: "2026-12-05", period: "week", isOwner: false })).toEqual({
+      mine: "/dashboard?period=week&day=2026-12-06",
+      everyone: "/dashboard?period=week&day=2026-12-06&who=everyone",
+    });
+    expect(rosterScopeHrefs({ day: "2026-12-05", todayLocal: "2026-12-05", isOwner: true })).toEqual({
+      mine: "/dashboard?who=mine",
+      everyone: "/dashboard",
+    });
   });
 });

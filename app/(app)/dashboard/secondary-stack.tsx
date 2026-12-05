@@ -124,6 +124,8 @@ type Props = {
   onboardingV2On: boolean;
   todayLocal: string;
   selectedDayLocal: string;
+  /** HON-48 B1: the Mine / Everyone choice to keep on the period links, or null for the viewer's default. */
+  who?: string | null;
 };
 
 /**
@@ -220,6 +222,7 @@ export async function SecondaryStack({
   onboardingV2On,
   todayLocal,
   selectedDayLocal,
+  who = null,
 }: Props) {
   // Birthdays ride in the same bundle the page started before the roster. The
   // To do / Needs attention sources are consumed by NeedsAttentionSection.
@@ -297,6 +300,7 @@ export async function SecondaryStack({
           livemode={inferStripeLivemode()}
           selectedDay={selectedDayLocal}
           todayLocal={todayLocal}
+          who={who}
           staffManaged={staffManaged}
         >
           {capacityLink}
