@@ -49,7 +49,10 @@ describe("0418 set_service_practitioners_locked", () => {
       expect(at, `${code} before any write`).toBeLessThan(body.indexOf("insert into public.service_practitioners"));
     }
     expect(body.indexOf("insert into public.service_practitioners")).toBeLessThan(body.indexOf("delete from public.service_practitioners"));
-    expect(body).toContain("security definer");
+    expect(live[0].file).toBe(fileForVersion("0418"));
+    const header = normalizeSql(stripComments(UP)).match(/create or replace function public\.set_service_practitioners_locked\([^$]*\$\$/)?.[0] ?? "";
+    expect(header).toContain("security definer");
+    expect(header).toContain("set search_path = pg_catalog,pg_temp");
   });
 
   it("the down file drops only this command", () => {

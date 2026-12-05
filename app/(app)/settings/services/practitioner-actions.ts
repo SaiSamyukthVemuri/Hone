@@ -10,9 +10,9 @@ import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action
 
 // HON-48 A1. Owners choose which practitioners offer each service.
 //
-// The write goes through the existing service_role-only command
-// set_service_practitioner_eligibility_locked (0150), which takes the studio
-// lock and re-checks active owner + same-studio service and practitioner. Before
+// The write goes through the service_role-only command
+// set_service_practitioners_locked (0418), which replaces the whole set in one
+// transaction under the studio lock and re-checks every rule below. Before
 // any service-role client exists, this action checks, from the signed-in
 // session: the caller is the studio OWNER, the service is this studio's, and
 // every chosen id is an ACTIVE practitioner of this studio.
@@ -25,6 +25,31 @@ import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action
 
 const OWNER_ONLY_MESSAGE = "Only the studio owner can change services.";
 const RELOAD = "Reload the page and try again.";
+const NOT_SAVED = "Could not save who offers this service, so nothing was changed. Try again.";
+const SERVICE_GONE = "This service is no longer available. Reload the page and try again.";
+const PRACTITIONER_GONE = "One of those practitioners is no longer active in your studio. Reload the page and try again.";
+const OWNER_REQUIRED = "The studio owner offers every service, because online bookings are assigned to the owner.";
+const EMPTY = "Choose at least one practitioner for this service.";
+
+// The command's closed refusal codes, as fixed copy. Anything else is the generic "nothing was changed".
+function refusalCopy(code: unknown): string {
+  switch (code) {
+    case "not_authorized":
+    case "studio_not_found":
+      return OWNER_ONLY_MESSAGE;
+    case "invalid_service":
+      return SERVICE_GONE;
+    case "invalid_practitioner":
+      return PRACTITIONER_GONE;
+    case "owner_required":
+      return OWNER_REQUIRED;
+    case "empty_selection":
+      return EMPTY;
+    default:
+      return NOT_SAVED;
+  }
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function trimmed(value: FormDataEntryValue | null): string {
@@ -38,7 +63,7 @@ export async function setServicePractitionersAction(formData: FormData): Promise
   const serviceId = trimmed(formData.get("service_id"));
   const chosen = [...new Set(formData.getAll("practitioner_id").map(trimmed).filter(Boolean))];
   if (!UUID_RE.test(serviceId) || chosen.some((id) => !UUID_RE.test(id))) return actionFailed(RELOAD);
-  if (chosen.length === 0) return actionFailed("Choose at least one practitioner for this service.");
+  if (chosen.length === 0) return actionFailed(EMPTY);
 
   const supabase = await createClient();
   const [service, roster] = await Promise.all([
@@ -47,42 +72,34 @@ export async function setServicePractitionersAction(formData: FormData): Promise
   ]);
   if (service.error) return actionFailed(userFacingDbFailure("load the service", service.error, "service_practitioners_service_read_failed"));
   if (roster.error) return actionFailed(userFacingDbFailure("load your practitioners", roster.error, "service_practitioners_roster_read_failed"));
-  if (!service.data) return actionFailed("This service is no longer available. Reload the page and try again.");
+  if (!service.data) return actionFailed(SERVICE_GONE);
 
   const active = new Map(((roster.data ?? []) as Array<{ id: string; role: string }>).map((p) => [p.id, p.role]));
   if (chosen.some((id) => !active.has(id))) {
-    return actionFailed("One of those practitioners is no longer active in your studio. Reload the page and try again.");
+    return actionFailed(PRACTITIONER_GONE);
   }
   const owners = [...active].filter(([, role]) => role === "owner").map(([id]) => id);
   if (owners.some((id) => !chosen.includes(id))) {
-    return actionFailed("The studio owner offers every service, because online bookings are assigned to the owner.");
+    return actionFailed(OWNER_REQUIRED);
   }
 
-  // Additions first, so the service is never left with nobody to offer it; then
-  // the active practitioners who were not chosen. Inactive practitioners' rows
-  // are left as they are. Both writes are idempotent.
-  const writes: Array<[string, boolean]> = [
-    ...chosen.map((id): [string, boolean] => [id, true]),
-    ...[...active.keys()].filter((id) => !chosen.includes(id)).map((id): [string, boolean] => [id, false]),
-  ];
+  // 0418: ONE command replaces the whole set under the studio lock, so two concurrent saves serialize and the later one
+  // wins with exactly its own set (per-practitioner writes could interleave into a set nobody submitted). It re-checks
+  // every rule above under that lock.
   const admin = createAdminClient();
-  for (const [practitionerId, eligible] of writes) {
-    const { data, error } = await admin.rpc("set_service_practitioner_eligibility_locked", {
-      p_studio_id: studio.id,
-      p_actor_practitioner_id: practitioner.id,
-      p_service_id: serviceId,
-      p_practitioner_id: practitionerId,
-      p_eligible: eligible,
-    });
-    if (error || data !== "ok") {
-      console.error(JSON.stringify({
-        event: "service_practitioners_write_failed",
-        code: error ? dbErrorCode(error) : typeof data === "string" ? data : "unknown",
-        timestamp: new Date().toISOString(),
-      }));
-      revalidatePath("/settings/services");
-      return actionFailed("Could not save who offers this service, and some changes may not have saved. Reload the page to check, then try again.");
-    }
+  const { data, error } = await admin.rpc("set_service_practitioners_locked", {
+    p_studio_id: studio.id,
+    p_actor_practitioner_id: practitioner.id,
+    p_service_id: serviceId,
+    p_practitioner_ids: chosen,
+  });
+  if (error || data !== "ok") {
+    console.error(JSON.stringify({
+      event: "service_practitioners_write_failed",
+      code: error ? dbErrorCode(error) : typeof data === "string" ? data : "unknown",
+      timestamp: new Date().toISOString(),
+    }));
+    return actionFailed(error ? NOT_SAVED : refusalCopy(data));
   }
   revalidatePath("/settings/services");
   revalidatePath("/calendar");

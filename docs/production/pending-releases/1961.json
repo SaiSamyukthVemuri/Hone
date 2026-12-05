@@ -1,1 +1,1 @@
-{"pr":1961,"runtime":true,"migrations":[],"release_receipt":"01-ops/1961-release-receipt.json"}
+{"pr":1961,"runtime":true,"migrations":["supabase/migrations/0418_set_service_practitioners_locked.sql"],"release_receipt":"01-ops/1961-release-receipt.json"}

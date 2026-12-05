@@ -776,7 +776,7 @@ export const RPC_NAMES: readonly string[] = [
   "set_own_default_machine",
   "set_own_default_machine_frequency",
   "set_practitioner_active_locked",
-  "set_service_practitioner_eligibility_locked",
+  "set_service_practitioners_locked",
   "set_session_aftercare_explained",
   "set_session_performer",
   "set_session_price",
@@ -1001,8 +1001,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   set_own_default_machine: "-u-D",
   set_own_default_machine_frequency: "-u-D",
   set_practitioner_active_locked: "--sD",
-  // 0150: service_role only. HON-48 A1: the owner's "who offers this service" list calls it after the owner, service and roster checks.
-  set_service_practitioner_eligibility_locked: "--sD",
+  // 0418: service_role only. HON-48 A1: the owner's "who offers this service" list replaces the whole set with it, after the owner, service and roster checks.
+  set_service_practitioners_locked: "--sD",
   set_session_aftercare_explained: "-u-D",
   set_session_performer: "-u-D",
   set_session_price: "-u-D",
