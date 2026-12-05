@@ -57,6 +57,9 @@ const addDesk = (studio: SeededStudio, u: { id: string; email: string }) =>
   adminQuery(`select public.add_studio_receptionist($1,$2,$3,'Desk',$4) as id`, [studio.studioId, studio.practitionerId, u.id, u.email]).then((r) => r.rows[0].id as string);
 const accept = (userId: string) => adminQuery(`select public.admin_accept_pending_invitation($1) as r`, [userId]).then((r) => r.rows[0].r as Record<string, unknown>);
 const access = (userId: string) => asUser(userId, (x) => x(`select * from public.front_desk_access()`)).then((r) => r.rows.map((row) => Object.values(row)[0] as string));
+// What the owner's Settings -> Team page reads (0390): switch_on false there is what turns the receptionist invite option off and says why.
+const ownerSummary = async (st: SeededStudio) =>
+  (await adminQuery(`select public.owner_front_desk_summary($1,$2) as r`, [st.studioId, st.practitionerId])).rows[0].r as Record<string, unknown>;
 const calendar = (userId: string, studio: string) => asUser(userId, (x) => x(`select * from public.receptionist_calendar_v2($1,$2,$3)`, [studio, CAL_FROM, CAL_TO]));
 
 const resetStudio = async (s: SeededStudio) => {
@@ -140,6 +143,8 @@ describe("turning Front Desk on", () => {
     expect(await isOn(A.studioId)).toBe(true);
     expect(await isOn(B.studioId)).toBe(false);
     expect(await seatLimit(A.studioId)).toBe(3);
+    expect(await ownerSummary(A)).toMatchObject({ status: "ok", switch_on: true, seat_limit: 3, seats_available: 3 });
+    expect(await ownerSummary(B)).toMatchObject({ status: "ok", switch_on: false });
     const [g] = await grants(A.studioId);
     expect(g).toMatchObject({ seats: 3, source: "custom_agreed", reason: "Seat limit set from the studio's Front Desk control", revoked_at: null, expires_at: null });
     const rows = await summaryRows(A.studioId);
@@ -201,6 +206,12 @@ describe("turning Front Desk on", () => {
     expect(await grants(B.studioId)).toEqual([]);
     expect(await audit(B.studioId)).toEqual([]);
     expect(await audit(A.studioId)).toEqual(aAudit);
+    // The way out that Admin > Front desk offers: turning the listed studio off takes it off the list, and then this studio turns on alone.
+    expect(await svc(A.studioId, false, null)).toMatchObject({ status: "disabled" });
+    expect(await listed()).toEqual([]);
+    expect(await svc(B.studioId, true, 2)).toMatchObject({ status: "enabled", seat_limit: 2 });
+    expect(await listed()).toEqual([B.studioId]);
+    expect(await isOn(A.studioId)).toBe(false);
   });
 
   it("with the key already in pilot and another studio on: only this studio is added, and the other keeps its state and its limit", async () => {
@@ -240,6 +251,7 @@ describe("turning Front Desk off", () => {
     expect((await adminQuery(`select active from public.studio_receptionists where id = $1`, [ridB])).rows[0].active).toBe(true);
     expect(await grants(B.studioId)).toEqual(bGrants);
     expect(await seatLimit(B.studioId)).toBe(3);
+    expect(await ownerSummary(B)).toMatchObject({ status: "ok", switch_on: false });
     // the other studio
     expect(await isOn(A.studioId)).toBe(true);
     expect(await inviteStatus(pendA)).toBe("pending");
