@@ -8,6 +8,11 @@ import { deskCardTint, type DeskPerson } from "./desk-period";
 
 type TimeColumn = { date: string; person: DeskPerson; heading: string; visits: DeskScheduleRow[] };
 
+/** The server's candidate starts for this view (receptionist_find_openings_v2 for the default service), as studio-local minutes keyed by
+ * `${date}|${practitionerId}`. Until it answers, or when it fails or is cut short, the grid says so and points to Find time. */
+export type GridStarts = { status: "loading" | "ready" | "failed" | "limited"; starts: Record<string, number[]> };
+export const gridStartsKey = (date: string, practitionerId: string) => `${date}|${practitionerId}`;
+
 /** Minutes since local midnight in the studio's zone, and that local date, for the server's render instant. */
 export function studioNow(nowIso: string, timezone: string): { date: string; minutes: number } {
   const now = new Date(nowIso);
@@ -18,11 +23,10 @@ export function studioNow(nowIso: string, timezone: string): { date: string; min
 export const TOUCH_HOLD_MS = 450;
 export const TOUCH_SLOP_PX = 10;
 
-/** A dragged range starts on the hour of its earlier end (the desk books only candidate starts, which anchor on the hour) and runs to the end of
- * the later quarter, so its length picks the service. */
-export function dragRange(a: number, b: number): { from: number; to: number } {
-  const from = Math.floor(Math.min(a, b) / 60) * 60;
-  return { from, to: Math.max(Math.max(a, b) + 15, from + 15) };
+/** A drag pressed on the cell that starts at `cell` and released over the quarter `end` runs from the cell's start (a server candidate) to the end
+ * of the later quarter, so its length picks the service. A drag upward starts at the released quarter instead, and the drawer re-checks it. */
+export function dragRange(cell: number, end: number): { from: number; to: number } {
+  return { from: Math.min(cell, end), to: Math.max(cell + 15, end + 15) };
 }
 
 /** A quarter can start a booking only if it begins after now in the studio's zone (an opening must start in the future). */
@@ -30,16 +34,18 @@ export function quarterAhead(date: string, start: number, now: { date: string; m
   return date > now.date || (date === now.date && start > now.minutes);
 }
 
-export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, onVisit, onBook }: {
-  today: string; nowIso: string; timezone: string; columns: TimeColumn[]; bookableIds: string[];
+export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, openings, onVisit, onBook }: {
+  today: string; nowIso: string; timezone: string; columns: TimeColumn[]; bookableIds: string[]; openings: GridStarts;
   onVisit: (row: DeskScheduleRow) => void; onBook: (date: string, person: string, time: string, duration?: number) => void;
 }) {
   const now = studioNow(nowIso, timezone);
-  const drag = useRef<{ key: string; start: number; pointerId: number } | null>(null);
+  // `start` is the pressed cell's own start (a server candidate); `press` is the quarter under the pointer when it went down, so a release over
+  // the same quarter is a click on that cell, never a range.
+  const drag = useRef<{ key: string; start: number; press: number; pointerId: number } | null>(null);
   // Touch drag-to-book is a LONG PRESS then a drag, so it never fights page scrolling: a finger that moves before the hold ends is a scroll (the
   // browser scrolls and cancels the press), and a quick lift is a tap (the cell's own click). Only once the hold completes does the grid take the
   // gesture, and only then is the page's touch scrolling suppressed (the native, non-passive touchmove listener below).
-  const hold = useRef<{ key: string; start: number; pointerId: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const hold = useRef<{ key: string; start: number; press: number; pointerId: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const touchDragging = useRef(false);
   const suppressClick = useRef(false);
   const grid = useRef<HTMLDivElement>(null);
@@ -74,13 +80,22 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, on
       const minutes = bottom > top ? bottom - top : Math.max(1, (end.getTime() - start.getTime()) / 60_000);
       return { row, id: row.appointmentId, top, height: Math.min(1440 - top, minutes) };
     });
-    return { ...column, cards, lanes: appointmentLanes(cards) };
+    const bookable = column.date >= today && bookableIds.includes(column.person.id);
+    const candidates = bookable ? [...new Set(openings.starts[gridStartsKey(column.date, column.person.id)] ?? [])].sort((a, b) => a - b) : [];
+    return { ...column, cards, lanes: appointmentLanes(cards), bookable, candidates };
   });
   const rectangles = layout.flatMap(column => column.cards);
-  const firstHour = Math.floor(Math.min(540, ...rectangles.map(v => v.top)) / 60);
-  const lastHour = Math.ceil(Math.max(1020, ...rectangles.map(v => v.top + v.height)) / 60);
+  const offeredStarts = layout.flatMap(column => column.candidates);
+  const firstHour = Math.floor(Math.min(540, ...rectangles.map(v => v.top), ...offeredStarts) / 60);
+  const lastHour = Math.ceil(Math.max(1020, ...rectangles.map(v => v.top + v.height), ...offeredStarts.map(start => start + 60)) / 60);
   const hours = Array.from({ length: lastHour - firstHour }, (_, index) => firstHour + index);
-  return <div ref={grid} className="overflow-x-auto rounded-xl border border-line" aria-label="Appointment time grid">
+  // One line that is always there (so nothing below it jumps): quiet while the times load, and a pointer to Find time when they cannot be shown.
+  const note = openings.status === "loading" ? "Loading bookable times…"
+    : openings.status === "ready" ? "" : openings.status === "limited" ? "Some bookable times are not shown here. Use Find time to see them all."
+      : "Bookable times could not be shown here. Use Find time.";
+  return <div className="space-y-1">
+  <p role="status" className="min-h-5 text-xs text-fg-muted">{note}</p>
+  <div ref={grid} className="overflow-x-auto rounded-xl border border-line" aria-label="Appointment time grid" aria-busy={openings.status === "loading"}>
     <div className="grid" style={{ gridTemplateColumns: `3.5rem repeat(${columns.length}, minmax(9rem,1fr))` }}>
       <div />
       {columns.map(({ date, person, heading }) => {
@@ -94,31 +109,30 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, on
       <div className="text-right text-xs text-fg-muted">
         {hours.map(h => <div key={h} className="h-[60px] border-t border-line pr-1 pt-1">{formatClockLabel(minutesToHHMM(h * 60), "12h")}</div>)}
       </div>
-      {layout.map(({ date, person, cards, lanes }) => {
+      {layout.map(({ date, person, cards, lanes, bookable, candidates }) => {
         const key = date + person.id;
-        const bookable = date >= today && bookableIds.includes(person.id);
         // A range is unavailable when it overlaps a visit or starts at or before now: past time is never offered, by tap or by drag.
         const occupied = (from: number, to: number) => !quarterAhead(date, from, now) || cards.some(card => from < card.top + card.height && to > card.top);
         return <div key={key} className="relative select-none border-l border-line [-webkit-touch-callout:none]"
           onContextMenu={event => { if (hold.current || touchDragging.current) event.preventDefault(); }}
           onPointerDown={event => {
-            if (!bookable || !(event.target as HTMLElement).closest("[data-desk-slot]")) return;
-            const start = point(event, firstHour, lastHour);
+            const cell = bookable ? (event.target as HTMLElement).closest<HTMLElement>("[data-desk-start]") : null;
+            if (!cell) return;
+            const start = Number(cell.dataset.deskStart), press = point(event, firstHour, lastHour);
             if (event.pointerType === "mouse") {
               if (event.button !== 0) return;
-              drag.current = { key, start, pointerId: event.pointerId };
+              drag.current = { key, start, press, pointerId: event.pointerId };
               event.currentTarget.setPointerCapture(event.pointerId);
               return;
             }
             cancelHold();
             const column = event.currentTarget, pointerId = event.pointerId;
-            hold.current = { key, start, pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+            hold.current = { key, start, press, pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(() => {
               hold.current = null;
-              drag.current = { key, start, pointerId };
+              drag.current = { key, start, press, pointerId };
               touchDragging.current = true;
               try { column.setPointerCapture(pointerId); } catch { /* the finger already lifted */ }
-              const range = dragRange(start, start);
-              setSelection(occupied(range.from, range.to) ? null : { key, ...range });
+              setSelection(occupied(start, start + 15) ? null : { key, from: start, to: start + 15 });
             }, TOUCH_HOLD_MS) };
           }}
           onPointerMove={event => {
@@ -128,47 +142,50 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, on
             const current = drag.current;
             if (current?.key !== key || current.pointerId !== event.pointerId) return;
             const end = point(event, firstHour, lastHour);
-            const { from, to } = dragRange(current.start, end);
+            const { from, to } = end === current.press ? { from: current.start, to: current.start + 15 } : dragRange(current.start, end);
             setSelection(occupied(from, to) ? null : { key, from, to });
           }}
           onPointerCancel={() => { cancelHold(); endDrag(); }}
-          onLostPointerCapture={event => { if (drag.current?.pointerId === event.pointerId) endDrag(); }}
+          // Only the column's OWN capture loss ends a drag: when a held touch moves capture from the pressed cell to the column, the cell's
+          // lostpointercapture bubbles here, and that handoff must not end the drag it starts.
+          onLostPointerCapture={event => { if (event.target === event.currentTarget && drag.current?.pointerId === event.pointerId) endDrag(); }}
           onPointerUp={event => {
             if (hold.current?.pointerId === event.pointerId) cancelHold(); // a quick lift: the cell's click books it
             const current = drag.current;
             if (current?.key !== key || current.pointerId !== event.pointerId) return;
-            // A completed touch drag must not ALSO book the tapped cell through its click.
-            if (touchDragging.current) {
-              suppressClick.current = true;
-              // The click can land on the captured column instead of a cell; never let the flag swallow a later tap.
-              setTimeout(() => { suppressClick.current = false; }, 400);
-            }
+            // This press (a mouse click or drag, or a held touch drag) books here, so the click the browser sends after it must not book again.
+            // The flag records the gesture this grid handled; the click's own pointerType is not evidence (WebKit's tap ends in a click that
+            // says "mouse" with no mouse press before it).
+            suppressClick.current = true;
+            // The click can land on the captured column instead of a cell; never let the flag swallow a later tap.
+            setTimeout(() => { suppressClick.current = false; }, 400);
             endDrag();
             const end = point(event, firstHour, lastHour);
+            if (end === current.press) {
+              // A click without a drag books the pressed cell's start, checked exactly as the cell was offered (and as a tap or a key press is).
+              if (!occupied(current.start, current.start + 15)) onBook(date, person.id, minutesToHHMM(current.start));
+              return;
+            }
             const { from, to } = dragRange(current.start, end);
-            if (!occupied(from, to)) onBook(date, person.id, minutesToHHMM(from), end === current.start ? undefined : to - from);
+            if (!occupied(from, to)) onBook(date, person.id, minutesToHHMM(from), to - from);
           }}>
-          {hours.map(h => {
-            // ONE 60px cell per hour, for every pointer: the desk books only the server's candidate starts (receptionist_book_opening checks them
-            // against public_booking_slot_candidates_for_practitioner, which anchors on the hour from opening), so a quarter-hour cell would mostly
-            // answer "unavailable". The cell is offered only if its hour is still ahead of now and free at its start. It clears the 44px touch floor
-            // and shows a visible "+ Book" on a touch screen (no hover there) or on hover.
-            const start = h * 60;
-            const offered = bookable && !occupied(start, start + 15);
-            return <div key={h} className="h-[60px] border-t border-line">
-              {offered && <button type="button" data-desk-slot
-                className="group block h-full w-full text-left hover:bg-sky-100 focus-visible:bg-sky-100"
-                aria-label={`Find an opening with ${person.name} on ${date} from ${formatClockLabel(minutesToHHMM(start), "12h")}`}
-                onClick={event => {
-                  if (suppressClick.current) { suppressClick.current = false; return; }
-                  // A mouse press is handled by the pointer gesture (a click or a drag); touch and keyboard use the native click.
-                  if (typeof PointerEvent === "undefined" || !(event.nativeEvent instanceof PointerEvent) || event.nativeEvent.pointerType !== "mouse" || event.detail === 0) {
-                    onBook(date, person.id, minutesToHHMM(start));
-                  }
-                }}>
-                <span aria-hidden="true" className="hidden px-2 pt-1 text-xs text-fg-muted pointer-coarse:inline-block group-hover:inline-block">+ Book</span>
-              </button>}
-            </div>;
+          {hours.map(h => <div key={h} aria-hidden="true" className="h-[60px] border-t border-line" />)}
+          {candidates.filter(start => !occupied(start, start + 15)).map((start, index, offered) => {
+            // One cell per server candidate start (receptionist_book_opening books only those: hourly from the practitioner's opening, plus the
+            // starts next to other bookings), never an assumed :00. The default service decides which starts these are; the drawer re-checks the
+            // chosen service and range. A cell runs to the next start (at most an hour) and never below the 44px touch floor.
+            const next = offered[index + 1] ?? start + 60;
+            return <button key={start} type="button" data-desk-slot data-desk-start={start}
+              className="group absolute inset-x-0 border-t border-dashed border-line/60 text-left hover:z-[1] hover:bg-sky-100 focus-visible:z-[1] focus-visible:bg-sky-100"
+              style={{ top: start - firstHour * 60, height: Math.max(44, Math.min(60, next - start)) }}
+              aria-label={`Find an opening with ${person.name} on ${date} from ${formatClockLabel(minutesToHHMM(start), "12h")}`}
+              onClick={() => {
+                // A press the pointer gesture already booked is skipped once; a tap, a keyboard press, or any click no gesture handled books here.
+                if (suppressClick.current) { suppressClick.current = false; return; }
+                onBook(date, person.id, minutesToHHMM(start));
+              }}>
+              <span aria-hidden="true" className="hidden px-2 pt-1 text-xs text-fg-muted pointer-coarse:inline-block group-hover:inline-block">+ Book</span>
+            </button>;
           })}
           {selection?.key === key && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bg-sky-200/70"
             style={{ top: selection.from - firstHour * 60, height: selection.to - selection.from }} />}
@@ -188,5 +205,6 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, on
         </div>;
       })}
     </div>
+  </div>
   </div>;
 }

@@ -11,7 +11,8 @@ import type { DeskBookingOptions } from "@/lib/desk/booking";
 import type { DeskScheduleRow } from "@/lib/desk/read";
 import { formatStudioTime } from "@/lib/desk/time";
 import { DeskBooking } from "./DeskBooking";
-import { DeskTimeGrid } from "./DeskTimeGrid";
+import { findDeskOpeningsAction } from "./booking-actions";
+import { DeskTimeGrid, gridStartsKey, type GridStarts } from "./DeskTimeGrid";
 import { DeskVisitDetails } from "./DeskVisitDetails";
 import { deskDays, deskDateLabel, deskHref, deskRoster, shiftDeskDate, UNASSIGNED, type DeskView, type DeskPerson, deskBookedTime, deskCardTint } from "./desk-period";
 
@@ -78,6 +79,34 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
   const people = roster.filter(p => !hidden.includes(p.id));
   const personById = new Map(people.map(person => [person.id, person]));
   const bookableIds = (booking?.practitioners ?? []).filter(p => !hidden.includes(p.id)).map(p => p.id);
+  // The time grid offers only the server's candidate starts, read ONCE per (view, dates, practitioners, default service): Day reads its day, the
+  // Week time grid its seven. Days already past need no read. A response for a key the view has left is dropped.
+  const gridDates = (view === "day" ? [date] : view === "week" && weekGrid ? days : []).filter(day => day >= today);
+  const defaultService = booking?.services[0]?.id ?? null;
+  const readKey = gridDates.length && bookableIds.length ? JSON.stringify([view, gridDates, bookableIds, defaultService]) : "";
+  const [gridRead, setGridRead] = useState<{ key: string; value: GridStarts } | null>(null);
+  useEffect(() => {
+    if (!readKey) return;
+    const [, dates, practitionerIds, serviceId] = JSON.parse(readKey) as [DeskView, string[], string[], string | null];
+    if (!serviceId) return;
+    let live = true;
+    const failed: GridStarts = { status: "failed", starts: {} };
+    findDeskOpeningsAction({ studioId, serviceId, practitionerIds, fromDate: dates[0], toDate: dates[dates.length - 1], earliest: "00:00", latestEnd: null })
+      .then(result => {
+        if (!live) return;
+        if (!result.ok) { setGridRead({ key: readKey, value: failed }); return; }
+        const starts: Record<string, number[]> = {};
+        for (const opening of result.openings) {
+          const [h, m] = opening.localTime.split(":").map(Number);
+          (starts[gridStartsKey(opening.date, opening.practitionerId)] ??= []).push(h * 60 + m);
+        }
+        setGridRead({ key: readKey, value: { status: result.limited ? "limited" : "ready", starts } });
+      }, () => { if (live) setGridRead({ key: readKey, value: failed }); });
+    return () => { live = false; };
+  }, [readKey, studioId]);
+  const gridOpenings: GridStarts = !readKey ? { status: "ready", starts: {} }
+    : !defaultService ? { status: "failed", starts: {} }
+      : gridRead?.key === readKey ? gridRead.value : { status: "loading", starts: {} };
   const visible = rows.filter(r => r.status !== "cancelled" && !hidden.includes(r.practitionerId ?? UNASSIGNED));
   const bookedTime = deskBookedTime(visible);
   const bookedLabel = `${Math.floor(bookedTime.minutes / 60)} h ${bookedTime.minutes % 60} min · ${bookedTime.count} ${bookedTime.count === 1 ? "appointment" : "appointments"}`;
@@ -229,7 +258,7 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
           })}</div>
         </div>{agendaList}
       </div>}
-      {view === "day" && <DeskTimeGrid today={today} nowIso={nowIso} timezone={timezone} bookableIds={bookableIds}
+      {view === "day" && <DeskTimeGrid today={today} nowIso={nowIso} timezone={timezone} bookableIds={bookableIds} openings={gridOpenings}
         columns={people.map(person => ({ date, person, heading: person.name, visits: picked.filter(row => (row.practitionerId ?? UNASSIGNED) === person.id) }))}
         onBook={bookFromGrid} onVisit={row => setVisit(row.appointmentId)} />}
       {view === "week" && <>
@@ -237,7 +266,7 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
           <p className="text-sm text-fg-muted">Select an appointment for details or choose + Book.</p>
           <Button type="button" size="sm" variant="quiet" onClick={() => setWeekGrid(!weekGrid)}>{weekGrid ? "Show full names" : "Show time grid"}</Button>
         </div>
-        {weekGrid ? <DeskTimeGrid today={today} nowIso={nowIso} timezone={timezone} bookableIds={bookableIds}
+        {weekGrid ? <DeskTimeGrid today={today} nowIso={nowIso} timezone={timezone} bookableIds={bookableIds} openings={gridOpenings}
           columns={days.flatMap(day => people.map(person => ({
             date: day, person, heading: deskDateLabel(day, { weekday: "short", day: "numeric" }),
             visits: (byDate.get(day) ?? []).filter(row => (row.practitionerId ?? UNASSIGNED) === person.id),
