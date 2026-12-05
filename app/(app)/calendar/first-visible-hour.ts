@@ -6,6 +6,9 @@ type CalendarColumn = {
   appts: ReadonlyArray<{ starts_at: string }>;
   timedBlocks: ReadonlyArray<{ starts_at: string }>;
   recurringBreaks: ReadonlyArray<{ starts_at: string }>;
+  // HON-48: a team-day column's own hours, which with capacity off can start
+  // before the booking window; the grid opens early enough to show both.
+  hours?: { window: { isOpen: boolean; openTime: string | null } | null };
 };
 
 export function firstVisibleHour(columns: ReadonlyArray<CalendarColumn>, timezone: string): number {
@@ -14,6 +17,8 @@ export function firstVisibleHour(columns: ReadonlyArray<CalendarColumn>, timezon
     const hours = column.availability;
     if (!hours || (hours.isOpen && !hours.openTime)) return HOUR_START;
     if (hours.isOpen && hours.openTime) earliest = Math.min(earliest, Number(hours.openTime.slice(0, 2)));
+    const own = column.hours?.window;
+    if (own?.isOpen && own.openTime) earliest = Math.min(earliest, Number(own.openTime.slice(0, 2)));
 
     // Include events outside working hours and on closed days.
     for (const group of [column.appts, column.timedBlocks, column.recurringBreaks]) {

@@ -3,7 +3,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { parsePortalPresentation } from "@/lib/portal/presentation";
-import { portalRedesignEnrolled } from "@/lib/portal/presentation-server";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { revalidatePath } from "next/cache";
 
@@ -14,14 +13,16 @@ export async function editPortalPresentation(
 ): Promise<PortalEditResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return { ok: false, error: "Only studio owners can change the client portal." };
-  if (studio.id !== renderedStudioId || !portalRedesignEnrolled(studio.id)) {
+  if (studio.id !== renderedStudioId) {
     return { ok: false, error: "Open portal settings from your studio’s owner account." };
   }
   if (!Number.isSafeInteger(revision) || revision < 0 || !["save", "publish", "classic"].includes(operation)) {
     return { ok: false, error: "Reload portal settings and try again." };
   }
-  const draft = operation === "save" ? parsePortalPresentation(input) : null;
-  if (operation === "save" && !draft) {
+  // A first change has no saved row: save inserts the copy, and classic stores the owner's current copy with it.
+  const sendsDraft = operation === "save" || (operation === "classic" && revision === 0);
+  const draft = sendsDraft ? parsePortalPresentation(input) : null;
+  if (sendsDraft && !draft) {
     return { ok: false, error: "Each section and the welcome message need a valid heading." };
   }
   const db = await createClient();

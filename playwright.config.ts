@@ -15,12 +15,6 @@ import { E2E_APP_ORIGIN, E2E_WEB_SERVER_ENV } from "./e2e/helpers/local-env";
 // suite assumes a DISPOSABLE local database (seeded rows are unique
 // per run and are not cleaned up; reset wipes them), which also
 // respects the 0087 clinical delete hardening: no hard deletes.
-// Generate disposable studio IDs before Playwright forks workers. The app and
-// the seed fixture must agree at server startup. A retry gets fresh data.
-const portalPilotStudios = process.env.HONE_E2E_PORTAL_PILOT_STUDIOS ??= [
-  randomUUID(), randomUUID(),
-].join(",");
-
 // Only this synthetic mailbox exposes a portal URL to the recovery journey.
 const recoveryMailbox = process.env.HONE_E2E_PORTAL_RECOVERY_MAILBOX ??= `success+portal-${randomUUID()}@harness.local`;
 
@@ -115,7 +109,6 @@ export default defineConfig({
     url: E2E_APP_ORIGIN,
     env: {
       ...E2E_WEB_SERVER_ENV,
-      HONE_PORTAL_REDESIGN_STUDIO_IDS: portalPilotStudios,
       HONE_E2E_PORTAL_RECOVERY_MAILBOX: recoveryMailbox,
     },
     // TEST-PORT-01. This was `!process.env.CI`, i.e. TRUE locally, which is how

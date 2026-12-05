@@ -189,6 +189,6 @@ Every PR that changes product behavior, data model, security posture, payment be
 
 A PR is not complete if it changes behavior but leaves docs stale.
 
-### Client portal pilot
+### Client portal
 
-`HONE_PORTAL_REDESIGN_STUDIO_IDS` enrolls specific studios in the owner-published portal layout. It defaults to empty. See the [verification and rollback steps](docs/11_RUNBOOK.md#client-portal-pilot-and-rollback).
+Every studio's clients see the redesigned portal by default. Owners can edit and publish its wording, or switch their studio to the classic portal, in Settings → Client portal. See the [verification and rollback steps](docs/11_RUNBOOK.md#client-portal-default-and-rollback).

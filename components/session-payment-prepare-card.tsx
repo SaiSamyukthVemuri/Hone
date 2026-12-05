@@ -33,6 +33,8 @@ import {
 import { currencyLabel, currencyName, formatMoney } from "@/lib/billing/payment-jurisdiction";
 import { OWNER_ONLY_AMOUNT_ERROR } from "@/lib/billing/checkout-final-amount";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { PendingLink } from "@/components/pending-link";
+import { receiptViewHref } from "@/lib/billing/receipt-view-href";
 import {
   derivePaymentSummary,
   REFUND_REVIEW_HEADING,
@@ -1141,6 +1143,19 @@ function ReceiptSubPanel({
       <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
         Receipt
       </p>
+
+      {/* HON-140: open the receipt in Hone. Viewing sends nothing and changes
+          nothing, so it is offered in every receipt state, including before a
+          send and when the client has no email. Send receipt stays separate. */}
+      {clientId && (
+        <PendingLink
+          href={receiptViewHref(clientId, attempt.id, sessionId)}
+          data-testid="view-receipt"
+          className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md border border-neutral-300 bg-white px-4 py-2 text-xs font-medium text-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
+        >
+          View receipt
+        </PendingLink>
+      )}
 
       {/* Masked destination only: the full email never appears in the
           practitioner card (it stays in the owner-only technical details). */}

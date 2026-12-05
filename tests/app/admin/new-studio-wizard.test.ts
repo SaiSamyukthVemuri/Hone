@@ -5,7 +5,7 @@ import path from "node:path";
 // PR #254: internal New Studio Wizard. Source-pins the operator-only access,
 // the two service-role writes (studios + owner pending_invitation), and the
 // invariants that must not regress: NO direct practitioner insert, NO
-// payment/Stripe surface, and the PR #253 invite-only gate stays closed for
+// Stripe calls, and the PR #253 invite-only gate stays closed for
 // non-operators. End-to-end behaviour is proven by
 // tests/db/new-studio-wizard.db.test.ts and e2e/new-studio-wizard.spec.ts.
 
@@ -48,7 +48,7 @@ describe("operator-only access (reuses the existing isAdmin gate)", () => {
   });
 });
 
-describe("the two service-role writes mirror the manual runbook", () => {
+describe("the wizard uses the existing privileged commands", () => {
   it("uses the service-role admin client for the privileged inserts", () => {
     expect(ACTION).toMatch(/from "@\/lib\/supabase\/admin-server"/);
     expect(ACTION_CODE).toMatch(/createAdminClient\(\)/);
@@ -75,10 +75,13 @@ describe("the two service-role writes mirror the manual runbook", () => {
     expect(ACTION_CODE).toMatch(/\.from\("studios"\)\s*\n?\s*\.delete\(\)/);
   });
 
-  it("touches NO payment / Stripe / fee / livemode columns", () => {
-    expect(ACTION_CODE).not.toMatch(
-      /fee_cents|stripe|livemode|payment|paymentIntents|require_card/i,
-    );
+  it("records payment jurisdiction through the guarded command before inviting the owner", () => {
+    const jurisdictionWrite = ACTION_CODE.indexOf('rpc("set_studio_payment_jurisdiction"');
+    const inviteWrite = ACTION_CODE.lastIndexOf('.from("pending_invitations")');
+    expect(jurisdictionWrite).toBeGreaterThan(-1);
+    expect(jurisdictionWrite).toBeLessThan(inviteWrite);
+    expect(ACTION_CODE).not.toMatch(/\.from\("studio_payment_jurisdictions"\)/);
+    expect(ACTION_CODE).not.toMatch(/fee_cents|stripe|livemode|paymentIntents|require_card/i);
   });
 });
 

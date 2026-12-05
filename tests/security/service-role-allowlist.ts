@@ -21,9 +21,9 @@ export type ServiceRoleAllowlistEntry = {
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/portal/presentation-server.ts",
-    purpose: "Render only published client portal copy for an enrolled studio.",
-    why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only its published copy.",
-    scopeGuard: "portalRedesignEnrolled(studioId)",
+    purpose: "Render only published client portal copy, or the owner's classic-portal choice, for one studio.",
+    why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only that studio's published copy and classic flag; service_role cannot select the draft column.",
+    scopeGuard: '.eq("studio_id", studioId)',
   },
   {
     path: "lib/audit/governed-writes.ts",
@@ -785,6 +785,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Payment / consent ledger helper.",
     why: "Invoked by authenticated actions and the signature-verified webhook; uses service-role for the payment_charge_attempts / consent RPCs and write-throughs. Scoped by the caller-supplied studio_id/client_id/appointment_id.",
     scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "lib/billing/payment-receipt-view.ts",
+    purpose: "HON-140: read one succeeded card attempt and its studio, client and card last four to show the receipt in Hone, read-only.",
+    why: "Same reads the receipt sender makes (the attempt, card and studio rows are not member-readable in full). The loader refuses any viewer whose server-derived role is not owner before its first read, scopes the attempt by id, studio_id and client_id, and writes nothing.",
+    scopeGuard: '.eq("studio_id", args.studioId)',
   },
   {
     path: "lib/billing/payment-refund.ts",

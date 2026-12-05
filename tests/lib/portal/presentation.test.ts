@@ -1,15 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defaultPortalPresentation, formatPortalCopy, parsePortalPresentation } from "@/lib/portal/presentation";
-import { getPublishedPortalPresentation, portalRedesignEnrolled } from "@/lib/portal/presentation-server";
+import { defaultPortalPresentation, formatPortalCopy, parsePortalPresentation, resolvePortalPresentation } from "@/lib/portal/presentation";
+import { getPublishedPortalPresentation } from "@/lib/portal/presentation-server";
 
 vi.mock("server-only", () => ({}));
 const { admin } = vi.hoisted(() => ({ admin: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: admin }));
 
 const first = "d6d5e7a0-7ad0-43ca-a19f-27a230fff58d";
-const second = "031fa3b3-4b10-4337-850a-53cdf4f65623";
 
-afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); admin.mockReset(); });
+afterEach(() => { vi.restoreAllMocks(); admin.mockReset(); });
 
 describe("portal presentation", () => {
   it("resolves only declared placeholders using the correct studio and public contact name", () => {
@@ -27,29 +26,43 @@ describe("portal presentation", () => {
     expect(parsePortalPresentation({ ...orig, welcomeHeading: " " })).toBeNull();
     expect(parsePortalPresentation({ ...orig, welcomeMessage: "a".repeat(601) })).toBeNull();
   });
-  it("defaults to classic, ignores wildcards and avoids any database access for unenrolled studios", async () => {
-    vi.stubEnv("HONE_PORTAL_REDESIGN_STUDIO_IDS", "*," + first);
-    expect(portalRedesignEnrolled(first)).toBe(true);
-    expect(portalRedesignEnrolled(second)).toBe(false);
-    expect(await getPublishedPortalPresentation(second)).toBeNull();
-    vi.stubEnv("HONE_PORTAL_REDESIGN_STUDIO_IDS", "");
-    expect(await getPublishedPortalPresentation(first)).toBeNull();
-    expect(admin).not.toHaveBeenCalled();
+  it("shows the new portal when nothing is saved, and classic after the owner's switch, a failed read or unusable copy", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const custom = { ...defaultPortalPresentation(), welcomeHeading: "Welcome back, {client}." };
+    expect(resolvePortalPresentation({ kind: "missing" })).toEqual(defaultPortalPresentation());
+    expect(resolvePortalPresentation({ kind: "row", published: null, classic: false })).toEqual(defaultPortalPresentation());
+    expect(resolvePortalPresentation({ kind: "row", published: custom, classic: false })).toEqual(custom);
+    expect(resolvePortalPresentation({ kind: "row", published: null, classic: true })).toBeNull();
+    expect(resolvePortalPresentation({ kind: "row", published: custom, classic: true })).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+    expect(resolvePortalPresentation({ kind: "row", published: { bad: true }, classic: false })).toBeNull();
+    expect(warn).toHaveBeenLastCalledWith("portal_presentation_invalid");
+    expect(resolvePortalPresentation({ kind: "failed", code: "42P01" })).toBeNull();
+    expect(warn).toHaveBeenLastCalledWith("portal_presentation_read_failed", "42P01");
   });
-  it("reads only published content for the exact enrolled studio and rechecks each request", async () => {
-    vi.stubEnv("HONE_PORTAL_REDESIGN_STUDIO_IDS", first);
-    const result = vi.fn().mockResolvedValueOnce({ data: { published: defaultPortalPresentation() }, error: null })
-      .mockResolvedValueOnce({ data: { published: null }, error: null }).mockResolvedValueOnce({ data: null, error: null })
-      .mockResolvedValueOnce({ data: { published: { bad: true } }, error: null })
+  it("reads only the published copy and classic switch for the exact studio and rechecks each request", async () => {
+    const custom = { ...defaultPortalPresentation(), ownerName: "Rowan" };
+    const result = vi.fn().mockResolvedValueOnce({ data: { published: custom, classic: false }, error: null })
+      .mockResolvedValueOnce({ data: { published: null, classic: true }, error: null })
+      .mockResolvedValueOnce({ data: { published: null, classic: false }, error: null })
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: { published: { bad: true }, classic: false }, error: null })
       .mockResolvedValueOnce({ data: null, error: { code: "42P01" } }).mockRejectedValueOnce(new Error("offline"));
     const query = { from: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: result };
     admin.mockReturnValue(query);
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(await getPublishedPortalPresentation(first)).toEqual(defaultPortalPresentation());
-    for (let i = 0; i < 5; i++) expect(await getPublishedPortalPresentation(first)).toBeNull();
-    expect(result).toHaveBeenCalledTimes(6);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await getPublishedPortalPresentation(first)).toEqual(custom);
+    expect(await getPublishedPortalPresentation(first)).toBeNull();
+    // read ok, nothing saved: the new default
+    for (let i = 0; i < 2; i++) expect(await getPublishedPortalPresentation(first)).toEqual(defaultPortalPresentation());
+    // unusable copy, a read error, a thrown read: classic
+    for (let i = 0; i < 3; i++) expect(await getPublishedPortalPresentation(first)).toBeNull();
+    expect(result).toHaveBeenCalledTimes(7);
+    expect(warn.mock.calls).toEqual([
+      ["portal_presentation_invalid"], ["portal_presentation_read_failed", "42P01"], ["portal_presentation_read_failed", "unknown"],
+    ]);
     expect(query.from).toHaveBeenCalledWith("studio_portal_presentations");
-    expect(query.select).toHaveBeenCalledWith("published");
+    expect(query.select).toHaveBeenCalledWith("published,classic");
     expect(query.eq).toHaveBeenCalledWith("studio_id", first);
   });
 });
