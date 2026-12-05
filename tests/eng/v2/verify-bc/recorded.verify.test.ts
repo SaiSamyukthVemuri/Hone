@@ -113,7 +113,7 @@ describe("REC final pass: V1's fixed policy is the only policy (SPEC-05A §5.1, 
     const request = makeFakeRequest(world(), log);
     expect(() => createReaders({ request })).not.toThrow();
     expect(() => createReaders({ request, policy: { ...POLICY } })).not.toThrow();
-    for (const bad of [{ ...POLICY, workflowId: 1 }, { ...POLICY, productionRef: "main" }, { ...POLICY, repoId: 2 }, { ...POLICY, owner: "someone-else" }, { ...POLICY, extra: true }, null, "V1"]) {
+    for (const bad of [{ ...POLICY, workflowId: 1 }, { ...POLICY, productionRefs: ["main"] }, { ...POLICY, repoId: 2 }, { ...POLICY, owner: "someone-else" }, { ...POLICY, extra: true }, null, "V1"]) {
       expect(() => createReaders({ request, policy: bad }), JSON.stringify(bad)).toThrow();
     }
     const readers = createReaders({ request, policy: POLICY });

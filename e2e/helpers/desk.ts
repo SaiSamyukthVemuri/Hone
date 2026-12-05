@@ -45,7 +45,7 @@ export async function signInAsDesk(page: Page, studio: Awaited<ReturnType<typeof
   const userId = await createLocalAuthUser(deskEmail);
   await sql("insert into public.studio_receptionists (studio_id,user_id,display_name,active) values ($1,$2,'Front desk',true)", [studio.studioId, userId]);
   await signInWithMagicLink(page, deskEmail);
-  await page.getByRole("link", { name: "Open the front desk" }).click();
+  // A receptionist-only repeat sign-in lands on the desk itself (it used to stop on /no-access with a link).
   await page.waitForURL(/\/desk(?:\?|$)/);
   return userId;
 }

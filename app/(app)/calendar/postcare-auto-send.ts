@@ -1,4 +1,5 @@
 import { sendPostcareToClient } from "@/lib/email/send-appointment";
+import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { timed } from "@/lib/observability/perf-timing";
 import type { Studio } from "@/lib/types/database";
 import { thrownErrorClass } from "@/lib/logging/error-class";
@@ -209,7 +210,7 @@ export async function autoSendPostcareOnComplete(
         clientName: client?.name ?? "",
         clientEmail: client!.email as string,
         studio: studio as unknown as Studio,
-        practitionerName: performer?.display_name ?? null,
+        practitionerName: clientFacingPractitionerName(performer), // HON-48
         serviceName: service?.name ?? null,
         startsAt: appt.starts_at ? new Date(appt.starts_at as string) : null,
         aftercareText: (studio.postcare_aftercare_text as string | null) ?? null,
