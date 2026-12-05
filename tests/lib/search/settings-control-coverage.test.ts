@@ -327,12 +327,12 @@ describe("anchors keep sibling controls distinct", () => {
     expect(views.size).toBeGreaterThanOrEqual(8);
   });
 
-  it("all nine Booking controls resolve to a Booking view, link or window", () => {
+  it("all ten Booking controls resolve to a Booking view, link or window", () => {
     const booking = searchable.filter((c) =>
       c.page.startsWith("/settings/booking/"),
     );
-    // 9 since NEW-CLIENT-MODE-01 added the new-client admission control.
-    expect(booking).toHaveLength(9);
+    // 9 since NEW-CLIENT-MODE-01 added the new-client admission control; 10 with the HON-48 practitioner choice.
+    expect(booking).toHaveLength(10);
     // Settings R2: one route per view, no anchors. A control lands on the view
     // that holds it, opened at its heading.
     for (const control of booking) {

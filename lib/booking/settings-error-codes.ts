@@ -20,6 +20,7 @@ export const BOOKING_SETTINGS_ERROR_SENTENCES = {
   timezone_conflict:
     "Changing the timezone would push a blockout into a conflict with an existing calendar item. Reschedule or remove the affected appointment or block first.",
   save_failed: "Could not save your booking settings.",
+  practitioner_choice_save_failed: "Could not save that just now. Please try again.",
   admission_save_failed: "Could not save that just now. Please try again.",
   admission_not_owner: "Only the studio owner can change this.",
   admission_invalid_mode: "That is not a valid choice.",

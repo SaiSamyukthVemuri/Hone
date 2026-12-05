@@ -16,10 +16,16 @@ import {
 } from "@/lib/rate-limit/public";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
+import {
+  PRACTITIONER_CHOICE_REFUSALS,
+  PRACTITIONER_UNAVAILABLE_MESSAGE,
+  loadPractitionerChoices,
+  parseChosenPractitionerId,
+} from "@/lib/booking/practitioner-choice";
 import { throwIfSlotReadFaulted } from "@/lib/booking/e2e-slot-read-fault";
+import { getPublicSlots, publicRangeContext } from "@/lib/booking/public-slots";
 import {
   filterFutureSlots,
-  getAvailableSlots,
   type Slot,
 } from "@/lib/booking/slots";
 import {
@@ -171,6 +177,8 @@ export async function fetchPublicSlotsAction(params: {
   slug: string;
   serviceId: string;
   date: string;
+  // HON-48. A chosen practitioner, or absent for No preference.
+  practitionerId?: string | null;
 }): Promise<{ ok: true; slots: Slot[] } | { ok: false; error: string }> {
   // Rate limit (v1) before any DB read or the heavy getAvailableSlots call.
   // Generous per (IP, slug). Fails open when Upstash is unconfigured or down.
@@ -228,20 +236,29 @@ export async function fetchPublicSlotsAction(params: {
   }
   if (!service) return { ok: false, error: "Service not found." };
 
+  // HON-48. A named practitioner must be one the database would offer for this
+  // service; anything else is refused before a slot is read for it.
+  const chosen = parseChosenPractitionerId(params.practitionerId);
+  if (!chosen.ok) return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+  if (chosen.id) {
+    const offered = await loadPractitionerChoices(admin, studio.id, params.serviceId);
+    if (!offered.some((o) => o.id === chosen.id)) {
+      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+    }
+  }
+
   // Discovery has a structured retryable refusal, never fabricated availability.
   try {
     throwIfSlotReadFaulted(params.slug);
-    const slots = await getAvailableSlots(
+    // HON-48: the one public description of the studio and the choice
+    // (lib/booking/public-slots.ts), shared with "Next available" and the
+    // advisory recheck before submit.
+    const slots = await getPublicSlots(
       admin,
-      {
-        id: studio.id,
-        timezone: studio.timezone,
-        default_appointment_duration_minutes:
-          studio.default_appointment_duration_minutes,
-        buffer_minutes: studio.buffer_minutes,
-      },
+      studio,
       params.date,
       service.default_duration_minutes,
+      chosen.id,
     );
     // Public-only past-time guard: never offer a slot whose start instant is
     // already in the past (today's earlier hours). Shared helper in
@@ -321,6 +338,9 @@ export async function fetchNextAvailableDateAction(params: {
   slug: string;
   serviceId: string;
   fromDate: string;
+  // HON-48. A chosen practitioner, or absent for No preference. Same rule as
+  // fetchPublicSlotsAction: refused unless the database offers it.
+  practitionerId?: string | null;
 }): Promise<
   { ok: true; date: string | null } | { ok: false; error: string }
 > {
@@ -361,6 +381,17 @@ export async function fetchNextAvailableDateAction(params: {
   }
   if (!service) return { ok: false, error: "Service not found." };
 
+  // HON-48 (Codex P2). The search must be the chosen practitioner's, or a
+  // visitor is sent to a day that practitioner has no time on.
+  const chosen = parseChosenPractitionerId(params.practitionerId);
+  if (!chosen.ok) return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+  if (chosen.id) {
+    const offered = await loadPractitionerChoices(admin, studio.id, params.serviceId);
+    if (!offered.some((o) => o.id === chosen.id)) {
+      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+    }
+  }
+
   const today = todayInTz(studio.timezone);
   const horizon = horizonRangeInStudioTz(
     studio.timezone,
@@ -397,13 +428,9 @@ export async function fetchNextAvailableDateAction(params: {
 
   const range = await loadPublicSlotsByDate(
     admin,
-    {
-      studioId: studio.id,
-      timezone: studio.timezone,
-      publicBookingHorizonMonths: studio.public_booking_horizon_months,
-      bufferMinutes: studio.buffer_minutes,
-      serviceDurationMinutes: service.default_duration_minutes,
-    },
+    // HON-48: built from the same studio fields as fetchPublicSlotsAction
+    // (lib/booking/public-slots.ts), so the two cannot disagree.
+    publicRangeContext(studio, service.default_duration_minutes, chosen.id),
     dates,
     nowRef,
     // Only the EARLIEST date is wanted, so generating candidates for the rest
@@ -497,6 +524,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const slug = trimmed(formData.get("slug"));
   const serviceId = trimmed(formData.get("service_id"));
   const startsAtRaw = trimmed(formData.get("starts_at"));
+  // HON-48. Empty means No preference. Checked against the database's own list
+  // of who may be offered for this service once the service is known.
+  const chosenPractitioner = parseChosenPractitionerId(formData.get("practitioner_id"));
   const name = trimmed(formData.get("name"));
   const email = trimmed(formData.get("email")).toLowerCase();
   // SMS consent checkbox (PR Twilio v1). Opt-in only; the field is
@@ -822,6 +852,21 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     return { ok: false, error: NEW_CLIENT_MUST_BOOK_CONSULTATION_ERROR };
   }
 
+  // HON-48. A named practitioner must be one the database offers for this
+  // service right now (owner switch on, eligible, publicly named). The booking
+  // command re-checks the gate under the studio lock; this gives the visitor a
+  // plain refusal before any client row is considered.
+  if (!chosenPractitioner.ok) {
+    return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+  }
+  const practitionerChoiceId = chosenPractitioner.id;
+  if (practitionerChoiceId) {
+    const offered = await loadPractitionerChoices(admin, studio.id, serviceId);
+    if (!offered.some((o) => o.id === practitionerChoiceId)) {
+      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+    }
+  }
+
   // Re-verify slot is free. Use the studio's local date, not the
   // UTC date: a 10pm Toronto booking would otherwise look up slots
   // for the next calendar day.
@@ -829,17 +874,12 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   // Advisory only: a classified failed read defers to the locked command.
   // Discovery still fails closed; successful empty reads still refuse here.
   try {
-    const slots = await getAvailableSlots(
+    const slots = await getPublicSlots(
       admin,
-      {
-        id: studio.id,
-        timezone: studio.timezone,
-        default_appointment_duration_minutes:
-          studio.default_appointment_duration_minutes,
-        buffer_minutes: studio.buffer_minutes,
-      },
+      studio,
       dateStr,
       service.default_duration_minutes,
+      practitionerChoiceId,
     );
     const free = slots.some((s) => new Date(s.start).getTime() === start.getTime());
     if (!free) {
@@ -1327,7 +1367,13 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         p_referral_source: referralSource,
       })
     : clientType === "new"
-    ? await admin.rpc("create_public_appointment_for_new_client", {
+    ? await admin.rpc(
+        // HON-48. A named practitioner commits through the v2 command (0225),
+        // which carries the 0416 gate. No preference keeps today's command.
+        practitionerChoiceId
+          ? "create_public_appointment_for_new_client_v2"
+          : "create_public_appointment_for_new_client",
+        {
         ...commitArgs,
         p_client_name: clientName,
         p_client_email: email,
@@ -1340,6 +1386,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         p_legacy_bridge_waitlist: newClientAdmissionLegacyBridgeWaitlist(studio.slug),
         // NULL is the ordinary path; non-null composes 0195's conversion.
         p_entry_id: atomicEntryId,
+        ...(practitionerChoiceId ? { p_practitioner_id: practitionerChoiceId } : {}),
       })
     : atomicEntryId
     ? await admin.rpc("create_waitlist_public_appointment", {
@@ -1347,6 +1394,11 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         // SERVER-DERIVED, from the locked redemption that just spent it. Never
         // the submitted email, the resolved client, or queue order.
         p_entry_id: atomicEntryId,
+      })
+    : practitionerChoiceId
+    ? await admin.rpc("create_public_appointment_v2", {
+        ...commitArgs,
+        p_practitioner_id: practitionerChoiceId,
       })
     : await admin.rpc("create_public_appointment", commitArgs);
   const commandRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
@@ -1456,6 +1508,20 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
       return invitationConsumedWithoutBooking("client_identity_collision");
     }
     return { ok: false, error: archivedClientCollisionError(studio.name) };
+  }
+
+  // HON-48. The choice itself was refused (the owner switched it off, or the
+  // practitioner stopped offering the service, since the page loaded). A new
+  // client has no row yet, so this must precede the "no client resolved" guard
+  // below, which would otherwise answer with the generic error. The visitor can
+  // fix this by choosing again, so say so. Nothing was written.
+  if (
+    !rpcErr &&
+    !invitedCommand &&
+    rawCommandResult !== null &&
+    PRACTITIONER_CHOICE_REFUSALS.has(rawCommandResult)
+  ) {
+    return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
   }
 
   // The id the COMMAND used - resolved under the lock, or created by it. For an
@@ -1614,7 +1680,13 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     if (commandResult === "invalid_service") {
       return { ok: false, error: "Service no longer available." };
     }
-    // invalid_client / invalid_practitioner / no_practitioner / not_eligible /
+    // HON-48. The choice itself was refused (the owner switched it off or the
+    // practitioner stopped offering the service since the page loaded). The
+    // visitor can fix this by choosing again, so say so.
+    if (PRACTITIONER_CHOICE_REFUSALS.has(commandResult)) {
+      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+    }
+    // invalid_client / no_practitioner /
     // studio_not_found are all operator-visible states, never the visitor's
     // fault to fix, and must not distinguish "wrong studio" from "no such row".
     logInternalBookingError("public_booking_command_refused", {
