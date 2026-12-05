@@ -48,6 +48,7 @@ export const GATE_EXCEPTIONS: Record<string, string> = {
   "app/actions/demo.ts": "anonymous public demo-request form on Hone's own marketing site by design: no signed-in actor exists; it saves one lead through a service-role-only command and returns only ok or a fixed failure text; rate limited; the operator alert it schedules is never shown to the submitter",
   "app/actions/waitlist.ts": "anonymous public early-access signup on Hone's own marketing site by design: no signed-in actor exists; it saves one address through a service-role-only command and answers ok for a duplicate too, so it never reveals whether an address is already listed; rate limited",
   "app/portal/logout/actions.ts": "destroys the caller's own portal session only; reads and returns no client data",
+  "app/(auth)/no-access/page.tsx": "the signed-in user here has no practitioner membership by definition (the practitioner gate would loop); it reaches the service role only through lib/rollouts/front-desk-switch.ts, after auth.getUser(), asking one boolean per studio id taken from the user's own receptionist rows read through row security; no row, name or id from that read reaches the page",
 };
 
 export function isEntryPoint(file: string, text: string): boolean {

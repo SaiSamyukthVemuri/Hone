@@ -102,7 +102,7 @@ test.describe("Front Desk flag OFF on this deployment (database switch and seat 
     await page.goto("/no-access");
     await expect(page.getByRole("heading", { name: "Front Desk isn't available yet" })).toBeVisible({ timeout: T });
     await expect(page.getByText("Start your studio")).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Open the front desk" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Back to Front Desk" })).toHaveCount(0);
     // The desk itself does not exist on this deployment.
     const desk = await page.goto("/desk");
     expect(desk?.status() === 404 || /\/no-access/.test(page.url())).toBe(true);
