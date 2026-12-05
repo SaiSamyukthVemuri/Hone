@@ -159,6 +159,11 @@ export function clientPortalDisabledMessage(studioName?: string | null): string 
  * matches an existing client, and naming the reason there would confirm that
  * the email belongs to a client of this studio.
  */
+/** HON-83: an intake link of a studio that cannot take it online right now. Neutral: never says why. */
+export function clientIntakeUnavailableMessage(studioName?: string | null): string {
+  return `This form can't be completed online right now. Your answers so far are kept. Please contact ${contact(studioName)} directly.`;
+}
+
 export function clientOnlineBookingDisabledMessage(
   studioName?: string | null,
 ): string {
