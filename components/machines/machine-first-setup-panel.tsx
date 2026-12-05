@@ -44,7 +44,6 @@ import type { MachineProfile } from "@/lib/machines/profile-contract";
 import { profileById } from "@/lib/machines/catalogue";
 import { nativeFieldGroups } from "@/lib/machines/charting";
 import { OWNER_INPUT_REQUEST } from "@/lib/machines/owner-input-copy";
-import { profileProvenance } from "@/lib/machines/profile-provenance";
 import {
   selectableDevices,
   supportedModes,
@@ -939,13 +938,6 @@ function MachineFirstSetupPanelImpl({
           </div>
         )}
 
-      {/* PROVENANCE (DEFAULT-PROFILES item 6): which manufacturer source and
-          profile version these fields come from, and whether the studio's own
-          unit has been confirmed against it. Display only. */}
-      {chosen && (
-        <ProfileProvenanceNote profile={chosen.profile} />
-      )}
-
       {/* Selection. An empty list is a legitimate answer and says why. */}
       {/*
         THE FAILURE NOTE LIVES ABOVE THE BRANCH, deliberately.
@@ -1088,7 +1080,7 @@ function MachineFirstSetupPanelImpl({
             </div>
           )}
 
-          {/* MODES THE MODEL HAS BUT HONE CANNOT CHART YET: shown, with the reason, never hidden and never capturable. */}
+          {/* MODES THE MODEL HAS BUT HONE CANNOT CHART YET: remain outside the mode picker. */}
           {unsupported.length > 0 && (
             <div className="flex flex-col gap-1" data-testid="machine-unsupported-modes">
               <SectionLabel size="caption">Not supported yet</SectionLabel>
@@ -1096,8 +1088,6 @@ function MachineFirstSetupPanelImpl({
                 {unsupported.map((u) => (
                   <li key={u.key} data-testid={`machine-unsupported-${u.key}`}>
                     <span className="font-medium text-neutral-800 dark:text-neutral-200">{u.label}</span>
-                    {" - unsupported, not capturable. "}
-                    {u.reason}
                   </li>
                 ))}
               </ul>
@@ -1438,25 +1428,5 @@ function PersistenceStatus({
         </dd>
       </div>
     </dl>
-  );
-}
-
-function ProfileProvenanceNote({ profile }: { profile: MachineProfile }) {
-  const p = profileProvenance(profile);
-  return (
-    <div
-      className="flex flex-col gap-0.5 text-xs text-neutral-600 dark:text-neutral-400"
-      data-testid="profile-provenance"
-    >
-      <p>
-        {p.title} · {p.versionLabel} ·{" "}
-        <span data-testid="profile-confirmation" data-state={p.confirmation}>
-          {p.confirmationLabel}
-        </span>
-      </p>
-      {p.sources.map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-    </div>
   );
 }

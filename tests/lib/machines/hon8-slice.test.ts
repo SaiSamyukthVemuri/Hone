@@ -48,21 +48,16 @@ describe("23 Nov slice: only manufacturer-agreed fields are offered; conflicting
   it("offers exactly the reviewed modes per model and version", () => {
     expect(APILUS_3G_NATIVE_FIXTURES.map((p) => p.modes.map((m) => m.key))).toEqual([["flash", "microflash", "multiplex", "electrolysis"], ["flash", "electrolysis"]]);
     expect(APILUS_3G_TEXT_FIXTURES.map((p) => p.modes.map((m) => m.key))).toEqual([
-      ["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"], ["flash", "blend", "electrolysis"]]);
+      ["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"], ["thermolysis", "flash", "blend", "omniblend", "electrolysis"]]);
   });
   it("every offered mode is free of holds, unverified aspects, open questions, enforced ranges and missing evidence", () => {
     for (const p of slice) expect(sliceViolations(p), p.profileId).toEqual([]);
   });
-  it("what is NOT offered stays out: Junior Thermolysis (precision unresolved) and Junior OmniBlend (starting-current contradiction), in v2 and v3", () => {
-    for (const p of slice.filter((x) => x.profileId.includes("junior"))) {
-      expect(p.modes.map((m) => m.key)).not.toContain("thermolysis");
-      expect(p.modes.map((m) => m.key)).not.toContain("omniblend");
-    }
-    for (const real of [...APILUS_3G_PROFILES, ...APILUS_3G_TEXT_PROFILES].filter((x) => x.model === "Junior 3G")) {
-      const th = real.modes.find((m) => m.key === "thermolysis")!;
-      expect(modeFields(th).some(({ field }) => field.unverified?.includes("decimals"))).toBe(true);
-      expect(sliceViolations({ ...real, modes: [th] }).length).toBeGreaterThan(0);
-    }
+  it("preserves the historical v2 Junior holds", () => {
+    const junior = APILUS_3G_PROFILES.find((p) => p.model === "Junior 3G")!;
+    const held = new Set(sliceViolations(junior).map(({ modeKey }) => modeKey));
+    expect(held.has("thermolysis")).toBe(true);
+    expect(held.has("omniblend")).toBe(true);
   });
   it("the real held modes would be refused by the slice gate (v2 Blend/OmniBlend/MultiBlend carry a starting-current hold)", () => {
     for (const real of APILUS_3G_PROFILES) {

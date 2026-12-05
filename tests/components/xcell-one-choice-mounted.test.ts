@@ -36,11 +36,6 @@ const set = (el: HTMLSelectElement, value: string) => {
   const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
   act(() => { setter.call(el, value); el.dispatchEvent(new Event("change", { bubbles: true })); });
 };
-const visibleOutsideProvenance = () => {
-  const clone = host!.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('[data-testid="profile-provenance"] p:not(:first-child)').forEach((n) => n.remove());
-  return clone.textContent ?? "";
-};
 const machineSelect = () => host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
 const modeSelect = () => host!.querySelector<HTMLSelectElement>('[data-testid="xcell-mode-select"]');
 
@@ -50,7 +45,7 @@ describe("the charting selector offers ONE xCell", () => {
     const labels = [...machineSelect().options].map((o) => o.textContent ?? "");
     expect(labels.filter((l) => /xcell/i.test(l))).toEqual(["Dectro xCell"]);
     expect([...machineSelect().options].map((o) => o.value)).not.toContain("unit-1");
-    expect(visibleOutsideProvenance()).not.toMatch(/xCell Pur/i);
+    expect(host!.textContent).not.toMatch(/xCell Pur/i);
   });
   it("without a route there is STILL one xCell: the existing choice is offered and the unit is not listed beside it", () => {
     mount({ multiplexRoute: null });
@@ -97,8 +92,7 @@ describe("the panel acts on the host form's MultiPlex request (there is no secon
     expect(seen.at(-1)).toEqual({ deviceId: "unit-1", modeKey: "multiplex" });
     expect(kinds.at(-1)).toBe("native");
     expect(machineSelect().value).toBe("legacy:xcell");
-    expect(visibleOutsideProvenance()).not.toMatch(/xCell Pur/i);
-    expect(host!.querySelector('[data-testid="profile-provenance"] p')?.textContent).toMatch(/^Dectro xCell ·/);
+    expect(host!.textContent).not.toMatch(/xCell Pur/i);
   });
   it("the same sequence again changes nothing; a request to leave returns to the existing workflow", async () => {
     const seen: unknown[] = []; const kinds: string[] = [];
