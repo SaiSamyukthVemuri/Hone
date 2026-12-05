@@ -20,14 +20,20 @@ const OPS_RUNBOOK = read("docs/11_RUNBOOK.md");
 const HANDOFF = read("docs/14_AI_HANDOFF.md");
 
 describe("canonical charge path", () => {
-  it("CONTRIBUTING names session-payment-charge.ts as the only paymentIntents.create file", () => {
-    expect(CONTRIBUTING).toMatch(
-      /exactly one runtime occurrence, in `lib\/billing\/session-payment-charge\.ts`/,
-    );
-    expect(CONTRIBUTING).not.toMatch(
-      /allowed in `lib\/billing\/manual-fee-charge\.ts`/,
-    );
+  // The gate's counts and allowlists live in the gate script, not in prose (a restated "exactly one" refunds.create went
+  // stale when HON-122 added the partial-refund file). CONTRIBUTING points there; the paymentIntents.create file is pinned
+  // in the script itself.
+  it("CONTRIBUTING points at the gate script; the script allows paymentIntents.create only in session-payment-charge.ts", () => {
     expect(CONTRIBUTING).toMatch(/scripts\/check-stripe-gates\.mjs/);
+    expect(CONTRIBUTING).not.toMatch(/allowed in `lib\/billing\/manual-fee-charge\.ts`/);
+    const gates = read("scripts/check-stripe-gates.mjs");
+    const intents = gates
+      .slice(gates.indexOf('name: "paymentIntents.create"'), gates.indexOf('name: "paymentIntents.cancel"'))
+      .split("\n")
+      .filter((l) => !/^\s*\/\//.test(l))
+      .join("\n");
+    expect(intents).toMatch(/"lib\/billing\/session-payment-charge\.ts"/);
+    expect(intents).not.toMatch(/manual-fee-charge/);
   });
 
   it("no doc presents the deleted executor as the active charge path", () => {

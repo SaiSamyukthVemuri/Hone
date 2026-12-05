@@ -120,3 +120,14 @@ describe("every gated action derives the role from the authenticated practitione
     expect(src).not.toMatch(/formData\.get\(["'](is_owner|isOwner|role|owner)["']\)/);
   });
 });
+
+describe("payment receipt page (HON-140)", () => {
+  const src = read("app/(app)/clients/[id]/receipts/[attemptId]/page.tsx");
+  it("refuses a non-owner before the receipt loader runs", () => {
+    const refusal = src.indexOf('if (practitioner.role !== "owner")');
+    const load = src.indexOf("loadPaymentReceiptView(");
+    expect(refusal).toBeGreaterThan(-1);
+    expect(load).toBeGreaterThan(refusal);
+    expect(src).toMatch(/if \(practitioner\.role !== "owner"\) \{\s*return \(/);
+  });
+});

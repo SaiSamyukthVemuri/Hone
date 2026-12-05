@@ -35,6 +35,7 @@ import { createRequire } from "node:module";
 const ROOT = path.resolve(__dirname, "../..");
 const CI_PATH = path.join(ROOT, ".github/workflows/ci.yml");
 const CI_BODY = readFileSync(CI_PATH, "utf8");
+const NIGHTLY_BODY = readFileSync(path.join(ROOT, ".github/workflows/nightly.yml"), "utf8");
 
 // Same mechanism, and the same reasoning, as tests/ci/ci-config.test.ts:
 // js-yaml is present transitively (via @eslint/eslintrc), ships no type
@@ -851,5 +852,80 @@ describe("the JUnit timing reports", () => {
       if (runsPlaywright && !hasTiming) missing.push(jobId);
     }
     expect(missing, "a Playwright job without a timing upload").toEqual([]);
+  });
+});
+
+// HON-73: the nightly full matrix runs the same Playwright configs, so each browser lane already writes a JUnit report; this pins that every
+// browser lane keeps it, passed or failed, under its own readable artifact name, with the same report-only shape as ci.yml's timing uploads.
+describe("the nightly JUnit timing upload", () => {
+  type Lane = { lane?: string; needs_browsers?: boolean; timing_artifact?: string };
+  type MatrixJob = Job & { strategy?: { matrix?: { include?: Lane[] } } };
+  const TIMING = "upload test timing report (junit)";
+
+  // Returns every way the nightly full-matrix job fails to keep its browser lanes' timings; [] means it keeps them all.
+  function nightlyTimingProblems(body: string): string[] {
+    const bad: string[] = [];
+    const job = jobs(body).find(([id]) => id === "full-matrix")?.[1] as MatrixJob | undefined;
+    if (!job) return ["no full-matrix job"];
+    const steps = job.steps ?? [];
+    const uploads = steps.filter((s) => (s.name ?? "").toLowerCase() === TIMING);
+    if (uploads.length !== 1) return [`expected exactly one timing upload, found ${uploads.length}`];
+    const s = uploads[0];
+    // always(): a failed lane's timings are the ones worth keeping. Only the browser lanes run Playwright.
+    if (s.if !== "always() && matrix.needs_browsers") bad.push(`if: ${s.if}`);
+    if (s.uses !== "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a") bad.push(`uses: ${s.uses}`);
+    const want = { name: "${{ matrix.timing_artifact }}", path: "junit-results/", "if-no-files-found": "ignore", "retention-days": 14 };
+    if (JSON.stringify(Object.entries(s.with ?? {}).sort()) !== JSON.stringify(Object.entries(want).sort())) bad.push(`with: ${JSON.stringify(s.with)}`);
+    if ((s as { env?: unknown }).env !== undefined) bad.push("the timing upload takes no env");
+    const runAt = steps.findIndex((st) => st.name === "Run lane");
+    if (runAt < 0 || steps.indexOf(s) < runAt) bad.push("the timing upload must follow the Run lane step");
+    const names = new Set<string>();
+    for (const l of job.strategy?.matrix?.include ?? []) {
+      if (l.needs_browsers) {
+        const n = String(l.timing_artifact ?? "");
+        if (!/^junit-nightly-playwright-[a-z0-9-]+$/.test(n)) bad.push(`${l.lane}: timing_artifact ${JSON.stringify(l.timing_artifact)}`);
+        else if (names.has(n)) bad.push(`${l.lane}: duplicate timing_artifact ${n}`);
+        names.add(n);
+      } else if (l.timing_artifact !== undefined) bad.push(`${l.lane}: a non-browser lane names a timing artifact`);
+    }
+    return bad;
+  }
+
+  it("every nightly browser lane uploads its JUnit report under its own name, always, in the report-only shape", () => {
+    expect(nightlyTimingProblems(NIGHTLY_BODY)).toEqual([]);
+    const lanes = ((jobs(NIGHTLY_BODY).find(([id]) => id === "full-matrix")?.[1] as MatrixJob).strategy?.matrix?.include ?? []);
+    expect(Object.fromEntries(lanes.filter((l) => l.needs_browsers).map((l) => [l.lane, l.timing_artifact]))).toEqual({
+      "core browser e2e (shard 1/4)": "junit-nightly-playwright-shard-1",
+      "core browser e2e (shard 2/4)": "junit-nightly-playwright-shard-2",
+      "core browser e2e (shard 3/4)": "junit-nightly-playwright-shard-3",
+      "core browser e2e (shard 4/4)": "junit-nightly-playwright-shard-4",
+      "payment e2e (fake stripe)": "junit-nightly-playwright-payment",
+      "mobile completion e2e": "junit-nightly-playwright-mobile",
+      "google e2e (fake google)": "junit-nightly-playwright-google",
+    });
+    // The traces upload is untouched: still failure-only.
+    expect(NIGHTLY_BODY).toMatch(/- name: Upload traces on failure\n\s+if: failure\(\) && matrix\.needs_browsers\n/);
+  });
+
+  it("CONTROL: a missing, failure-gated, unpinned or unnamed timing upload is rejected", () => {
+    const step = "      - name: Upload test timing report (junit)\n        if: always() && matrix.needs_browsers\n";
+    expect(NIGHTLY_BODY).toContain(step);
+    const mutate = (from: string, to: string) => {
+      expect(NIGHTLY_BODY, `anchor: ${from}`).toContain(from);
+      return nightlyTimingProblems(NIGHTLY_BODY.replace(from, to));
+    };
+    expect(mutate(step, "      - name: Upload something else\n        if: always() && matrix.needs_browsers\n")).not.toEqual([]);
+    expect(mutate(step, step.replace("always()", "failure()"))).not.toEqual([]);
+    expect(mutate(step, step.replace("always() && matrix.needs_browsers", "always()"))).toEqual(["if: always()"]);
+    expect(mutate("          name: ${{ matrix.timing_artifact }}\n", "          name: ${{ matrix.timing_artifact }}\n          overwrite: true\n")).not.toEqual([]);
+    expect(mutate("          retention-days: 14\n", "          retention-days: 90\n")).not.toEqual([]);
+    expect(mutate("            timing_artifact: junit-nightly-playwright-payment\n", "")).toEqual([
+      "payment e2e (fake stripe): timing_artifact undefined",
+    ]);
+    expect(mutate("            timing_artifact: junit-nightly-playwright-google\n", "            timing_artifact: junit-nightly-playwright-mobile\n")).toEqual([
+      "google e2e (fake google): duplicate timing_artifact junit-nightly-playwright-mobile",
+    ]);
+    const pinned = "if: always() && matrix.needs_browsers\n        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1\n";
+    expect(mutate(pinned, pinned.replace(/@[0-9a-f]{40} # v7\.0\.1/, "@v7"))).toEqual(["uses: actions/upload-artifact@v7"]);
   });
 });

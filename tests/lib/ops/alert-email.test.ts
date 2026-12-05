@@ -349,27 +349,29 @@ describe("THE GUARANTEE for encodings (ASCII percent-decoding to a fixed point)"
 // PRIVACY-EMAIL-FAILURE-01: provider diagnostics may echo payload content.
 // The existing email client mock guarantees these cases never call Resend.
 describe("provider failure log privacy", () => {
+  // HON-84: a thrown send is now ambiguous and retried (bounded) under the same key, so both modes end in the one fixed-field
+  // send_failed record; the provider's text never reaches it.
   it.each([
-    ["returned", "ops_alert_email_send_failed"],
-    ["thrown", "ops_alert_email_threw"],
-  ])("%s provider errors retain only fixed diagnostic fields", async (mode, event) => {
+    ["returned", { outcome: "refused", code: "validation_error", attempts: 1 }],
+    ["thrown", { outcome: "may_have_been_sent", code: null, attempts: 3 }],
+  ] as const)("%s provider errors retain only fixed diagnostic fields", async (mode, fields) => {
     vi.stubEnv("OPS_ALERT_EMAILS", "ops@example.test");
     const { resend } = await import("@/lib/email/client");
     const { notifyCriticalOpsAlert } = await import("@/lib/ops/alert-email");
     const sentinel = "synthetic-patient@example.test 6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
     const send = vi.spyOn(resend!.emails, "send");
     if (mode === "returned") send.mockResolvedValueOnce({ data: null, headers: null, error: { name: "validation_error", message: sentinel, statusCode: 400 } });
-    else send.mockRejectedValueOnce(new Error(sentinel));
+    else send.mockRejectedValue(new Error(sentinel));
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       await expect(notifyCriticalOpsAlert({
         event: "session_payment_succeeded_write_zero_rows", message: "safe", createdAtIso: "2026-10-20T00:00:00Z",
       })).resolves.toBeUndefined();
-      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledTimes(fields.attempts);
       expect(error).toHaveBeenCalledTimes(1);
       const logged = JSON.parse(String(error.mock.calls[0]![0]));
       expect(logged).toEqual({
-        event, origin_event: "session_payment_succeeded_write_zero_rows",
+        event: "ops_alert_email_send_failed", origin_event: "session_payment_succeeded_write_zero_rows", ...fields,
         timestamp: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       });
       expect(Number.isNaN(Date.parse(logged.timestamp))).toBe(false);
