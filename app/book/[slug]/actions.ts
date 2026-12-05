@@ -24,6 +24,7 @@ import {
 } from "@/lib/booking/practitioner-choice";
 import { throwIfSlotReadFaulted } from "@/lib/booking/e2e-slot-read-fault";
 import { getPublicSlots, publicRangeContext } from "@/lib/booking/public-slots";
+import { loadActiveOwners, newBookingEmailRecipients, type StaffRecipient } from "@/lib/booking/new-booking-recipients";
 import {
   filterFutureSlots,
   type Slot,
@@ -1347,6 +1348,12 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   // AN EXISTING CLIENT IS UNTOUCHED. `clientType` is the branch, and the
   // existing-client path reaches the same commands it always did with the same
   // arguments, consulting no admission authority at any point.
+  // HON-146: whether the client chose a practitioner for THIS command, exactly
+  // as dispatched below (an invitation and an existing client's waitlist
+  // conversion never carry one). Otherwise it is a No-preference booking, and
+  // the owners get a copy of the new-booking email.
+  const clientChosePractitioner =
+    !invitedCommand && practitionerChoiceId != null && (clientType === "new" || !atomicEntryId);
   const { data: rpcRows, error: rpcErr } = invitedCommand
     ? await admin.rpc("redeem_and_book_waitlist_invitation", {
         p_raw_token: invitedCommand.rawToken,
@@ -1894,11 +1901,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   // committed and nothing here may fail the booking.
   const assignedPractitionerId =
     (commandRow?.practitioner_id as string | null | undefined) ?? null;
-  type AssignedPractitioner = {
-    id: string;
-    display_name: string | null;
-    email: string | null;
-  };
+  type AssignedPractitioner = StaffRecipient;
   const assignedPractitioner: AssignedPractitioner | null = assignedPractitionerId
     ? await postCommit<AssignedPractitioner | null>(
         "public_booking_practitioner_lookup_threw",
@@ -1906,7 +1909,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         async () => {
           const { data: pr, error: prErr } = await admin
             .from("practitioners")
-            .select("id, display_name, email")
+            .select("id, user_id, display_name, email")
             .eq("id", assignedPractitionerId)
             .eq("studio_id", studio.id)
             .maybeSingle();
@@ -2173,35 +2176,42 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   // new-booking notification. Default true preserves existing
   // behavior. Client confirmation email above is gated separately
   // via send_confirmation_emails and is NOT affected by this toggle.
-  // Only the AUTHORITATIVE assigned practitioner may receive this. A null
-  // practitioner, or a failed metadata read, sends nothing, never a stale owner.
-  if (
-    assignedPractitioner?.email &&
-    studio.notify_practitioner_on_new_booking !== false
-  ) {
-    // BOOK-01 P2-A: secondary by definition: the CLIENT's booking must not
-    // depend on notifying staff. Recipients and enablement logic are unchanged.
-    await postCommit("public_booking_practitioner_email_threw", undefined, () =>
-      sendBookingNotificationToPractitioner({
-      nameReader: admin,
-        appointment: created,
-        service,
-        studio,
-        practitionerName:
-          assignedPractitioner.display_name?.trim() ||
-          assignedPractitioner.email ||
-          "Practitioner",
-        practitionerEmail: assignedPractitioner.email as string,
-        clientName,
-        clientEmail: email,
-        clientPhone,
-        notes,
-        appointmentUrl: `${appOrigin}/calendar/${createdId}`,
-        // PR #163. Already-labelled practitioner-facing string;
-        // null when the visitor declined to answer.
-        referralSourceLabel: referralSourceLabel(referralSource),
-      }),
-    );
+  // Recipients: the AUTHORITATIVE assigned practitioner (a failed metadata read
+  // sends them nothing, never a stale owner), and for a No-preference booking
+  // every active owner too (HON-146, Sam 5 Dec), one email per person
+  // (lib/booking/new-booking-recipients.ts). A named booking emails only the
+  // chosen practitioner.
+  if (studio.notify_practitioner_on_new_booking !== false) {
+    const owners: StaffRecipient[] = clientChosePractitioner
+      ? []
+      : await postCommit<StaffRecipient[]>("public_booking_owner_lookup_threw", [], () =>
+          loadActiveOwners(admin, studio.id),
+        );
+    for (const recipient of newBookingEmailRecipients(assignedPractitioner, owners)) {
+      // BOOK-01 P2-A: secondary by definition: the CLIENT's booking must not
+      // depend on notifying staff. Each send is contained on its own.
+      await postCommit("public_booking_practitioner_email_threw", undefined, () =>
+        sendBookingNotificationToPractitioner({
+        nameReader: admin,
+          appointment: created,
+          service,
+          studio,
+          practitionerName:
+            recipient.display_name?.trim() ||
+            recipient.email ||
+            "Practitioner",
+          practitionerEmail: recipient.email as string,
+          clientName,
+          clientEmail: email,
+          clientPhone,
+          notes,
+          appointmentUrl: `${appOrigin}/calendar/${createdId}`,
+          // PR #163. Already-labelled practitioner-facing string;
+          // null when the visitor declined to answer.
+          referralSourceLabel: referralSourceLabel(referralSource),
+        }),
+      );
+    }
   }
 
   // BOOK-01 P2-A: cache revalidation is a studio-side nicety. `revalidatePath`
