@@ -21,7 +21,8 @@ describe("target-aware slot loader + eligible-practitioners action", () => {
     // The effective target mirrors the booking action: owner + capacity ON honours
     // the requested id; everyone else resolves to self.
     expect(ACTIONS).toMatch(/practitioner\.role === "owner" && params\.practitionerId/);
-    expect(ACTIONS).toMatch(/capacityOn \? target : null/);
+    // 0417: the target reaches the engine when practitioner hours apply.
+    expect(ACTIONS).toMatch(/practitionerHoursOn\(studio\) \? target : null/);
   });
   it("the slot loader never leaks a raw DB message", () => {
     expect(ACTIONS).not.toMatch(/error:\s*serviceErr\.message/);
