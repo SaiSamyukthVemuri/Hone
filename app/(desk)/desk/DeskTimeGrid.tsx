@@ -8,10 +8,22 @@ import { type DeskPerson } from "./desk-period";
 
 type TimeColumn = { date: string; person: DeskPerson; heading: string; visits: DeskScheduleRow[] };
 
-export function DeskTimeGrid({ today, timezone, columns, bookableIds, onVisit, onBook }: {
-  today: string; timezone: string; columns: TimeColumn[]; bookableIds: string[];
+/** Minutes since local midnight in the studio's zone, and that local date, for the server's render instant. */
+export function studioNow(nowIso: string, timezone: string): { date: string; minutes: number } {
+  const now = new Date(nowIso);
+  return { date: localDateString(now, timezone), minutes: localMinutesSinceMidnight(localTimeString(now, timezone)) };
+}
+
+/** A quarter can start a booking only if it begins after now in the studio's zone (an opening must start in the future). */
+export function quarterAhead(date: string, start: number, now: { date: string; minutes: number }): boolean {
+  return date > now.date || (date === now.date && start > now.minutes);
+}
+
+export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, onVisit, onBook }: {
+  today: string; nowIso: string; timezone: string; columns: TimeColumn[]; bookableIds: string[];
   onVisit: (row: DeskScheduleRow) => void; onBook: (date: string, person: string, time: string, duration?: number) => void;
 }) {
+  const now = studioNow(nowIso, timezone);
   const drag = useRef<{ key: string; start: number; pointerId: number } | null>(null);
   const [selection, setSelection] = useState<{ key: string; from: number; to: number } | null>(null);
   function point(event: PointerEvent<HTMLElement>, firstHour: number, lastHour: number) {
@@ -45,7 +57,8 @@ export function DeskTimeGrid({ today, timezone, columns, bookableIds, onVisit, o
         const key = date + person.id;
         const color = resolvePractitionerColor(person.color);
         const bookable = date >= today && bookableIds.includes(person.id);
-        const occupied = (from: number, to: number) => cards.some(card => from < card.top + card.height && to > card.top);
+        // A range is unavailable when it overlaps a visit or starts at or before now: past time is never offered, by tap or by drag.
+        const occupied = (from: number, to: number) => !quarterAhead(date, from, now) || cards.some(card => from < card.top + card.height && to > card.top);
         return <div key={key} className="relative select-none border-l border-line"
           onPointerDown={event => {
             if (!bookable || event.pointerType !== "mouse" || event.button !== 0 || !(event.target as HTMLElement).closest("[data-desk-slot]")) return;
@@ -70,11 +83,17 @@ export function DeskTimeGrid({ today, timezone, columns, bookableIds, onVisit, o
             const from = Math.min(current.start, end), to = Math.max(current.start, end) + 15;
             if (!occupied(from, to)) onBook(date, person.id, minutesToHHMM(from), end === current.start ? undefined : to - from);
           }}>
-          {hours.map(h => <div key={h} className="grid h-[60px] grid-rows-4 border-t border-line">
+          {hours.map(h => {
+            // A touch screen (coarse pointer) gets ONE 60px cell per hour that books its first free future quarter, with a visible mark, since a
+            // 15px quarter is below the 44px touch floor and a finger has no hover. A mouse or trackpad keeps the quarter cells and the drag.
+            const firstFree = bookable ? [0, 15, 30, 45].map(offset => h * 60 + offset).find(start => !occupied(start, start + 15)) : undefined;
+            return <div key={h} className="grid h-[60px] grid-rows-4 border-t border-line">
             {bookable && [0, 15, 30, 45].map(offset => {
               const start = h * 60 + offset;
+              // A quarter already past has no control at all (a disabled button would still read as a time the desk could offer).
+              if (!quarterAhead(date, start, now)) return <span key={start} aria-hidden="true" className="pointer-coarse:hidden" />;
               return <button key={start} type="button" data-desk-slot disabled={occupied(start, start + 15)}
-                className="block w-full enabled:hover:bg-sky-100 focus-visible:bg-sky-100"
+                className="block w-full pointer-coarse:hidden enabled:hover:bg-sky-100 focus-visible:bg-sky-100"
                 aria-label={`Find an opening with ${person.name} on ${date} from ${formatClockLabel(minutesToHHMM(start), "12h")}`}
                 onClick={event => {
                   // Mouse gestures are handled by pointer capture; touch and keyboard use the native click.
@@ -83,7 +102,14 @@ export function DeskTimeGrid({ today, timezone, columns, bookableIds, onVisit, o
                   }
                 }} />;
             })}
-          </div>)}
+            {firstFree !== undefined && <button type="button" data-desk-slot data-desk-hour-cell
+              className="row-span-4 hidden w-full text-left pointer-coarse:block focus-visible:bg-sky-100"
+              aria-label={`Find an opening with ${person.name} on ${date} from ${formatClockLabel(minutesToHHMM(firstFree), "12h")}`}
+              onClick={() => onBook(date, person.id, minutesToHHMM(firstFree))}>
+              <span aria-hidden="true" className="px-2 text-xs text-fg-muted">+ Book</span>
+            </button>}
+          </div>;
+          })}
           {selection?.key === key && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bg-sky-200/70"
             style={{ top: selection.from - firstHour * 60, height: selection.to - selection.from }} />}
           {cards.map(({ row, id, top, height }) => {

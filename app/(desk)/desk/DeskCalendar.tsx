@@ -26,7 +26,7 @@ function Swatch({ person }: { person: DeskPerson }) {
 }
 
 type CalendarProps = {
-  studioId: string; today: string; date: string; view: DeskView; timezone: string;
+  studioId: string; today: string; nowIso: string; date: string; view: DeskView; timezone: string;
   rows: DeskScheduleRow[]; booking: DeskBookingOptions | null;
 };
 export function DeskCalendar(props: CalendarProps) {
@@ -38,7 +38,7 @@ export function DeskCalendar(props: CalendarProps) {
   return <CalendarPeriod {...props} hidden={hidden} setHidden={setHidden} />;
 }
 
-function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, hidden, setHidden }: CalendarProps & {
+function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, booking, hidden, setHidden }: CalendarProps & {
   hidden: string[]; setHidden: (ids: string[]) => void;
 }) {
   const router = useRouter();
@@ -219,12 +219,12 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
           })}</div>
         </div>{agendaList}
       </div>}
-      {view === "day" && <DeskTimeGrid today={today} timezone={timezone} bookableIds={bookableIds}
+      {view === "day" && <DeskTimeGrid today={today} nowIso={nowIso} timezone={timezone} bookableIds={bookableIds}
         columns={people.map(person => ({ date, person, heading: person.name, visits: picked.filter(row => (row.practitionerId ?? UNASSIGNED) === person.id) }))}
         onBook={bookFromGrid} onVisit={row => setVisit(row.appointmentId)} />}
       {view === "week" && <>
         <Button type="button" size="sm" variant="quiet" onClick={() => setWeekGrid(!weekGrid)}>{weekGrid ? "Show full names" : "Show time grid"}</Button>
-        {weekGrid ? <DeskTimeGrid today={today} timezone={timezone} bookableIds={bookableIds}
+        {weekGrid ? <DeskTimeGrid today={today} nowIso={nowIso} timezone={timezone} bookableIds={bookableIds}
           columns={days.flatMap(day => people.map(person => ({
             date: day, person, heading: deskDateLabel(day, { weekday: "short", day: "numeric" }),
             visits: (byDate.get(day) ?? []).filter(row => (row.practitionerId ?? UNASSIGNED) === person.id),
