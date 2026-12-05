@@ -74,7 +74,11 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     label: "Profile",
     href: "/settings/profile",
     roles: BOTH,
-    children: [{ id: "profile-details", label: "Personal details", href: "/settings/profile" }],
+    children: [
+      { id: "profile-details", label: "Personal details", href: "/settings/profile" },
+      // HON-48: each practitioner's own hours, days off and breaks.
+      { id: "profile-availability", label: "My availability", href: "/settings/my-availability" },
+    ],
     order: 10,
   },
   ...calendarNav,
