@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 // The platform admin's Front Desk controls (0390). Admin identity comes from the authenticated session, never the request; a reason is required and is
 // never echoed back; the key can never be put in "all" mode from here.
 
-const S = vi.hoisted(() => ({ user: null as null | { id: string; email: string | null }, admins: ["op@example.invalid"], calls: [] as unknown[][] }));
+const S = vi.hoisted(() => ({ user: null as null | { id: string; email: string | null }, admins: ["op@example.invalid"], calls: [] as unknown[][], answer: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: S.user } }) } }) }));
@@ -14,9 +14,8 @@ vi.mock("@/lib/rollouts/front-desk-admin", async (orig) => {
   const real = await orig<typeof import("@/lib/rollouts/front-desk-admin")>();
   return {
     ...real,
-    setFrontDeskKeyPilot: vi.fn(async (...a: unknown[]) => { S.calls.push(["pilot", ...a]); return { kind: "ok", value: "changed" }; }),
-    enableFrontDeskForStudio: vi.fn(async (...a: unknown[]) => { S.calls.push(["on", ...a]); return { kind: "ok", value: "added" }; }),
-    disableFrontDeskForStudio: vi.fn(async (...a: unknown[]) => { S.calls.push(["off", ...a]); return { kind: "ok", value: "removed" }; }),
+    // One command per switch (0420): the database turns the key to pilot when needed, lists or unlists the studio, and audits it.
+    setStudioFrontDesk: vi.fn(async (...a: unknown[]) => { S.calls.push(["set", ...a]); return S.answer; }),
     grantFrontDeskSeats: vi.fn(async (...a: unknown[]) => { S.calls.push(["grant", ...a]); return { kind: "ok", value: "11111111-aaaa-4aaa-8aaa-111111111111" }; }),
     revokeFrontDeskSeats: vi.fn(async (...a: unknown[]) => { S.calls.push(["revoke", ...a]); return { kind: "ok", status: "revoked", seatsOverLimit: 2 }; }),
   };
@@ -30,7 +29,10 @@ const STUDIO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const SEAT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const SECRET = "synthetic-reason-text-that-must-not-travel";
 const future = () => new Date(Date.now() + 40 * 86400000).toISOString().slice(0, 10);
-beforeEach(() => { S.user = ADMIN; S.calls = []; });
+const answer = (status: string, o: Record<string, number> = {}) => ({
+  kind: "ok", status, seatLimit: 3, seatsActive: 0, seatsReserved: 0, invitationsRevoked: 0, otherStudios: 0, ...o,
+});
+beforeEach(() => { S.user = ADMIN; S.calls = []; S.answer = answer("enabled"); });
 
 describe("who may act", () => {
   it("a signed-in NON-admin, and no session at all: refused, and no command runs", async () => {
@@ -49,7 +51,7 @@ describe("who may act", () => {
     await grantSeatsAction(form({ studioId: STUDIO, seats: "1", source: "pilot", reason: "r", actorEmail: "attacker@example.invalid", userId: "evil" }));
     await revokeSeatsAction(form({ seatId: SEAT, reason: "r", actorEmail: "attacker@example.invalid", userId: "evil" }));
     await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "true", actorEmail: "attacker@example.invalid", userId: "evil" }));
-    expect(S.calls.length).toBeGreaterThanOrEqual(4);
+    expect(S.calls.map((c) => c[0])).toEqual(["grant", "revoke", "set"]);
     for (const c of S.calls) {
       const actor = c.find((x) => typeof x === "object" && x !== null && "userId" in (x as object) && "email" in (x as object));
       expect(actor).toEqual({ userId: ADMIN.id, email: ADMIN.email });
@@ -63,23 +65,49 @@ describe("who may act", () => {
     for (const n of ["setStudioFrontDeskAction", "grantSeatsAction", "revokeSeatsAction"]) {
       const body = src.slice(src.indexOf(`export async function ${n}`));
       expect(body.indexOf("await authorize(")).toBeGreaterThan(-1);
-      expect(body.indexOf("await authorize(")).toBeLessThan(body.search(/await (setFrontDeskKeyPilot|enableFrontDeskForStudio|disableFrontDeskForStudio|grantFrontDeskSeats|revokeFrontDeskSeats)\(/));
+      expect(body.indexOf("await authorize(")).toBeLessThan(body.search(/await (setStudioFrontDesk|grantFrontDeskSeats|revokeFrontDeskSeats)\(/));
     }
   });
 });
 
 describe("the switch", () => {
-  it("turning a studio on makes sure the key is in PILOT mode (never all) and lists the studio; off only removes it", async () => {
-    expect(await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "true" }))).toMatchObject({ ok: true });
-    expect(S.calls.map((c) => c[0])).toEqual(["pilot", "on"]);
+  it("on and off are ONE command each, for this studio only, and leave the seat limit as it is", async () => {
+    expect(await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "true" }))).toEqual({ ok: true, message: "Front desk switched on for this studio." });
+    expect(S.calls).toEqual([["set", { studioId: STUDIO, on: true, seatLimit: null }, { userId: ADMIN.id, email: ADMIN.email }]]);
     S.calls = [];
-    expect(await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "false" }))).toMatchObject({ ok: true });
-    expect(S.calls.map((c) => c[0])).toEqual(["off"]);
+    S.answer = answer("disabled");
+    expect(await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "false" }))).toEqual({ ok: true, message: "Front desk switched off for this studio." });
+    expect(S.calls).toEqual([["set", { studioId: STUDIO, on: false, seatLimit: null }, { userId: ADMIN.id, email: ADMIN.email }]]);
   });
-  it("source: this screen has no way to ask for mode all", () => {
+  it("says what happened: unchanged, cancelled invitations, another studio still listed, an unknown studio", async () => {
+    S.answer = answer("unchanged");
+    expect(await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "true" }))).toEqual({ ok: true, message: "Already on." });
+    expect(await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "false" }))).toEqual({ ok: true, message: "It was not on." });
+    S.answer = answer("disabled", { invitationsRevoked: 2 });
+    const off = await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "false" }));
+    expect(off).toMatchObject({ ok: true });
+    expect(off.message).toMatch(/2 pending receptionist invitations were cancelled/);
+    S.answer = answer("other_studios_listed", { otherStudios: 1, seatLimit: 0 });
+    const listed = await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "true" }));
+    expect(listed.ok).toBe(false);
+    expect(listed.message).toMatch(/^Nothing changed\..*1 other studio is still on its list/);
+    S.answer = answer("not_found");
+    expect(await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "true" }))).toMatchObject({ ok: false });
+  });
+  it("a refusal says nothing changed; an UNKNOWN result never does", async () => {
+    S.answer = { kind: "refused" };
+    expect((await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "true" }))).message).toMatch(/nothing changed/i);
+    S.answer = { kind: "unknown" };
+    const r = await setStudioFrontDeskAction(form({ studioId: STUDIO, on: "true" }));
+    expect(r.ok).toBe(false);
+    expect(r.message).not.toMatch(/nothing changed/i);
+    expect(r.message).toMatch(/unknown/i);
+  });
+  it("source: this screen has no way to ask for mode all, and sends no key mode at all (the database moves it to pilot only)", () => {
     const files = ["app/admin/front-desk/actions.ts", "app/admin/front-desk/page.tsx", "lib/rollouts/front-desk-admin.ts"].map((f) => readFileSync(f, "utf8").replace(/\/\/.*$/gm, ""));
     for (const src of files) expect(src).not.toMatch(/["']all["']|ALL STUDIOS/);
-    expect([...files[2].matchAll(/p_mode:\s*("[a-z]+")/g)].map((m) => m[1])).toEqual(['"pilot"']);
+    expect(files[2]).not.toMatch(/p_mode/);
+    expect(files[2]).not.toMatch(/"(set_platform_rollout_mode|add_platform_rollout_studio|remove_platform_rollout_studio)"/);
   });
   it("a studio id that is not a uuid, and an on/off that is neither, are refused before any command", async () => {
     expect(await setStudioFrontDeskAction(form({ studioId: "not-a-uuid", on: "true" }))).toMatchObject({ ok: false });

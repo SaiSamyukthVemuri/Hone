@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/admin";
 import {
-  disableFrontDeskForStudio, enableFrontDeskForStudio, grantFrontDeskSeats, revokeFrontDeskSeats, REASON_MAX, SEAT_SOURCES, setFrontDeskKeyPilot,
-  type SeatSource,
+  grantFrontDeskSeats, NOT_FOUND_NOTICE, otherStudiosListedNotice, REASON_MAX, REFUSED_NOTICE, revokeFrontDeskSeats, SEAT_SOURCES, setStudioFrontDesk,
+  switchedOffNotice, UNKNOWN_NOTICE, type SeatSource,
 } from "@/lib/rollouts/front-desk-admin";
 
 // Platform-admin controls for the Front Desk: the per-studio switch and the receptionist seat grants (0390). EVERY action re-checks isAdmin (the
@@ -15,8 +15,8 @@ import {
 export type FrontDeskActionResult = { ok: boolean; message: string };
 
 // REFUSED = the database rejected it and rolled back. UNKNOWN = the answer did not come back and it may have committed. Never blurred.
-const REFUSED = "That was refused. Nothing changed.";
-const UNKNOWN = "The result is UNKNOWN: the change may or may not have been saved. Reload this page and check before trying again.";
+const REFUSED = REFUSED_NOTICE;
+const UNKNOWN = UNKNOWN_NOTICE;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Actor = { userId: string; email: string };
@@ -46,23 +46,16 @@ export async function setStudioFrontDeskAction(formData: FormData): Promise<Fron
   if (!studioId) return { ok: false, message: "Choose a studio from the list." };
   const on = formData.get("on");
   if (on !== "true" && on !== "false") return { ok: false, message: "Choose on or off." };
-  if (on === "true") {
-    // The key is only ever pilot (never all); turning a studio on first makes sure the key is in pilot mode, then lists the studio.
-    const mode = await setFrontDeskKeyPilot(auth.actor);
-    if (mode.kind === "refused") return { ok: false, message: REFUSED };
-    if (mode.kind === "unknown") { done("/admin/front-desk"); return { ok: false, message: UNKNOWN }; }
-    const out = await enableFrontDeskForStudio(studioId, auth.actor);
-    if (out.kind === "refused") return { ok: false, message: REFUSED };
-    if (out.kind === "unknown") { done("/admin/front-desk"); return { ok: false, message: UNKNOWN }; }
-    if (out.value === "not_found") return { ok: false, message: "That studio was not found." };
-    done("/admin/front-desk");
-    return { ok: true, message: out.value === "exists" ? "Already on." : "Front desk switched on for this studio." };
-  }
-  const out = await disableFrontDeskForStudio(studioId, auth.actor);
+  // One command for one studio (0420), the same one the studio's own Front Desk page uses. This screen never changes the seat limit with the switch.
+  const out = await setStudioFrontDesk({ studioId, on: on === "true", seatLimit: null }, auth.actor);
   if (out.kind === "refused") return { ok: false, message: REFUSED };
   if (out.kind === "unknown") { done("/admin/front-desk"); return { ok: false, message: UNKNOWN }; }
+  if (out.status === "not_found") return { ok: false, message: NOT_FOUND_NOTICE };
+  if (out.status === "other_studios_listed") return { ok: false, message: otherStudiosListedNotice(out.otherStudios) };
   done("/admin/front-desk");
-  return { ok: true, message: out.value === "absent" ? "It was not on." : "Front desk switched off for this studio." };
+  if (out.status === "unchanged") return { ok: true, message: on === "true" ? "Already on." : "It was not on." };
+  if (out.status === "disabled") return { ok: true, message: switchedOffNotice(out.invitationsRevoked) };
+  return { ok: true, message: "Front desk switched on for this studio." };
 }
 
 export async function grantSeatsAction(formData: FormData): Promise<FrontDeskActionResult> {
