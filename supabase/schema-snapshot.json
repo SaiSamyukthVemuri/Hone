@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 302,
-    "last": "0408_portal_redesign_default.sql",
-    "sha256": "27e3f407895f08e4f921f958fd2a923b51a262e5042a3f9207e6d80c67ef9588"
+    "count": 303,
+    "last": "0418_set_service_practitioners_locked.sql",
+    "sha256": "80d860ea93a8a5cddf5837c8ea94d29a5421aa149a67284cf93d088d065be989"
   },
   "public": {
     "tables": [
@@ -630,6 +630,7 @@
       "set_receptionist_legal_name_access",
       "set_reservation_resource_key_default",
       "set_service_practitioner_eligibility_locked",
+      "set_service_practitioners_locked",
       "set_session_aftercare_explained",
       "set_session_performer",
       "set_session_price",

@@ -10,6 +10,9 @@ import { isServiceColorKey } from "@/lib/calendar/service-colors";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { KNOWN_MODALITIES, type Service } from "@/lib/types/database";
 import { createServiceAction, toggleServiceActiveAction, updateServiceAction } from "./actions";
+import { setServicePractitionersAction } from "./practitioner-actions";
+import { ServicePractitionersForm } from "./ServicePractitionersForm";
+import { loadServicePractitionerChoices } from "./service-practitioner-choices";
 import { CalendarColorField, DurationField, ServiceVisibilityForm } from "./ServiceFormControls";
 import { ServiceOrderList, ServiceSaveForm } from "./ServiceOrderList";
 
@@ -19,8 +22,8 @@ export default async function ServicesSettingsPage() {
     return <OwnerOnlyNotice>Only studio owners can manage services.</OwnerOnlyNotice>;
   }
 
-  const [services, calendarColorAvailable] = await Promise.all([
-    getAllServices(studio.id), servicesHaveCalendarColor(studio.id),
+  const [services, calendarColorAvailable, choices] = await Promise.all([
+    getAllServices(studio.id), servicesHaveCalendarColor(studio.id), loadServicePractitionerChoices(studio.id),
   ]);
   const timeFormat = resolveTimeFormat(studio);
   const orderedServices = sortServicesForSettings(services);
@@ -45,6 +48,16 @@ export default async function ServicesSettingsPage() {
           visibility: (
             <ServiceVisibilityForm action={toggleServiceActiveAction} serviceId={service.id} serviceName={service.name} active={service.active} />
           ),
+          // HON-48 A1: only a studio with more than one active practitioner has a choice to make.
+          practitioners: choices && choices.practitioners.length > 1 ? (
+            <ServicePractitionersForm
+              action={setServicePractitionersAction}
+              serviceId={service.id}
+              serviceName={service.name}
+              practitioners={choices.practitioners}
+              eligibleIds={choices.eligibleByService[service.id] ?? []}
+            />
+          ) : null,
         }))}
         createEditor={<ServiceForm calendarColorAvailable={calendarColorAvailable} timeFormat={timeFormat} />}
       />

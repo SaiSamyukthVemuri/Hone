@@ -1,0 +1,107 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { randomUUID } from "node:crypto";
+import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
+import { dropSynthStudio, seedSynthStudioA, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
+
+// 0418 (HON-48 A1, Codex P2 on #1961): set_service_practitioners_locked replaces a service's whole eligibility set
+// in one command under the studio lock. Two concurrent saves end with exactly ONE of the submitted sets, never a
+// mix; every refusal writes nothing. Synthetic studios only.
+
+let B: SynthStudio;
+let A: SynthStudio;
+let serviceId: string;
+const owner = () => B.practitioners[0].practitionerId;
+const ana = () => B.practitioners[1].practitionerId;
+const bea = () => B.practitioners[2].practitionerId;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const SET_SQL = `select public.set_service_practitioners_locked($1,$2,$3,$4::uuid[]) r`;
+const setSet = (actor: string, service: string, ids: string[], studio = B.studioId) =>
+  adminQuery(SET_SQL, [studio, actor, service, ids]).then((r) => r.rows[0].r as string);
+const eligible = async (service = serviceId) =>
+  (await adminQuery(`select practitioner_id from public.service_practitioners where service_id = $1 order by practitioner_id`, [service]))
+    .rows.map((r) => r.practitioner_id as string);
+const sorted = (ids: string[]) => [...ids].sort();
+
+beforeEach(async () => {
+  B = await seedSynthStudioB();
+  A = await seedSynthStudioA();
+  const svc = await adminQuery(
+    `insert into public.services (id, studio_id, name, default_duration_minutes, price_cents, active)
+     values ($1,$2,'Consult',30,0,true) returning id`,
+    [randomUUID(), B.studioId],
+  );
+  serviceId = svc.rows[0].id as string;
+});
+afterEach(async () => {
+  if (B) await dropSynthStudio(B);
+  if (A) await dropSynthStudio(A);
+});
+afterAll(async () => {
+  await closePool();
+});
+
+describe("0418 — replaces the whole set", () => {
+  it("the default backfill makes everyone eligible; a save leaves exactly the submitted set", async () => {
+    expect(sorted(await eligible())).toEqual(sorted([owner(), ana(), bea()]));
+    expect(await setSet(owner(), serviceId, [owner(), ana()])).toBe("ok");
+    expect(await eligible()).toEqual(sorted([owner(), ana()]));
+    expect(await setSet(owner(), serviceId, [owner(), bea(), bea()])).toBe("ok");
+    expect(await eligible()).toEqual(sorted([owner(), bea()]));
+  });
+
+  it("an inactive practitioner's existing row is left as it is", async () => {
+    await adminQuery(`update public.practitioners set active = false where id = $1`, [bea()]);
+    expect(await setSet(owner(), serviceId, [owner()])).toBe("ok");
+    expect(await eligible()).toEqual(sorted([owner(), bea()]));
+  });
+});
+
+describe("0418 — refusals write nothing", () => {
+  const cases: Array<[string, () => Promise<string>, string]> = [
+    ["a non-owner actor", () => setSet(ana(), serviceId, [owner(), ana()]), "not_authorized"],
+    ["another studio's service", () => adminQuery(`insert into public.services (id, studio_id, name, default_duration_minutes, price_cents, active) values ($1,$2,'Other',30,0,true) returning id`, [randomUUID(), A.studioId])
+      .then((r) => setSet(owner(), r.rows[0].id as string, [owner()])), "invalid_service"],
+    ["an empty selection", () => setSet(owner(), serviceId, []), "empty_selection"],
+    ["another studio's practitioner", () => setSet(owner(), serviceId, [owner(), A.practitioners[0].practitionerId]), "invalid_practitioner"],
+    ["an inactive practitioner", () => adminQuery(`update public.practitioners set active = false where id = $1`, [bea()])
+      .then(() => setSet(owner(), serviceId, [owner(), bea()])), "invalid_practitioner"],
+    ["leaving out the active owner", () => setSet(owner(), serviceId, [ana()]), "owner_required"],
+  ];
+  it.each(cases)("%s", async (_label, run, code) => {
+    const before = await eligible();
+    expect(await run()).toBe(code);
+    expect(await eligible()).toEqual(before);
+  });
+
+  it("no browser role can execute it", async () => {
+    const r = await adminQuery(
+      `select has_function_privilege('anon', 'public.set_service_practitioners_locked(uuid,uuid,uuid,uuid[])', 'execute') a,
+              has_function_privilege('authenticated', 'public.set_service_practitioners_locked(uuid,uuid,uuid,uuid[])', 'execute') u,
+              has_function_privilege('service_role', 'public.set_service_practitioners_locked(uuid,uuid,uuid,uuid[])', 'execute') s`,
+    );
+    expect(r.rows[0]).toEqual({ a: false, u: false, s: true });
+  });
+});
+
+describe("0418 — concurrent saves serialize", () => {
+  it("two interleaved saves end with exactly the later submitted set, never a mix", async () => {
+    const c1 = new Client({ connectionString: resolveLocalDbUrl() });
+    await c1.connect();
+    try {
+      await c1.query("set statement_timeout = '15s'");
+      await c1.query("begin");
+      expect((await c1.query(SET_SQL, [B.studioId, owner(), serviceId, [owner(), ana()]])).rows[0].r).toBe("ok");
+      let done = false;
+      const second = setSet(owner(), serviceId, [owner(), bea()]).then((r) => { done = true; return r; });
+      await sleep(200);
+      expect(done).toBe(false); // the second save waits for the studio lock
+      await c1.query("commit");
+      expect(await second).toBe("ok");
+    } finally {
+      await c1.end();
+    }
+    expect(await eligible()).toEqual(sorted([owner(), bea()]));
+  });
+});
