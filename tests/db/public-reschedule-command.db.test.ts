@@ -1094,6 +1094,10 @@ describe("0171 — the financial census is complete", () => {
         // 0325 owner follow-up (appointment_id, ON DELETE RESTRICT, set only when a follow-up is closed as
         // booked). Ids and dates only, no amount, no payment reference, no client text; evidence of the link, not payment state.
         "waitlist_followups",
+        // 0415 (HON-48): the handover log (ids and a time, no amount) is evidence and stays on the ORIGINAL appointment;
+        // a Ready for checkout mark exists only on a `completed` appointment, which the reschedule command never acts on.
+        "appointment_handovers",
+        "appointment_checkout_ready",
         // APPOINTMENT-BOUND MONEY THAT THIS GATE STRUCTURALLY CANNOT MEET
         // (PAY-SETTLE / 0187):
         "appointment_settlements", //      see the justification below

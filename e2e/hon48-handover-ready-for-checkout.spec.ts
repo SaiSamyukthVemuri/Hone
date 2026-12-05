@@ -122,7 +122,7 @@ for (const [label, device] of DEVICES) {
     // Quinn, covering, completes.
     await quinn.goto(`/calendar/${s.appointmentId}`);
     await quinn.getByRole("button", { name: "Mark completed" }).click();
-    await quinn.getByRole("dialog").getByRole("button", { name: "Mark completed" }).click();
+    await quinn.getByRole("alertdialog").getByRole("button", { name: "Mark completed" }).click();
     await expect.poll(async () =>
       (await sql<{ status: string }>("select status from public.appointments where id=$1", [s.appointmentId]))[0].status,
     ).toBe("completed");
