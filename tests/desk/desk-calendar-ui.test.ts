@@ -256,16 +256,17 @@ describe("receptionist calendar interactions", () => {
       const click = (target: Element, pointerType: string, detail = 1) => {
         act(() => { target.dispatchEvent(new FakePointerEvent("click", { bubbles: true, cancelable: true, detail, pointerType })); });
       };
-      let onBook: ReturnType<typeof vi.fn>;
+      type OnBook = (date: string, person: string, time: string, duration?: number) => void;
+      let onBook: ReturnType<typeof vi.fn<OnBook>>;
       let visits: DeskScheduleRow[] = [];
       const cell = () => el.querySelector(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 1:00 PM"]`)!;
       beforeEach(() => {
         vi.stubGlobal("PointerEvent", FakePointerEvent);
-        onBook = vi.fn();
+        onBook = vi.fn<OnBook>();
         act(() => root.render(createElement(DeskTimeGrid, {
           today: date, nowIso: date + "T12:00:00Z", timezone: booking.timezone, bookableIds: [chloe.id], onVisit: vi.fn(), onBook,
           openings: { status: "ready", starts: { [`${date}|${chloe.id}`]: [540, 600, 660, 720, 780, 840] } },
-          columns: [{ date, person: chloe, heading: "Chloe", visits }],
+          columns: [{ date, person: { ...chloe, color: undefined }, heading: "Chloe", visits }],
         })));
       });
 
@@ -289,7 +290,7 @@ describe("receptionist calendar interactions", () => {
         visits = [{ ...visit, practitionerId: chloe.id, practitionerName: chloe.name, startsAt: date + "T17:15:00Z", endsAt: date + "T17:30:00Z" }];
         act(() => root.render(createElement(DeskTimeGrid, {
           today: date, nowIso: date + "T12:00:00Z", timezone: booking.timezone, bookableIds: [chloe.id], onVisit: vi.fn(), onBook,
-          openings: { status: "ready", starts: { [`${date}|${chloe.id}`]: [780] } }, columns: [{ date, person: chloe, heading: "Chloe", visits }],
+          openings: { status: "ready", starts: { [`${date}|${chloe.id}`]: [780] } }, columns: [{ date, person: { ...chloe, color: undefined }, heading: "Chloe", visits }],
         })));
         pointer(cell(), "pointerdown", { y: 285, pointerType: "mouse" });
         pointer(cell(), "pointerup", { y: 285, pointerType: "mouse" });

@@ -154,10 +154,10 @@ const { defaultBrowserType: _ipadEngine, ...EMULATED_IPAD } = devices["iPad (gen
 void _phoneEngine; void _ipadEngine;
 
 type Device = "desktop" | "emulated-phone" | "emulated-ipad";
-type Gesture = "tap" | "mouse-drag" | "touch-drag";
+type Gesture = "tap" | "mouse-drag" | "touch-drag" | "tap-0930-opening";
 const LONG_NAME = "Alexandria Catherine Rowan-Santiago";
 
-async function seedDeskWeek() {
+async function seedDeskWeek(opensAt?: "09:30") {
   const studio = await seedE2eStudio();
   const member = await seedE2eMember(studio);
   const ownerId = await getOwnerPractitionerId(studio.studioId);
@@ -168,21 +168,27 @@ async function seedDeskWeek() {
   const [{ id: longServiceId }] = await sql<{ id: string }>(
     `insert into public.services (studio_id, name, modality, default_duration_minutes, price_cents, active)
      values ($1, $2, 'consultation', 45, 0, true) returning id`, [studio.studioId, `ZZ Long visit ${studio.runId}`]);
+  if (opensAt) {
+    // A studio day that opens off the hour: the server's starts run 9:30, 10:30, ... (never 9:00 or 10:00), plus the start right after the
+    // owner's 12:00-12:45 visit (12:45), which with capacity off holds the whole studio.
+    await sql(`update public.studio_availability_default set open_time = $2, close_time = '17:00' where studio_id = $1`, [studio.studioId, opensAt]);
+  }
+  const ownerVisit = opensAt ? ["12:00", 45] as const : ["10:00", 60] as const;
   const { clientId } = await seedE2eClient(studio);
   const email = `long-${studio.runId}@harness.local`, phone = "+14165550147";
   await sql("update public.clients set name = $2, preferred_name = null, email = $3, phone = $4 where id = $1", [clientId, LONG_NAME, email, phone]);
   const [{ local_day: date }] = await sql<{ local_day: string }>(`
     with slot as (
-      select ((now() at time zone timezone)::date + 1 + time '10:00') at time zone timezone as starts, timezone
+      select ((now() at time zone timezone)::date + 1 + $5::time) at time zone timezone as starts, timezone
       from public.studios where id = $1
     ), booked as (
       insert into public.appointments (studio_id, practitioner_id, client_id, service_id, starts_at, ends_at,
         blocked_ends_at, duration_minutes, buffer_minutes_snapshot, status)
-      select $1, $2, $3, $4, starts, starts + interval '60 minutes', starts + interval '60 minutes', 60, 0, 'confirmed' from slot
+      select $1, $2, $3, $4, starts, starts + make_interval(mins => $6), starts + make_interval(mins => $6), $6, 0, 'confirmed' from slot
       returning starts_at
     )
     select to_char(booked.starts_at at time zone slot.timezone, 'YYYY-MM-DD') as local_day from booked, slot
-  `, [studio.studioId, ownerId, clientId, serviceId]);
+  `, [studio.studioId, ownerId, clientId, serviceId, ownerVisit[0], ownerVisit[1]]);
   return { studio, member, ownerId, serviceId, longServiceId, clientId, email, phone, date };
 }
 
@@ -208,7 +214,7 @@ async function touchDrag(page: Page, x: number, fromY: number, toY: number) {
 }
 
 async function deskJourney(page: Page, browser: import("@playwright/test").Browser, testInfo: TestInfo, device: Device, gesture: Gesture) {
-  const seeded = await seedDeskWeek();
+  const seeded = await seedDeskWeek(gesture === "tap-0930-opening" ? "09:30" : undefined);
   const { studio, member, date } = seeded;
   await signInAsDesk(page, studio);
   const responses = captureDeskResponses(page);
@@ -227,7 +233,14 @@ async function deskJourney(page: Page, browser: import("@playwright/test").Brows
   await expect(page.getByRole("button", { name: new RegExp(`${LONG_NAME} · .* · E2E Owner`) })).toBeVisible();
   let expected = "14:00";
   let expectedService = seeded.serviceId;
-  if (gesture === "tap") {
+  const cellAt = (time: string) => page.getByRole("button", { name: `Find an opening with ${member.displayName} on ${date} from ${time}`, exact: true });
+  if (gesture === "tap-0930-opening") {
+    // Cells sit exactly at the server's starts for this practitioner and day: 9:30 and 10:30 from the opening, 12:45 after the owner's visit.
+    for (const time of ["9:30 AM", "10:30 AM", "12:45 PM"]) await expect(cellAt(time), `a cell at ${time}`).toBeVisible();
+    for (const time of ["9:00 AM", "10:00 AM", "12:00 PM"]) await expect(cellAt(time), `no cell at ${time}`).toHaveCount(0);
+    expected = "10:30";
+    await cellAt("10:30 AM").click();
+  } else if (gesture === "tap") {
     const cell = page.getByRole("button", { name: `Find an opening with ${member.displayName} on ${date} from 2:00 PM`, exact: true });
     if (device === "desktop") await cell.click();
     else {
@@ -287,6 +300,8 @@ async function deskJourney(page: Page, browser: import("@playwright/test").Brows
   // Masked in every response the browser received, not only on screen.
   const bodies = await responses();
   expect(bodies.some(body => body.includes(LONG_NAME)), "the captured responses are the desk's").toBe(true);
+  // The grid's own read of the server's starts is among them, so the no-contact check below covers it too.
+  expect(bodies.some(body => body.includes('"localTime"')), "the grid's openings read was captured").toBe(true);
   for (const secret of [seeded.email, seeded.phone, seeded.phone.slice(1)]) {
     expect(bodies.filter(body => body.includes(secret)), `no desk response carries ${secret}`).toEqual([]);
   }
@@ -300,8 +315,8 @@ async function deskJourney(page: Page, browser: import("@playwright/test").Brows
     await owner.goto(`/calendar/${row.id}`);
     await expect(owner.getByText(LONG_NAME).first()).toBeVisible();
     await expect(owner.getByText(member.displayName).first()).toBeVisible();
-    const clock = `${Number(expected.slice(0, 2)) - 12}:00`;
-    await expect(owner.locator("body")).toContainText(new RegExp(`${clock}\\s*PM`, "i"));
+    const [hh, mm] = expected.split(":").map(Number);
+    await expect(owner.locator("body")).toContainText(new RegExp(`${hh % 12 || 12}:${String(mm).padStart(2, "0")}\\s*${hh < 12 ? "AM" : "PM"}`, "i"));
     await owner.goto(`/calendar?view=day&day=${date}`);
     await expect(owner.getByText(LONG_NAME).first()).toBeVisible();
   } finally {
@@ -314,6 +329,9 @@ test("desktop: tap a time cell, book, owner sees it", async ({ page, browser }, 
 });
 test("desktop: drag a range with the mouse, book, owner sees it", async ({ page, browser }, testInfo) => {
   await deskJourney(page, browser, testInfo, "desktop", "mouse-drag");
+});
+test("desktop: a day opening at 9:30 offers 9:30, 10:30 and the start after a booking; book 10:30, owner sees it", async ({ page, browser }, testInfo) => {
+  await deskJourney(page, browser, testInfo, "desktop", "tap-0930-opening");
 });
 test.describe("emulated phone", () => {
   test.use({ ...EMULATED_PHONE });
