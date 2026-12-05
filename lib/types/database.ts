@@ -86,6 +86,9 @@ export type Studio = {
   new_client_admission_mode?: string;
   new_client_admission_mode_set_at?: string | null;
   new_client_admission_mode_set_by?: string | null;
+  // Migration 0412 (HON-83): null = active, a timestamp = suspended since then. Optional for
+  // rows read before 0412 is applied; absent means active (lib/studios/suspension.ts).
+  suspended_at?: string | null;
   // Migration 0025: studio-level email toggles.
   send_confirmation_emails: boolean;
   send_24h_reminders: boolean;

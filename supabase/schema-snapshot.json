@@ -3,7 +3,7 @@
   "migrations": {
     "count": 303,
     "last": "0412_studio_suspension.sql",
-    "sha256": "3821efec715b8b53cffedb57b49b24638727d2dc6e40b709ad53c4862250dd0e"
+    "sha256": "8de34fa63e09e1a8d848e068f6369a9d56189b6ceed3835b87e99f0520d93b53"
   },
   "public": {
     "tables": [
@@ -213,6 +213,7 @@
       "assert_session_studio_for_actor",
       "assert_session_writable",
       "assert_setup_scope",
+      "assert_studio_not_suspended",
       "audit_actor_is_caller",
       "audit_client_pricing_change",
       "audit_pinned_note_delete",
@@ -672,6 +673,7 @@
       "studio_capacity_enabled",
       "studio_client_id_photo_switch_log_write",
       "studio_has_gone_live",
+      "studio_is_suspended",
       "studio_membership_kind_lock",
       "studio_named_stripe_accounts",
       "studio_price_write_jurisdiction_lock",

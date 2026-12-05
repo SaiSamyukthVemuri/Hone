@@ -2,8 +2,7 @@
 //
 // ABSENT OR NULL MEANS ACTIVE. Until 0412 is applied the column does not exist, and a row read
 // with `select *` simply has no such key: every studio then behaves exactly as it does today.
-// That is also why suspended_at is NOT on the generated Studio type, which must match the
-// hosted schema; callers pass the row as a plain object.
+// That is why suspended_at is OPTIONAL on the Studio type, and why this takes any object.
 //
 // ANY OTHER PRESENT VALUE MEANS SUSPENDED. A timestamp is the normal case; a value this code
 // does not understand must never be what grants access.

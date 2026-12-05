@@ -96,8 +96,10 @@ type Reader = {
     select(columns: string): {
       eq(column: string, value: string): {
         maybeSingle(): PromiseLike<{ data: unknown; error: unknown }>;
-        order(column: string, opts: { ascending: boolean }): {
-          limit(n: number): PromiseLike<{ data: unknown; error: unknown }>;
+        in(column: string, values: string[]): {
+          order(column: string, opts: { ascending: boolean }): {
+            limit(n: number): PromiseLike<{ data: unknown; error: unknown }>;
+          };
         };
       };
     };
@@ -120,6 +122,9 @@ export async function loadStudioSuspension(admin: unknown, studioId: string): Pr
         .from("studio_lifecycle_events")
         .select("action, reason, actor_email, created_at")
         .eq("studio_id", studioId)
+        // Changes only. A request that changed nothing (already_suspended / already_active) is
+        // recorded so its id can never apply later, but it is not a suspension or a restore.
+        .in("outcome", ["suspended", "restored"])
         .order("created_at", { ascending: false })
         .limit(SUSPENSION_HISTORY_LIMIT),
     ]);

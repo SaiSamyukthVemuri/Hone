@@ -34,23 +34,12 @@ class Rollback extends Error {
 }
 
 let A: SeededStudio;
-let B: SeededStudio;
 let sessionId = "";
 let blockId = "";
 let apptId = "";
 let serviceId = "";
 let imageId = "";
-const ids = {} as Record<"recA" | "recB" | "inactive" | "pracB" | "stranger", string>;
 const rnd = randomUUID();
-
-async function authUser(label: string): Promise<string> {
-  const id = randomUUID();
-  await adminQuery("insert into auth.users (id, email) values ($1, $2)", [id, `${label}-${id.slice(0, 8)}@harness.local`]);
-  return id;
-}
-async function desk(studioId: string, userId: string, active: boolean) {
-  await adminQuery("insert into public.studio_receptionists (studio_id, user_id, display_name, active, deactivated_at) values ($1,$2,'Synthetic Front Desk',$3,$4)", [studioId, userId, active, active ? null : new Date().toISOString()]);
-}
 
 // ---- catalog -------------------------------------------------------------------------------------------------------------------------
 const EXPOSED = ["public", "graphql_public"];
@@ -207,7 +196,6 @@ const scoped = (f: FnRow) => {
 
 beforeAll(async () => {
   A = await seedStudio("susp-a");
-  B = await seedStudio("susp-b");
   // Use the owner's normal save path so table probes have a private draft and the publish probe has a valid revision.
   await asUser(A.userId, (q) => q(
     "select public.edit_studio_portal_presentation($1, 0, 'save', $2::jsonb)",
