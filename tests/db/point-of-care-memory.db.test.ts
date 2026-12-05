@@ -521,6 +521,40 @@ describe("7. cross-client and cross-studio rows cannot enter the summary", () =>
   });
 });
 
+// Every place a deleted pass's number could surface in the memory: a numeric
+// field equal to it or summed with it (anything >= it), or the number as a
+// whole token in display text once UUIDs (ids and keys) are removed.
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+function deletedPassLeaks(value: unknown, n: number, at = "memory"): string[] {
+  if (typeof value === "number") return value >= n ? [`${at} = ${value}`] : [];
+  if (typeof value === "string") {
+    return new RegExp(`(^|\\D)${n}(\\D|$)`).test(value.replace(UUID_RE, "")) ? [`${at} = ${JSON.stringify(value)}`] : [];
+  }
+  if (Array.isArray(value)) return value.flatMap((v, i) => deletedPassLeaks(v, n, `${at}[${i}]`));
+  if (value && typeof value === "object") {
+    return Object.entries(value).flatMap(([k, v]) => deletedPassLeaks(v, n, `${at}.${k}`));
+  }
+  return [];
+}
+
+describe("8a. the deleted-pass check reads values, not a string full of UUIDs (HON-73)", () => {
+  const id = "3f2c9999-1a2b-4c3d-8e4f-0a1b2c3d4e5f"; // a valid v4 UUID that contains 9999
+  const clean = { sessionId: id, totalHairs: 65, areas: [{ key: `${id}:cheek`, hairs: 65, passCount: 2, readings: [{ value: "40" }] }] };
+
+  it("the old string check fails on a clean memory whose UUID contains 9999; the value check passes", () => {
+    expect(JSON.stringify(clean)).toMatch(/9999/);
+    expect(deletedPassLeaks(clean, 9999)).toEqual([]);
+  });
+
+  it("the value check still catches the deleted pass in a number, a sum or display text", () => {
+    expect(deletedPassLeaks({ ...clean, totalHairs: 9999 }, 9999)).toEqual(["memory.totalHairs = 9999"]);
+    expect(deletedPassLeaks({ ...clean, totalHairs: 10064 }, 9999)).toEqual(["memory.totalHairs = 10064"]);
+    expect(deletedPassLeaks({ ...clean, areas: [{ ...clean.areas[0], readings: [{ value: "9999 hairs" }] }] }, 9999)).toEqual([
+      'memory.areas[0].readings[0].value = "9999 hairs"',
+    ]);
+  });
+});
+
 describe("8. soft-deleted blocks and entries are excluded", () => {
   it("a session whose only block is soft-deleted is NOT charted", async () => {
     const isolated = await seedStudio("poc-softdelete");
@@ -558,7 +592,12 @@ describe("8. soft-deleted blocks and entries are excluded", () => {
     });
     // 40 + 25 live; the 9999-hair deleted pass is excluded.
     expect(r.memory?.areas[0].hairs).toBe(65);
-    expect(JSON.stringify(r.memory)).not.toMatch(/9999/);
+    expect(r.memory?.totalHairs).toBe(65);
+    // The deleted pass's number appears in no field. Asserted on the values,
+    // not on JSON.stringify(memory): that string carries random UUIDs, and a
+    // UUID containing "9999" failed this check at random (HON-73, DB lane of
+    // run 47477060507, with totalHairs correctly 65).
+    expect(deletedPassLeaks(r.memory, 9999)).toEqual([]);
   });
 
   it("a soft-deleted SESSION never becomes the last treatment", async () => {

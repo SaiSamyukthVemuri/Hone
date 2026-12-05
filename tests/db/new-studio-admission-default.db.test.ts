@@ -260,6 +260,9 @@ describe("the shipped column comments are what the catalog actually holds", () =
       "15c2c388bab018d01204903f7ec5d2ee83cef2bc6815e397031894e83dba8f93",
     late_cancel_fee_percent_bp:
       "45b13b7c387ce1077559d53d9416bf9c21ee3abd22ef97722e1469df88c70683",
+    // HON-48 (0416): the owner switch for a public practitioner choice.
+    public_practitioner_choice_enabled:
+      "565db291ebdfb12bc1a5d18681d6cf9f74b4c75448d564961e8eaabe6ce4b5ef",
     new_client_admission_mode:
       "5c1b48c3cc5f16135eb06e5467dc206210462bf397a73359e83c9a8ddf04ccc7",
     new_client_admission_mode_set_at:

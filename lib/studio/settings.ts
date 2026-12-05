@@ -45,6 +45,8 @@ export const STUDIO_SETTINGS = {
   client_reschedule_enabled: { default: true, kind: "preference", readAt: "action" },
   practitioner_capacity_enabled: { default: false, kind: "preference", readAt: "action" },
   practitioner_capacity_booking_enabled: { default: false, kind: "rollout", readAt: "action" },
+  // HON-48 (0416): the owner's "Let clients choose a practitioner" switch. OFF by default; the public booking page and the v2 commands read it.
+  public_practitioner_choice_enabled: { default: false, kind: "preference", readAt: "action" },
   // HON-48 (0417): the owner's practitioner-hours switch. OFF by default; read through lib/booking/practitioner-hours.
   practitioner_hours_enabled: { default: false, kind: "preference", readAt: "action" },
   // Manual fee charges (0351): the owner turns each on in Settings, Payments. Both default OFF and a missing or unreadable value reads as off.
