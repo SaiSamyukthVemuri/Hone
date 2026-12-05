@@ -273,6 +273,9 @@ describe("the set of installed appointment_audit writers is pinned", () => {
     "cancel_appointment_core",
     "create_appointment_core",
     "create_public_appointment",
+    // HON-48 / 0415: the practitioner handover writes its 'reassigned' row in the same transaction as the change.
+    // Its behaviour (actor, from/to, refusal writes nothing) is proved in practitioner-handover.db.test.ts.
+    "hand_over_appointment",
     "mark_appointment_complete",
     "mark_appointment_no_show",
     "move_appointment_core",
@@ -357,7 +360,10 @@ describe("the set of installed appointment_audit writers is pinned", () => {
         // Its callers (revert_appointment_outcome, set_appointment_notes) are
         // B4 commands with their own suite,
         // tests/db/appointment-repair-commands.db.test.ts.
-        n !== "write_appointment_audit",
+        n !== "write_appointment_audit" &&
+        // HON-48 / 0415: the handover command has its own suite, tests/db/practitioner-handover.db.test.ts,
+        // which asserts its audit row (actor, from/to) and that a refusal writes none.
+        n !== "hand_over_appointment",
     );
     expect(DRIVEN).toHaveLength(8);
     for (const d of DRIVEN) {

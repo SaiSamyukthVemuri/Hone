@@ -22,13 +22,22 @@ const owner = () => S.practitioners[0];
 const p1 = () => S.practitioners[1];
 const p2 = () => S.practitioners[2];
 
+// A fixed-offset zone in which it is about midday now, so a visit that started a minute ago never crosses the
+// studio's local midnight (working hours are checked per local day).
+function middayZone(): string {
+  const k = 12 - new Date().getUTCHours(); // local = UTC + k, k in [-11, 12]
+  return k === 0 ? "UTC" : `Etc/GMT${k > 0 ? "-" : "+"}${Math.abs(k)}`;
+}
+let TZ = "UTC";
+
 async function fixture() {
   S = await seedSynthStudioB();
   created.push(S);
+  TZ = middayZone();
   await adminQuery(
     `update public.studios set practitioner_capacity_enabled = true, practitioner_capacity_booking_enabled = true,
-       timezone = 'UTC', buffer_minutes = 0 where id = $1`,
-    [S.studioId],
+       timezone = $2, buffer_minutes = 0 where id = $1`,
+    [S.studioId, TZ],
   );
   await adminQuery(`update public.practitioners set display_name = $2 where id = $1`, [owner().practitionerId, "Olive Owner"]);
   await adminQuery(`update public.practitioners set display_name = $2 where id = $1`, [p1().practitionerId, "Pat One"]);
@@ -48,7 +57,8 @@ async function fixture() {
   }
 }
 
-// An appointment placed relative to the start of tomorrow (UTC), or starting a minute ago.
+// An appointment at a local time tomorrow (studio zone), or one that started a minute ago. A capacity-ON studio
+// cannot hold a confirmed UNASSIGNED appointment, so pass capacityOff for that case.
 async function seedAppt(
   practitionerId: string | null,
   when: { tomorrowAt?: string; startedMinutesAgo?: number } = { tomorrowAt: "10:00" },
@@ -56,7 +66,7 @@ async function seedAppt(
   status = "confirmed",
 ): Promise<string> {
   const startSql = `case when $9::int is not null then now() - make_interval(mins => $9::int)
-                         else date_trunc('day', now()) + interval '1 day' + $7::time end`;
+                         else (date_trunc('day', now() at time zone $10) + interval '1 day' + $7::time) at time zone $10 end`;
   const r = await adminQuery(
     `insert into public.appointments
        (id, studio_id, practitioner_id, client_id, service_id, starts_at, ends_at, duration_minutes, status,
@@ -65,7 +75,7 @@ async function seedAppt(
             s + make_interval(mins => $5::int)
        from (select ${startSql} as s) t
      returning id`,
-    [S.studioId, practitionerId, S.clientId, serviceId, durationMinutes, status, when.tomorrowAt ?? "10:00", tokenHash(), when.startedMinutesAgo ?? null],
+    [S.studioId, practitionerId, S.clientId, serviceId, durationMinutes, status, when.tomorrowAt ?? "10:00", tokenHash(), when.startedMinutesAgo ?? null, TZ],
   );
   return r.rows[0].id as string;
 }
@@ -155,7 +165,7 @@ describe("handover: who may hand over, and to whom", () => {
   it("before any chart exists, and with the original practitioner's chart open, both hand over", async () => {
     const noChart = await seedAppt(p1().practitionerId, { tomorrowAt: "09:00" });
     expect((await handOver(p1().userId, noChart, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
-    const started = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 1);
+    const started = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 15);
     await asUser(p1().userId, (q) => q(`select * from public.start_session($1,'electrolysis',$2,90,$3)`, [S.clientId, started, S.studioId]));
     expect((await handOver(p1().userId, started, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
   });
@@ -209,7 +219,7 @@ describe("handover: who may hand over, and to whom", () => {
 
   it("enforces the target's working hours", async () => {
     const a = await seedAppt(p1().practitionerId);
-    const dow = (await adminQuery(`select extract(dow from starts_at at time zone 'UTC')::int d from public.appointments where id = $1`, [a])).rows[0].d;
+    const dow = (await adminQuery(`select extract(dow from starts_at at time zone $2)::int d from public.appointments where id = $1`, [a, TZ])).rows[0].d;
     await adminQuery(
       `insert into public.studio_availability_default (id, studio_id, practitioner_id, day_of_week, is_open, open_time, close_time)
        values (gen_random_uuid(), $1, $2, $3, false, null, null)`,
@@ -243,7 +253,7 @@ describe("handover: who may hand over, and to whom", () => {
   });
 
   it("a visit already under way can be handed over the same day", async () => {
-    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 1);
+    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 15);
     expect((await handOver(p1().userId, a, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
   });
 
@@ -327,7 +337,7 @@ describe("handover: atomicity, retries and concurrency", () => {
 
 describe("completion after a handover (supersedes #1315's app-only gate)", () => {
   it("the covering practitioner completes; the previous and an unrelated practitioner are refused", async () => {
-    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 1);
+    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 15);
     // Before the handover, the not-yet-covering practitioner is unrelated.
     await expect(complete(a, p2().practitionerId)).rejects.toMatchObject({ code: "42501" });
     expect((await handOver(p1().userId, a, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
@@ -343,7 +353,7 @@ describe("completion after a handover (supersedes #1315's app-only gate)", () =>
   });
 
   it("the owner completes any appointment of the studio", async () => {
-    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 1);
+    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 15);
     await complete(a, owner().practitionerId);
   });
 
@@ -351,20 +361,25 @@ describe("completion after a handover (supersedes #1315's app-only gate)", () =>
   // the owner or to nobody. Flipping the rule is one clause in mark_appointment_complete and one line in
   // lib/appointments/completion-authority.ts; these two cases change with it.
   it("pinned: a practitioner cannot complete an UNASSIGNED appointment; the owner can", async () => {
-    const a = await seedAppt(null, { startedMinutesAgo: 1 }, 1);
+    // Only a capacity-OFF studio can hold an unassigned confirmed appointment (appointments_capacity_requires_practitioner).
+    await adminQuery(
+      `update public.studios set practitioner_capacity_enabled = false, practitioner_capacity_booking_enabled = false where id = $1`,
+      [S.studioId],
+    );
+    const a = await seedAppt(null, { startedMinutesAgo: 1 }, 15);
     await expect(complete(a, p1().practitionerId)).rejects.toMatchObject({ code: "42501" });
     await complete(a, owner().practitionerId);
   });
 
   it("pinned: a practitioner cannot complete an OWNER-assigned appointment", async () => {
-    const a = await seedAppt(owner().practitionerId, { startedMinutesAgo: 1 }, 1);
+    const a = await seedAppt(owner().practitionerId, { startedMinutesAgo: 1 }, 15);
     await expect(complete(a, p1().practitionerId)).rejects.toMatchObject({ code: "42501" });
   });
 });
 
 describe("authorship is preserved across a handover", () => {
   it("the original practitioner's session keeps its author; the covering practitioner gets their own session", async () => {
-    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 1);
+    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 15);
     const start = (userId: string) =>
       asUser(userId, (q) =>
         q(`select * from public.start_session($1,'electrolysis',$2,90,$3)`, [S.clientId, a, S.studioId]),
@@ -401,7 +416,7 @@ describe("Ready for checkout", () => {
     )).rows;
 
   it("the assigned practitioner marks a completed visit ready once; the owner is notified once", async () => {
-    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 1);
+    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 15);
     expect(await markReady(p1().userId, a)).toBe("not_completed");
     await complete(a, p1().practitionerId);
     expect(await markReady(p2().userId, a)).toBe("not_authorized");
@@ -418,7 +433,7 @@ describe("Ready for checkout", () => {
   it("members read the mark (owner and a future desk see it); another studio does not", async () => {
     other = await seedSynthStudioB();
     created.push(other);
-    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 1);
+    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 15);
     await complete(a, p1().practitionerId);
     expect(await markReady(p1().userId, a)).toBe("marked");
     const read = (userId: string) =>
@@ -433,7 +448,7 @@ describe("privileges and the owner-only log", () => {
   it("another studio's owner reads none of the log, the Ready marks or the notifications", async () => {
     other = await seedSynthStudioB();
     created.push(other);
-    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 1);
+    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 15);
     expect((await handOver(p1().userId, a, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
     await complete(a, p2().practitionerId);
     expect(
