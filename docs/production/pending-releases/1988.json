@@ -1,6 +1,6 @@
 {
   "pr": 1988,
   "runtime": true,
-  "migrations": ["supabase/migrations/0390_front_desk_rollout_and_seats.sql", "supabase/migrations/0405_front_desk_seat_grant_idempotency.sql", "supabase/migrations/0420_front_desk_studio_control.sql", "supabase/migrations/0422_receptionist_mask_appointment_contact.sql"],
+  "migrations": ["supabase/migrations/0390_front_desk_rollout_and_seats.sql", "supabase/migrations/0405_front_desk_seat_grant_idempotency.sql", "supabase/migrations/0420_front_desk_studio_control.sql"],
   "release_receipt": "01-ops/1988-release-receipt.json"
 }
