@@ -173,18 +173,22 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, op
           {candidates.filter(start => !occupied(start, start + 15)).map((start, index, offered) => {
             // One cell per server candidate start (receptionist_book_opening books only those: hourly from the practitioner's opening, plus the
             // starts next to other bookings), never an assumed :00. The default service decides which starts these are; the drawer re-checks the
-            // chosen service and range. A cell runs to the next start (at most an hour) and never below the 44px touch floor.
-            const next = offered[index + 1] ?? start + 60;
+            // chosen service and range. A cell is its slot's own band: it runs to the next start, or to the first appointment card below it,
+            // and at most an hour, so it never reaches into a neighbour or under a card (a tap lands on the start it shows). Starts 15 minutes
+            // apart get 15px bands, each its own target, marked "+" where "+ Book" does not fit. Cards also rest above the cells (z-2 against a
+            // hovered or focused cell's z-1).
+            const next = Math.min(offered[index + 1] ?? start + 60, start + 60, ...cards.map(card => card.top).filter(top => top > start));
             return <button key={start} type="button" data-desk-slot data-desk-start={start}
               className="group absolute inset-x-0 border-t border-dashed border-line/60 text-left hover:z-[1] hover:bg-sky-100 focus-visible:z-[1] focus-visible:bg-sky-100"
-              style={{ top: start - firstHour * 60, height: Math.max(44, Math.min(60, next - start)) }}
+              style={{ top: start - firstHour * 60, height: next - start }}
               aria-label={`Find an opening with ${person.name} on ${date} from ${formatClockLabel(minutesToHHMM(start), "12h")}`}
               onClick={() => {
                 // A press the pointer gesture already booked is skipped once; a tap, a keyboard press, or any click no gesture handled books here.
                 if (suppressClick.current) { suppressClick.current = false; return; }
                 onBook(date, person.id, minutesToHHMM(start));
               }}>
-              <span aria-hidden="true" className="hidden px-2 pt-1 text-xs text-fg-muted pointer-coarse:inline-block group-hover:inline-block">+ Book</span>
+              <span aria-hidden="true" className="hidden px-2 text-xs leading-none text-fg-muted pointer-coarse:inline-block group-hover:inline-block">
+                {next - start >= 24 ? "+ Book" : "+"}</span>
             </button>;
           })}
           {selection?.key === key && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bg-sky-200/70"
@@ -193,7 +197,7 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, op
             const lane = lanes.get(id)!;
             const description = `${formatStudioTime(row.startsAt, timezone)}–${formatStudioTime(row.endsAt, timezone)} · ${row.clientName} · ${row.serviceName} · ${row.practitionerName}`;
             return <button key={id} type="button" title={description} aria-label={description} onClick={() => onVisit(row)}
-              className={`absolute overflow-hidden rounded-md border border-line ${deskCardTint(resolvePractitionerColor(row.practitionerColor ?? person.color).token)} pl-2 pr-1.5 text-left text-xs leading-tight hover:border-fg-muted focus:z-10`}
+              className={`absolute z-[2] overflow-hidden rounded-md border border-line ${deskCardTint(resolvePractitionerColor(row.practitionerColor ?? person.color).token)} pl-2 pr-1.5 text-left text-xs leading-tight hover:border-fg-muted focus:z-10`}
               style={{ top: top - firstHour * 60, height, left: `calc(${lane.column * 100 / lane.columns}% + 1px)`, width: `calc(${100 / lane.columns}% - 2px)` }}>
               <span aria-hidden="true" data-practitioner-color={resolvePractitionerColor(row.practitionerColor ?? person.color).token}
                 className={`absolute inset-y-0 left-0 w-1 ${resolvePractitionerColor(row.practitionerColor ?? person.color).bg}`} />
