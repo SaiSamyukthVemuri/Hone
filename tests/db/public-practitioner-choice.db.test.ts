@@ -23,6 +23,7 @@ type Studio = {
   p1: string;
   p2: string;
   blank: string;
+  emailNamed: string;
   serviceId: string;
   clientId: string;
 };
@@ -66,6 +67,9 @@ async function seed(label: string): Promise<Studio> {
   const p1 = await practitioner(studioId, "practitioner", "Pat One");
   const p2 = await practitioner(studioId, "practitioner", "Pat Two");
   const blank = await practitioner(studioId, "practitioner", "   ");
+  // 0081/0141/0218 seed display_name from the sign-in email when an invite has no name.
+  const emailNamed = await practitioner(studioId, "practitioner", "pending");
+  await adminQuery(`update public.practitioners set display_name = ' ' || upper(email) || ' ' where id=$1`, [emailNamed]);
   const clientId = randomUUID();
   await adminQuery(`insert into public.clients (id, studio_id, name, email) values ($1,$2,'Client',$3)`, [
     clientId, studioId, `c-${studioId.slice(0, 8)}@harness.local`,
@@ -80,7 +84,7 @@ async function seed(label: string): Promise<Studio> {
      select $1, g, true, '00:00', '23:59', null from generate_series(0,6) g`,
     [studioId],
   );
-  return { studioId, ownerId, p1, p2, blank, serviceId, clientId };
+  return { studioId, ownerId, p1, p2, blank, emailNamed, serviceId, clientId };
 }
 
 const setSwitch = (s: Studio, on: boolean) =>
@@ -209,6 +213,15 @@ describe("capacity OFF, switch ON", () => {
     await wipe(S);
   });
 
+  it("refuses a practitioner whose only name is their email, on both commands, writing nothing", async () => {
+    expect((await bookV2(S, at(19, 10), S.emailNamed)).result).toBe("invalid_practitioner");
+    expect(await appts(S)).toEqual([]);
+    const refused = await bookNew(S, at(19, 10), S.emailNamed, "email-named@harness.local");
+    expect(refused.result).toBe("invalid_practitioner");
+    expect((await adminQuery(`select 1 from public.clients where studio_id=$1 and email='email-named@harness.local'`, [S.studioId])).rowCount).toBe(0);
+    expect(await appts(S)).toEqual([]);
+  });
+
   it("new-client command: refusal leaves no client row; success attributes the choice", async () => {
     await setSwitch(S, false);
     const refused = await bookNew(S, at(18, 10), S.p1, "refused@harness.local");
@@ -235,6 +248,16 @@ describe("options for a service", () => {
     expect(r.rows.map((x) => x.practitioner_id).sort()).toEqual([S.ownerId, S.p1, S.p2].sort());
     expect(r.rows.map((x) => x.public_name).sort()).toEqual(["Owner Olive", "Pat One", "Pat Two"]);
     expect(JSON.stringify(r.rows)).not.toContain("harness.local");
+  });
+
+  it("never returns a practitioner whose display name is an email address", async () => {
+    const r = await options(S);
+    expect(r.rows.map((x) => x.practitioner_id)).not.toContain(S.emailNamed);
+    expect(r.rows.some((x) => /[^\s@]+@[^\s@]+\.[^\s@]+/.test(String(x.public_name)))).toBe(false);
+    // Even when the service list names them explicitly.
+    await pin(S, S.p1, S.emailNamed);
+    expect((await options(S)).rows.map((x) => x.practitioner_id)).toEqual([S.p1]);
+    await unpin(S);
   });
 
   it("follows the service list and drops inactive practitioners", async () => {
