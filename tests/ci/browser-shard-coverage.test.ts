@@ -4,12 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
-import {
-  specsForGroups,
-  browserShardTotal,
-  TARGETED_SPECS_PER_SHARD,
-  BROWSER_GROUPS,
-} from "../../scripts/browser-groups.mjs";
+import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GROUPS } from "../../scripts/browser-groups.mjs";
 
 // ===========================================================================
 // THE TARGETED BROWSER LANE IS SPLIT, AND THE SPLIT LOSES NOTHING
