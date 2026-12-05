@@ -13,8 +13,8 @@ import {
   STUDIO_PRICE,
   subscription,
 } from "../lib/subscriptions/helpers/fake-billing-client";
-import { drainPaidSignupAlert, type PaidSignupAlertStore } from "@/lib/subscriptions/paid-studio-alert";
-import { deliverOwnerSignupAlerts, deliverStudioSignupAlert, signupAlertIdempotencyKey, type SignupAlertDeps, type SignupAlertStore } from "@/lib/platform-alerts/signup-alert";
+import { drainPaidSignupAlert, renderPaidStudioAlert, type PaidSignupAlertStore } from "@/lib/subscriptions/paid-studio-alert";
+import { deliverOwnerSignupAlerts, deliverStudioSignupAlert, signupAlertIdempotencyKey, sweepSignupAlerts, type SignupAlertDeps, type SignupAlertStore } from "@/lib/platform-alerts/signup-alert";
 
 afterAll(closePool);
 const applySql =
@@ -423,6 +423,70 @@ describe("sandbox paid signup", () => {
     expect(await deliverOwnerSignupAlerts(f.user, configured)).toEqual({ claimed: 0, sent: 0 });
     expect(await f.memberships()).toEqual([owner]);
     expect(sends).toHaveLength(1);
+  });
+
+  // HON-84 + HON-70: when 0413's daily sweep (or the activation path) wins the claim, a paid signup's studio is still announced
+  // with the paid wording, and an invited owner's studio with the activation wording. Still one email per studio.
+  it("whichever path wins, a paid studio's one email has the paid wording and an invited owner's studio the activation wording", async () => {
+    const f = await fixture("solo");
+    expect(await f.receive("evt_" + randomUUID())).toBe(200);
+    const [paidOwner] = await f.memberships();
+    const paidStudio = paidOwner.studio_id as string;
+    // An invited owner (Admin -> New studio, then sign-in): the owner membership becomes active.
+    const invitedUser = randomUUID();
+    await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [invitedUser, invitedUser + "@example.test"]);
+    const invitedStudio = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Invited studio',$1,$2) returning id",
+      [invitedUser + "@example.test", "studio-" + randomUUID()])).rows[0].id as string;
+    await adminQuery("insert into public.practitioners(studio_id,user_id,display_name,email,role,active) values($1,$2,'Owner',$3,'owner',true)",
+      [invitedStudio, invitedUser, invitedUser + "@example.test"]);
+
+    // The paid content is readable only by the service worker, and only for a paid signup's studio.
+    const sig = "public.read_hone_paid_signup_content(uuid)";
+    const priv = (await adminQuery(`select r, has_function_privilege(r, '${sig}', 'execute') as ok from unnest(array['anon','authenticated','service_role']) r`)).rows as { r: string; ok: boolean }[];
+    expect(Object.fromEntries(priv.map((x) => [x.r, x.ok]))).toEqual({ anon: false, authenticated: false, service_role: true });
+    const content = async (studio: string) => (await adminQuery("select public.read_hone_paid_signup_content($1) as c", [studio])).rows[0].c;
+    expect(await content(paidStudio)).toMatchObject({ plan: "solo" });
+    expect(await content(invitedStudio)).toBeNull();
+
+    const ORIGIN = "https://hone.care";
+    const toClaim = (x: { studio_id: string; attempt_id: string; delivery_key: string }) => ({ studioId: x.studio_id, attemptId: x.attempt_id, deliveryKey: x.delivery_key });
+    const claimOne = async (studio: string) => (await adminQuery("select * from public.claim_studio_signup_alert($1)", [studio])).rows.map(toClaim);
+    const store: SignupAlertStore = {
+      async claimForOwner(user) { return (await adminQuery("select * from public.claim_owner_signup_alerts($1)", [user])).rows.map(toClaim); },
+      async claimForStudio(studio) { return (await claimOne(studio))[0] ?? null; },
+      // The sweep, scoped to this test's two studios: other files in this run leave their own studios owed.
+      async claimDue() { return [...(await claimOne(paidStudio)), ...(await claimOne(invitedStudio))]; },
+      async finish(c, result) { await adminQuery("select public.record_studio_signup_alert_result($1,$2,$3)", [c.studioId, c.attemptId, result]); },
+    };
+    const sends: { key?: string; subject: string; text: string }[] = [];
+    const deps: SignupAlertDeps = {
+      store,
+      transport: { emails: { send: async (p, o) => { sends.push({ key: o?.idempotencyKey, subject: p.subject, text: p.text }); return { data: { id: "msg" }, error: null }; } } },
+      env: { SIGNUP_ALERT_RECIPIENTS: "signups@hone.test", NEXT_PUBLIC_APP_ORIGIN: ORIGIN },
+      from: "Hone <hello@hone.test>",
+      retry: { maxAttempts: 1, backoffMs: [0], budgetMs: 2_000, minAttemptMs: 1 },
+      contentFor: async (studio) => { const c = await content(studio); return c ? renderPaidStudioAlert(c, ORIGIN) : null; },
+    };
+    // The sweep wins both studios.
+    expect(await sweepSignupAlerts(deps, 10)).toEqual({ claimed: 2, sent: 2 });
+    const keyOf = async (studio: string) =>
+      signupAlertIdempotencyKey((await adminQuery("select delivery_key from public.studio_signup_alerts where studio_id=$1", [studio])).rows[0].delivery_key);
+    expect(sends.every((m) => m.key !== undefined)).toBe(true);
+    const paidKey = await keyOf(paidStudio);
+    const invitedKey = await keyOf(invitedStudio);
+    expect(sends.find((m) => m.key === paidKey)?.subject).toMatch(/^Paid Hone studio created \(Solo, /);
+    expect(sends.find((m) => m.key === paidKey)?.text).toMatch(/^Paid studio created/);
+    expect(sends.find((m) => m.key === invitedKey)?.subject).toBe("[Hone] New studio owner activated");
+    // The paid path and the activation path then find nothing more to send: still one email per studio.
+    const attempt = f.sub.metadata.hone_attempt_id;
+    const paidStore: PaidSignupAlertStore = {
+      async claim(a) { return (await adminQuery("select public.claim_hone_paid_signup_alert($1) as c", [a])).rows[0].c; },
+      async finish(a, settled) { await adminQuery("select public.finish_hone_paid_signup_alert($1,$2)", [a, settled]); },
+    };
+    expect(await drainPaidSignupAlert(attempt, { store: paidStore, send: (studio, render) => deliverStudioSignupAlert(studio, deps, render), origin: ORIGIN })).toBe("settled");
+    expect(await deliverOwnerSignupAlerts(invitedUser, deps)).toEqual({ claimed: 0, sent: 0 });
+    expect(await deliverOwnerSignupAlerts(f.user, deps)).toEqual({ claimed: 0, sent: 0 });
+    expect(sends).toHaveLength(2);
   });
 
   it("Stripe redelivering the SAME collected-invoice event, now and later, leaves one studio, one owner and one event row", async () => {

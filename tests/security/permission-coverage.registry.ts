@@ -765,6 +765,7 @@ export const RPC_NAMES: readonly string[] = [
   "record_client_archive_audit_governed",
   "record_email_attempt",
   "record_email_result",
+  "read_hone_paid_signup_content",
   "record_hone_subscription_canceled",
   "record_new_client_waitlist_conversion",
   "record_platform_demo_request",
@@ -1020,6 +1021,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   receptionist_studio_timezone: "-u-D",
   record_email_attempt: "--sD",
   record_email_result: "--sD",
+  read_hone_paid_signup_content: "--sD",
   record_hone_subscription_canceled: "--sD",
   record_new_client_waitlist_conversion: "--sD",
   // 0213: service_role only, security definer. The two public lead forms call these through the service-role client; no signed-in or anonymous role can run them.

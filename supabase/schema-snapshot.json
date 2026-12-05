@@ -3,7 +3,7 @@
   "migrations": {
     "count": 309,
     "last": "0413_studio_signup_alerts.sql",
-    "sha256": "50bfe97303e2425e4803c5a87594a8855d4168e86aab51665bc01c238f2ce549"
+    "sha256": "4479e4369c33db5ebe3842fd86dd3de897842a53aff0e3f36134acbdd862f7de"
   },
   "public": {
     "tables": [
@@ -528,6 +528,7 @@
       "public_reschedule_slot_candidates",
       "purge_abandoned_hone_signups",
       "read_hone_billing_provider_ids",
+      "read_hone_paid_signup_content",
       "read_waitlist_admission_round_consumed",
       "read_waitlist_followup_status",
       "read_waitlist_followups",

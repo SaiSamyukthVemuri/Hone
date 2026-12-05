@@ -2,6 +2,7 @@ import "server-only";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { FROM_ADDRESS, getResendTransport } from "@/lib/email/client";
+import { paidSignupContentFor } from "@/lib/subscriptions/paid-signup-content";
 import {
   deliverOwnerSignupAlerts,
   deliverStudioSignupAlert,
@@ -50,8 +51,11 @@ export function signupAlertStore(admin: ReturnType<typeof createAdminClient>): S
 }
 
 function serverDeps(): SignupAlertDeps {
+  const admin = createAdminClient();
   return {
-    store: signupAlertStore(createAdminClient()),
+    store: signupAlertStore(admin),
+    // #1878: a paid signup's studio is announced with the paid wording, whichever path claims it.
+    contentFor: paidSignupContentFor(admin),
     transport: getResendTransport() as unknown as SignupAlertDeps["transport"],
     env: process.env,
     from: FROM_ADDRESS,

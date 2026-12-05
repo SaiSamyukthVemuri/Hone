@@ -388,9 +388,21 @@ returns boolean language sql security definer set search_path = '' as $$
       returning id)
   select exists(select 1 from finished);
 $$;
-revoke all on function public.claim_hone_paid_signup_alert(uuid), public.finish_hone_paid_signup_alert(uuid,boolean)
+-- Whichever path claims the studio's one email (this paid path, the owner-activation path or the daily sweep of 0413), a studio
+-- created by a paid signup is announced with the paid wording: its plan and the studio's creation time, nothing else. Null for
+-- any studio that is not a paid signup's.
+create function public.read_hone_paid_signup_content(p_studio uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('plan', a.plan, 'created', s.created_at)
+    from public.hone_signup_attempts a join public.studios s on s.id = a.studio_id
+   where a.studio_id = p_studio and a.state = 'paid'
+   limit 1;
+$$;
+revoke all on function public.claim_hone_paid_signup_alert(uuid), public.finish_hone_paid_signup_alert(uuid,boolean),
+  public.read_hone_paid_signup_content(uuid)
   from public, anon, authenticated, service_role;
-grant execute on function public.claim_hone_paid_signup_alert(uuid), public.finish_hone_paid_signup_alert(uuid,boolean)
+grant execute on function public.claim_hone_paid_signup_alert(uuid), public.finish_hone_paid_signup_alert(uuid,boolean),
+  public.read_hone_paid_signup_content(uuid)
   to service_role;
 
 commit;
