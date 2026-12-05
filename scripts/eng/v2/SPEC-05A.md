@@ -53,7 +53,7 @@ The rules are PR-SNAPSHOT-01 §2–§7 (nine fields, with `isDraft` included) an
 
 ## 2. Row 2 — production base, drift and PR context
 
-**Policy:** `productionRef = "claude/build-hone-saas-hOex7"` and `targetRepoId = 1240764106`.
+**Policy:** `productionRefs = ["claude/build-hone-saas-hOex7", "main"]` and `targetRepoId = 1240764106`. Production answers to both names across its rename to `main`; the two names come from `scripts/lib/production-branch.mjs`, and the old one goes when that module drops it. `<productionRef>` below is the PR's own `key.baseRef` once it is one of them.
 
 ### 2.1 `parseCompare(raw, { baseSha })` — REST `compare/{baseSha}...{headSha}`
 
@@ -115,11 +115,11 @@ Record: `{ events: [{ timestamp, before, after }], capped: length >= 100 }`.
 Live (2026-10-07): production has no `force_push` and no `branch_deletion` event, and one `branch_creation`
 (2026-05-16T14:46:37Z, `before` all zeros).
 
-### 2.6 `bindBase({ key, productionRef, compare, prContext })`
+### 2.6 `bindBase({ key, productionRefs, compare, prContext })`
 
 Called for OPEN keys only.
 
-1. `key.baseRef !== productionRef` → `base_ref`.
+1. `key.baseRef` is not in `productionRefs` → `base_ref`.
 2. The compare was requested with `key.baseSha`. If the record's base disagrees → `malformed`.
 3. Value: `{ drift: { behindBy, aheadBy }, mergeBaseSha, files, filesCapped, changedFiles, createdAt, baseRefChanges,
    associatedPrNumbers }`.
@@ -384,8 +384,8 @@ request and returns its §2–§4 parser's result for the request it made. A tra
 | `readCompare` | base SHA, head SHA | REST `compare/{base}...{head}` |
 | `readPrContext` | PR number, head SHA | GraphQL `PR_CONTEXT_QUERY` |
 | `readHeadBranchPrs` | head branch | REST `pulls?head=<encodeURIComponent(owner:headRef)>&state=all&per_page=100` |
-| `readBranchRules` | none (policy) | REST `rules/branches/<productionRef>` |
-| `readActivity` | `force_push`, `branch_deletion` or `branch_creation` | REST `activity?ref=<encoded full ref>&activity_type=<t>&time_period=year&per_page=100` |
+| `readBranchRules` | a production ref (one of `productionRefs`) | REST `rules/branches/<productionRef>` |
+| `readActivity` | `force_push`, `branch_deletion` or `branch_creation`, and a production ref | REST `activity?ref=<encoded full ref>&activity_type=<t>&time_period=year&per_page=100` |
 | `readCandidateRuns` | head SHA | REST `actions/workflows/<workflowId>/runs?head_sha=H&event=pull_request&per_page=100` |
 | `readRunJobs` | run id | REST `actions/runs/<id>/jobs?filter=latest&per_page=100` |
 | `readReviewEvidence` | PR number | GraphQL `REVIEW_EVIDENCE_QUERY` |

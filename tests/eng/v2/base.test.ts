@@ -12,6 +12,8 @@ import { PR_CONTEXT_QUERY, parseActivity, parseBranchRules, parseCompare, parseH
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { bindBase } from "../../../scripts/eng/v2/adapter/internal/bind/base.mjs";
+// @ts-expect-error - .mjs utilities ship without type declarations
+import { POLICY, createReaders } from "../../../scripts/eng/v2/adapter/internal/github/index.mjs";
 
 // ===========================================================================
 // ENG-LOOP V1 05A, gap row 2: live production drift and the PR's base context
@@ -268,10 +270,10 @@ describe("every row-2 parser: the request is required, and nothing throws", () =
     for (const input of [
       null,
       undefined,
-      { key: { headSha: k.headSha }, productionRef: PROD, compare, prContext },
-      { key: k, productionRef: PROD, compare: { ...compare, files: "x" }, prContext },
-      { key: k, productionRef: PROD, compare, prContext: { ...prContext, changedFiles: -1 } },
-      { key: k, productionRef: "", compare, prContext },
+      { key: { headSha: k.headSha }, productionRefs: [PROD], compare, prContext },
+      { key: k, productionRefs: [PROD], compare: { ...compare, files: "x" }, prContext },
+      { key: k, productionRefs: [PROD], compare, prContext: { ...prContext, changedFiles: -1 } },
+      { key: k, productionRefs: [""], compare, prContext },
     ]) {
       expect(() => bindBase(input as any)).not.toThrow();
       expect(bindBase(input as any)).toMatchObject({ ok: false, reason: "malformed" });
@@ -349,7 +351,7 @@ describe("bindBase", () => {
     const k = key("pr-810-open-draft.json", 810);
     const r = bindBase({
       key: k,
-      productionRef: PROD,
+      productionRefs: [PROD],
       compare: ok(parseCompare(load("base/compare-810.json"), { baseSha: k.baseSha })),
       prContext: ok(parsePrContext(load("base/pr-context-810.json"), { expectedNumber: 810 })),
     });
@@ -368,11 +370,43 @@ describe("bindBase", () => {
     const k = key("pr-776-open-feature-base.json", 776);
     const r = bindBase({
       key: k,
-      productionRef: PROD,
+      productionRefs: [PROD],
       compare: ok(parseCompare(load("base/compare-776-diverged.json"), { baseSha: BASE_TIP })),
       prContext: ok(parsePrContext(load("base/pr-context-810.json"), { expectedNumber: 810 })),
     });
     expect(r).toMatchObject({ ok: false, reason: "base_ref" });
+  });
+
+  it("the production rename: a PR on either production name binds, under V1's policy, and any other base is base_ref", () => {
+    const k = key("pr-810-open-draft.json", 810);
+    const bind = (baseRef: string) =>
+      bindBase({
+        key: { ...k, baseRef },
+        productionRefs: POLICY.productionRefs,
+        compare: ok(parseCompare(load("base/compare-810.json"), { baseSha: k.baseSha })),
+        prContext: ok(parsePrContext(load("base/pr-context-810.json"), { expectedNumber: 810 })),
+      });
+    expect(POLICY.productionRefs).toEqual([PROD, "main"]);
+    expect(bind(PROD)).toMatchObject({ ok: true, value: { drift: { behindBy: 0, aheadBy: 2 } } });
+    expect(bind("main")).toMatchObject({ ok: true, value: { drift: { behindBy: 0, aheadBy: 2 } } });
+    expect(bind("master")).toMatchObject({ ok: false, reason: "base_ref" });
+    expect(bind("main-old")).toMatchObject({ ok: false, reason: "base_ref" });
+  });
+
+  it("the production rename: branch rules and activity are read on the name the PR targets, and nowhere else", () => {
+    const routes: string[] = [];
+    const r = createReaders({ request: (q: any) => (routes.push(q.rest), { ok: false, reason: "read_failed", detail: "spy" }) });
+    r.readBranchRules(PROD);
+    r.readBranchRules("main");
+    r.readActivity("branch_creation", "main");
+    expect(routes).toEqual([
+      `repos/SaiSamyukthVemuri/Hone/rules/branches/${PROD}`,
+      "repos/SaiSamyukthVemuri/Hone/rules/branches/main",
+      `repos/SaiSamyukthVemuri/Hone/activity?ref=${encodeURIComponent("refs/heads/main")}&activity_type=branch_creation&time_period=year&per_page=100`,
+    ]);
+    expect(r.readBranchRules("feat/x")).toMatchObject({ ok: false, reason: "malformed" });
+    expect(r.readActivity("force_push", "feat/x")).toMatchObject({ ok: false, reason: "malformed" });
+    expect(routes).toHaveLength(3);
   });
 
   it("a compare bound to another base than the key's is malformed", () => {
@@ -380,7 +414,7 @@ describe("bindBase", () => {
     const compare = { ...ok(parseCompare(load("base/compare-810.json"), { baseSha: BASE_TIP })), baseSha: "1".repeat(40) };
     const r = bindBase({
       key: k,
-      productionRef: PROD,
+      productionRefs: [PROD],
       compare,
       prContext: ok(parsePrContext(load("base/pr-context-810.json"), { expectedNumber: 810 })),
     });
