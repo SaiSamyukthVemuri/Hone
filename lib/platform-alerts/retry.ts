@@ -10,7 +10,7 @@
 // * BOUNDED: at most OPS_ALERT_EMAIL_RETRY.maxAttempts attempts, all inside budgetMs. The critical email is awaited inline by
 //   recordOpsAlert, including from webhook routes, so the whole call has a hard ceiling. No attempt starts with less than
 //   minAttemptMs left, and an attempt still unanswered at the ceiling is abandoned as ambiguous (it may still be accepted).
-// * WHAT IS RETRIED: an ambiguous answer (timeout, throw, no id, a concurrent request under the key) and a provider refusal that may
+// * WHAT IS RETRIED: an ambiguous answer (timeout, throw, the SDK's returned application_error, no id, a concurrent request under the key) and a provider refusal that may
 //   pass (rate limit, an unrecognised error). NOT retried: a refusal the same request would meet again, and a local refusal (no
 //   request was made, and configuration does not change mid-call).
 // * TRUTHFUL: once any attempt was ambiguous, the only results are accepted or may_have_been_sent. A later refusal is a fact about
@@ -56,7 +56,7 @@ const LOCAL_REFUSALS: ReadonlySet<string> = new Set([
 export type KeyedSendOutcome =
   | { status: "accepted"; messageId: string }
   | { status: "rejected"; code: RefusalCode | null }
-  | { status: "ambiguous"; reason: "timeout" | "concurrent" | "no_message_id" };
+  | { status: "ambiguous"; reason: "timeout" | "concurrent" | "no_message_id" | "transport" };
 
 export type BoundedSendResult =
   | { status: "accepted"; messageId: string; attempts: number }
@@ -64,7 +64,7 @@ export type BoundedSendResult =
   | { status: "may_have_been_sent"; attempts: number };
 
 type ProviderResult =
-  | { data?: { id?: string } | null; error: { name?: string } | null }
+  | { data?: { id?: string } | null; error: { name?: string; statusCode?: number | null } | null }
   | null
   | undefined;
 
@@ -72,6 +72,11 @@ type ProviderResult =
 export function outcomeFromProviderResult(result: ProviderResult): KeyedSendOutcome {
   if (!result) return { status: "ambiguous", reason: "no_message_id" };
   if (result.error) {
+    // "application_error" is the SDK's own name, never the API's: resend's fetchRequest RETURNS it (rather than throwing) when fetch
+    // fails (statusCode null) or an error response cannot be read (its HTTP status). The request may have been accepted either way,
+    // so it is a transport failure, ambiguous, and must be decided BEFORE the name collapses to unrecognized_provider_error, which
+    // reads as a refusal (Codex P2 on #1948).
+    if (result.error.name === "application_error") return { status: "ambiguous", reason: "transport" };
     const code = normalizeProviderRefusalCode(result.error.name);
     if (code === "concurrent_idempotent_requests") return { status: "ambiguous", reason: "concurrent" };
     return { status: "rejected", code };
