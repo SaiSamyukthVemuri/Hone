@@ -7,10 +7,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const nextCalls: Array<Record<string, unknown>> = [];
+// When set, the next-available reply waits until the test releases it.
+let holdNext = false;
+const held: Array<(r: { ok: true; date: string | null }) => void> = [];
 const slotCalls: Array<Record<string, unknown>> = [];
 vi.mock("@/app/book/[slug]/actions", () => ({
   fetchNextAvailableDateAction: async (p: Record<string, unknown>) => {
     nextCalls.push(p);
+    if (holdNext) return new Promise((resolve) => held.push(resolve));
     return { ok: true, date: null };
   },
   fetchPublicSlotsAction: async (p: Record<string, unknown>) => {
@@ -30,6 +34,7 @@ const { PublicBookForm } = await import("@/app/book/[slug]/PublicBookForm");
 
 const SERVICE = "svc-consult";
 const CHOSEN = "44444444-4444-4444-8444-444444444444";
+const OTHER = "77777777-7777-4777-8777-777777777777";
 const SERVICES = [
   { id: SERVICE, studio_id: "studio-1", name: "New Client Consultation", modality: "consultation", default_duration_minutes: 45, price_cents: 0, active: true, sort_order: 0 },
 ] as unknown as Parameters<typeof PublicBookForm>[0]["services"];
@@ -40,6 +45,8 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(async () => {
   nextCalls.length = 0;
   slotCalls.length = 0;
+  holdNext = false;
+  held.length = 0;
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -53,7 +60,7 @@ beforeEach(async () => {
         defaultDate: "2026-09-01",
         minDate: "2026-08-19",
         maxDate: "2026-10-19",
-        practitionerChoices: { [SERVICE]: [{ id: CHOSEN, name: "Pat One" }] },
+        practitionerChoices: { [SERVICE]: [{ id: CHOSEN, name: "Pat One" }, { id: OTHER, name: "Pat Two" }] },
       } as Parameters<typeof PublicBookForm>[0]),
     ),
   );
@@ -95,5 +102,39 @@ describe("Next available follows the practitioner choice", () => {
     await findNext();
     expect(nextCalls).toHaveLength(1);
     expect(nextCalls[0].practitionerId ?? null).toBeNull();
+  });
+});
+
+describe("a late answer for an earlier practitioner is discarded (Codex P2)", () => {
+  const dateValue = () => host.querySelector<HTMLInputElement>('input[type="date"]')!.value;
+
+  it("A's 'nothing in the window' arriving after the switch to B leaves B's state untouched", async () => {
+    await choose(CHOSEN);
+    holdNext = true;
+    await findNext();
+    expect(nextCalls[0]).toMatchObject({ practitionerId: CHOSEN });
+    await choose(OTHER);
+    const before = dateValue();
+    await act(async () => held[0]({ ok: true, date: null }));
+    expect(host.textContent).not.toContain("No availability within the current booking window");
+    expect(dateValue()).toBe(before);
+  });
+
+  it("A's found date arriving after the switch to B does not move B's date", async () => {
+    await choose(CHOSEN);
+    holdNext = true;
+    await findNext();
+    await choose(OTHER);
+    const before = dateValue();
+    await act(async () => held[0]({ ok: true, date: "2026-10-01" }));
+    expect(dateValue()).toBe(before);
+  });
+
+  it("the current practitioner's own answer still applies", async () => {
+    await choose(OTHER);
+    holdNext = true;
+    await findNext();
+    await act(async () => held[0]({ ok: true, date: null }));
+    expect(host.textContent).toContain("No availability within the current booking window");
   });
 });

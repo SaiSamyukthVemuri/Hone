@@ -287,6 +287,12 @@ export function PublicBookForm({
   const submitLockRef = useRef(false);
   // Set only by a "slot_taken" refusal, read once by the slot-fetch effect.
   const keepErrorOnRefetchRef = useRef(false);
+  // HON-48 (Codex P2). Each "Next available" search takes a number, and any
+  // change to what was asked (service, practitioner, date) moves the number on.
+  // A reply whose number is no longer current is dropped, so an answer for an
+  // earlier practitioner can never move the date or show "nothing available"
+  // for the one now chosen.
+  const nextSearchRef = useRef(0);
   // Next-available lookup state. Distinct from loadingSlots so the slot
   // panel can keep its existing "Loading slots…" message while the
   // dedicated "Next available" button shows its own pending text. When
@@ -335,6 +341,9 @@ export function PublicBookForm({
   // request-cancellation flag handles the unrelated race where slug,
   // serviceId, or date change while a fetch is in flight.
   useEffect(() => {
+    // Whatever changed, a "Next available" reply already in flight answers the
+    // old question (see nextSearchRef).
+    nextSearchRef.current += 1;
     if (clientType == null || newClientBlocked || !serviceId || !date) {
       setSlots([]);
       setPicked(null);
@@ -429,6 +438,7 @@ export function PublicBookForm({
     // calendar date and then clicking starts the next search from
     // that manual date.
     const startFrom = addOneDayLocal(date);
+    const search = ++nextSearchRef.current;
     startFindingNext(async () => {
       const r = await fetchNextAvailableDateAction({
         slug,
@@ -437,6 +447,7 @@ export function PublicBookForm({
         // HON-48: search the chosen practitioner's times, as the slot list does.
         practitionerId: chosenPractitionerId || null,
       });
+      if (search !== nextSearchRef.current) return;
       setNextSearched(true);
       if (!r.ok) {
         setError(r.error);
@@ -875,7 +886,7 @@ export function PublicBookForm({
               data-testid="practitioner-picker"
               value={chosenPractitionerId}
               onChange={(e) => setPractitionerPick(e.target.value)}
-              className="w-full bg-transparent py-2 text-[16px] outline-none"
+              className="w-full bg-transparent py-2 text-[16px] outline-hidden focus-visible:ring-2 focus-visible:ring-[#0A0A0A] focus-visible:ring-offset-2"
               style={{ borderBottom: "1px solid #0A0A0A" }}
             >
               <option value="">No preference</option>
