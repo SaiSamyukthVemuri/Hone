@@ -1,21 +1,30 @@
 import { isDeskEnabled } from "@/lib/desk/flag";
+import { scheduleOwnerSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
 import type { createClient } from "./server";
 
 export async function invitationDestination(
   supabase: Awaited<ReturnType<typeof createClient>>,
   next: string,
+  /** The signed-in account. A linked membership may activate a studio's owner, whose ONE signup email is then owed (HON-84). */
+  userId: string,
 ) {
   let dest = next;
   let clearSelection = false;
-  // A membership is linked to this account (just now, or already): the caller may owe that studio's signup alert (HON-84).
-  let linked = false;
   try {
     const { data: rec } = await supabase.rpc("reconcile_my_pending_invitation");
     const status =
       rec && typeof rec === "object"
         ? (rec as { status?: string; choose_studio?: boolean; role?: string })
         : null;
-    linked = status?.status === "linked" || status?.status === "already_linked";
+    if (status?.status === "linked" || status?.status === "already_linked") {
+      // HON-84: the one place every invitation-linking sign-in passes (the auth callback and the email-code sign-in). Sent after
+      // the response, for this signed-in account only; claims nothing for any other studio or on any later sign-in.
+      try {
+        scheduleOwnerSignupAlerts(userId);
+      } catch {
+        // Never block sign-in on an operator email.
+      }
+    }
     if (status?.status === "acceptance_required") {
       dest = "/accept-invitation";
     } else if (status?.status === "conflict") {
@@ -42,5 +51,5 @@ export async function invitationDestination(
     // Never block sign-in on reconciliation.
   }
 
-  return { dest, clearSelection, linked };
+  return { dest, clearSelection };
 }

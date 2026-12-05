@@ -7,7 +7,6 @@ import {
 } from "@/lib/analytics/server";
 import { isAnalyticsUuid } from "@/lib/analytics/ids";
 import { RETURN_TO_COOKIE, returnToDestination, returnToKeyFromCookieHeader } from "@/lib/auth/return-to";
-import { scheduleOwnerSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -41,10 +40,8 @@ export async function GET(request: Request) {
       // The self-scoped RPC links the membership (copying valid current-version
       // acceptance evidence) or routes to explicit acceptance. It must NEVER
       // block sign-in, so any failure falls through to the default destination.
-      const { dest, clearSelection, linked } = await invitationDestination(supabase, next);
-      // HON-84: a membership was just linked at sign-in. If it activated a studio's owner, that studio's one signup email is
-      // owed (0413); send it after the response. Claims nothing for any other studio or on any later sign-in.
-      if (linked) scheduleOwnerSignupAlerts(data.user.id);
+      // HON-84: a linked membership schedules the owner's signup email inside the shared resolver.
+      const { dest, clearSelection } = await invitationDestination(supabase, next, data.user.id);
 
       // Treat the caller's destination as a path, never an origin suffix.
       // URL parsing also normalizes backslashes/control characters; compare

@@ -369,6 +369,7 @@ describe("sandbox paid signup", () => {
     const signupStore: SignupAlertStore = {
       async claimForOwner(user) { return (await adminQuery("select * from public.claim_owner_signup_alerts($1)", [user])).rows.map(toClaim); },
       async claimForStudio(studio) { const r = (await adminQuery("select * from public.claim_studio_signup_alert($1)", [studio])).rows[0]; return r ? toClaim(r) : null; },
+      async claimDue(limit) { return (await adminQuery("select * from public.claim_due_signup_alerts($1)", [limit])).rows.map(toClaim); },
       async finish(c, result) { await adminQuery("select public.record_studio_signup_alert_result($1,$2,$3)", [c.studioId, c.attemptId, result]); },
     };
     const sends: { to: string[]; subject: string; text: string; key?: string }[] = [];

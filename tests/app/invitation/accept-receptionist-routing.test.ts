@@ -22,6 +22,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ rpc: async () => ({ data: ctx.result, error: null }) }),
 }));
 vi.mock("@/lib/desk/flag", () => ({ isDeskEnabled: () => ctx.flag }));
+vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ scheduleOwnerSignupAlerts: () => undefined }));
 vi.mock("@/lib/supabase/selected-studio", () => ({
   clearSelectedStudioId: async () => {
     ctx.cleared += 1;
@@ -92,7 +93,7 @@ describe("the auth callback routes a reconciled receptionist the same way", () =
   const ROUTE = readFileSync(path.join(process.cwd(), "app/(auth)/auth/callback/route.ts"), "utf8");
 
   it("uses the shared resolver and clears stale studio selection", () => {
-    expect(ROUTE).toContain("await invitationDestination(supabase, next)");
+    expect(ROUTE).toContain("await invitationDestination(supabase, next, data.user.id)");
     expect(ROUTE).toContain("if (clearSelection)");
   });
 
@@ -107,10 +108,9 @@ describe("the auth callback routes a reconciled receptionist the same way", () =
       }),
     } as unknown as Parameters<typeof invitationDestination>[0];
 
-    await expect(invitationDestination(supabase, "/dashboard")).resolves.toEqual({
+    await expect(invitationDestination(supabase, "/dashboard", "00000000-0000-4000-8000-000000000001")).resolves.toEqual({
       dest,
       clearSelection: chooseStudio,
-      linked: true,
     });
   });
 });

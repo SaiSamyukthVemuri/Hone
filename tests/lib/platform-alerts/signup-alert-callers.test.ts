@@ -22,8 +22,15 @@ describe("every invitation-linking sign-in path schedules the signup alert", () 
 
   it("finds the linking callers (guards the guard)", () => {
     expect(callers.map((f) => f.split(path.sep).join("/")).sort()).toEqual(
-      expect.arrayContaining(["app/(auth)/accept-invitation/actions.ts", "app/(auth)/auth/callback/route.ts"]),
+      // #1878: the auth callback and the email-code sign-in (app/signup/actions.ts) link through the shared resolver.
+      expect.arrayContaining(["app/(auth)/accept-invitation/actions.ts", "lib/supabase/invitation-destination.ts"]),
     );
+  });
+
+  it("the sign-in paths that link through the shared resolver pass it the signed-in account", () => {
+    for (const f of ["app/(auth)/auth/callback/route.ts", "app/signup/actions.ts"]) {
+      expect(readFileSync(f, "utf8"), f).toMatch(/await invitationDestination\(\w+, next, data\.user\.id\)/);
+    }
   });
 
   it("each one calls scheduleOwnerSignupAlerts", () => {
