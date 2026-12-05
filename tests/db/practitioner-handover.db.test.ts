@@ -430,6 +430,30 @@ describe("Ready for checkout", () => {
     expect(n[0]).toMatchObject({ practitioner_id: null, href: `/calendar/${a}`, title: "Ready for checkout" });
   });
 
+  // Codex P2 on #1976: a reversed completion must not leave a stale "ready". The mark is removed in the same
+  // transaction as any change that takes the appointment out of `completed` (the owner's revert is the one path).
+  it("reverting the completion removes the Ready for checkout mark; a failed revert keeps it", async () => {
+    const a = await seedAppt(p1().practitionerId, { startedMinutesAgo: 1 }, 15);
+    await complete(a, p1().practitionerId);
+    expect(await markReady(p1().userId, a)).toBe("marked");
+    const marks = async () =>
+      (await adminQuery(`select count(*)::int n from public.appointment_checkout_ready where appointment_id = $1`, [a])).rows[0].n;
+    const revert = (actorUserId: string) =>
+      adminQuery(`select public.revert_appointment_outcome($1,$2,$3,'completed',$4) code`, [
+        a, S.studioId, actorUserId, "Marked complete by mistake, client rebooked",
+      ]).then((r) => r.rows[0].code as string);
+    // A refused revert (not the owner) changes nothing.
+    expect(await revert(p1().userId)).toBe("not_owner");
+    expect(await marks()).toBe(1);
+    expect(await revert(owner().userId)).toBe("ok");
+    expect((await adminQuery(`select status from public.appointments where id = $1`, [a])).rows[0].status).toBe("confirmed");
+    expect(await marks()).toBe(0);
+    // Completed again, it can be marked again (and the owner is not notified twice for the same appointment).
+    await complete(a, p1().practitionerId);
+    expect(await markReady(p1().userId, a)).toBe("marked");
+    expect(await readyNotifications(a)).toHaveLength(1);
+  });
+
   it("members read the mark (owner and a future desk see it); another studio does not", async () => {
     other = await seedSynthStudioB();
     created.push(other);
