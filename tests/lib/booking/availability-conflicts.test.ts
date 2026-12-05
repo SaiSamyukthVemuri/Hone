@@ -74,3 +74,99 @@ describe("appointmentsOutsideHours", () => {
     }
   });
 });
+
+// Codex P2s on #1975: the read must cover EVERY appointment in the window (no
+// silent row cap), and its date window must be exactly the one the overrides
+// were loaded for.
+import { findPractitionerAvailabilityConflicts, AVAILABILITY_CONFLICT_HORIZON_DAYS } from "@/lib/booking/availability-conflicts";
+import { addDays, todayInTz, utcInstantFromLocal } from "@/lib/booking/tz";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+function conflictClient(opts: {
+  appointments: { starts_at: string; ends_at: string }[];
+  overrides?: { effective_date: string; is_open: boolean; open_time: string | null; close_time: string | null; practitioner_id: string | null }[];
+  defaults?: { day_of_week: number; is_open: boolean; open_time: string | null; close_time: string | null; practitioner_id: string | null }[];
+}) {
+  const seen: { table: string; filters: Record<string, unknown>; range?: [number, number] }[] = [];
+  return {
+    seen,
+    client: {
+      from(table: string) {
+        const rec: { table: string; filters: Record<string, unknown>; range?: [number, number] } = { table, filters: {} };
+        seen.push(rec);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const b: any = {};
+        b.select = () => b;
+        b.order = () => b;
+        for (const op of ["eq", "is", "gte", "lte", "lt", "gt"]) {
+          b[op] = (col: string, val: unknown) => { rec.filters[`${op}:${col}`] = val; return b; };
+        }
+        b.limit = (n: number) => { rec.range = [0, n - 1]; return b; };
+        b.range = (from: number, to: number) => { rec.range = [from, to]; return b; };
+        const resolve = () => {
+          if (table === "appointments") {
+            const lt = rec.filters["lt:starts_at"] as string;
+            const rows = opts.appointments.filter((a) => a.starts_at < lt);
+            const [from, to] = rec.range ?? [0, rows.length - 1];
+            return { data: rows.slice(from, to + 1), error: null };
+          }
+          const pid = rec.filters["eq:practitioner_id"] ?? (rec.filters["is:practitioner_id"] === null ? null : undefined);
+          if (table === "studio_availability_overrides") {
+            const lo = rec.filters["gte:effective_date"] as string;
+            const hi = rec.filters["lte:effective_date"] as string;
+            return { data: (opts.overrides ?? []).filter((o) => o.practitioner_id === pid && o.effective_date >= lo && o.effective_date <= hi), error: null };
+          }
+          if (table === "studio_availability_default") return { data: (opts.defaults ?? []).filter((d) => d.practitioner_id === pid), error: null };
+          return { data: [], error: null };
+        };
+        b.then = (f: (v: unknown) => unknown, r?: (e: unknown) => unknown) => Promise.resolve(resolve()).then(f, r);
+        return b;
+      },
+    } as unknown as SupabaseClient,
+  };
+}
+
+describe("findPractitionerAvailabilityConflicts reads the whole window", () => {
+  const TZ = "UTC";
+  const studio = { id: "s", timezone: TZ };
+  const allWeek = (pid: string | null) =>
+    Array.from({ length: 7 }, (_, d) => ({ day_of_week: d, is_open: true, open_time: "09:00:00", close_time: "17:00:00", practitioner_id: pid }));
+  const day = (n: number) => addDays(todayInTz(TZ), n);
+
+  it("finds a conflict after the first 1,000 appointments (no silent row cap)", async () => {
+    // 1,200 in-hours bookings on day 2, then one at 20:00 on day 3.
+    const inside = Array.from({ length: 1200 }, (_, i) => {
+      const s = new Date(Date.parse(`${day(2)}T09:00:00.000Z`) + (i % 16) * 30 * 60000 + Math.floor(i / 16));
+      return { starts_at: s.toISOString(), ends_at: new Date(s.getTime() + 30 * 60000).toISOString() };
+    });
+    const late = { starts_at: `${day(3)}T20:00:00.000Z`, ends_at: `${day(3)}T20:30:00.000Z` };
+    const { client } = conflictClient({ appointments: [...inside, late], defaults: allWeek(null) });
+    const out = await findPractitionerAvailabilityConflicts(client, studio, "p1");
+    expect(out).toEqual([{ startsAt: late.starts_at, endsAt: late.ends_at }]);
+  });
+
+  it("reads appointments only through the last date whose overrides were loaded", async () => {
+    const last = day(AVAILABILITY_CONFLICT_HORIZON_DAYS);
+    const { client, seen } = conflictClient({ appointments: [], defaults: allWeek(null) });
+    await findPractitionerAvailabilityConflicts(client, studio, "p1");
+    const appts = seen.find((r) => r.table === "appointments")!;
+    const ovr = seen.filter((r) => r.table === "studio_availability_overrides");
+    expect(ovr.every((r) => r.filters["lte:effective_date"] === last)).toBe(true);
+    // Exclusive cutoff: local midnight at the start of the day AFTER the last loaded override date.
+    expect(appts.filters["lt:starts_at"]).toBe(utcInstantFromLocal(addDays(last, 1), "00:00", TZ).toISOString());
+  });
+
+  it("an override-opened booking the day after the window is not misreported as a conflict", async () => {
+    // Overrides are loaded through `last` only; a booking on the next day must
+    // not be read, or its override-opened hours look closed.
+    const last = addDays(day(AVAILABILITY_CONFLICT_HORIZON_DAYS), 1);
+    const closedWeek = Array.from({ length: 7 }, (_, d) => ({ day_of_week: d, is_open: false, open_time: null, close_time: null, practitioner_id: null }));
+    const appt = { starts_at: `${last}T10:00:00.000Z`, ends_at: `${last}T10:30:00.000Z` };
+    const { client } = conflictClient({
+      appointments: [appt],
+      defaults: closedWeek,
+      overrides: [{ effective_date: last, is_open: true, open_time: "09:00:00", close_time: "12:00:00", practitioner_id: "p1" }],
+    });
+    expect(await findPractitionerAvailabilityConflicts(client, studio, "p1")).toEqual([]);
+  });
+});

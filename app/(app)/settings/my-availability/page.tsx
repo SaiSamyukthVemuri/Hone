@@ -1,4 +1,5 @@
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { SettingsViewHeading } from "@/components/settings/view-heading";
 import { createClient } from "@/lib/supabase/server";
 import { loadScopedAvailability } from "@/lib/booking/practitioner-availability";
 import {
@@ -25,15 +26,10 @@ import type { ScopeDirectory } from "../availability/ScopeField";
 export default async function MyAvailabilityPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   const heading = (
-    <div>
-      <h2 tabIndex={-1} data-settings-heading className="text-xl font-medium outline-none">
-        My availability
-      </h2>
-      <p className="mt-1 text-sm text-neutral-500">
-        Your regular hours, days off, one-off changes and repeating breaks. The
-        calendar and staff booking use these hours.
-      </p>
-    </div>
+    <SettingsViewHeading title="My availability">
+      Your regular hours, days off, one-off changes and repeating breaks. The
+      calendar and staff booking use these hours.
+    </SettingsViewHeading>
   );
 
   // 0417: hours apply with capacity mode OR the owner's practitioner-hours

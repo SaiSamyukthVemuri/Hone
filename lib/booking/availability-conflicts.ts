@@ -4,7 +4,7 @@ import {
   type EffectiveDay,
   type EffectiveOverride,
 } from "./practitioner-availability";
-import { addDays, localDateString, localMinutesSinceMidnight, localTimeString, todayInTz } from "./tz";
+import { addDays, localDateString, localMinutesSinceMidnight, localTimeString, todayInTz, utcInstantFromLocal } from "./tz";
 
 // HON-48 item 4: after a practitioner's hours, day off or one-off change is
 // saved, list that practitioner's upcoming appointments that now fall outside
@@ -21,6 +21,10 @@ import { addDays, localDateString, localMinutesSinceMidnight, localTimeString, t
 export type AvailabilityConflict = { startsAt: string; endsAt: string };
 
 export const AVAILABILITY_CONFLICT_HORIZON_DAYS = 90;
+
+// One page of the appointment read. Every page is read: a capped read would
+// silently drop later conflicts.
+const PAGE_SIZE = 1000;
 
 type AppointmentInterval = { starts_at: string; ends_at: string };
 
@@ -59,7 +63,32 @@ export async function findPractitionerAvailabilityConflicts(
 ): Promise<AvailabilityConflict[]> {
   const today = todayInTz(studio.timezone);
   const until = addDays(today, AVAILABILITY_CONFLICT_HORIZON_DAYS);
-  const [{ week, overrides }, appts] = await Promise.all([
+  // The appointment window is EXACTLY the dates the overrides are loaded for:
+  // from now through the end of `until`, studio-local. The exclusive cutoff is
+  // local midnight at the start of the next day.
+  const cutoff = utcInstantFromLocal(addDays(until, 1), "00:00", studio.timezone).toISOString();
+  const nowIso = new Date().toISOString();
+  const readAppointments = async (): Promise<AppointmentInterval[]> => {
+    const rows: AppointmentInterval[] = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const page = await client
+        .from("appointments")
+        .select("starts_at, ends_at")
+        .eq("studio_id", studio.id)
+        .eq("practitioner_id", practitionerId)
+        .eq("status", "confirmed")
+        .gte("starts_at", nowIso)
+        .lt("starts_at", cutoff)
+        .order("starts_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
+      if (page.error) throw new Error("availability_conflict_read_failed");
+      const data = (page.data ?? []) as AppointmentInterval[];
+      rows.push(...data);
+      if (data.length < PAGE_SIZE) return rows;
+    }
+  };
+  const [{ week, overrides }, appointments] = await Promise.all([
     loadScopedAvailability(
       client,
       studio.id,
@@ -67,20 +96,10 @@ export async function findPractitionerAvailabilityConflicts(
       today,
       until,
     ),
-    client
-      .from("appointments")
-      .select("starts_at, ends_at")
-      .eq("studio_id", studio.id)
-      .eq("practitioner_id", practitionerId)
-      .eq("status", "confirmed")
-      .gte("starts_at", new Date().toISOString())
-      .lt("starts_at", `${addDays(until, 1)}T12:00:00Z`)
-      .order("starts_at", { ascending: true })
-      .limit(200),
+    readAppointments(),
   ]);
-  if (appts.error) throw new Error("availability_conflict_read_failed");
   return appointmentsOutsideHours({
-    appointments: (appts.data ?? []) as AppointmentInterval[],
+    appointments,
     week,
     overrides,
     timezone: studio.timezone,
