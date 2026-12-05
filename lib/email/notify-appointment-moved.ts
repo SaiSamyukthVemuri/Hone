@@ -202,7 +202,7 @@ export async function notifyAppointmentMoved(
     const serviceName = row.service?.name ?? "your appointment";
     const studioName = row.studio?.name ?? "the studio";
     // Post-commit row → the NEW practitioner. Never an id or an email address
-    // (HON-48): a blank or email-shaped name reads "Your practitioner"; no
+    // (HON-48): a blank or email-shaped name reads "your practitioner"; no
     // practitioner at all falls back to neutral phrasing.
     const practitionerName = clientFacingPractitionerName(row.practitioner);
 

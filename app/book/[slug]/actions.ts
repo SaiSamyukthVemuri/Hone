@@ -1855,7 +1855,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
       )
     : null;
   // Client-facing practitioner label. Never the practitioner's email (HON-48):
-  // a blank display name reads "Your practitioner". Falls back to the studio
+  // a blank display name reads "your practitioner". Falls back to the studio
   // name when there is no assigned practitioner or the metadata read failed.
   const practitionerDisplayName =
     clientFacingPractitionerName(assignedPractitioner) ?? studio.name;

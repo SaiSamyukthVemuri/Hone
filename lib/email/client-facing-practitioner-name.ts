@@ -11,7 +11,10 @@
 // Staff-facing surfaces (the calendar, records, a practitioner's own
 // notification) are not this function's concern.
 
-export const CLIENT_FACING_PRACTITIONER_FALLBACK = "Your practitioner";
+// Lowercase (Sam, 5 Dec 2026): every client surface places the name mid-sentence
+// or after a label ("with …", "Cancelled by: …", "contact …"). A future surface
+// that starts a sentence or a line with it capitalises it there.
+export const CLIENT_FACING_PRACTITIONER_FALLBACK = "your practitioner";
 
 const EMAIL_SHAPE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 
