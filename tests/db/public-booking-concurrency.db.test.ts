@@ -366,6 +366,10 @@ describe("no deadlock in the reverse direction", () => {
 });
 
 describe("owner resolution is a single snapshot", () => {
+  // HON-146 (0421): on a capacity-off studio (these fixtures) the practitioner is
+  // now the any-available resolver's pick, one statement under the studio lock;
+  // the single-owner-set read below is still how capacity-on studios assign.
+  //
   // A previous revision counted the active owners and then re-selected the id in
   // a SECOND statement. Under READ COMMITTED each statement takes a fresh
   // snapshot, so a concurrent activation committing between them could leave the
@@ -453,13 +457,12 @@ describe("owner resolution is a single snapshot", () => {
       await A.query("commit");
       await bPromise;
 
-      // A saw exactly one active owner in its single snapshot, so it assigned A.
-      // The only other valid serial outcome would be null (had it seen two).
+      // A's command finished before B began, and owner A was the only active
+      // practitioner then. HON-146 (0421): on this capacity-off studio the
+      // command assigns the resolver's pick among those, so it is A; NULL is no
+      // longer an outcome (with nobody to take it the booking is refused).
       const assigned = created.rows[0].practitioner_id as string | null;
-      expect(
-        assigned === f.ownerA || assigned === null,
-        `assignment must be a valid serial outcome, got ${assigned}`,
-      ).toBe(true);
+      expect(assigned, `assignment must be owner A, got ${assigned}`).toBe(f.ownerA);
       expect(assigned, "owner B was inactive at decision time and must never be chosen").not.toBe(
         f.ownerB,
       );
@@ -495,11 +498,9 @@ describe("owner resolution is a single snapshot", () => {
       await A.query("commit");
       await bPromise;
 
+      // As in O6: decided before the insert, by the resolver (0421), so owner A.
       const assigned = created.rows[0].practitioner_id as string | null;
-      expect(
-        assigned === f.ownerA || assigned === null,
-        `assignment must be a valid serial outcome, got ${assigned}`,
-      ).toBe(true);
+      expect(assigned, `assignment must be owner A, got ${assigned}`).toBe(f.ownerA);
     } finally {
       await A.query("rollback").catch(() => undefined);
       await A.end();

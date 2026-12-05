@@ -198,18 +198,26 @@ describe("capacity OFF, switch ON", () => {
     await wipe(S);
   });
 
-  it("No preference keeps the legacy rule (sole active owner) and equals v1", async () => {
-    const r = await bookV2(S, at(16, 10), null);
+  it("No preference is assigned the any-available resolver's pick (HON-146, 0421), never the owner by default", async () => {
+    const when = at(16, 10);
+    const ends = new Date(Date.parse(when) + 60 * 60_000).toISOString();
+    const pick = await adminQuery(
+      `select public.resolve_public_any_available_practitioner($1,$2,$3::timestamptz,$4::timestamptz) r`,
+      [S.studioId, S.serviceId, when, ends],
+    );
+    expect(pick.rows[0].r).not.toBeNull();
+    const r = await bookV2(S, when, null);
     expect(r.result).toBe("created");
-    expect(r.practitioner_id).toBe(S.ownerId);
+    expect(r.practitioner_id).toBe(pick.rows[0].r);
     await wipe(S);
   });
 
-  it("No preference can never confirm an assignment the service does not allow", async () => {
+  it("No preference is only ever assigned a practitioner the service allows", async () => {
     await pin(S, S.p1);
     const r = await bookV2(S, at(17, 10), null);
-    expect(r.result).not.toBe("created");
-    expect(await appts(S)).toEqual([]);
+    expect(r.result).toBe("created");
+    expect(r.practitioner_id).toBe(S.p1);
+    expect(await appts(S)).toEqual([{ practitioner_id: S.p1, capacity_enabled: false }]);
     await wipe(S);
   });
 

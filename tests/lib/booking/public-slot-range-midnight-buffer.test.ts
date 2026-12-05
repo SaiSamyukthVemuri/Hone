@@ -52,6 +52,14 @@ const scenario = {
   endsAtBounds: [] as string[],
 };
 
+// HON-146: No preference's database narrowing (0421) is proved against the
+// database in tests/db/no-preference-availability.db.test.ts and its scan in
+// tests/lib/booking/no-preference-slots.test.ts; here it passes slots through.
+vi.mock("@/lib/booking/no-preference-slots", () => ({
+  narrowToNoPreference: async (_a: unknown, _s: unknown, _v: unknown, _m: unknown, days: Array<{ slots: unknown[] }>) =>
+    days.filter((d) => d.slots.length > 0),
+}));
+
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => ({
     id: "studio-1",

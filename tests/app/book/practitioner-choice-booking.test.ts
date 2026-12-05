@@ -96,6 +96,13 @@ const scenario = {
   // HON-48. What the options function returns, and what the command answers.
   offered: [] as Array<{ practitioner_id: string; public_name: string }>,
   commandResult: "created" as string,
+  // HON-146. Who the command assigned (the database decides; 0421).
+  assignedPractitionerId: "44444444-4444-4444-8444-444444444444",
+};
+// HON-146. The practitioner rows the post-commit lookup can find, by id.
+const PRACTITIONER_ROWS: Record<string, { id: string; display_name: string; email: string }> = {
+  "44444444-4444-4444-8444-444444444444": { id: "44444444-4444-4444-8444-444444444444", display_name: "Pract", email: "p@example.test" },
+  "77777777-7777-4777-8777-777777777777": { id: "77777777-7777-4777-8777-777777777777", display_name: "Pat Two", email: "p2@example.test" },
 };
 const slotCalls: unknown[][] = [];
 
@@ -111,6 +118,7 @@ const boom = (what: string) => new Error(`${what} exploded ${POISON}`);
 function makeChain(table: string) {
   const chain: Record<string, unknown> = {};
   const self = () => chain as never;
+  const eqs: Record<string, unknown> = {};
   const result = () => {
     if (table === "services") {
       // Two shapes: the count/head probe in loadPublicReadiness, and the
@@ -131,7 +139,10 @@ function makeChain(table: string) {
 
   Object.assign(chain, {
     select: self,
-    eq: self,
+    eq: (column: string, value: unknown) => {
+      eqs[column] = value;
+      return chain as never;
+    },
     is: self,
     not: self,
     in: self,
@@ -180,10 +191,7 @@ function makeChain(table: string) {
         };
       }
       if (table === "practitioners") {
-        return {
-          data: { id: "44444444-4444-4444-8444-444444444444", display_name: "Pract", email: "p@example.test" },
-          error: null,
-        };
+        return { data: PRACTITIONER_ROWS[eqs.id as string] ?? null, error: null };
       }
       return { data: null, error: null };
     },
@@ -225,7 +233,7 @@ const admin = {
             starts_at: START_ISO,
             ends_at: new Date(START.getTime() + 45 * 60_000).toISOString(),
             duration_minutes: 45,
-            practitioner_id: "44444444-4444-4444-8444-444444444444",
+            practitioner_id: scenario.assignedPractitionerId,
           },
         ],
         error: null,
@@ -234,6 +242,14 @@ const admin = {
     return { data: null, error: null };
   },
 };
+
+// HON-146: No preference's database narrowing (0421) is proved against the
+// database in tests/db/no-preference-availability.db.test.ts; here it passes the
+// mocked slots through.
+vi.mock("@/lib/booking/no-preference-slots", () => ({
+  narrowToNoPreference: async (_a: unknown, _s: unknown, _v: unknown, _m: unknown, days: Array<{ slots: unknown[] }>) =>
+    days.filter((d) => d.slots.length > 0),
+}));
 
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/cache", () => ({
@@ -426,6 +442,7 @@ beforeEach(() => {
   scenario.clientOnFile = false;
   scenario.offered = [];
   scenario.commandResult = "created";
+  scenario.assignedPractitionerId = PRACTITIONER_ID;
   slotCalls.length = 0;
   rangeCalls.length = 0;
   errSpy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
@@ -471,7 +488,7 @@ const offerBoth = () => {
 const fns = () => rpcCalls.map((c) => c.fn);
 const NOT_OFFERED = "That practitioner isn't available for this service. Choose someone else or pick No preference.";
 
-describe("HON-48: No preference is today's booking, untouched", () => {
+describe("HON-48: No preference commits through the v1 command", () => {
   it("an empty or absent practitioner commits through the v1 command and asks for no list", async () => {
     offerBoth();
     const cases: Record<string, string>[] = [{}, { practitioner_id: "" }];
@@ -482,6 +499,26 @@ describe("HON-48: No preference is today's booking, untouched", () => {
       expect(fns()).toEqual(["create_public_appointment_for_new_client"]);
       expect(rpcCalls[0].args).not.toHaveProperty("p_practitioner_id");
     }
+  });
+});
+
+describe("HON-146: No preference names the practitioner the command assigned", () => {
+  // The database picks who takes a No-preference booking (0421: an eligible
+  // practitioner who can take the whole service). Everything after the commit
+  // must follow that pick, never "the owner".
+  it("the client's confirmation, the staff notification and the practitioner email all follow commandRow.practitioner_id", async () => {
+    scenario.assignedPractitionerId = OTHER_PRACTITIONER_ID;
+    scenario.notifyPractitioner = true;
+    const r = await book();
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(fns()).toEqual(["create_public_appointment_for_new_client"]);
+    expect(confirmationEmails).toHaveLength(1);
+    expect(confirmationEmails[0]).toMatchObject({ practitionerDisplayName: "Pat Two" });
+    expect(practitionerNotifications).toEqual([expect.objectContaining({ practitionerId: OTHER_PRACTITIONER_ID })]);
+    expect(practitionerEmails).toEqual([
+      expect.objectContaining({ practitionerName: "Pat Two", practitionerEmail: "p2@example.test" }),
+    ]);
+    expect(JSON.stringify([confirmationEmails, practitionerNotifications, practitionerEmails])).not.toContain("Pract\"");
   });
 });
 
