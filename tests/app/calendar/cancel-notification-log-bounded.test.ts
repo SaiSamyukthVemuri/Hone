@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildCancellationEmail } from "@/lib/email/templates/appointment";
+import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail } from "../../lib/email/practitioner-name-leak-helpers";
 
 // MSG-LOG-RAW-ERROR (calendar call site). When the client-cancel notification
 // email throws, the cancel still succeeds, and the log line carries a bounded
@@ -9,13 +11,15 @@ const { PHONE, EMAIL } = vi.hoisted(() => ({ PHONE: "+1 555 010 0199", EMAIL: "l
 
 const state = vi.hoisted(() => ({
   sendCancellationEmail: vi.fn<(params: Record<string, unknown>) => Promise<unknown>>(),
+  // HON-48: the signed-in practitioner who cancels.
+  practitioner: { id: "p-1", display_name: "Synthetic Ana" as string | null, email: "ana@example.test", role: "owner" },
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
-    practitioner: { id: "p-1", display_name: "Synthetic Ana", email: "ana@example.test", role: "owner" },
+    practitioner: state.practitioner,
     studio: { id: "s-1", slug: "synthetic", timezone: "America/Los_Angeles" },
   }),
 }));
@@ -73,6 +77,8 @@ function logged(spy: { mock: { calls: unknown[][] } }): string {
 let errorSpy: { mock: { calls: unknown[][] }; mockClear: () => void; mockRestore: () => void };
 beforeEach(() => {
   state.sendCancellationEmail.mockReset();
+  state.practitioner.display_name = "Synthetic Ana";
+  state.practitioner.email = "ana@example.test";
   errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => errorSpy.mockRestore());
@@ -125,5 +131,30 @@ describe("client cancel notification failure log (MSG-LOG-RAW-ERROR)", () => {
     state.sendCancellationEmail.mockResolvedValue({ ok: true });
     await expect(cancelAppointmentAction(form())).resolves.toEqual({ ok: true });
     expect(logged(errorSpy)).not.toContain("client_cancel_notification_email_failed");
+  });
+});
+
+// HON-48. The client's cancellation email says who cancelled. A blank (or
+// email-shaped) display name never puts the practitioner's address there.
+describe("HON-48 cancellation: the client email never names the cancelling practitioner by email", () => {
+  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+    state.practitioner.display_name = displayName;
+    state.practitioner.email = PRACTITIONER_EMAIL;
+    state.sendCancellationEmail.mockResolvedValue({ ok: true });
+    await expect(cancelAppointmentAction(form())).resolves.toEqual({ ok: true });
+    const params = state.sendCancellationEmail.mock.calls[0][0];
+    expect(params.isClient).toBe(true);
+    expect(params.actorName).toBe(CLIENT_FALLBACK);
+    expectNoPractitionerEmail(buildCancellationEmail({
+      recipientName: "Synthetic Client", clientName: null, studioName: "Synthetic Studio", serviceName: "Synthetic Service",
+      durationMinutes: 30, startsAt: new Date("2031-05-12T19:00:00Z"), timezone: "America/Los_Angeles",
+      actorName: params.actorName as string, actorRole: "owner", reason: null, isClient: true, bookingReference: "REF1",
+    } as Parameters<typeof buildCancellationEmail>[0]));
+  });
+
+  it("a set display name is still used", async () => {
+    state.sendCancellationEmail.mockResolvedValue({ ok: true });
+    await cancelAppointmentAction(form());
+    expect(state.sendCancellationEmail.mock.calls[0][0].actorName).toBe("Synthetic Ana");
   });
 });
