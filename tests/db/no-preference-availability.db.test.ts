@@ -215,6 +215,26 @@ describe("HON-146 — No preference on a capacity-off studio", () => {
     expect(rows.rows.map((r) => r.practitioner_id)).toEqual([p2(), p1()]);
   });
 
+  it("the submit-time check lives in validate_public_booking_slot itself: it refuses a time nobody eligible can take", async () => {
+    // The commands also refuse at their assignment step; this pins the
+    // validator's own contract, so neither check can silently go.
+    const validate = (hhmm: string) =>
+      adminQuery(
+        `select public.validate_public_booking_slot($1, null, $2, $3::timestamptz, $3::timestamptz + make_interval(mins => $4)) r`,
+        [B.studioId, serviceId, at(DATE, hhmm), DURATION],
+      ).then((r) => r.rows[0].r as string);
+    expect(await setSwitch(true)).toBe("ok");
+    expect(await validate("10:00")).toBe("ok");
+    for (const who of [owner(), p1(), p2()]) expect(await dayOff(who, DATE)).toBe("ok");
+    expect(await validate("10:00")).toBe("time_unavailable");
+    await clearDayOff(p1(), DATE);
+    expect(await validate("10:00")).toBe("ok");
+    // Capacity on: unchanged, nothing here consults the practitioners.
+    for (const who of [p1()]) expect(await dayOff(who, DATE)).toBe("ok");
+    await adminQuery(`update public.studios set practitioner_capacity_enabled = true where id = $1`, [B.studioId]);
+    expect(await validate("10:00")).toBe("ok");
+  });
+
   it("two clients racing for the last eligible practitioner's time: one booking, the other refused, never two", async () => {
     // With capacity off one booking holds a time for the whole studio, so the
     // loser cannot be re-picked onto someone else at that time: it is refused.
