@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { requestSmsConsentFormAction } from "./sms-consent-request-actions";
 
-// HON-93: shown only while a client's texts are paused for want of a current agreement. The button REQUESTS: the client agrees (or not)
+// HON-93: shown only while a client's texts are paused for want of a current agreement, or kept going only by the legacy-consent grace. The button REQUESTS: the client agrees (or not)
 // on their own page; nothing here records consent.
 const STATE_TEXT = {
   needs_renewed_consent: "Texts paused: this client agreed to an earlier texting wording and needs to agree to the current one.",
@@ -14,18 +14,30 @@ export function TextConsentRequestCard({
   clientId,
   state,
   clientHasEmail,
+  graceUntilLabel = null,
 }: {
   clientId: string;
   state: keyof typeof STATE_TEXT | null;
   clientHasEmail: boolean;
+  /** Set while the studio's legacy-consent grace keeps this client's reminders going: texts are NOT paused until that date. */
+  graceUntilLabel?: string | null;
 }) {
   // A server action attached directly to the form (tests/source-guards/form-actions-stay-server-actions.test.ts).
   const [result, formAction, pending] = useActionState(requestSmsConsentFormAction, null);
   if (!state) return null;
   return (
     <section id="text-consent" data-testid="text-consent-request" className="rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
-      <p className="font-medium">{STATE_TEXT[state]}</p>
-      <p className="mt-1 text-neutral-600 dark:text-neutral-400">Appointment messages go by email until the client agrees.</p>
+      {graceUntilLabel ? (
+        <>
+          <p className="font-medium">Texts continue until {graceUntilLabel} under this client&rsquo;s earlier consent.</p>
+          <p className="mt-1 text-neutral-600 dark:text-neutral-400">After that, appointment messages go by email until the client agrees.</p>
+        </>
+      ) : (
+        <>
+          <p className="font-medium">{STATE_TEXT[state]}</p>
+          <p className="mt-1 text-neutral-600 dark:text-neutral-400">Appointment messages go by email until the client agrees.</p>
+        </>
+      )}
       {result?.ok ? (
         <p className="mt-3">Request sent. Nothing changes until the client agrees on their own page.</p>
       ) : clientHasEmail ? (

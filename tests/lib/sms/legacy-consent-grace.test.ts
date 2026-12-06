@@ -165,6 +165,8 @@ describe("waitlist texts are never covered", () => {
   it("only the appointment permission check reads the grace; no waitlist module does", () => {
     const readers = [...files("lib"), ...files("app")].filter((f) => /legacy-consent-grace|legacyConsentGrace|LEGACY_GRACE_/.test(readFileSync(f, "utf8"))).sort();
     expect(readers).toEqual([
+      // The chart card's grace end (release pack §1e problem 1): decided by appointmentSendVerdict, reminders only, never a waitlist text.
+      "lib/sms/client-consent-state.ts",
       "lib/sms/consent-ledger-store.ts",
       "lib/sms/consent-ledger.ts",
       "lib/sms/legacy-consent-grace.ts",
