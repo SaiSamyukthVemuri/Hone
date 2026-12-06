@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 import { buildGlobalSecurityHeaders, buildTokenRoutePrivacyHeaders,  } from "./lib/security/headers";
 import { TOKEN_ROUTE_PATTERNS } from "./lib/security/token-routes";
 import { localE2eBuildSentryOverrides } from "./lib/observability/e2e-build-sentry-overrides";
+import { ciBuildSkipsSourcemaps } from "./lib/observability/ci-build-sourcemaps";
 
 // PR #142. Token route privacy header prefixes. Listed once here
 // because two header blocks in next.config.ts reference the same
@@ -110,6 +111,9 @@ export default withSentryConfig(nextConfig, {
   // SDK default; pinned explicitly so a future default change can't regress it.)
   sourcemaps: {
     deleteSourcemapsAfterUpload: true,
+    // CI-BUILD-8GB: a GitHub Actions build generates none (nothing uploads
+    // them there); deployed builds are unchanged. See the module.
+    disable: ciBuildSkipsSourcemaps(process.env),
   },
 
   // SENTRY-E2E-NOISE-02: inside a local browser lane's build ONLY, an empty
