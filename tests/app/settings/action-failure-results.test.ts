@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// HON-124 item 19 (PR-1): the studio, postcare, policy, profile and colour actions RETURN a human sentence instead of throwing (production
-// redacts a thrown message), never show a database code, never write on a refusal; the forms keep typed values and show only that sentence.
 const scenario = { role: "owner" as "owner" | "practitioner", dbError: null as null | { code: string; message: string }, rpcId: "p1" as string | null };
 const writes: Array<{ table: string; values: Record<string, unknown> }> = [];
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -24,16 +21,12 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/booking/client-self-service-form", () => ({ parseClientSelfServiceForm: vi.fn() }));
-
 import { updateStudioAction, updateStudioPolicyAction, updateStudioPostcareAction } from "@/app/(app)/settings/studio/actions";
 import { updateOwnProfileAction, updatePractitionerColorAction } from "@/app/(app)/settings/profile/actions";
 import { actionFailureMessage, GENERIC_SAVE_FAILURE, LOST_REQUEST_FAILURE } from "@/lib/actions/action-result";
-
 const form = (e: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(e)) f.set(k, v); return f; };
 beforeEach(() => { scenario.role = "owner"; scenario.dbError = null; scenario.rpcId = "p1"; writes.length = 0; vi.spyOn(console, "error").mockImplementation(() => {}); });
-
 const NO_INTERNALS = /42501|23505|PGRST|duplicate key|omitted in production|Failed to update|violates/i;
-
 describe("actionFailureMessage never returns the error's own text", () => {
   it("fallback for anything caught; the connection sentence for a lost request", () => {
     expect(actionFailureMessage(new Error("Failed to update studio: 42501"))).toBe(GENERIC_SAVE_FAILURE);
@@ -43,7 +36,6 @@ describe("actionFailureMessage never returns the error's own text", () => {
     expect(GENERIC_SAVE_FAILURE).toMatch(/try again/i);
   });
 });
-
 describe("the actions return sentences, write nothing on a refusal, and show no code", () => {
   it("studio: blank name and non-owner are returned, not thrown, and nothing is written", async () => {
     expect(await updateStudioAction(form({ name: "  " }))).toEqual({ ok: false, error: "Enter a studio name, then save again." });
@@ -92,7 +84,6 @@ describe("the actions return sentences, write nothing on a refusal, and show no 
     expect(await updateOwnProfileAction(form({ display_name: "Ada" }))).toEqual({ ok: true });
   });
 });
-
 describe("the forms keep typed values and show only the sentence", () => {
   it("StudioSettingsForm: a returned failure shows its sentence and the field keeps what was typed; a thrown error shows the generic one", async () => {
     const { createElement, act } = await import("react");
@@ -113,7 +104,7 @@ describe("the forms keep typed values and show only the sentence", () => {
     const submit = async () => { await act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
     await submit();
     expect(host.textContent).toContain("Enter a studio name, then save again.");
-    expect(input.value).toBe("Old name"); // typed values survive a failure
+    expect(input.value).toBe("Old name");
     result.current = new Error("Failed to update studio: 42501");
     await submit();
     expect(host.textContent).toContain(GENERIC_SAVE_FAILURE);

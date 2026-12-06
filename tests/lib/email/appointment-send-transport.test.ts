@@ -2,22 +2,28 @@ const privacyAlerts = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (input: Record<string, unknown>) => { privacyAlerts.push(input); } }));
 import type { EmailOperationBinding } from "@/lib/email/operation-dispatch";
 import type { EmailOperationRender, EmailOperationObservation } from "@/lib/email/operation-state";
-// 0247 caller: address visibility is not in the SQL projection, so the caller reads it
-// from the studio row. `visibility` undefined reads as the column default ("both").
 type VisibilityRead = { data: { address_visibility?: unknown } | null; error: { code: string } | null };
+function operationRpc(authority: Record<string, string>, render: unknown, prepared: Record<string, unknown>) {
+  return vi.fn(async (name: string, _args: Record<string, unknown>) => {
+    void _args;
+    if (name === "inspect_appointment_email_operation") return { data: { kind: "eligible", authority }, error: null };
+    if (name === "prepare_appointment_email_operation") return { data: { kind: "prepared", authority, render, operationId: "operation", ...prepared }, error: null };
+    if (name === "authorize_appointment_email_operation") return { data: { kind: "authorized", firstPossibleAttemptAt: new Date().toISOString(), retryNotAfter: null, attemptNumber: 1 }, error: null };
+    if (name === "observe_appointment_email_operation") return { data: { kind: "accepted_retained", projection: "current" }, error: null };
+    throw new Error("UNEXPECTED_RPC");
+  });
+}
 function operationAdmin(rpc: unknown, read: VisibilityRead = { data: { address_visibility: "both" }, error: null }) {
   return { rpc, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => read }) }) }) } as unknown as import("@supabase/supabase-js").SupabaseClient;
 }
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FAKE_MESSAGE_ID,
   type FakeResendMode,
 } from "@/lib/email/e2e-fake-resend";
-
-/** The modes the fake actually implements, for pinning prefix spellings. */
 const KNOWN_FAKE_MODES: FakeResendMode[] = [
   "success",
   "reject",
@@ -26,116 +32,32 @@ const KNOWN_FAKE_MODES: FakeResendMode[] = [
   "hold",
 ];
 import { claimEmailSend, claimEmailSendOutcome, recordEmailAttempt, recordEmailResult, logEmailFailure, sendCancellationEmail, sendEmailSafely } from "@/lib/email/send-appointment";
-
-// ===========================================================================
-// RESCHEDULE-E2E-01 — the appointment send path resolves a FAKEABLE transport.
-// ===========================================================================
-//
-// THE DEFECT THIS PINS. `sendEmailSafely` imported the raw `resend` client from
-// lib/email/client.ts instead of calling `getResendTransport()`. The onboarding
-// path already used the resolver, so a fake transport existed and worked — but
-// every appointment email, including the public-reschedule confirmation, went
-// around it and reached the real Resend SDK. Under the E2E lane that meant a
-// live HTTPS request to api.resend.com carrying `re_dummy_resend_key`, and
-// `e2e/public-reschedule-v2.spec.ts` asserted the failure copy that the
-// provider's rejection happened to produce. When that external behaviour
-// changed, the same tree began failing with no code change.
-//
-// These tests exercise the REAL resolver, not a mocked module: the only thing
-// stubbed is the server-only marker the fake itself reads. A mock of
-// `@/lib/email/client` could pass while the real path reached a different
-// transport, which is exactly how the bypass survived.
-
 const BASE = { subject: "s", html: "<p>h</p>", text: "t" };
-
 afterEach(() => {
   vi.unstubAllEnvs();
 });
-
 describe("the fake transport decides the outcome, per recipient", () => {
-  it("accepts an ordinary recipient and reports the provider message id", async () => {
+  it.each([
+    ["accepts an ordinary recipient and reports the provider message id", "client@harness.local", { ok: true, messageId: FAKE_MESSAGE_ID }],
+    ["a `reject+` recipient is REFUSED, terminally, as a closed category", "reject+abc@harness.local", { ok: false, error: "provider_rejected", retryable: false }],
+    ["a `throw+` recipient surfaces a provider EXCEPTION, not a silent success", "throw+abc@harness.local", { ok: false, error: "unknown", retryable: true }],
+    ["the refusal is NOT an artifact of the recipient being invalid", "plain+abc@harness.local", { ok: true }],
+  ] as const)("%s", async (_label, to, expected) => {
     vi.stubEnv("HONE_E2E_FAKE_RESEND", "1");
-    const result = await sendEmailSafely({ ...BASE, to: "client@harness.local" });
-    expect(result.ok).toBe(true);
-    // Proves the send actually went through the fake rather than succeeding
-    // for some other reason: only the fake returns this id.
-    expect(result.ok && result.messageId).toBe(FAKE_MESSAGE_ID);
-  });
-
-  it("a `reject+` recipient is REFUSED, terminally, as a closed category", async () => {
-    vi.stubEnv("HONE_E2E_FAKE_RESEND", "1");
-    const result = await sendEmailSafely({
-      ...BASE,
-      to: "reject+abc@harness.local",
-    });
-    expect(result.ok).toBe(false);
-    // MSG-LOG-RAW-ERROR: the category, never the provider's own message.
-    expect(result.ok === false && result.error).toBe("provider_rejected");
-    // TERMINAL, not retryable. Exact-head #793 P2: the fake's error envelope
-    // used to carry only `message`, so `classifyResendError` fell through to
-    // its unfamiliar-shape default and a "refusal" was classified as a
-    // transient blip -- which meant B7 exercised the retry path, not the
-    // terminal-refusal bookkeeping, and the final-failure ops alert was never
-    // reached. The envelope now carries what the classifier reads.
-    expect(result.ok === false && result.retryable).toBe(false);
-  });
-
-  it("a `throw+` recipient surfaces a provider EXCEPTION, not a silent success", async () => {
-    vi.stubEnv("HONE_E2E_FAKE_RESEND", "1");
-    const result = await sendEmailSafely({
-      ...BASE,
-      to: "throw+abc@harness.local",
-    });
-    expect(result.ok).toBe(false);
-    expect(result.ok === false && result.error).toBe("unknown");
-    // A thrown network error IS retryable, and must stay distinguishable from
-    // the terminal refusal above -- otherwise one fake mode could stand in for
-    // the other and neither branch would be proven.
-    expect(result.ok === false && result.retryable).toBe(true);
-  });
-
-  it("the refusal is NOT an artifact of the recipient being invalid", async () => {
-    // Non-vacuity: the same address shape with no mode prefix succeeds, so the
-    // refusal above comes from the mode and not from recipient validation.
-    vi.stubEnv("HONE_E2E_FAKE_RESEND", "1");
-    const ok = await sendEmailSafely({ ...BASE, to: "plain+abc@harness.local" });
-    expect(ok.ok).toBe(true);
+    expect(await sendEmailSafely({ ...BASE, to })).toMatchObject(expected);
   });
 });
-
 describe("production behaviour is unchanged", () => {
-  // THESE TWO MUST CONTROL THEIR OWN ENVIRONMENT, and an earlier revision did
-  // not. `lib/email/client.ts` reads RESEND_API_KEY at MODULE LOAD, so
-  // `vi.stubEnv` after the static import above came too late: on a machine with
-  // no key these passed, and in CI -- which has one -- `resend` was a real
-  // client, the "unconfigured" assertion saw "API key is invalid" instead, and
-  // the test had made a LIVE request to the provider. A test whose verdict
-  // depends on ambient environment is the very thing this PR removes, so these
-  // reset the module registry and import with the environment already set.
-  const freshSend = async (env: Record<string, string>, to: string) => {
-    vi.resetModules();
-    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
-    const mod = await import("@/lib/email/send-appointment");
-    return mod.sendEmailSafely({ ...BASE, to });
-  };
-
   it("with the fake marker ABSENT and no API key, the send is refused as unconfigured", async () => {
-    // The guard this path has always had: `getResendTransport()` returns the
-    // real client, which is null without RESEND_API_KEY. No network call, and
-    // the same terminal result the raw-`resend` guard used to produce.
-    const result = await freshSend(
-      { HONE_E2E_FAKE_RESEND: "", RESEND_API_KEY: "" },
-      "client@example.com",
-    );
+    vi.resetModules();
+    vi.stubEnv("HONE_E2E_FAKE_RESEND", "");
+    vi.stubEnv("RESEND_API_KEY", "");
+    const mod = await import("@/lib/email/send-appointment");
+    const result = await mod.sendEmailSafely({ ...BASE, to: "client@example.com" });
     expect(result.ok).toBe(false);
     expect(result.ok === false && result.error).toBe("not_configured");
   });
-
   it("a deployed runtime signal makes the fake marker REFUSE AT IMPORT", async () => {
-    // Stronger than checking a send result: `client.ts` calls
-    // `assertFakeResendNotRequestedInDeployment()` at module scope, so a leaked
-    // marker in a deployed runtime does not degrade quietly -- the module
-    // refuses to load at all. Nothing can send fake mail from production.
     vi.resetModules();
     vi.stubEnv("HONE_E2E_FAKE_RESEND", "1");
     vi.stubEnv("VERCEL", "1");
@@ -144,41 +66,25 @@ describe("production behaviour is unchanged", () => {
     );
   });
 });
-
 describe("the bypass cannot return", () => {
   const source = readFileSync(
     path.resolve(__dirname, "../../../lib/email/send-appointment.ts"),
     "utf8",
   );
-
   it("resolves the transport and never imports the raw `resend` client", () => {
     expect(source).toMatch(/getResendTransport/);
-    // The import list must not pull `resend` back in. Matched on the import
-    // statement specifically, so the explanatory comment that NAMES the retired
-    // export cannot satisfy or defeat this.
     const importLine = /import\s*\{([^}]*)\}\s*from\s*"@\/lib\/email\/client"/.exec(
       source,
     );
     expect(importLine, "the client import could not be located").toBeTruthy();
     expect(importLine![1]).not.toMatch(/(^|[\s,])resend([\s,]|$)/);
   });
-
   it("sends through the resolved transport, not a module-level client", () => {
     expect(source).toMatch(/transport\.emails\.send\(/);
     expect(source).not.toMatch(/\bresend\.emails\.send\(/);
   });
 });
-
 describe("the lane default and the acceptance seam are ONE contract", () => {
-  // THE OSCILLATION THIS STOPS. Arming the fake for the whole lane has two
-  // halves that must move together, and changing either alone broke the suite
-  // twice in this PR: with `success` as the lane default every documented
-  // degraded path silently became an accepted send, and with `reject` as the
-  // lane default every welcome-email acceptance case silently became a failure.
-  // Neither direction produced a red test in the lane that caused it -- the
-  // first because those specs assert what is absent either way, the second only
-  // in a browser job. So the coupling is asserted here, in the unit lane, where
-  // it is cheap and always runs.
   const laneEnv = readFileSync(
     path.resolve(__dirname, "../../../e2e/helpers/local-env.ts"),
     "utf8",
@@ -187,30 +93,20 @@ describe("the lane default and the acceptance seam are ONE contract", () => {
     path.resolve(__dirname, "../../../e2e/helpers/seed.ts"),
     "utf8",
   );
-
   it("the lane refuses by default, so a degraded-path spec gets a real refusal", () => {
     expect(laneEnv).toMatch(
       /HONE_E2E_FAKE_RESEND_DEFAULT_MODE:\s*"reject"/,
     );
   });
-
   it("and the welcome-email seam opts IN to acceptance, so success coverage survives", () => {
-    // `insertBareStudio` is the welcome-email contracts' only seam. If the lane
-    // default is refusal, its unprefixed default MUST ask for acceptance, or
-    // every success / in-progress / retry-then-send case inverts.
     expect(seedSource).toMatch(/ownerEmail \?\? `success\+owner-\$\{runId\}@harness\.local`/);
   });
-
   it("the mode vocabulary the lane and seeds use is the one the fake implements", () => {
-    // A typo in either prefix would silently fall through to the library
-    // default rather than failing, so the spelling is pinned against the fake.
     for (const mode of ["success", "reject"]) {
       expect(KNOWN_FAKE_MODES).toContain(mode);
     }
   });
 });
-
-
 describe("MSG-004 cancellation transport result is observable", () => {
   const cancellation = (to: string) => sendCancellationEmail({
     appointmentId: "appt-synthetic",
@@ -224,8 +120,6 @@ describe("MSG-004 cancellation transport result is observable", () => {
     expect(await cancellation(to)).toMatchObject({ ok });
   });
 });
-
-
 describe("reminder claim outcome preserves legacy boolean callers", () => {
   it.each([
     [true, null, "claimed", true], [false, null, "not_claimed", false],
@@ -250,8 +144,6 @@ describe("reminder claim outcome preserves legacy boolean callers", () => {
     } finally { sink.mockRestore(); }
   });
 });
-
-
 describe("MSG-007 email failure logs have a closed payload", () => {
   const APPOINTMENT_ID = "11111111-1111-4111-8111-111111111111";
   const PRIVATE = "PRIVATE patient@example.invalid +16045550199 https://example.invalid/intake/SECRET_TOKEN private clinical note";
@@ -309,8 +201,6 @@ describe("MSG-007 email failure logs have a closed payload", () => {
     } finally { log.mockRestore(); }
   });
 });
-
-
 describe("MSG-007 best-effort diagnostic sink and no-error controls", () => {
   const id = "11111111-1111-4111-8111-111111111111";
   it.each(["attempt", "result"] as const)("successful %s RPC remains unchanged and log-free", async (kind) => {
@@ -341,9 +231,6 @@ describe("MSG-007 best-effort diagnostic sink and no-error controls", () => {
     } finally { log.mockRestore(); }
   });
 });
-
-
-// 0247 reviewed current-render contract: existing fake, no provider/DB.
 describe("0247 original projection capability", () => {
   const projection = () => ({ kind: "reminder_24h", clientEmail: "client@harness.local", studioName: "Studio", timezone: "America/Toronto", startsAt: "2026-10-23T12:00:00.000Z", intake: { id: "intake-original", status: "in_progress" }, replyTo: null, attachments: null });
   const context = { operationId: "original-operation", studioId: "studio", appointmentId: "appointment", purpose: "reminder_24h" as const, authority: { appointment: "1", client: "2", studio: "3", intake: "4", service: "unassigned", practitioner: "unassigned" }, providerAccount: "fake-account", providerKey: "original-key" };
@@ -411,52 +298,47 @@ describe("0247 original projection capability", () => {
       expect(s.send).toHaveBeenCalledTimes(1);
     } finally { vi.useRealTimers(); }
   });
-
-  // Codex P2 (PR 1219, second): persistence is bounded separately from the send timeout.
   describe("observation persistence is bounded separately", () => {
     const stall = (s: Awaited<ReturnType<typeof setup>>) => {
       let release!: () => void; let settledLate = false;
       s.observe.mockImplementationOnce(() => new Promise<void>((resolve) => { release = () => { settledLate = true; resolve(); }; }));
       return { release: () => release(), settled: () => settledLate };
     };
-    it("a stalled persist after an ACCEPTED send returns within the bound with the real message id, unconfirmed, no resend, and the late settlement still lands", async () => {
+    beforeEach(() => {
       vi.useFakeTimers();
-      try {
-        const { OBSERVATION_PERSIST_BOUND_MS } = await import("@/lib/email/operation-dispatch");
-        const s = await setup(); const st = stall(s);
-        const h = s.adapter.freeze(projection(), context)!; const g = (await s.adapter.authorize(h))!;
-        let done: unknown; void s.adapter.dispatchAndSettle(h, g).then((r) => { done = r; });
-        await vi.advanceTimersByTimeAsync(OBSERVATION_PERSIST_BOUND_MS - 1); expect(done).toBeUndefined();
-        await vi.advanceTimersByTimeAsync(1);
-        expect(done).toMatchObject({ kind: "observed", persistence: "unconfirmed", observation: { kind: "accepted", messageId: FAKE_MESSAGE_ID } });
-        expect(OBSERVATION_PERSIST_BOUND_MS).toBeLessThan(15_000);
-        expect(s.send).toHaveBeenCalledTimes(1); expect(s.observe).toHaveBeenCalledTimes(1);
-        expect(st.settled()).toBe(false); st.release(); await vi.advanceTimersByTimeAsync(0);
-        expect(st.settled()).toBe(true); // the same RPC settles late; nothing was repeated
-        expect(s.send).toHaveBeenCalledTimes(1); expect(s.observe).toHaveBeenCalledTimes(1);
-        await vi.advanceTimersByTimeAsync(60_000); expect(s.send).toHaveBeenCalledTimes(1);
-      } finally { vi.useRealTimers(); }
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    it("a stalled persist after an ACCEPTED send returns within the bound with the real message id, unconfirmed, no resend, and the late settlement still lands", async () => {
+      const { OBSERVATION_PERSIST_BOUND_MS } = await import("@/lib/email/operation-dispatch");
+      const s = await setup(); const st = stall(s);
+      const h = s.adapter.freeze(projection(), context)!; const g = (await s.adapter.authorize(h))!;
+      let done: unknown; void s.adapter.dispatchAndSettle(h, g).then((r) => { done = r; });
+      await vi.advanceTimersByTimeAsync(OBSERVATION_PERSIST_BOUND_MS - 1); expect(done).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toMatchObject({ kind: "observed", persistence: "unconfirmed", observation: { kind: "accepted", messageId: FAKE_MESSAGE_ID } });
+      expect(OBSERVATION_PERSIST_BOUND_MS).toBeLessThan(15_000);
+      expect(s.send).toHaveBeenCalledTimes(1); expect(s.observe).toHaveBeenCalledTimes(1);
+      expect(st.settled()).toBe(false); st.release(); await vi.advanceTimersByTimeAsync(0);
+      expect(st.settled()).toBe(true);
+      expect(s.send).toHaveBeenCalledTimes(1); expect(s.observe).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(60_000); expect(s.send).toHaveBeenCalledTimes(1);
     });
     it("a stalled persist after the 15 s send timeout is bounded too (unknown/timeout, unconfirmed), still one send", async () => {
-      vi.useFakeTimers();
-      try {
-        const { OBSERVATION_PERSIST_BOUND_MS } = await import("@/lib/email/operation-dispatch");
-        const s = await setup(); s.send.mockImplementationOnce(() => new Promise(() => {})); stall(s);
-        const h = s.adapter.freeze(projection(), context)!; const g = (await s.adapter.authorize(h))!;
-        let done: unknown; void s.adapter.dispatchAndSettle(h, g).then((r) => { done = r; });
-        await vi.advanceTimersByTimeAsync(15_000); expect(done).toBeUndefined();
-        await vi.advanceTimersByTimeAsync(OBSERVATION_PERSIST_BOUND_MS);
-        expect(done).toMatchObject({ persistence: "unconfirmed", observation: { kind: "unknown", reason: "timeout" } });
-        expect(s.send).toHaveBeenCalledTimes(1);
-      } finally { vi.useRealTimers(); }
+      const { OBSERVATION_PERSIST_BOUND_MS } = await import("@/lib/email/operation-dispatch");
+      const s = await setup(); s.send.mockImplementationOnce(() => new Promise(() => {})); stall(s);
+      const h = s.adapter.freeze(projection(), context)!; const g = (await s.adapter.authorize(h))!;
+      let done: unknown; void s.adapter.dispatchAndSettle(h, g).then((r) => { done = r; });
+      await vi.advanceTimersByTimeAsync(15_000); expect(done).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(OBSERVATION_PERSIST_BOUND_MS);
+      expect(done).toMatchObject({ persistence: "unconfirmed", observation: { kind: "unknown", reason: "timeout" } });
+      expect(s.send).toHaveBeenCalledTimes(1);
     });
     it("a fast persist is unchanged: recorded, immediately, no timer left running", async () => {
-      vi.useFakeTimers();
-      try {
-        const s = await setup(); const h = s.adapter.freeze(projection(), context)!; const g = (await s.adapter.authorize(h))!;
-        expect(await s.adapter.dispatchAndSettle(h, g)).toMatchObject({ persistence: "recorded", observation: { kind: "accepted" } });
-        expect(vi.getTimerCount()).toBe(0);
-      } finally { vi.useRealTimers(); }
+      const s = await setup(); const h = s.adapter.freeze(projection(), context)!; const g = (await s.adapter.authorize(h))!;
+      expect(await s.adapter.dispatchAndSettle(h, g)).toMatchObject({ persistence: "recorded", observation: { kind: "accepted" } });
+      expect(vi.getTimerCount()).toBe(0);
     });
     it("a persist that REJECTS is still unconfirmed at once (unchanged)", async () => {
       const s = await setup(); s.observe.mockRejectedValueOnce(new Error("PRIVATE unavailable"));
@@ -464,57 +346,45 @@ describe("0247 original projection capability", () => {
       expect(await s.adapter.dispatchAndSettle(h, g)).toMatchObject({ persistence: "unconfirmed", observation: { kind: "accepted" } });
     });
     it("one stalled persist does not hold the next candidate past the bound: the later send happens by +bound", async () => {
-      vi.useFakeTimers();
-      try {
-        const { OBSERVATION_PERSIST_BOUND_MS } = await import("@/lib/email/operation-dispatch");
-        const s = await setup(); stall(s);
-        const handle = async () => { const h = s.adapter.freeze(projection(), context)!; const g = (await s.adapter.authorize(h))!; return s.adapter.dispatchAndSettle(h, g); };
-        const first = handle();
-        const second = first.then(() => handle());
-        await vi.advanceTimersByTimeAsync(OBSERVATION_PERSIST_BOUND_MS);
-        expect(await first).toMatchObject({ persistence: "unconfirmed" });
-        await vi.advanceTimersByTimeAsync(0);
-        expect(await second).toMatchObject({ persistence: "recorded" });
-        expect(s.send).toHaveBeenCalledTimes(2); // two different candidates, one send each
-      } finally { vi.useRealTimers(); }
+      const { OBSERVATION_PERSIST_BOUND_MS } = await import("@/lib/email/operation-dispatch");
+      const s = await setup(); stall(s);
+      const handle = async () => { const h = s.adapter.freeze(projection(), context)!; const g = (await s.adapter.authorize(h))!; return s.adapter.dispatchAndSettle(h, g); };
+      const first = handle();
+      const second = first.then(() => handle());
+      await vi.advanceTimersByTimeAsync(OBSERVATION_PERSIST_BOUND_MS);
+      expect(await first).toMatchObject({ persistence: "unconfirmed" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await second).toMatchObject({ persistence: "recorded" });
+      expect(s.send).toHaveBeenCalledTimes(2);
     });
-    // Codex P2 (PR 1219, third): the 15 s timer must die when the SDK settles.
     it("accept at 14 s with persistence pending past 15 s: the timer cannot submit a competing unknown; result is accepted with the message id, one observation, one send", async () => {
-      vi.useFakeTimers();
-      try {
-        const s = await setup(); let release!: () => void;
-        s.send.mockImplementationOnce(() => new Promise((resolve) => { setTimeout(() => resolve({ data: { id: FAKE_MESSAGE_ID }, error: null }), 14_000); }));
-        s.observe.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
-        const h = s.adapter.freeze(projection(), context)!; const g = (await s.adapter.authorize(h))!;
-        let done: unknown; void s.adapter.dispatchAndSettle(h, g).then((r) => { done = r; });
-        await vi.advanceTimersByTimeAsync(14_000); expect(s.observe).toHaveBeenCalledTimes(1); expect(done).toBeUndefined();
-        await vi.advanceTimersByTimeAsync(2_000); // past the 15 s mark, persistence still pending
-        expect(s.observe).toHaveBeenCalledTimes(1); // no competing "unknown" observation
-        release(); await vi.advanceTimersByTimeAsync(0);
-        expect(done).toMatchObject({ kind: "observed", persistence: "recorded", observation: { kind: "accepted", messageId: FAKE_MESSAGE_ID } });
-        expect(s.observe).toHaveBeenCalledTimes(1); expect(s.send).toHaveBeenCalledTimes(1);
-        await vi.advanceTimersByTimeAsync(60_000); expect(s.observe).toHaveBeenCalledTimes(1); expect(s.send).toHaveBeenCalledTimes(1);
-      } finally { vi.useRealTimers(); }
+      const s = await setup(); let release!: () => void;
+      s.send.mockImplementationOnce(() => new Promise((resolve) => { setTimeout(() => resolve({ data: { id: FAKE_MESSAGE_ID }, error: null }), 14_000); }));
+      s.observe.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+      const h = s.adapter.freeze(projection(), context)!; const g = (await s.adapter.authorize(h))!;
+      let done: unknown; void s.adapter.dispatchAndSettle(h, g).then((r) => { done = r; });
+      await vi.advanceTimersByTimeAsync(14_000); expect(s.observe).toHaveBeenCalledTimes(1); expect(done).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(s.observe).toHaveBeenCalledTimes(1);
+      release(); await vi.advanceTimersByTimeAsync(0);
+      expect(done).toMatchObject({ kind: "observed", persistence: "recorded", observation: { kind: "accepted", messageId: FAKE_MESSAGE_ID } });
+      expect(s.observe).toHaveBeenCalledTimes(1); expect(s.send).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(60_000); expect(s.observe).toHaveBeenCalledTimes(1); expect(s.send).toHaveBeenCalledTimes(1);
     });
     it("a REJECTED send at 14 s likewise clears the timer: one transport observation, no timeout observation", async () => {
-      vi.useFakeTimers();
-      try {
-        const s = await setup(); let release!: () => void;
-        s.send.mockImplementationOnce(() => new Promise((_, reject) => { setTimeout(() => reject(new Error("PRIVATE")), 14_000); }));
-        s.observe.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
-        const h = s.adapter.freeze(projection(), context)!; const g = (await s.adapter.authorize(h))!;
-        let done: unknown; void s.adapter.dispatchAndSettle(h, g).then((r) => { done = r; });
-        await vi.advanceTimersByTimeAsync(16_000); expect(s.observe).toHaveBeenCalledTimes(1);
-        release(); await vi.advanceTimersByTimeAsync(0);
-        expect(done).toMatchObject({ kind: "observed", persistence: "recorded" });
-        expect((done as { observation: { reason?: string } }).observation.reason).not.toBe("timeout");
-        expect(s.observe).toHaveBeenCalledTimes(1); expect(s.send).toHaveBeenCalledTimes(1);
-      } finally { vi.useRealTimers(); }
+      const s = await setup(); let release!: () => void;
+      s.send.mockImplementationOnce(() => new Promise((_, reject) => { setTimeout(() => reject(new Error("PRIVATE")), 14_000); }));
+      s.observe.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+      const h = s.adapter.freeze(projection(), context)!; const g = (await s.adapter.authorize(h))!;
+      let done: unknown; void s.adapter.dispatchAndSettle(h, g).then((r) => { done = r; });
+      await vi.advanceTimersByTimeAsync(16_000); expect(s.observe).toHaveBeenCalledTimes(1);
+      release(); await vi.advanceTimersByTimeAsync(0);
+      expect(done).toMatchObject({ kind: "observed", persistence: "recorded" });
+      expect((done as { observation: { reason?: string } }).observation.reason).not.toBe("timeout");
+      expect(s.observe).toHaveBeenCalledTimes(1); expect(s.send).toHaveBeenCalledTimes(1);
     });
   });
 });
-
-
 describe("0247 matching RPC caller and actual renderer (offline)", () => {
   const authority = { appointment: "1", client: "2", studio: "3", intake: "4", service: "unassigned", practitioner: "5" };
   const intake = (purpose = "reminder_24h") => ({ kind: purpose, clientEmail: "client@harness.local", studioName: "Original studio", timezone: "America/Toronto", startsAt: "2026-10-23T12:00:00.000Z", intake: { id: "original-intake", status: "in_progress" }, replyTo: null, attachments: null });
@@ -526,18 +396,11 @@ describe("0247 matching RPC caller and actual renderer (offline)", () => {
     treatmentTime: { totalMinutes: 10, sessionCount: 1 }, intake: withIntake ? { id: "original-intake", status: "in_progress" } : null, attachments: null,
   });
   async function setup(render: unknown, purpose: "reminder_24h" | "reminder_2h" = "reminder_24h", composition = "intake_only", visibilityRead?: VisibilityRead) {
-    vi.resetModules(); // Clear the earlier intentional deployed-import rejection, never weaken its guard.
+    vi.resetModules();
     vi.stubEnv("HONE_E2E_FAKE_RESEND", "1"); vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://example.invalid");
     vi.stubEnv("APPOINTMENT_SIGNING_SECRET", "synthetic-appointment-secret-32-bytes"); vi.stubEnv("INTAKE_SIGNING_SECRET", "synthetic-intake-secret-32-bytes");
     const fetchGuard = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("EGRESS_FORBIDDEN"));
-    const rpc = vi.fn(async (name: string, _args: Record<string, unknown>) => {
-      void _args;
-      if (name === "inspect_appointment_email_operation") return { data: { kind: "eligible", authority }, error: null };
-      if (name === "prepare_appointment_email_operation") return { data: { kind: "prepared", authority, render, operationId: "operation", leaseToken: "original-lease", providerKey: "original-key", composition }, error: null };
-      if (name === "authorize_appointment_email_operation") return { data: { kind: "authorized", firstPossibleAttemptAt: new Date().toISOString(), retryNotAfter: null, attemptNumber: 1 }, error: null };
-      if (name === "observe_appointment_email_operation") return { data: { kind: "accepted_retained", projection: "current" }, error: null };
-      throw new Error("UNEXPECTED_RPC");
-    });
+    const rpc = operationRpc(authority, render, { leaseToken: "original-lease", providerKey: "original-key", composition });
     const client = await import("@/lib/email/client");
     const fakeTransport = client.getResendTransport()!;
     const sdk = vi.spyOn(fakeTransport.emails, "send");
@@ -587,33 +450,23 @@ describe("0247 matching RPC caller and actual renderer (offline)", () => {
     expect(payload.replyTo).toBeUndefined(); expect(payload.attachments).toBeUndefined(); expect(payload.text).not.toContain("Treatment time");
     expect(await s.run()).toMatchObject({ kind: "observed" }); expect(s.fetchGuard).not.toHaveBeenCalled();
   });
-  it("an unreadable/lost grant has no observation, SDK effect or legacy RPC fallback", async () => {
-    const s = await setup(intake()); s.rpc.mockImplementation(async (name) => {
-      if (name === "inspect_appointment_email_operation") return { data: { kind: "eligible", authority }, error: null };
-      if (name === "prepare_appointment_email_operation") return { data: { kind: "prepared", authority, render: intake(), operationId: "operation", leaseToken: "lease", providerKey: "key", composition: "intake_only" }, error: null };
-      throw new Error("PRIVATE grant response lost");
-    });
-    expect(await s.run()).toEqual({ kind: "unavailable" }); expect(s.rpc.mock.calls).toHaveLength(3); expect(s.sdk).not.toHaveBeenCalled(); expect(s.fetchGuard).not.toHaveBeenCalled();
-  });
-  // Codex P2 (PR 1219): a database that could not ANSWER is "unavailable" (candidate
-  // retained, run not a success); only an authoritative "no" is a "held" skip.
   const failing = (s: Awaited<ReturnType<typeof setup>>, target: string, answer: unknown) => {
     const impl = s.rpc.getMockImplementation()!;
     s.rpc.mockImplementation(async (name, args) => (name === target ? (typeof answer === "function" ? (answer as () => never)() : answer) : impl(name, args)) as never);
   };
   const STAGES = ["inspect_appointment_email_operation", "prepare_appointment_email_operation", "authorize_appointment_email_operation"] as const;
-  it.each(STAGES)("%s: an RPC error is unavailable, with no send", async (stage) => {
-    const s = await setup(intake()); failing(s, stage, { data: null, error: { code: "57014", message: "statement timeout" } });
-    expect(await s.run()).toEqual({ kind: "unavailable" }); expect(s.sdk).not.toHaveBeenCalled();
-  });
-  it.each(STAGES)("%s: a thrown RPC is unavailable, with no send", async (stage) => {
-    const s = await setup(intake()); failing(s, stage, () => { throw new Error("PRIVATE network down"); });
-    expect(await s.run()).toEqual({ kind: "unavailable" }); expect(s.sdk).not.toHaveBeenCalled();
-  });
-  it.each(STAGES)("%s: an unreadable (null/kindless) response is unavailable, with no send", async (stage) => {
-    for (const data of [null, {}, { kind: 7 }]) {
-      const s = await setup(intake()); failing(s, stage, { data, error: null });
+  it.each(STAGES)("%s: an RPC error, a thrown RPC or an unreadable (null/kindless) response is unavailable, with no send and no later RPC", async (stage) => {
+    for (const answer of [
+      { data: null, error: { code: "57014", message: "statement timeout" } },
+      () => { throw new Error("PRIVATE network down"); },
+      { data: null, error: null },
+      { data: {}, error: null },
+      { data: { kind: 7 }, error: null },
+    ]) {
+      const s = await setup(intake()); failing(s, stage, answer);
       expect(await s.run()).toEqual({ kind: "unavailable" }); expect(s.sdk).not.toHaveBeenCalled();
+      expect(s.rpc.mock.calls).toHaveLength(STAGES.indexOf(stage) + 1);
+      expect(s.fetchGuard).not.toHaveBeenCalled();
     }
   });
   it.each([
@@ -625,8 +478,8 @@ describe("0247 matching RPC caller and actual renderer (offline)", () => {
     expect(await s.run()).toEqual({ kind: "held" }); expect(s.sdk).not.toHaveBeenCalled();
   });
   it("observation failure keeps actual accepted SDK evidence unconfirmed without another grant", async () => {
-    const s = await setup(intake()); const impl = s.rpc.getMockImplementation()!;
-    s.rpc.mockImplementation((name, args) => name === "observe_appointment_email_operation" ? Promise.reject(new Error("PRIVATE unavailable")) : impl(name, args));
+    const s = await setup(intake());
+    failing(s, "observe_appointment_email_operation", () => Promise.reject(new Error("PRIVATE unavailable")));
     expect(await s.run()).toMatchObject({ observation: { kind: "accepted" }, persistence: "unconfirmed" });
     expect(s.rpc.mock.calls.filter(([name]) => name === "authorize_appointment_email_operation")).toHaveLength(1); expect(s.sdk).toHaveBeenCalledTimes(1); expect(s.fetchGuard).not.toHaveBeenCalled();
   });
@@ -642,17 +495,12 @@ describe("0247 matching RPC caller and actual renderer (offline)", () => {
     s.rpc.mockImplementation(async (name, args) => { const result = await impl(name, args); if (name === "prepare_appointment_email_operation") vi.stubEnv("INTAKE_SIGNING_SECRET", "changed-synthetic-secret-32-bytes"); return result; });
     expect(await s.run()).toEqual({ kind: "held" }); expect(s.rpc.mock.calls).toHaveLength(2); expect(s.sdk).not.toHaveBeenCalled(); expect(s.fetchGuard).not.toHaveBeenCalled();
   });
-
 });
-
-
 describe("0247 actual transport account capture", () => {
   async function importOrder(changeKey: boolean) {
     vi.resetModules();
     vi.stubEnv("HONE_E2E_FAKE_RESEND", ""); vi.stubEnv("RESEND_API_KEY", "synthetic-capture-K1");
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://example.invalid"); vi.stubEnv("INTAKE_SIGNING_SECRET", "synthetic-intake-signing-secret-32bytes");
-    // Exercise the EXISTING client module capture; never construct a second
-    // SDK. Its send is mocked before any caller runs, and fetch is forbidden.
     const client = await import("@/lib/email/client");
     expect(client.resend?.key).toBe("synthetic-capture-K1");
     const sdk = vi.spyOn(client.resend!.emails, "send").mockResolvedValue({ data: { id: "synthetic-accepted" }, error: null, headers: null });
@@ -661,14 +509,7 @@ describe("0247 actual transport account capture", () => {
     const { sendAppointmentReminderOperation } = await import("@/lib/email/send-appointment");
     const authority = { appointment: "1", client: "2", studio: "3", intake: "4", service: "unassigned", practitioner: "unassigned" };
     const render = { kind: "reminder_24h", clientEmail: "client@harness.local", studioName: "Synthetic", timezone: "UTC", startsAt: "2026-10-23T12:00:00Z", intake: { id: "synthetic-intake", status: "in_progress" }, replyTo: null, attachments: null };
-    const rpc = vi.fn(async (name: string, _args: Record<string, unknown>) => {
-      void _args;
-      if (name === "inspect_appointment_email_operation") return { data: { kind: "eligible", authority }, error: null };
-      if (name === "prepare_appointment_email_operation") return { data: { kind: "prepared", authority, render, operationId: "operation", leaseToken: "lease", providerKey: "key", composition: "intake_only" }, error: null };
-      if (name === "authorize_appointment_email_operation") return { data: { kind: "authorized", firstPossibleAttemptAt: new Date().toISOString(), retryNotAfter: null, attemptNumber: 1 }, error: null };
-      if (name === "observe_appointment_email_operation") return { data: { kind: "accepted_retained", projection: "current" }, error: null };
-      throw new Error("UNEXPECTED_RPC");
-    });
+    const rpc = operationRpc(authority, render, { leaseToken: "lease", providerKey: "key", composition: "intake_only" });
     const admin = operationAdmin(rpc);
     return { rpc, sdk, egress, run: () => sendAppointmentReminderOperation(admin, "studio", "appointment", "reminder_24h") };
   }

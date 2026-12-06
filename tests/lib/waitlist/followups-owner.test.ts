@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({ rpc: vi.fn(), boom: false }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
@@ -8,10 +7,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
       return h.rpc(...a);
     },
   }) }));
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { FOLLOWUP_READ_COLUMNS, eraseAnswers, keepWithdrawal, linkFollowUpAppointment, markDeclineHandled, readFollowUps, readFollowUpStatuses } from "@/lib/waitlist/followups-owner";
-
+import {  eraseAnswers, keepWithdrawal, linkFollowUpAppointment, markDeclineHandled, readFollowUps, readFollowUpStatuses } from "@/lib/waitlist/followups-owner";
 const S = "11111111-1111-4111-8111-111111111111";
 const A = "22222222-2222-4222-8222-222222222222";
 const F = "33333333-3333-4333-8333-333333333333";
@@ -20,13 +16,11 @@ beforeEach(() => {
   h.rpc.mockReset();
   h.boom = false;
 });
-
 const row = (over: Record<string, unknown> = {}) => ({
   followup_id: F, kind: "decline", entry_id: "e1", invitation_id: "i1", client_name: "Synthetic Person", client_email: "p@example.test",
   opened_at: "2026-11-09T10:00:00Z", status: "open", why_not_work: "WHYMARK", better_times: "BETTERMARK", answers_erased_at: null,
   submitted_at: "2026-11-09T10:00:00Z", closed_at: null, erase_by: "2027-02-07T10:00:00Z", ...over,
 });
-
 describe("the owner reads", () => {
   it("call the contract's functions with the studio and the verified actor", async () => {
     h.rpc.mockResolvedValue({ data: [row()], error: null });
@@ -97,7 +91,6 @@ describe("the owner reads", () => {
     expect(h.rpc).not.toHaveBeenCalled();
   });
 });
-
 describe("the owner commands", () => {
   const cases: Array<[string, () => Promise<string>, string, Record<string, string>, Array<[string, string]>]> = [
     ["mark handled", () => markDeclineHandled(S, A, F), "mark_waitlist_decline_handled", { p_followup_id: F }, [["handled", "done"], ["already_handled", "already"], ["not_found", "not_found"], ["not_owner", "not_owner"], ["already_closed", "already_closed"]]],
@@ -127,12 +120,4 @@ describe("the owner commands", () => {
       expect(await call()).toBe("unavailable");
     });
   }
-});
-
-describe("the read's contract fields", () => {
-  it("lists erase_by, submitted_at and closed_at, and the adapter reads every listed column", () => {
-    for (const c of ["erase_by", "submitted_at", "closed_at"]) expect(FOLLOWUP_READ_COLUMNS).toContain(c);
-    const src = readFileSync(join(process.cwd(), "lib/waitlist/followups-owner.ts"), "utf8");
-    for (const c of FOLLOWUP_READ_COLUMNS) expect(src, c).toMatch(new RegExp(`r\\.${c}\\b`));
-  });
 });

@@ -3,12 +3,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { logPortalAccessEvent } from "@/lib/portal/access-events";
 import { computePortalPendingTasks } from "@/lib/portal/pending-tasks";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
-
-// ---- logPortalAccessEvent: allowlist + fail-soft, never leaks -------------
 function fakeAdmin(capture: { row?: Record<string, unknown> }, behavior: "ok" | "error" | "throw" = "ok") {
   return {
     from: (_t: string) => ({
@@ -20,7 +17,6 @@ function fakeAdmin(capture: { row?: Record<string, unknown> }, behavior: "ok" | 
     }),
   };
 }
-
 describe("logPortalAccessEvent — safe fields only, metadata allowlist, fail-soft", () => {
   it("inserts only ids + event_type + channel + allowlisted metadata", async () => {
     const cap: { row?: Record<string, unknown> } = {};
@@ -30,7 +26,6 @@ describe("logPortalAccessEvent — safe fields only, metadata allowlist, fail-so
       practitionerId: "p1",
       eventType: "portal_link_sent",
       channel: "email",
-      // hostile metadata: only retry_after_seconds should survive
       metadata: { retry_after_seconds: 30, token: "RAWSECRET", email: "a@b.com", note: "clinical" } as Record<string, unknown>,
     });
     const row = cap.row!;
@@ -39,7 +34,6 @@ describe("logPortalAccessEvent — safe fields only, metadata allowlist, fail-so
     expect(row.event_type).toBe("portal_link_sent");
     expect(row.channel).toBe("email");
     expect(row.metadata).toEqual({ retry_after_seconds: 30 });
-    // never persists a token / email / clinical note
     const blob = JSON.stringify(row).toLowerCase();
     expect(blob).not.toContain("rawsecret");
     expect(blob).not.toContain("a@b.com");
@@ -56,8 +50,6 @@ describe("logPortalAccessEvent — safe fields only, metadata allowlist, fail-so
     ).resolves.toBeUndefined();
   });
 });
-
-// ---- computePortalPendingTasks: accuracy ----------------------------------
 describe("computePortalPendingTasks — accurate quick status", () => {
   const templates = [{ id: "t1", version: 2, status: "active" }, { id: "t2", version: 1, status: "active" }];
   it("intake in_progress → incomplete; submitted/reviewed → complete", () => {
@@ -66,13 +58,10 @@ describe("computePortalPendingTasks — accurate quick status", () => {
     expect(computePortalPendingTasks({ intakeStatus: "reviewed", activeConsentTemplates: [], latestSignatures: [], portalMessages: [] }).intakeIncomplete).toBe(false);
   });
   it("consent count covers missing (unsigned) AND outdated (old version)", () => {
-    // t1 signed at current v2 (satisfied); t2 unsigned (missing) → count 1
     let r = computePortalPendingTasks({ intakeStatus: null, activeConsentTemplates: templates, latestSignatures: [{ template_id: "t1", template_version: 2 }], portalMessages: [] });
     expect(r.consentToSignCount).toBe(1);
-    // t1 signed at OLD v1 (outdated) + t2 unsigned → count 2
     r = computePortalPendingTasks({ intakeStatus: null, activeConsentTemplates: templates, latestSignatures: [{ template_id: "t1", template_version: 1 }], portalMessages: [] });
     expect(r.consentToSignCount).toBe(2);
-    // both signed at current → 0
     r = computePortalPendingTasks({ intakeStatus: null, activeConsentTemplates: templates, latestSignatures: [{ template_id: "t1", template_version: 2 }, { template_id: "t2", template_version: 1 }], portalMessages: [] });
     expect(r.consentToSignCount).toBe(0);
   });
@@ -91,22 +80,18 @@ describe("computePortalPendingTasks — accurate quick status", () => {
     expect(computePortalPendingTasks({ intakeStatus: "in_progress", activeConsentTemplates: [], latestSignatures: [], portalMessages: [] }).hasAny).toBe(true);
   });
 });
-
-// ---- wiring source-pins ---------------------------------------------------
 describe("event logging wired at safe points; enumeration path untouched", () => {
   const SEND = read("app/(app)/clients/[id]/portal-link-actions.ts");
   const VERIFY = read("app/portal/verify/[token]/actions.ts");
   const CARD = read("app/(app)/clients/[id]/PortalAccessCard.tsx");
   const LOGIN = read("app/portal/login/actions.ts");
   const HELPER = read("lib/portal/access-events.ts");
-
   it("practitioner send logs portal_link_sent (success) + portal_link_rate_limited (throttle)", () => {
     expect(SEND).toMatch(/eventType: "portal_link_sent"/);
     expect(SEND).toMatch(/eventType: "portal_link_rate_limited"/);
   });
   it("portal verify logs portal_magic_link_consumed after a successful consume", () => {
     expect(VERIFY).toMatch(/eventType: "portal_magic_link_consumed"/);
-    // the log CALL passes only ids + the event type — never the token.
     const start = VERIFY.indexOf("logPortalAccessEvent(admin");
     const call = VERIFY.slice(start, VERIFY.indexOf("});", start));
     expect(call).toMatch(/studioId: link\.studio_id/);

@@ -8,7 +8,6 @@ import { firstGroup } from "@/lib/machines/setting-groups";
 import { XCELL_PUR_PROFILES } from "@/lib/machines/xcell-pur";
 import { APILUS_3G_PROFILES } from "@/lib/machines/apilus-3g";
 import type { MachineMode, MachineProfile } from "@/lib/machines/profile-contract";
-
 const html = (view: "current" | "new", profile: MachineProfile, mode: MachineMode) =>
   renderToStaticMarkup(
     createElement(
@@ -19,7 +18,6 @@ const html = (view: "current" | "new", profile: MachineProfile, mode: MachineMod
   );
 const hints = (h: string) => (h.match(/data-testid="new-view-hint-blank"/g) ?? []).length;
 const carriesDisplayed = (g: { fields: ReadonlyArray<{ key: string }> }) => g.fields.some((f) => f.key === "displayed_el" || f.key === "displayed_ul");
-
 describe('"Blank stays blank." appears only on field groups that hold displayed_el or displayed_ul', () => {
   const xcell = XCELL_PUR_PROFILES[0];
   const mode = xcell.modes.find((m) => m.key === "multiplex")!;

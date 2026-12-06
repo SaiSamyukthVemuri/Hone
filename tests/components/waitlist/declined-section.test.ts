@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { DeclinedSection } from "@/components/waitlist/declined-section";
 import type { DeclinedPerson } from "@/lib/waitlist/decline-visibility";
 import type { FollowUpList, FollowUpRow } from "@/lib/waitlist/followups-owner";
-
 const person = (over: Partial<DeclinedPerson> = {}): DeclinedPerson => ({ entryId: "e1", invitationId: "i1", declinedAt: "2026-08-21T10:00:00Z", name: "Alex Rivers", entryStatus: "waiting", ...over });
 const fu = (over: Partial<FollowUpRow> = {}): FollowUpRow => ({
   followupId: "f1", kind: "decline", invitationId: "i1", entryId: "e1", clientName: "Alex Rivers", openedAt: "2026-08-21T10:00:00Z", status: "open",
@@ -19,7 +18,6 @@ const render = (over: Partial<Parameters<typeof DeclinedSection>[0]> = {}) =>
       entryFactsUnreadable: false, linkableStatuses: new Set(["waiting", "invited", "released"]), backHref: "/waitlist", ...over,
     }),
   );
-
 describe("DeclinedSection", () => {
   it("shows the name, when they declined, their own answers, the entry link and a closed contact disclosure", () => {
     const html = render();
@@ -89,7 +87,7 @@ describe("DeclinedSection", () => {
     expect(first).toContain('href="/waitlist?view=declined&amp;dpage=2"');
     const mid = at(2, 3, 50, 100);
     expect(mid).toContain("Showing 51–100 of 110");
-    expect(mid).toContain('href="/waitlist?view=declined"'); // previous of page 2 is page 1, with no page number
+    expect(mid).toContain('href="/waitlist?view=declined"');
     expect(mid).toContain('href="/waitlist?view=declined&amp;dpage=3"');
     const last = at(3, 3, 100, 110);
     expect(last).toContain("Showing 101–110 of 110");

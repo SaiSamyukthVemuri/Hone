@@ -1,41 +1,21 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-
-// Census of every path that can write or release protected data, derived from the source with the TypeScript
-// parser (never by matching spelling): each exported server action, each HTTP handler of a route file, and each
-// database command the app calls by name. permission-coverage.test.ts holds the explicit decision for every entry.
-//
-// "Evidence" is what the code of the entry itself does, and only that. A gate that lives in a helper the entry calls
-// is NOT seen here; such an entry names the helper (`via`) and the test checks the entry really calls it.
-
 const ROUTE_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 export const STAFF_HELPERS = new Set(["getCurrentPractitionerWithStudio", "requirePractitionerWithStudio"]);
 export const ADMIN_CLIENT_FACTORIES = new Set(["createAdminClient", "createServiceClient"]);
-
 export type Evidence = {
-  /** Reaches a shared helper that resolves the signed-in practitioner and studio (a receptionist is not one). */
   staffHelper: string[];
-  /** The entry first awaits the active, selected-studio receptionist guard directly. */
   receptionistGuard: boolean;
-  /** The helper the entry calls directly that leads to the staff helper, or null when it calls it itself. */
   staffVia: string | null;
-  /** A guard that refuses a non-owner before the rest of the entry runs: its own, or a helper it calls first. */
   ownerGuard: boolean;
-  /** The helper the entry calls at the top level that carries the owner guard, or null when the guard is its own. */
   ownerVia: string | null;
-  /** How the guard refuses: by throwing (aborts the caller) or by returning a value the caller must check. */
   ownerKind: "throws" | "returns" | null;
-  /** Uses a service-role client, which bypasses row security. */
   adminClient: boolean;
-  /** Keys it asks the permission engine about (observe only today). */
   observed: string[];
-  /** Every callee name in the body, so a `via` helper can be checked. */
   calls: string[];
 };
-
 export type PathEntry = { id: string; kind: "action" | "route"; file: string; name: string; evidence: Evidence | null };
-
 function walk(dir: string, accept: (name: string) => boolean, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     if (name === "node_modules" || name.startsWith(".")) continue;
@@ -45,19 +25,16 @@ function walk(dir: string, accept: (name: string) => boolean, out: string[] = []
   }
   return out;
 }
-
 const parse = (file: string, text: string) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
 const hasExport = (n: ts.Node) => ts.canHaveModifiers(n) && (ts.getModifiers(n) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
 const hasDefault = (n: ts.Node) => ts.canHaveModifiers(n) && (ts.getModifiers(n) ?? []).some((m) => m.kind === ts.SyntaxKind.DefaultKeyword);
 const isFunctionLike = (n: ts.Node | undefined): n is ts.ArrowFunction | ts.FunctionExpression => !!n && (ts.isArrowFunction(n) || ts.isFunctionExpression(n));
-
 function calleeName(call: ts.CallExpression): string | null {
   const e = call.expression;
   if (ts.isIdentifier(e)) return e.text;
   if (ts.isPropertyAccessExpression(e)) return e.name.text;
   return null;
 }
-
 const comparesOwner = (n: ts.Node): boolean => {
   let found = false;
   const visit = (x: ts.Node) => {
@@ -71,8 +48,6 @@ const comparesOwner = (n: ts.Node): boolean => {
   visit(n);
   return found;
 };
-
-/** How a refusal leaves: by throwing (or notFound/redirect), which aborts the caller, or by returning a value the caller must check. */
 const refusalKind = (s: ts.Statement): "throws" | "returns" | null => {
   const last = ts.isBlock(s) ? s.statements[s.statements.length - 1] : s;
   if (!last) return null;
@@ -81,7 +56,6 @@ const refusalKind = (s: ts.Statement): "throws" | "returns" | null => {
   if (ts.isExpressionStatement(last) && ts.isCallExpression(last.expression) && ["notFound", "redirect", "forbidden"].includes(calleeName(last.expression) ?? "")) return "throws";
   return null;
 };
-
 const endsInRefusal = (s: ts.Statement): boolean => {
   const last = ts.isBlock(s) ? s.statements[s.statements.length - 1] : s;
   if (!last) return false;
@@ -89,9 +63,6 @@ const endsInRefusal = (s: ts.Statement): boolean => {
   if (ts.isExpressionStatement(last) && ts.isCallExpression(last.expression)) return ["notFound", "redirect", "forbidden"].includes(calleeName(last.expression) ?? "");
   return false;
 };
-
-// The statements that run unconditionally at the top of a body. A `try` is looked into only when its catch cannot
-// fall through (it returns or throws), because then a guard inside the try still protects everything after it.
 function topStatements(body: ts.Node): ts.Statement[] {
   if (!ts.isBlock(body)) return [];
   const out: ts.Statement[] = [];
@@ -101,10 +72,8 @@ function topStatements(body: ts.Node): ts.Statement[] {
   }
   return out;
 }
-
 function ownerGuard(body: ts.Node): "throws" | "returns" | null {
   if (!ts.isBlock(body)) return null;
-  // Refuses when the actor is NOT owner: `role !== "owner"`, possibly OR-ed with more conditions.
   const refusesNonOwner = (c: ts.Expression): boolean => {
     if (ts.isParenthesizedExpression(c)) return refusesNonOwner(c.expression);
     if (ts.isBinaryExpression(c) && c.operatorToken.kind === ts.SyntaxKind.BarBarToken) return refusesNonOwner(c.left) || refusesNonOwner(c.right);
@@ -115,17 +84,10 @@ function ownerGuard(body: ts.Node): "throws" | "returns" | null {
   }
   return null;
 }
-
-// ---------------------------------------------------------------------------
-// Resolving the helpers an entry calls. A gate usually lives in a helper (`assertOwner`, `requireOwner`), so the
-// evidence follows plain calls into functions of the same file and into named imports from this repository, to a
-// bounded depth. A call it cannot resolve contributes nothing: the census under-reports a gate, never invents one.
-// ---------------------------------------------------------------------------
 const MAX_DEPTH = 3;
 const parsed = new Map<string, ts.SourceFile | null>();
 const fnIndex = new Map<string, Map<string, ts.Node>>();
 const importIndex = new Map<string, Map<string, { file: string; name: string }>>();
-
 function sourceOf(root: string, rel: string): ts.SourceFile | null {
   const key = `${root}\0${rel}`;
   if (parsed.has(key)) return parsed.get(key)!;
@@ -138,7 +100,6 @@ function sourceOf(root: string, rel: string): ts.SourceFile | null {
   parsed.set(key, sf);
   return sf;
 }
-
 function resolveModule(root: string, from: string, spec: string): string | null {
   let base: string;
   if (spec.startsWith("@/")) base = spec.slice(2);
@@ -153,7 +114,6 @@ function resolveModule(root: string, from: string, spec: string): string | null 
   }
   return null;
 }
-
 function functionsOf(root: string, rel: string): Map<string, ts.Node> {
   const key = `${root}\0${rel}`;
   const hit = fnIndex.get(key);
@@ -169,7 +129,6 @@ function functionsOf(root: string, rel: string): Map<string, ts.Node> {
   fnIndex.set(key, map);
   return map;
 }
-
 function importsOf(root: string, rel: string): Map<string, { file: string; name: string }> {
   const key = `${root}\0${rel}`;
   const hit = importIndex.get(key);
@@ -187,7 +146,6 @@ function importsOf(root: string, rel: string): Map<string, { file: string; name:
   importIndex.set(key, map);
   return map;
 }
-
 function lookup(root: string, file: string, name: string): { file: string; node: ts.Node } | null {
   const local = functionsOf(root, file).get(name);
   if (local) return { file, node: local };
@@ -196,9 +154,7 @@ function lookup(root: string, file: string, name: string): { file: string; node:
   const node = functionsOf(root, imp.file).get(imp.name);
   return node ? { file: imp.file, node } : null;
 }
-
 const bodyOf = (node: ts.Node): ts.Node => (ts.isFunctionDeclaration(node) || isFunctionLike(node) ? (node.body ?? node) : node);
-
 function topLevelCalls(body: ts.Node): string[] {
   const names: string[] = [];
   for (const st of topStatements(body)) {
@@ -211,7 +167,6 @@ function topLevelCalls(body: ts.Node): string[] {
   }
   return names;
 }
-
 function startsWithReceptionistGuard(root: string, file: string, body: ts.Node): boolean {
   if (!ts.isBlock(body)) return false;
   const first = body.statements[0];
@@ -224,7 +179,6 @@ function startsWithReceptionistGuard(root: string, file: string, body: ts.Node):
   const imported = importsOf(root, file).get(call.text);
   return imported?.file === "lib/desk/guard.ts" && imported.name === "requireReceptionistWithStudio";
 }
-
 function evidenceOf(root: string, file: string, node: ts.Node, depth = 0, seen: Set<string> = new Set()): Evidence {
   const calls = new Set<string>();
   const observed: string[] = [];
@@ -277,7 +231,6 @@ function evidenceOf(root: string, file: string, node: ts.Node, depth = 0, seen: 
     calls: [...calls].sort(),
   };
 }
-
 function exportsOf(sf: ts.SourceFile, routeFile: boolean): Array<{ name: string; node: ts.Node | null }> {
   const locals = new Map<string, ts.Node>();
   for (const s of sf.statements) {
@@ -294,7 +247,6 @@ function exportsOf(sf: ts.SourceFile, routeFile: boolean): Array<{ name: string;
     else if (ts.isVariableStatement(s) && hasExport(s)) {
       for (const d of s.declarationList.declarations) {
         if (!ts.isIdentifier(d.name)) continue;
-        // In a server-action file only functions are actions; a route file exports config consts too, filtered by name.
         if (!routeFile && !(d.initializer && (isFunctionLike(d.initializer) || ts.isCallExpression(d.initializer)))) continue;
         push(d.name.text, d.initializer ?? null);
       }
@@ -313,12 +265,10 @@ function exportsOf(sf: ts.SourceFile, routeFile: boolean): Array<{ name: string;
   }
   return out;
 }
-
 const isUseServer = (sf: ts.SourceFile) => {
   const first = sf.statements[0];
   return !!first && ts.isExpressionStatement(first) && ts.isStringLiteral(first.expression) && first.expression.text === "use server";
 };
-
 export function censusPaths(root: string): PathEntry[] {
   const entries: PathEntry[] = [];
   const files = ["app", "lib", "components"].flatMap((d) => {
@@ -341,10 +291,7 @@ export function censusPaths(root: string): PathEntry[] {
   }
   return entries;
 }
-
 export type RpcCall = { name: string; file: string };
-
-/** Every database command the app calls by name. A non-literal name is reported as `<dynamic>` and must be decided. */
 export function censusRpcs(root: string): RpcCall[] {
   const out: RpcCall[] = [];
   for (const d of ["app", "lib", "components"]) {
@@ -371,21 +318,6 @@ export function censusRpcs(root: string): RpcCall[] {
   }
   return out;
 }
-
-// ---------------------------------------------------------------------------
-// Decisions
-// ---------------------------------------------------------------------------
-// One short string per entry, `<kind>[(<detail>)][+admin]`:
-//   observed(keys)      asks the permission engine (observe only today) and is otherwise gated as below
-//   owner(helper|self)  refuses a non-owner at the top of its body; the guard is its own or the named helper's, and
-//                       a helper's guard throws, so it aborts the entry. Anything before the guard may run for anyone.
-//   owner?(helper)      the helper only RETURNS a refusal value for a non-owner; the entry is owner-gated if it checks
-//                       that value, which this census does not verify. Read the entry before relying on it.
-//   staff               reaches the practitioner-and-studio helper: any ACTIVE PRACTITIONER of the studio, no role
-//                       distinction, and a receptionist is not one. The engine is not asked yet.
-//   not_staff(class)    no staff session by design; the class says which kind of caller (checked against the path)
-//   unresolved(reason)  nothing found and no class fits. A ratchet in the test: it may only shrink.
-//   +admin              also uses a service-role client, which bypasses row security
 export const NOT_STAFF_CLASSES: Record<string, RegExp> = {
   auth: /^app\/\(auth\)\/|^app\/\(app\)\/dashboard\/actions\.ts$/,
   platform_admin: /^app\/admin\/|^app\/api\/admin\//,
@@ -395,27 +327,19 @@ export const NOT_STAFF_CLASSES: Record<string, RegExp> = {
   cron: /^app\/api\/cron\//,
   webhook: /^app\/api\/(stripe|twilio)\//,
   oauth: /^app\/api\/google-calendar\//,
-  // The front desk (lib/desk): a signed-in RECEPTIONIST by design, so it never reaches the practitioner-and-studio helper. Its one server action
-  // re-reads the caller's active receptionist rows in the same request before it writes anything (a selected-studio cookie, nothing else).
-  // NARROW on purpose: only that one file. A new server action anywhere else under lib/desk resolves as `unresolved(no gate found)` until someone
-  // reads it and decides, instead of inheriting this class by directory.
   desk: /^lib\/desk\/choose-actions\.ts$/,
   telemetry: /^app\/(ingest|monitoring)\//,
 };
-
 export function notStaffClass(file: string): string | null {
   for (const [cls, re] of Object.entries(NOT_STAFF_CLASSES)) if (re.test(file)) return cls;
   return null;
 }
-
 export function decisionOf(entry: PathEntry): string {
   const ev = entry.evidence;
   if (!ev) return "unresolved(export has no analysable body)";
   const admin = ev.adminClient ? "+admin" : "";
   if (ev.observed.length) return `observed(${[...new Set(ev.observed)].join(",")})${admin}`;
   if (ev.ownerGuard) {
-    // A guard of its own, or a helper that throws, aborts the entry. A helper that only RETURNS a refusal value
-    // (a null studio id, say) is owner-gated only if the caller checks that value, which is not verified here.
     if (ev.ownerVia === null) return `owner(self)${admin}`;
     return ev.ownerKind === "throws" ? `owner(${ev.ownerVia})${admin}` : `owner?(${ev.ownerVia})${admin}`;
   }

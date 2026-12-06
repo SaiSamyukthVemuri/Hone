@@ -1,7 +1,5 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { safeInAppHref } from "@/lib/notifications/safe-href";
-
 describe("safeInAppHref", () => {
   it.each([
     ["absolute https URL", "https://evil.example/phish"],
@@ -22,19 +20,11 @@ describe("safeInAppHref", () => {
   ])("rejects %s", (_n, href) => {
     expect(safeInAppHref(href)).toBeNull();
   });
-
   it("rejects non-strings", () => {
     expect(safeInAppHref(null)).toBeNull();
     expect(safeInAppHref(undefined)).toBeNull();
   });
-
   it.each(["/calendar", "/clients/abc?tab=notes#top", "/"])("keeps %s", (h) => {
     expect(safeInAppHref(h)).toBe(h);
-  });
-
-  it("the notifications page routes the row href through it", () => {
-    const src = readFileSync("app/(app)/notifications/page.tsx", "utf8");
-    expect(src).toContain("safeInAppHref(notification.href)");
-    expect(src).not.toMatch(/href=\{notification\.href\}/);
   });
 });

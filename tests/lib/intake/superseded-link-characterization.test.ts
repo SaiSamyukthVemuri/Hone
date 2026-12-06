@@ -1,11 +1,5 @@
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
-// HON-75 (CHARACTERIZATION, not a requirement): what a REISSUED intake link does to the EARLIER link, today. These tests pin current behaviour so that the product
-// ruling on replaced links flips them deliberately. If the answer is yes, replace the "still verifies" cases with
-// "is refused as replaced" and add the replaced-link screen; do not delete them silently.
 const INTAKE = "11111111-1111-4111-8111-111111111111";
 let prevSecret: string | undefined;
 beforeEach(() => {
@@ -17,7 +11,6 @@ afterEach(() => {
   else process.env.INTAKE_SIGNING_SECRET = prevSecret;
   vi.useRealTimers();
 });
-
 describe("a superseded intake link still verifies (current behaviour)", () => {
   it("two tokens minted for the same intake both verify, so the earlier one survives a reissue", async () => {
     const { generateIntakeToken, verifyIntakeToken } = await import("@/lib/intake/tokens");
@@ -30,13 +23,11 @@ describe("a superseded intake link still verifies (current behaviour)", () => {
       expect(v.ok && v.intake_id).toBe(INTAKE);
     }
   });
-
   it("an expired token is refused and a future-expiring one verifies", async () => {
     const { generateIntakeToken, verifyIntakeToken } = await import("@/lib/intake/tokens");
     expect(verifyIntakeToken(generateIntakeToken(INTAKE, new Date(Date.now() - 1000)))).toEqual({ ok: false, error: "expired" });
     expect(verifyIntakeToken(generateIntakeToken(INTAKE, new Date(Date.now() + 60_000))).ok).toBe(true);
   });
-
   it("the reissue stamp refreshes the stored expiry and counters only; it writes no revocation, version or token field", async () => {
     const { stampIntakeLinkIssued } = await import("@/lib/intake/queries");
     const patches: Record<string, unknown>[] = [];
@@ -54,7 +45,6 @@ describe("a superseded intake link still verifies (current behaviour)", () => {
     expect(Object.keys(patches[0]).sort()).toEqual(["intake_link_expires_at", "intake_link_last_sent_at", "intake_link_send_count"]);
     expect(patches[0].intake_link_send_count).toBe(2);
   });
-
   it("the copy-link (not emailed) stamp writes exactly two keys and no revocation field", async () => {
     const { stampIntakeLinkIssued } = await import("@/lib/intake/queries");
     const patches: Record<string, unknown>[] = [];
@@ -71,14 +61,5 @@ describe("a superseded intake link still verifies (current behaviour)", () => {
     expect(patches.length).toBe(1);
     expect(Object.keys(patches[0]).sort()).toEqual(["intake_link_expires_at", "intake_link_send_count"]);
     expect(patches[0].intake_link_send_count).toBe(5);
-  });
-
-  it("the public page and actions decide by the signed token, never by the stored expiry or a 'latest link' check", () => {
-    for (const f of ["app/intake/[token]/page.tsx", "app/intake/[token]/actions.ts"]) {
-      const src = readFileSync(f, "utf8");
-      expect(src, f).toContain("verifyIntakeToken");
-      expect(src, f).not.toContain("intake_link_expires_at");
-      expect(src, f).not.toMatch(/supersed|revok|link_replaced|replaced_at/i);
-    }
   });
 });

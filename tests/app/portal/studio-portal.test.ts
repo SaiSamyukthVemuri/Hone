@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPortalPresentation, type PortalPresentation } from "@/lib/portal/presentation";
 import type { PortalUpcomingAppointment } from "@/lib/portal/queries";
-
 const studio = { name: "Harbour Studio", timezone: "America/Toronto", postcareContactEmail: "care@example.test" };
 const validIdentity = { studio, client: { firstName: "Alex" } };
 const visit = { id: "visit-1", serviceName: "Follow-up visit", startsAt: "2026-12-02T01:30:00Z", endsAt: "2026-12-02T02:00:00Z", durationMinutes: 30, manageToken: "test-visit" };
@@ -52,11 +51,9 @@ vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient:
 vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: async () => ({ ok: false }) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 import Page from "@/app/portal/page";
-
 async function show(view = "overview") {
   return renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ view }) }));
 }
-
 beforeEach(() => {
   data.session = "active";
   data.identity = validIdentity;
@@ -67,7 +64,6 @@ beforeEach(() => {
   data.activeCard = true;
   data.unread = true;
 });
-
 describe("production portal renderer", () => {
   it("renders the real appointment in studio time and starts a returning client with their visit", async () => {
     const html = await show();

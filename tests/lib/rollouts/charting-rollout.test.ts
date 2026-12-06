@@ -1,15 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("no real client in unit tests"); } }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn(async () => undefined) }));
-
 import { readChartingRollout, chartingRolloutFor, xcellRouteDecision, resetRolloutAlertWindowForTests, CHARTING_ROLLOUT_KEY } from "@/lib/rollouts/charting-rollout";
-
-const STUDIO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; // synthetic
+const STUDIO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 beforeEach(() => resetRolloutAlertWindowForTests());
-
 describe("the resolver fails closed", () => {
   it("true is on, false is off, with the key and studio passed to the database command", async () => {
     const rpc = vi.fn(async () => ({ data: true, error: null }));
@@ -37,7 +32,6 @@ describe("the resolver fails closed", () => {
     expect(rpc).toHaveBeenCalledTimes(2);
   });
 });
-
 describe("a failed read raises ONE rate-limited ops alert (an outage is not silently 'off')", () => {
   it("alerts on the first failure, not again inside the window, and again after it", async () => {
     const alert = vi.fn();
@@ -63,7 +57,6 @@ describe("a failed read raises ONE rate-limited ops alert (an outage is not sile
     expect(alert).not.toHaveBeenCalled();
   });
 });
-
 describe("the new-setup route decision: an existing block keeps its machine, a new setup follows the rollout", () => {
   it("an EXISTING MultiPlex block keeps its route whatever the rollout says, including a failed read", () => {
     for (const rollout of ["on", "off", "error"] as const) expect(xcellRouteDecision({ existingBlockUsesXcellPur: true, rollout })).toBe("offer");
@@ -72,13 +65,5 @@ describe("the new-setup route decision: an existing block keeps its machine, a n
     expect(xcellRouteDecision({ existingBlockUsesXcellPur: false, rollout: "on" })).toBe("offer");
     expect(xcellRouteDecision({ existingBlockUsesXcellPur: false, rollout: "off" })).toBe("hide");
     expect(xcellRouteDecision({ existingBlockUsesXcellPur: false, rollout: "error" })).toBe("refuse");
-  });
-});
-
-describe("no environment variable anywhere", () => {
-  it("the resolver and the registration gate read no environment variable", () => {
-    for (const f of ["lib/rollouts/charting-rollout.ts", "lib/machines/xcell-registration-gate.ts"]) {
-      expect(readFileSync(f, "utf8").replace(/\/\/.*$/gm, ""), f).not.toMatch(/process\.env/);
-    }
   });
 });

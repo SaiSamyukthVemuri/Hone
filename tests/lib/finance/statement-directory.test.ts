@@ -4,8 +4,6 @@ import path from "node:path";
 import { DIRECTORY_MONTH_NOTE, DIRECTORY_PAGE_SIZES, FINDER_LIMIT, buildDirectory, findClients, offDocumentMoneyNotice, pageDirectory, type BuildDirectoryInput, type FinderClient } from "@/lib/finance/statement-directory";
 import type { AssembleAppointment } from "@/lib/finance/statement-document-assemble";
 import type { StatementCardRow } from "@/lib/finance/statement";
-
-// Synthetic rows only.
 const ROOT = path.resolve(__dirname, "../../..");
 const NOW = "2026-11-19T18:00:00Z";
 let n = 0;
@@ -27,12 +25,11 @@ const must = (i: BuildDirectoryInput) => {
   if (!r.ok) throw new Error(r.error);
   return r.value;
 };
-
 describe("the Clients tab: one row per client with something on the document", () => {
   const a1 = appt("c1"), a2 = appt("c1", { startsAt: "2026-11-04T15:00:00Z" });
-  const b1 = appt("c2", { startsAt: "2026-11-05T15:00:00Z" }); // a visit with NO payment record: still listed
-  const c1 = appt("c3", { status: "no_show", startsAt: "2026-11-06T15:00:00Z" }); // only a paid fee: listed with zero visits
-  const d1 = appt("c4", { status: "cancelled", startsAt: "2026-11-07T15:00:00Z" }); // fee-free cancellation: NOT listed
+  const b1 = appt("c2", { startsAt: "2026-11-05T15:00:00Z" });
+  const c1 = appt("c3", { status: "no_show", startsAt: "2026-11-06T15:00:00Z" });
+  const d1 = appt("c4", { status: "cancelled", startsAt: "2026-11-07T15:00:00Z" });
   const rows = {
     appointments: [a1, a2, b1, c1, d1],
     cardRows: [card(a1.id, { amountCents: 6000 }), card(a2.id, { amountCents: 4000 }), card(c1.id, { chargeReason: "no_show_fee", amountCents: 2500 })],
@@ -41,7 +38,7 @@ describe("the Clients tab: one row per client with something on the document", (
   it("lists clients with a visit (paid or not) or a counted line, never a fee-free cancellation, sorted by name", () => {
     expect(r.rows.map((x) => x.clientId)).toEqual(["c1", "c2", "c3"]);
     expect(r.rows[0]).toMatchObject({ name: "Ada Lovelace", visitCount: 2, paidCents: 10000, awaitingCount: 0 });
-    expect(r.rows[1]).toMatchObject({ name: "Bo Chen", visitCount: 1, paidCents: 0, awaitingCount: 1 }); // visit with no payment record
+    expect(r.rows[1]).toMatchObject({ name: "Bo Chen", visitCount: 1, paidCents: 0, awaitingCount: 1 });
     expect(r.rows[2]).toMatchObject({ name: "Cy Young", visitCount: 0, paidCents: 2500 });
   });
   it("counts a fee item whose payment is unconfirmed (a legacy-ledger fee cannot be proven un-refunded), so a client with no awaiting visit is not shown as all confirmed", () => {
@@ -49,7 +46,7 @@ describe("the Clients tab: one row per client with something on the document", (
     const r2 = must(input({ appointments: [ns], legacyFeeRows: [{ appointmentId: ns.id, status: "succeeded", amountCents: 3000, currency: "cad", stripeLivemode: true }] }));
     expect(r2.rows).toHaveLength(1);
     expect(r2.rows[0]).toMatchObject({ visitCount: 0, awaitingCount: 0, unconfirmedFeeCount: 1 });
-    expect(r.rows.every((x) => x.unconfirmedFeeCount === 0)).toBe(true); // a confirmed paid fee is not counted
+    expect(r.rows.every((x) => x.unconfirmedFeeCount === 0)).toBe(true);
   });
   it("RECONCILES: the clients' total spend equals the studio statement's collected total, computed independently", () => {
     expect(r.reconciliation).toEqual({ clientsSpendCents: 12500, offDocumentCollectedCents: 0, studioCollectedCents: 12500, offDocumentWithMoney: 0, reconciled: true });
@@ -69,7 +66,6 @@ describe("the Clients tab: one row per client with something on the document", (
     const r = x.reconciliation;
     expect(r.clientsSpendCents + r.offDocumentCollectedCents).toBe(r.studioCollectedCents);
     expect(r.reconciled).toBe(true);
-    // if a client total were short by even one cent, the same equation fails
     expect(r.clientsSpendCents - 1 + r.offDocumentCollectedCents === r.studioCollectedCents).toBe(false);
   });
   it("the month wording is the appointment month, not the payment date", () => {
@@ -93,7 +89,6 @@ describe("the Clients tab: one row per client with something on the document", (
     expect(x.reconciliation.reconciled).toBe(true);
   });
 });
-
 describe("paging never changes counts or totals", () => {
   const many = Array.from({ length: 60 }, (_, i) => appt(`k${String(i).padStart(2, "0")}`, { startsAt: `2026-11-${String((i % 27) + 1).padStart(2, "0")}T15:00:00Z` }));
   const nm = new Map(many.map((a) => [a.clientId, `Client ${a.clientId}`]));
@@ -115,14 +110,12 @@ describe("paging never changes counts or totals", () => {
     expect(pageDirectory(r, 1, 2.5).pageSize).toBe(DIRECTORY_PAGE_SIZES.default);
   });
   it("studio-timezone month boundaries decide membership: 23:30 on the last local day is in the month, the next local midnight is not", () => {
-    // The loader reads the window; the model additionally scopes by LOCAL date, so a stray row from the neighbouring month never counts.
-    const inLate = appt("e1", { startsAt: "2026-12-01T04:30:00Z" }); // 23:30 on 30 Nov in Toronto
-    const outNext = appt("e2", { startsAt: "2026-12-01T05:30:00Z" }); // 00:30 on 1 Dec
+    const inLate = appt("e1", { startsAt: "2026-12-01T04:30:00Z" });
+    const outNext = appt("e2", { startsAt: "2026-12-01T05:30:00Z" });
     const x = must(input({ appointments: [inLate, outNext], clientNames: new Map([["e1", "E One"], ["e2", "E Two"]]) }));
     expect(x.rows.map((y) => y.clientId)).toEqual(["e1"]);
   });
 });
-
 describe("Find a client", () => {
   const clients: FinderClient[] = [
     { id: "id-1", name: "Jane Smith", preferredName: null, archived: false },
@@ -152,7 +145,7 @@ describe("Find a client", () => {
   it("accents fold and the preferred name is the shown name; matching is on the SHOWN name only", () => {
     const r = findClients(clients, "joe", counts);
     expect(r.state === "results" && r.results.map((x) => x.clientId)).toEqual(["id-3"]);
-    expect(findClients(clients, "nunez", counts).state).toBe("none"); // the shown name is "Joe": the stored legal name is not searchable
+    expect(findClients(clients, "nunez", counts).state).toBe("none");
   });
   it("it never matches email or phone (those fields are not even in the input)", () => {
     expect(Object.keys(clients[0]).sort()).toEqual(["archived", "id", "name", "preferredName"]);
@@ -170,7 +163,6 @@ describe("Find a client", () => {
     expect(r.state === "results" && [r.results.length, r.truncated]).toEqual([FINDER_LIMIT, true]);
   });
 });
-
 describe("source guard: the directory model is pure", () => {
   const code = readFileSync(path.join(ROOT, "lib/finance/statement-directory.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   it("no server-only, supabase, stripe, mail, fetch, clock or env", () => {

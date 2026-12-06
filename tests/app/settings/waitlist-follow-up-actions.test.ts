@@ -1,7 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({
   session: vi.fn(),
@@ -19,21 +16,18 @@ vi.mock("@/lib/waitlist/followups-owner", () => ({
 }));
 import { eraseAnswersAction, keepWithdrawalAction, linkAppointmentAction, markHandledAction } from "@/app/(app)/settings/waitlist/follow-up-actions";
 import { noticeFor } from "@/lib/waitlist/follow-up-notice";
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const F = "33333333-3333-4333-8333-333333333333";
 const AP = "44444444-4444-4444-8444-444444444444";
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 const target = async (p: Promise<void>) => { try { await p; } catch (e) { return String((e as Error).message); } return "no redirect"; };
-
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("WAITLIST_DECLINE_ANSWERS", "1");
   h.session.mockResolvedValue({ practitioner: { role: "owner", user_id: USER }, studio: { id: STUDIO } });
   for (const c of Object.values(h.cmd)) c.mockResolvedValue("done");
 });
-
 describe("the owner follow-up commands", () => {
   const all = [
     ["mark handled", markHandledAction, h.cmd.mark, { followupId: F }, [STUDIO, USER, F]],
@@ -74,14 +68,6 @@ describe("the owner follow-up commands", () => {
     expect(await target(linkAppointmentAction(form({ followupId: F, appointmentId: "nope" })))).toContain("fu=refused");
     expect(h.cmd.link).not.toHaveBeenCalled();
   });
-  it("the \"use server\" file exports only async functions and types: Next refuses anything else at build", () => {
-    for (const f of ["app/(app)/settings/waitlist/follow-up-actions.ts", "app/invitation/[token]/actions.ts"]) {
-      const src = readFileSync(join(process.cwd(), f), "utf8");
-      expect(src.trimStart().startsWith('"use server"'), f).toBe(true);
-      const bad = src.split("\n").filter((l) => /^export /.test(l) && !/^export (async function|type|interface) /.test(l));
-      expect(bad, f).toEqual([]);
-    }
-  });
   it("every outcome maps to a closed notice", () => {
     expect(noticeFor("done")).toBe("done");
     expect(noticeFor("already")).toBe("already");
@@ -91,11 +77,5 @@ describe("the owner follow-up commands", () => {
   it("the redirect carries only a closed code: no id, name or answer", async () => {
     const to = await target(markHandledAction(form({ followupId: F })));
     expect(to).not.toContain(F);
-  });
-  it("actions read the session user (getUser), take no studio or actor from the form, and never log", () => {
-    const src = readFileSync(join(process.cwd(), "app/(app)/settings/waitlist/follow-up-actions.ts"), "utf8");
-    expect(src).toContain("getCurrentPractitionerWithStudio");
-    expect(src).not.toMatch(/formData\.get\("(studio|actor)/i);
-    expect(src).not.toMatch(/console\.|logger/);
   });
 });

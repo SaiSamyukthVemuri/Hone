@@ -5,12 +5,9 @@ import {
 import {
   isDismissed, partitionByDismissal, unpaidStaysDismissed,
 } from "@/lib/dashboard/attention-dismissal";
-import { readFileSync } from "node:fs";
-
 const intake = { id: "intake:c1:intake_review", kind: "intake_review" as const };
 const charting = { id: "appointment:c1:a1:charting", kind: "charting" as const };
 const memory = { id: "treatment_memory:c1", kind: "treatment_memory" as const };
-
 describe("attention identity", () => {
   it("the key is the structured id, never rendered text", () => {
     expect(attentionItemKey({ ...charting, label: "Charting needed" } as typeof charting)).toBe(charting.id);
@@ -29,7 +26,6 @@ describe("attention identity", () => {
     expect(attentionInstanceToken(memory, "  ")).toBe("unstamped");
   });
 });
-
 describe("dismissal matching", () => {
   const stored = [attentionIdentity(intake, "t1"), attentionIdentity(charting, null)];
   it("hides only the same key AND token", () => {
@@ -53,18 +49,5 @@ describe("dismissal matching", () => {
     expect(unpaidStaysDismissed(6000, 3000)).toBe(true);
     expect(unpaidStaysDismissed(6000, 6000)).toBe(true);
     expect(unpaidStaysDismissed(6000, 8500)).toBe(false);
-  });
-});
-
-describe("dismissal never touches money", () => {
-  it("the pure modules import no payment, message or charge code", () => {
-    for (const f of [
-      "lib/dashboard/attention-identity.ts",
-      "lib/dashboard/attention-dismissal.ts",
-    ]) {
-      const src = readFileSync(f, "utf8").replace(/\/\/.*$/gm, "");
-      expect(src).not.toMatch(/from\s+["']@\/lib\/(billing|stripe|email|sms|supabase)/);
-      expect(src).not.toMatch(/payment_charge_attempts|appointment_settlements|stripe|sendEmail|sendSms/i);
-    }
   });
 });

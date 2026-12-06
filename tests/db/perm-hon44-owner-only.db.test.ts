@@ -11,31 +11,22 @@ import {
   type UserQuery,
 } from "./helpers/harness";
 import { seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
-
-// 0254, PERM-HON44 (Sam decision 12): finances, card charges and price changes are
-// OWNER-ONLY in the database; a practitioner edits only their own pinned
-// cautions, only the owner deletes them. Role AND tenant tests, per policy and
-// function, on the REAL migrated chain. Synthetic data only. Every probe runs in
-// a transaction that is rolled back, so nothing here persists.
-
-let paid: PaymentScenario; // completed visit with a READY card attempt
-let cash: PaymentScenario; // completed visit with no attempt (settlement target)
+let paid: PaymentScenario;
+let cash: PaymentScenario;
 let paidOwner: SeededStudio;
 let paidMember: { userId: string; practitionerId: string };
 let cashOwner: SeededStudio;
 let cashMember: { userId: string; practitionerId: string };
-let other: SeededStudio; // a different studio's owner (tenant probe)
+let other: SeededStudio;
 let sessionStudio: SeededStudio;
 let sessionId: string;
 let sessionMember: { userId: string; practitionerId: string };
-
 const asStudio = (s: PaymentScenario): SeededStudio => ({
   studioId: s.studioId,
   userId: s.practitionerUserId,
   practitionerId: s.practitionerId,
   clientId: s.clientId,
 });
-
 beforeAll(async () => {
   paid = await seedQuickCheckoutScenario({
     label: "perm-paid",
@@ -53,17 +44,14 @@ beforeAll(async () => {
   sessionId = (await seedSession(sessionStudio)).sessionId;
   sessionMember = await seedMember(sessionStudio, "perm-session-member");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 const ROLLBACK = new Error("rollback");
 type Ctx = {
   q: UserQuery;
   as: <R>(userId: string, run: (q: UserQuery) => Promise<R>) => Promise<R>;
 };
-/** One transaction as postgres, always rolled back; `as()` runs a block as a signed-in member. */
 async function sandbox<T>(fn: (ctx: Ctx) => Promise<T>): Promise<T> {
   let out!: T;
   try {
@@ -88,8 +76,6 @@ async function sandbox<T>(fn: (ctx: Ctx) => Promise<T>): Promise<T> {
   }
   return out;
 }
-
-/** Run a statement inside a savepoint and report its SQLSTATE (or null on success). */
 async function sqlState(q: UserQuery, sql: string, params: unknown[] = []): Promise<string | null> {
   await q("savepoint probe");
   try {
@@ -101,21 +87,17 @@ async function sqlState(q: UserQuery, sql: string, params: unknown[] = []): Prom
     return (error as { code?: string }).code ?? "no-code";
   }
 }
-
 const countFor = (q: UserQuery, table: string, studioId: string) =>
   q(`select count(*)::int n from public.${table} where studio_id = $1`, [studioId]).then((r) => r.rows[0].n as number);
-
 describe("1. financial reads are owner-only, scoped to the studio", () => {
   it("payment_charge_attempts: the owner reads the attempt; a practitioner of the same studio and another studio's owner read none", async () => {
     await sandbox(async ({ as, q }) => {
       expect(await as(paidOwner.userId, (uq) => countFor(uq, "payment_charge_attempts", paid.studioId))).toBeGreaterThan(0);
       expect(await as(paidMember.userId, (uq) => countFor(uq, "payment_charge_attempts", paid.studioId))).toBe(0);
       expect(await as(other.userId, (uq) => countFor(uq, "payment_charge_attempts", paid.studioId))).toBe(0);
-      // ground truth: the row exists
       expect(await countFor(q, "payment_charge_attempts", paid.studioId)).toBeGreaterThan(0);
     });
   });
-
   it("appointment_settlements: after the owner records a payment, the owner reads it; a practitioner and another studio read none", async () => {
     await sandbox(async ({ as, q }) => {
       const recorded = await as(cashOwner.userId, (uq) =>
@@ -128,7 +110,6 @@ describe("1. financial reads are owner-only, scoped to the studio", () => {
       expect(await countFor(q, "appointment_settlements", cash.studioId)).toBe(1);
     });
   });
-
   it("every policy that can read the three financial tables is owner-gated, none is member-wide (catalog)", async () => {
     const { rows } = await adminQuery(
       `select c.relname, pol.polname,
@@ -145,10 +126,8 @@ describe("1. financial reads are owner-only, scoped to the studio", () => {
     }
   });
 });
-
 describe("2. recording a settlement is owner-only (record_appointment_settlement)", () => {
   const CALL = `select * from public.record_appointment_settlement($1, $2, 'paid_cash', 5000, null, false)`;
-
   it("a practitioner gets the closed code owner_only and NOTHING is written", async () => {
     await sandbox(async ({ as, q }) => {
       const r = await as(cashMember.userId, (uq) => uq(CALL, [cash.studioId, cash.appointmentId]));
@@ -157,14 +136,12 @@ describe("2. recording a settlement is owner-only (record_appointment_settlement
       expect(await countFor(q, "appointment_settlements", cash.studioId)).toBe(0);
     });
   });
-
   it("a practitioner learns nothing about the appointment: a forged appointment id answers owner_only too, not not_found", async () => {
     await sandbox(async ({ as }) => {
       const r = await as(cashMember.userId, (uq) => uq(CALL, [cash.studioId, randomUUID()]));
       expect(r.rows[0].result).toBe("owner_only");
     });
   });
-
   it("the owner records it (positive control), and replay is idempotent", async () => {
     await sandbox(async ({ as }) => {
       const first = await as(cashOwner.userId, (uq) => uq(CALL, [cash.studioId, cash.appointmentId]));
@@ -173,7 +150,6 @@ describe("2. recording a settlement is owner-only (record_appointment_settlement
       expect(again.rows[0].result).toBe("already_settled");
     });
   });
-
   it("another studio's owner is refused by the membership boundary (they are not a member of this studio)", async () => {
     await sandbox(async ({ as, q }) => {
       const state = await as(other.userId, (uq) => sqlState(uq, CALL, [cash.studioId, cash.appointmentId]));
@@ -182,7 +158,6 @@ describe("2. recording a settlement is owner-only (record_appointment_settlement
     });
   });
 });
-
 describe("3. price changes are owner-only", () => {
   it("set_session_price: the owner sets it and it is audited WITHOUT amounts", async () => {
     await sandbox(async ({ as, q }) => {
@@ -195,11 +170,10 @@ describe("3. price changes are owner-only", () => {
       );
       expect(audit.rows).toHaveLength(1);
       expect(audit.rows[0].actor_id).toBe(sessionStudio.practitionerId);
-      expect(Object.keys(audit.rows[0].metadata).sort()).toEqual(["changed", "cleared", "client_id"]); // no amount key
+      expect(Object.keys(audit.rows[0].metadata).sort()).toEqual(["changed", "cleared", "client_id"]);
       expect(audit.rows[0].metadata).toMatchObject({ cleared: false, changed: true });
     });
   });
-
   it("set_session_price: a practitioner of the studio is refused (42501) and the price is untouched", async () => {
     await sandbox(async ({ as, q }) => {
       const state = await as(sessionMember.userId, (uq) =>
@@ -212,7 +186,6 @@ describe("3. price changes are owner-only", () => {
       ).toBe(0);
     });
   });
-
   it("set_session_price: another studio's owner is refused at the membership boundary", async () => {
     await sandbox(async ({ as, q }) => {
       const state = await as(other.userId, (uq) => sqlState(uq, `select public.set_session_price($1, $2, 1)`, [sessionId, sessionStudio.clientId]));
@@ -220,9 +193,7 @@ describe("3. price changes are owner-only", () => {
       expect((await q(`select price_paid_cents from public.sessions where id = $1`, [sessionId])).rows[0].price_paid_cents).toBeNull();
     });
   });
-
   const PRICE = `insert into public.client_pricing (studio_id, client_id, service_name, price_cents, effective_from) values ($1, $2, 'Perm Service', 7000, '2026-01-01')`;
-
   it("client_pricing: the owner inserts, updates and deletes; each is audited without an amount", async () => {
     await sandbox(async ({ as, q }) => {
       await as(sessionStudio.userId, (uq) => uq(PRICE, [sessionStudio.studioId, sessionStudio.clientId]));
@@ -236,13 +207,12 @@ describe("3. price changes are owner-only", () => {
         [sessionStudio.studioId],
       );
       expect(audit.rows.map((r) => r.action).sort()).toEqual(["client_price_removed", "client_price_set", "client_price_set"]);
-      for (const r of audit.rows) expect(Object.keys(r.metadata).sort()).toEqual(["client_id", "operation"]); // no amount key
+      for (const r of audit.rows) expect(Object.keys(r.metadata).sort()).toEqual(["client_id", "operation"]);
     });
   });
-
   it("client_pricing: a practitioner can READ prices but cannot insert (42501), update or delete (0 rows)", async () => {
     await sandbox(async ({ as, q }) => {
-      await q(PRICE, [sessionStudio.studioId, sessionStudio.clientId]); // as postgres
+      await q(PRICE, [sessionStudio.studioId, sessionStudio.clientId]);
       const id = (await q(`select id from public.client_pricing where studio_id = $1`, [sessionStudio.studioId])).rows[0].id;
       const read = await as(sessionMember.userId, (uq) => countFor(uq, "client_pricing", sessionStudio.studioId));
       expect(read).toBe(1);
@@ -254,7 +224,6 @@ describe("3. price changes are owner-only", () => {
       expect((await q(`select price_cents from public.client_pricing where id = $1`, [id])).rows[0].price_cents).toBe(7000);
     });
   });
-
   it("client_pricing: another studio's owner can neither read nor write this studio's prices", async () => {
     await sandbox(async ({ as, q }) => {
       await q(PRICE, [sessionStudio.studioId, sessionStudio.clientId]);
@@ -263,7 +232,6 @@ describe("3. price changes are owner-only", () => {
     });
   });
 });
-
 describe("4. pinned cautions: a practitioner adds and edits their own; only the owner deletes", () => {
   async function seedNote(q: UserQuery, authorId: string | null, text = "Allergy: latex"): Promise<string> {
     const id = randomUUID();
@@ -276,7 +244,6 @@ describe("4. pinned cautions: a practitioner adds and edits their own; only the 
   const EDIT = `select public.edit_client_pinned_note($1, $2, $3, $4, $5) as ok`;
   const edit = (q: UserQuery, studio: string, client: string, id: string, original: string, text: string) =>
     q(EDIT, [studio, client, id, original, text]).then((r) => r.rows[0].ok as boolean);
-
   it("a practitioner adds a caution (unchanged)", async () => {
     await sandbox(async ({ as }) => {
       const state = await as(sessionMember.userId, (uq) =>
@@ -289,14 +256,12 @@ describe("4. pinned cautions: a practitioner adds and edits their own; only the 
       expect(state).toBeNull();
     });
   });
-
   it("DELETE: a practitioner deletes nothing (0 rows), even their own; the owner deletes and it is audited", async () => {
     await sandbox(async ({ as, q }) => {
       const mine = await seedNote(q, sessionMember.practitionerId);
       const del = await as(sessionMember.userId, (uq) => uq(`delete from public.client_pinned_notes where id = $1`, [mine]));
       expect(del.rowCount).toBe(0);
       expect((await q(`select count(*)::int n from public.client_pinned_notes where id = $1`, [mine])).rows[0].n).toBe(1);
-
       const byOwner = await as(sessionStudio.userId, (uq) => uq(`delete from public.client_pinned_notes where id = $1`, [mine]));
       expect(byOwner.rowCount).toBe(1);
       const audit = await q(`select actor_id, metadata from public.audit_logs where action = 'pinned_note_deleted' and entity_id = $1`, [mine]);
@@ -305,7 +270,6 @@ describe("4. pinned cautions: a practitioner adds and edits their own; only the 
       expect(JSON.stringify(audit.rows[0].metadata)).not.toContain("latex");
     });
   });
-
   it("DELETE: another studio's owner deletes nothing", async () => {
     await sandbox(async ({ as, q }) => {
       const id = await seedNote(q, sessionMember.practitionerId);
@@ -313,7 +277,6 @@ describe("4. pinned cautions: a practitioner adds and edits their own; only the 
       expect(del.rowCount).toBe(0);
     });
   });
-
   it("EDIT: the author edits their own caution; the text changes, nothing else, and it is audited without the text", async () => {
     await sandbox(async ({ as, q }) => {
       const id = await seedNote(q, sessionMember.practitionerId, "Old text");
@@ -331,7 +294,6 @@ describe("4. pinned cautions: a practitioner adds and edits their own; only the 
       expect(JSON.stringify(audit.rows[0].metadata)).not.toMatch(/Old text|New text/);
     });
   });
-
   it("EDIT: a practitioner cannot edit the OWNER'S caution or an author-less legacy one (false, unchanged, no audit)", async () => {
     await sandbox(async ({ as, q }) => {
       const owners = await seedNote(q, sessionStudio.practitionerId, "Owner's");
@@ -343,7 +305,6 @@ describe("4. pinned cautions: a practitioner adds and edits their own; only the 
       expect((await q(`select count(*)::int n from public.audit_logs where action = 'pinned_note_edited' and studio_id = $1`, [sessionStudio.studioId])).rows[0].n).toBe(0);
     });
   });
-
   it("EDIT: the owner edits any caution, including a colleague's and a legacy one", async () => {
     await sandbox(async ({ as, q }) => {
       const theirs = await seedNote(q, sessionMember.practitionerId, "Theirs");
@@ -352,7 +313,6 @@ describe("4. pinned cautions: a practitioner adds and edits their own; only the 
       expect(await as(sessionStudio.userId, (uq) => edit(uq, sessionStudio.studioId, sessionStudio.clientId, legacy, "Legacy", "Owner fixed 2"))).toBe(true);
     });
   });
-
   it("EDIT: a stale original_text, a wrong client and a deleted note all answer false (optimistic concurrency, no disclosure)", async () => {
     await sandbox(async ({ as, q }) => {
       const id = await seedNote(q, sessionMember.practitionerId, "Current");
@@ -364,7 +324,6 @@ describe("4. pinned cautions: a practitioner adds and edits their own; only the 
       expect((await q(`select text from public.client_pinned_notes where id = $1`, [id])).rows[0].text).toBe("Current");
     });
   });
-
   it("EDIT: another studio's owner, naming this studio, gets false; naming their own studio finds nothing", async () => {
     await sandbox(async ({ as, q }) => {
       const id = await seedNote(q, sessionMember.practitionerId, "Tenant");
@@ -373,7 +332,6 @@ describe("4. pinned cautions: a practitioner adds and edits their own; only the 
       expect((await q(`select text from public.client_pinned_notes where id = $1`, [id])).rows[0].text).toBe("Tenant");
     });
   });
-
   it("EDIT: refuses empty and over-length text without touching the note", async () => {
     await sandbox(async ({ as, q }) => {
       const id = await seedNote(q, sessionMember.practitionerId, "Bounded");
@@ -381,7 +339,6 @@ describe("4. pinned cautions: a practitioner adds and edits their own; only the 
       expect(await as(sessionMember.userId, (uq) => edit(uq, sessionStudio.studioId, sessionStudio.clientId, id, "Bounded", "x".repeat(201)))).toBe(false);
     });
   });
-
   it("EDIT: no session (anon) cannot execute the command at all (42501)", async () => {
     await sandbox(async ({ q }) => {
       await q("set local role anon");
@@ -391,14 +348,12 @@ describe("4. pinned cautions: a practitioner adds and edits their own; only the 
     });
   });
 });
-
 describe("5. privileges and catalog (the migration asserts these at apply time; re-proved here)", () => {
   const SIGS = [
     "public.set_session_price(uuid, uuid, integer)",
     "public.record_appointment_settlement(uuid, uuid, text, integer, text, boolean)",
     "public.edit_client_pinned_note(uuid, uuid, uuid, text, text)",
   ];
-
   it.each(SIGS)("%s: authenticated only (not anon, PUBLIC or service_role)", async (sig) => {
     const { rows } = await adminQuery(
       `select has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') as authenticated,
@@ -410,7 +365,6 @@ describe("5. privileges and catalog (the migration asserts these at apply time; 
     );
     expect(rows[0]).toEqual({ authenticated: true, anon: false, service_role: false, public_grants: 0 });
   });
-
   it.each(["public.audit_pinned_note_delete()", "public.audit_client_pricing_change()"])("%s: executable by no runtime role", async (sig) => {
     const { rows } = await adminQuery(
       `select has_function_privilege('anon', $1::regprocedure, 'EXECUTE') as anon,
@@ -420,7 +374,6 @@ describe("5. privileges and catalog (the migration asserts these at apply time; 
     );
     expect(rows[0]).toEqual({ anon: false, authenticated: false, service_role: false });
   });
-
   it("no member-wide write policy remains on client_pricing, and none for DELETE on pinned cautions", async () => {
     const { rows } = await adminQuery(
       `select c.relname, pol.polname, pol.polcmd,
@@ -430,10 +383,9 @@ describe("5. privileges and catalog (the migration asserts these at apply time; 
           and ((c.relname = 'client_pricing' and pol.polcmd in ('a', 'w', 'd', '*'))
             or (c.relname = 'client_pinned_notes' and pol.polcmd in ('d', '*')))`,
     );
-    expect(rows.length).toBe(4); // client_pricing insert, update, delete + pinned delete
+    expect(rows.length).toBe(4);
     for (const r of rows) expect(r.e, `${r.relname}.${r.polname}`).toMatch(/is_studio_owner\(/);
   });
-
   it("the other settlement commands are unchanged: waive and supersede are still owner-only and still granted to authenticated", async () => {
     const { rows } = await adminQuery(
       `select p.proname,
@@ -449,7 +401,6 @@ describe("5. privileges and catalog (the migration asserts these at apply time; 
     ]);
   });
 });
-
 describe("6. RESIDUAL, characterized so it flips loudly when decided: the service price list is member-readable", () => {
   it("a practitioner can still read services.price_cents (needed to quote and book; a column privilege cannot tell an owner from a practitioner)", async () => {
     await sandbox(async ({ as }) => {

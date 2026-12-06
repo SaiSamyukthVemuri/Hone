@@ -2,36 +2,21 @@
 import { describe, expect, it } from "vitest";
 import { planContractPublication } from "../../lib/machines/contract-publication";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "../../e2e/helpers/local-env";
-
-// HON-8 D4: the hosted runner's REAL client and REAL comparison against a real owned local stack. The unit tests use fakes whose
-// stored shape the test author chose; this is the only proof that what the real sync RPC stores reads back, through the real PostgREST reads,
-// EQUAL to projectPlanRow for every planned mode, so the runner neither refuses its own publication nor treats a published row as different.
-//
-// The URL check is the injected test seam (an owned stack is http://127.0.0.1); the CLI never passes it (source guard in the unit test).
-
 const lib = await import("../../scripts/lib/hosted-publish.mjs");
 const { makeHostedClient, projectPlanRow, sha256, plannedSet, runHosted, RPC } = lib;
-
 const plan = planContractPublication();
 const same = (a: unknown, b: unknown) => sha256(JSON.stringify(a)) === sha256(JSON.stringify(b));
-
-// OPT-IN. It publishes the real contract rows through PostgREST (committed, immutable), so it must never run in the shared DB lane where other
-// suites assume an unpublished starting point (the partial-publication proof). Run it by hand on an OWNED stack:
-//   HONE_HOSTED_LOCAL_PROOF=1 E2E_SUPABASE_URL=... HONE_LOCAL_DB_URL=... npx vitest run -c vitest.db.config.ts tests/db/hosted-publish-local.db.test.ts
 describe.skipIf(!process.env.HONE_HOSTED_LOCAL_PROOF)("the hosted client against a real local stack", () => {
   const client = makeHostedClient({ url: E2E_SUPABASE_URL, key: E2E_SERVICE_ROLE_KEY, checkUrl: () => undefined });
-
   it("plans ten modes, and the fingerprint sees the sync function without reading any migrations schema", async () => {
     expect(plan.publish).toHaveLength(10);
     expect(await client.fingerprint()).toEqual({ rpcExists: true });
   });
-
   it("after the REAL sync RPC every planned row reads back equal to projectPlanRow, for all ten modes", async () => {
     for (const row of plan.publish) {
       const existing = await client.readContract(row);
       if (existing) expect(same(existing, projectPlanRow(row)), `${row.p_mode_key}: a row already on the stack must already equal the plan`).toBe(true);
       else {
-        // The runner's stop on the sync's result relies on this: a NEW mode returns exactly the planned field count, as a JSON number.
         const out = await client.rpc(RPC, row);
         expect(out, `${row.p_mode_key}: the sync returns the number of field rows it inserted`).toBe(row.p_fields.length);
       }
@@ -40,7 +25,6 @@ describe.skipIf(!process.env.HONE_HOSTED_LOCAL_PROOF)("the hosted client against
       expect(same(back, projectPlanRow(row)), `${row.p_mode_key} reads back equal to projectPlanRow`).toBe(true);
     }
   });
-
   it("the existing-row comparison treats an already published row as identical, and the RPC itself is idempotent for it", async () => {
     for (const row of plan.publish) {
       const out = await client.rpc(RPC, row);
@@ -48,7 +32,6 @@ describe.skipIf(!process.env.HONE_HOSTED_LOCAL_PROOF)("the hosted client against
       expect(same(await client.readContract(row), projectPlanRow(row))).toBe(true);
     }
   });
-
   it("an end-to-end runHosted over the real client finds all ten rows unchanged and publishes nothing", async () => {
     const REF = "abcdefghijklmnopqrst";
     const HEAD = "a".repeat(40);
@@ -89,7 +72,6 @@ describe.skipIf(!process.env.HONE_HOSTED_LOCAL_PROOF)("the hosted client against
     expect(receipt.unchanged).toHaveLength(10);
     expect(receipt.published).toEqual([]);
     expect(receipt.read_back_mismatches).toEqual([]);
-    // the runner still calls the RPC for an existing identical row (it returns 0); that is the idempotent path, not a write.
     expect(rpcCalls).toBe(10);
   });
 });

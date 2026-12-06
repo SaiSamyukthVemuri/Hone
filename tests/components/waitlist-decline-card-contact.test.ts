@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("@/app/(app)/settings/waitlist/follow-up-actions", () => ({
   markHandledAction: vi.fn(),
   keepWithdrawalAction: vi.fn(),
@@ -14,7 +13,6 @@ import { DeclineFollowUpSection } from "@/components/waitlist/decline-follow-up-
 import { emptyOutboxCounts } from "@/lib/waitlist/decline-status-lines";
 import type { FollowUpRow } from "@/lib/waitlist/followups-owner";
 import type { ReplyContact } from "@/lib/waitlist/reply-contact-pure";
-
 const E1 = "00000000-0000-4000-8000-0000000000e1";
 const E2 = "00000000-0000-4000-8000-0000000000e2";
 const row = (o: Partial<FollowUpRow> = {}): FollowUpRow => ({
@@ -41,7 +39,6 @@ const render = (rows: FollowUpRow[], contacts: Map<string, ReplyContact> | null,
       linkable: new Map(), notice: null, contacts, renderedEntryIds: rendered,
     }),
   );
-
 describe("the decline response card shows the entry's contact", () => {
   it("email and phone present: both, with mailto, tel, copy and the entry link", () => {
     const html = render([row()], new Map([[E1, { kind: "entry", email: "a@example.test", phone: "+1 555 0100" }]]), new Set([E1]));
@@ -107,7 +104,6 @@ describe("the decline response card shows the entry's contact", () => {
     expect(contactPart).not.toContain("<input");
   });
 });
-
 describe("source guards", () => {
   const PAGE = readFileSync(join(__dirname, "..", "..", "app/(app)/settings/waitlist/page.tsx"), "utf8");
   it("the contact read comes after the owner check and joins on entry id", () => {

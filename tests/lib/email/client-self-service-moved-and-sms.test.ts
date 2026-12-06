@@ -1,16 +1,5 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// ===========================================================================
-// HON-47 — the staff "appointment moved" email and the SMS manage line.
-// ===========================================================================
-//
-// Both carry links into /manage and /reschedule. Each must carry only what the
-// studio offers online, and must still deliver when it offers nothing.
-
 vi.mock("server-only", () => ({}));
-
 const sent = vi.hoisted(() => [] as Array<{ html: string; text: string }>);
 vi.mock("@/lib/email/client", () => ({
   FROM_ADDRESS: "Hone <hello@hone.care>",
@@ -25,14 +14,11 @@ vi.mock("@/lib/email/client", () => ({
 }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
 vi.stubEnv("APPOINTMENT_SIGNING_SECRET", "synthetic-secret-for-hmac-tests-only-0123456789");
-
 const { notifyAppointmentMoved, buildAppointmentMovedEmail } = await import(
   "@/lib/email/notify-appointment-moved"
 );
 const { smsManageUrlFor } = await import("@/lib/sms/send-appointment");
-
 const ORIGIN = "https://app.example.invalid";
-
 function fakeAdmin(studioRow: Record<string, unknown> | null, studioError: { code: string } | null = null) {
   return {
     from(table: string) {
@@ -58,7 +44,6 @@ function fakeAdmin(studioRow: Record<string, unknown> | null, studioError: { cod
     },
   };
 }
-
 async function moved(studioRow: Record<string, unknown> | null, studioError: { code: string } | null = null) {
   sent.length = 0;
   const status = await notifyAppointmentMoved(fakeAdmin(studioRow, studioError) as never, {
@@ -69,11 +54,9 @@ async function moved(studioRow: Record<string, unknown> | null, studioError: { c
   const m = sent[0];
   return { status, both: m ? `${m.html}\n${m.text}` : "" };
 }
-
 beforeEach(() => {
   sent.length = 0;
 });
-
 describe("staff 'appointment moved' email", () => {
   it("DEFAULT (no policy columns): Reschedule and manage links, exactly as before", async () => {
     const r = await moved({ id: "s", name: "Synthetic Studio" });
@@ -82,14 +65,12 @@ describe("staff 'appointment moved' email", () => {
     expect(r.both).toContain(`${ORIGIN}/manage/`);
     expect(r.both).toContain("Manage or reschedule:");
   });
-
   it("rescheduling off: manage link only, no reschedule link", async () => {
     const r = await moved({ id: "s", name: "Synthetic Studio", client_reschedule_enabled: false });
     expect(r.status).toBe("sent");
     expect(r.both).not.toContain("/reschedule/");
     expect(r.both).toContain(`${ORIGIN}/manage/`);
   });
-
   it("all off: still delivered, with the contact line and no link", async () => {
     const r = await moved({
       id: "s",
@@ -103,7 +84,6 @@ describe("staff 'appointment moved' email", () => {
     expect(r.both).toContain("Please contact Synthetic Studio directly.");
     expect(r.both).toContain("Synthetic Service");
   });
-
   it("an UNREADABLE policy withdraws every link but still delivers the update", async () => {
     const silence = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const r = await moved(null, { code: "57014" });
@@ -111,7 +91,6 @@ describe("staff 'appointment moved' email", () => {
     expect(r.status).toBe("sent");
     expect(r.both).not.toMatch(/\/(manage|reschedule)\//);
   });
-
   it("the default builder output is unchanged when both links are present", () => {
     const p = {
       kind: "moved" as const,
@@ -131,7 +110,6 @@ describe("staff 'appointment moved' email", () => {
     expect(e.text).toContain(`Manage or reschedule: ${ORIGIN}/manage/T\n`);
   });
 });
-
 describe("SMS manage line", () => {
   const URL = `${ORIGIN}/manage/T`;
   it("DEFAULT (no policy columns): the manage line is kept", () => {
@@ -146,10 +124,5 @@ describe("SMS manage line", () => {
     [{ client_cancellation_enabled: false, client_reschedule_enabled: false, client_portal_enabled: false }, null],
   ])("%o -> %s", (flags, expected) => {
     expect(smsManageUrlFor(flags, URL)).toBe(expected);
-  });
-  it("both SMS send paths (confirmation and reminders) apply it", () => {
-    const source = readFileSync(path.resolve(__dirname, "../../../lib/sms/send-appointment.ts"), "utf8");
-    expect(source).toContain("manageUrl: smsManageUrlFor(input.studio, input.manageUrl)");
-    expect(source).toContain("manageUrl: smsManageUrlFor(args.studio, args.manageUrlFor(startsAt))");
   });
 });

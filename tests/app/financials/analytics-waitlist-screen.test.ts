@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 import { buildWaitlistAnalytics } from "@/lib/business-analytics/waitlist-model";
 import type { WaitlistRead } from "@/lib/business-analytics/server/waitlist-read";
 import type { WindowCapacityResult } from "@/app/(app)/settings/waitlist/window-capacity-actions";
-
 vi.mock("@/components/pending-link", () => ({ PendingLink: ({ href, className, children }: { href: string; className: string; children: string }) => createElement("a", { href, className }, children) }));
 vi.mock("@/components/pending-button", () => ({ PendingButton: ({ children, disabled }: { children: string; disabled?: boolean }) => createElement("button", { type: "submit", disabled }, children) }));
 import { WaitlistScreen } from "@/app/(app)/financials/analytics/waitlist-screen";

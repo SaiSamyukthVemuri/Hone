@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { refundDisplayState, type RefundDisplayInput } from "@/lib/billing/refund-display-state";
-
 const base: RefundDisplayInput = {
   chargeStatus: "succeeded",
   amountCents: 5000,
@@ -11,7 +10,6 @@ const base: RefundDisplayInput = {
   cumulativeFullRefundVerified: false,
 };
 const s = (o: Partial<RefundDisplayInput>) => refundDisplayState({ ...base, ...o });
-
 describe("refundDisplayState (R1)", () => {
   it("no refund: may start, full amount remains", () => {
     expect(s({})).toEqual({ kind: "not_refunded", remainingRefundableCents: 5000, mayStartRefund: true });
@@ -81,7 +79,6 @@ describe("refundDisplayState (R1)", () => {
           mayStartRefund: false,
         });
       }
-      // an object id with no status is a trace too
       expect(s({ refundStatus: o, stripeRefundId: "re_x" }).kind).toBe("needs_review");
       expect(s({ refundStatus: o, stripeRefundId: "re_x" }).mayStartRefund).toBe(false);
     }
@@ -115,9 +112,6 @@ describe("refundDisplayState (R1)", () => {
     expect(r.remainingRefundableCents).toBeNull();
     expect(r.mayStartRefund).toBe(false);
   });
-  // Codex P2 on #1427 (lib/billing/refund-display-state.ts): 0240 reconcile_bound_payment_event sets refund_status='succeeded' with the
-  // FULL amount from a signed cumulative receipt (stripe_charge_refund_event_id) and leaves stripe_refund_status untouched. Mirrors the
-  // DB test "0240 prior actual single failed|succeeded identity does not block or get rewritten by cumulative full truth".
   describe("verified cumulative full refund beside a prior single refund (0240)", () => {
     const cumulative = { refundStatus: "succeeded", refundAmountCents: 5000, cumulativeFullRefundVerified: true };
     it.each(["failed", "canceled"])("a prior single refund %s, then a verified cumulative full refund: REFUNDED, no new refund", (single) => {
@@ -162,9 +156,6 @@ describe("refundDisplayState (R1)", () => {
     }
   });
 });
-
-// Wiring tripwires: the select, the mapping and the type carry the provider column (0240 columns the refund runner
-// already reads), so the panel can never be fed only OUR column again.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 describe("refund status wiring (R1)", () => {

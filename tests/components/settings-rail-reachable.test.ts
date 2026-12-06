@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   activeSettingsLocation,
   currentSettingsRailId,
@@ -8,7 +6,6 @@ import {
   resolveSettingsNavWithReachable,
   type SettingsNavEntry,
 } from "@/lib/settings/nav";
-
 const studio = {} as never;
 const entries: SettingsNavEntry[] = [
   { id: "team", group: "studio", label: "Team", href: "/settings/team", roles: ["owner"], order: 30 },
@@ -31,7 +28,6 @@ const entries: SettingsNavEntry[] = [
     order: 100,
   },
 ];
-
 describe("reachable entries (Photos, 0ab9ce743: /settings/waitlist had no current item)", () => {
   it("an owner gets the hidden flat entry as reachable, never in the rail", async () => {
     const { items, reachable } = await resolveSettingsNavWithReachable(entries, { role: "owner", studio });
@@ -58,22 +54,10 @@ describe("reachable entries (Photos, 0ab9ce743: /settings/waitlist had no curren
     const all = [...items, ...reachable];
     expect(currentSettingsRailId(all, "/settings/waitlist")).toBe("waitlist");
     expect(activeSettingsLocation(all, "/settings/waitlist")?.item.label).toBe("Waitlist");
-    // and without it, nothing is current (the practitioner / owner-only case)
     expect(currentSettingsRailId(items, "/settings/waitlist")).toBeNull();
     expect(currentSettingsRailId(items, "/settings/payments/setup")).toBe("payments-setup");
   });
 });
-
-describe("Email notifications toggles are named (Photos, 0ab9ce743: 2 unlabelled)", () => {
-  it("every toggle button carries its label as its accessible name", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../..", "app/(app)/settings/studio/EmailSettingsForm.tsx"),
-      "utf8",
-    );
-    expect(src).toMatch(/aria-label=\{t\.label\}\s+aria-pressed=\{displayOn\}/);
-  });
-});
-
 describe("Email notifications toggles, rendered", () => {
   it("every toggle button has its visible label as its accessible name", async () => {
     const { vi } = await import("vitest");
@@ -88,7 +72,6 @@ describe("Email notifications toggles, rendered", () => {
     const buttons = [...html.matchAll(/<button\b[^>]*>/g)].map((m) => m[0]);
     expect(buttons.length).toBeGreaterThanOrEqual(8);
     for (const b of buttons) expect(b).toMatch(/aria-label="[^"]+"/);
-    // The two force-off (P0-1) toggles are the intentionally disabled ones.
     const disabled = buttons.filter((b) => /\sdisabled(=|\s|>)/.test(b));
     expect(disabled).toHaveLength(2);
     expect(disabled.join(" ")).toMatch(/Automatically mark no-shows/);

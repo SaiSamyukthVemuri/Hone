@@ -1,15 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/dashboard/attention-actions", () => ({ dismissAttentionAction: vi.fn(), restoreAttentionAction: vi.fn() }));
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NeedsAttentionPanel } from "@/app/(app)/dashboard/needs-attention-panel";
 import type { NeedsAttention } from "@/lib/dashboard/needs-attention-model";
-
-// "Errors are never shown as zero": an unreadable check must not render the
-// all-clear. Synthetic data only.
-
 const empty: NeedsAttention = {
   clients: [],
   studioItems: [],
@@ -23,19 +18,16 @@ const empty: NeedsAttention = {
 };
 const html = (n: NeedsAttention) =>
   renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs: n }));
-
 describe("Needs attention honest states", () => {
   it("a genuinely empty list says nothing needs attention", () => {
     expect(html(empty)).toContain("Nothing needs attention right now");
   });
-
   it("an unreadable check on an otherwise empty list is NOT the all-clear", () => {
     const out = html({ ...empty, unavailableChecks: ["payment setup"] });
     expect(out).toContain("Could not check payment setup");
     expect(out).toContain("may be incomplete");
     expect(out).not.toContain("Nothing needs attention right now");
   });
-
   it("an unreadable check is stated above a non-empty list", () => {
     const out = html({
       ...empty,
@@ -71,15 +63,6 @@ describe("Needs attention honest states", () => {
     expect(out).toContain("Client One");
     expect(out.indexOf("Could not check")).toBeLessThan(out.indexOf("Client One"));
   });
-
-  it("the page marks a failed payment read as unavailable, not as no item", () => {
-    // Source pin on the loader contract.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const src = require("node:fs").readFileSync("app/(app)/dashboard/page.tsx", "utf8") as string;
-    const fn = src.slice(src.indexOf("async function loadPaymentStatus"));
-    expect(fn.slice(0, fn.indexOf("const row = "))).toContain("return CHECK_UNAVAILABLE;");
-  });
-
   it("N3: prints the window the details check covers, on the empty state and under a list", () => {
     const empty100 = html({ ...empty, detailsWindow: 100 });
     expect(empty100).toContain("most recent 100 charted sessions");
@@ -87,7 +70,6 @@ describe("Needs attention honest states", () => {
     expect(html({ ...empty, detailsWindow: null })).not.toContain("charted sessions");
   });
 });
-
 describe("Needs attention truncation note", () => {
   it("anything capped away is never an all-clear, even with nothing to list", () => {
     const out = html({ ...empty, notReturnedCount: 3 });

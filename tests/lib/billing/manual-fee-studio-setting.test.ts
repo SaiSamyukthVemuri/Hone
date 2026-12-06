@@ -2,11 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { tierStudio, tierRules, tierFrozen, TIER_TIMING } from "./helpers/cancellation-tier-fixture";
-
-// Per-studio manual-fee switches (0351) and their relation to the temporary LIVE release lists.
-// Synthetic ids only. The runner section drives the REAL executor against a fake database and a Stripe
-// tripwire, then arms controls proving the same harness DOES reach the claim when the gate allows it.
-
 const h = vi.hoisted(() => ({
   livemode: false,
   studioRow: null as unknown,
@@ -16,7 +11,6 @@ const h = vi.hoisted(() => ({
   stripeCalls: [] as string[],
   studioReads: 0,
 }));
-
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => h.livemode,
   getStripe: () => stripe,
@@ -60,12 +54,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
     rpc: async (name: string) => {
       h.rpcs.push(name);
-      // The claim refuses (settled_externally): the harness stops right after the claim, never at Stripe.
       return { data: [{ result: "settled_externally", attempt_id: ATTEMPT, studio_id: null, appointment_id: null, charge_reason: null }], error: null };
     },
   }),
 }));
-
 const {
   LATE_CANCEL_FEE_LIVE_STUDIOS_ENV,
   LEGACY_MANUAL_FEE_LIVE_STUDIOS_ENV,
@@ -83,7 +75,6 @@ const {
   manualFeeSettingBlockMessage,
 } = await import("@/lib/billing/manual-fee-studio-setting");
 const { runSessionPaymentCharge } = await import("@/lib/billing/session-payment-charge");
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
@@ -97,7 +88,6 @@ const CONFIG = {
 };
 const BOTH_OFF = { ...CONFIG, late_cancel_fee_enabled: false, no_show_fee_enabled: false };
 const BOTH_ON = { ...CONFIG, late_cancel_fee_enabled: true, no_show_fee_enabled: true };
-
 const ROWS: Record<string, unknown> = {
   client_payment_methods: { id: "cpm-1", studio_id: STUDIO, client_id: "c1", status: "active", stripe_livemode: false, stripe_account_id: "acct_test", stripe_customer_id: "cus_test", stripe_payment_method_id: "pm_test", card_authorization_signature_id: "sig-1" },
   studio_payment_settings: { stripe_account_status: "enabled", stripe_charges_enabled: true, stripe_account_id: "acct_test", stripe_livemode: false },
@@ -113,13 +103,11 @@ const attemptRow = (over: Record<string, unknown> = {}) => ({
   calc_mode: "fixed", basis_cents: null, percent_bp: null, ...over,
 });
 const run = () => runSessionPaymentCharge({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: PRACT });
-
 beforeEach(() => {
   h.livemode = false; h.studioRow = BOTH_ON; h.studioError = false; h.attempt = attemptRow();
   h.rpcs = []; h.stripeCalls = []; h.studioReads = 0;
 });
 afterEach(() => vi.unstubAllEnvs());
-
 describe("the studio setting is a pure, fail-closed gate", () => {
   it("OFF by default and for anything that is not the boolean true", () => {
     for (const row of [null, {}, { late_cancel_fee_enabled: false }, { late_cancel_fee_enabled: "true" }, { late_cancel_fee_enabled: 1 }, { late_cancel_fee_enabled: null }]) {
@@ -142,11 +130,9 @@ describe("the studio setting is a pure, fail-closed gate", () => {
     expect(manualFeeSettingBlockMessage("some_future_reason", null)).toBeNull();
   });
 });
-
 describe("saved versus actually active (the Settings screen uses the same gates as prepare and execute)", () => {
   const state = (reason: typeof NOSHOW | typeof NOSHOW, row: unknown, ready: boolean, live: boolean) =>
     manualFeeEffectiveState({ chargeReason: reason, settingRow: row as never, paymentsReady: ready, livemode: live, studioId: STUDIO });
-
   it("saved OFF is off whatever else is true", () => {
     for (const ready of [true, false]) for (const live of [true, false]) expect(state(NOSHOW, BOTH_OFF, ready, live)).toBe("off");
   });
@@ -169,7 +155,7 @@ describe("saved versus actually active (the Settings screen uses the same gates 
   it("saved ON, ready, LIVE mode, studio NOT on that type's release list: NOT active (not released for the studio)", () => {
     expect(state(NOSHOW, BOTH_ON, true, true)).toBe("not_active_release");
     vi.stubEnv(LATE_CANCEL_FEE_LIVE_STUDIOS_ENV, STUDIO);
-    expect(state(NOSHOW, BOTH_ON, true, true)).toBe("not_active_release"); // cancellation setup never opens no-show fees
+    expect(state(NOSHOW, BOTH_ON, true, true)).toBe("not_active_release");
   });
   it("a no-show release requires its own saved switch", () => {
     vi.stubEnv(NO_SHOW_FEE_LIVE_STUDIOS_ENV, STUDIO);
@@ -200,7 +186,6 @@ describe("saved versus actually active (the Settings screen uses the same gates 
     expect(mod).toMatch(/liveChargeReasonBlockMessage\(args\.chargeReason, args\.livemode, args\.studioId\)/);
   });
 });
-
 describe("EXECUTE: the runner re-reads the studio setting before any claim or Stripe call", () => {
   it("CONTROL: with the fee ON the same harness reaches the claim (so the refusals below are the setting, not the fixture)", async () => {
     await run();
@@ -241,7 +226,7 @@ describe("EXECUTE: the runner re-reads the studio setting before any claim or St
     h.studioRow = BOTH_OFF;
     h.studioReads = 0;
     const r = await run().catch(() => null);
-    expect(h.studioReads).toBe(0); // the setting was never consulted for an in-flight attempt
+    expect(h.studioReads).toBe(0);
     if (r && !r.ok) {
       expect(r.message).not.toBe(LATE_CANCEL_FEE_DISABLED_MESSAGE);
       expect(r.message).not.toBe(NO_SHOW_FEE_DISABLED_MESSAGE);
@@ -294,7 +279,6 @@ describe("EXECUTE: the runner re-reads the studio setting before any claim or St
     expect(h.rpcs).toEqual([]);
   });
 });
-
 describe("PREPARE and the owner-only write use the same gate (source pins)", () => {
   const read = (rel: string) => readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
   it("eligibility reads the settings and applies manualFeeSettingBlockMessage with the same fee reason as the live gate", () => {
@@ -319,16 +303,13 @@ describe("PREPARE and the owner-only write use the same gate (source pins)", () 
     expect(claim).toBeGreaterThan(pre);
     expect(post).toBeGreaterThan(claim);
     expect(create).toBeGreaterThan(post);
-    // all three sit under the isNewManualFee condition, which is the unsent (ready) attempt
     expect(run).toMatch(/const isNewManualFee = attemptRow\.status === "ready"/);
     for (const idx of [early, pre, post]) expect(run.slice(Math.max(0, idx - 80), idx)).toMatch(/isNewManualFee/);
-    // the post-claim refusal retains the claim for manual review and never reaches the create call
     expect(run.slice(post, create)).toMatch(/needs_manual_review/);
   });
   it("the amounts action stays owner-only and no longer writes any switch, mode or percentage", () => {
     const src = read("app/(app)/settings/payments/fee-amounts-actions.ts");
     expect(src).toMatch(/practitioner\.role !== "owner"/);
-    // it may READ the switches and modes (to refuse blanking a live amount) but the only UPDATE it issues carries the two amounts
     const update = src.slice(src.indexOf(".update("), src.indexOf(".eq(\"id\", studio.id);", src.indexOf(".update(")));
     expect(update).not.toMatch(/_fee_enabled|_fee_mode|_percent_bp/);
     expect(src).toMatch(/\.update\(\{\s*late_cancel_fee_cents: lateCancel,\s*no_show_fee_cents: noShow,\s*\}\)/);
@@ -336,13 +317,11 @@ describe("PREPARE and the owner-only write use the same gate (source pins)", () 
   it("each setting has its own owner-only compare-and-set action", () => {
     const src = read("app/(app)/settings/payments/fee-settings-actions.ts");
     expect(src.match(/export async function set\w+Action/g)).toHaveLength(3);
-    // Three legacy single-setting actions plus the atomic per-fee rule save.
     expect(src.match(/await owner\(\)/g)).toHaveLength(4);
     expect(src).toMatch(/export async function saveManualFeeRuleAction/);
     expect(src).toMatch(/ruleGuards\(input\.feeType, input\.expected\)/);
     expect(src).toMatch(/expected === null \? q\.is\(column, null\) : q\.eq\(column, expected/);
     expect(src).toMatch(/data\.length === 0\) return \{ ok: false, error: STALE \}/);
-    // never the service role: the owner's own session and RLS
     expect(src).not.toMatch(/createAdminClient/);
   });
   it("the state module is server-only and the release-criteria comment carries no day or charge-count threshold", () => {
@@ -354,9 +333,6 @@ describe("PREPARE and the owner-only write use the same gate (source pins)", () 
     }
   });
 });
-
-// "Nothing is ever charged automatically" (Settings copy). This pins it: the fee-charge server actions have exactly one importer
-// (the owner-facing card), the shared runner has exactly the two owner-pressed callers, and no cron route or library job reaches either.
 import { readdirSync, statSync } from "node:fs";
 describe("no automatic fee charge path exists", () => {
   const root = path.resolve(__dirname, "../../..");
@@ -393,15 +369,11 @@ describe("no automatic fee charge path exists", () => {
     expect(src).toMatch(/confirmCharge !== "true"/);
   });
 });
-
-
 const priceMock = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock("@/lib/billing/authoritative-appointment-price", () => ({ loadAppointmentSessionPrice: priceMock.load }));
-
 describe("execute hold: the owner's settings now versus what was frozen at prepare", () => {
   beforeEach(() => { priceMock.load.mockReset(); priceMock.load.mockResolvedValue({ ok: true, result: { kind: "resolved", amountCents: 12000, source: "service_price", serviceName: "S", durationMinutes: null, customPricingNote: null } }); });
   const FIXED = { id: ATTEMPT, studio_id: STUDIO, charge_reason: LATE, amount_cents: 5000 };
-  // A fake whose studios row and frozen attempt row are chosen per test; reads are the only thing it supports.
   const mk = (studio: unknown, frozen: unknown, studioErr = false, frozenErr = false) => ({
     from: (t: string) => {
       const q = { select: () => q, eq: () => q, maybeSingle: async () => {
@@ -457,7 +429,6 @@ describe("execute hold: the owner's settings now versus what was frozen at prepa
     expect(await loadManualFeeExecuteHold(mk(null, null, true), { ...FIXED, charge_reason: "session_payment" })).toBeNull();
   });
 });
-
 describe("runner: a percent fee whose price became $0 or invalid after prepare is refused with ZERO claims and ZERO Stripe calls", () => {
   const PCT_STUDIO = { ...BOTH_ON, late_cancel_fee_mode: "percent", late_cancel_fee_percent_bp: 7500, timezone: "America/Toronto" };
   const PCT_ATTEMPT = () => attemptRow({ calc_mode: "percent", basis_cents: 12000, percent_bp: 7500, amount_cents: 9000 });
@@ -477,7 +448,6 @@ describe("runner: a percent fee whose price became $0 or invalid after prepare i
     });
   }
 });
-
 describe("runner: the three reads (behaviour)", () => {
   it("a fee whose settings changed since prepare is refused before the claim and stays ready (recoverable)", async () => {
     h.studioRow = { ...BOTH_ON, late_cancel_fee_cents: 6000 };

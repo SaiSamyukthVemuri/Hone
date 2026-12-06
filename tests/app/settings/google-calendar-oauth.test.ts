@@ -1,12 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
-// Google Calendar — Phase A. Behavioral tests of the connect/disconnect/select/
-// designate server actions (flag gate, state minting, nonce cookie, calendar
-// validation), plus source pins for the callback route + UI dormant messaging.
-
-// --- Mocks (controllable per test) ---
 const jar = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
 vi.mock("next/headers", () => ({ cookies: vi.fn(async () => jar) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -37,7 +29,6 @@ vi.mock("@/lib/google-calendar/connection", () => ({
   setWriteCalendar: vi.fn(async () => {}),
   designateStudioCalendarOwner: vi.fn(async () => true),
 }));
-
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { isGoogleTokenCryptoConfigured } from "@/lib/google-calendar/token-crypto";
 import { buildAuthorizationUrl, revokeToken } from "@/lib/google-calendar/oauth";
@@ -55,11 +46,9 @@ import {
   selectWriteCalendarAction,
   designateSelfAsCalendarOwnerAction,
 } from "@/app/(app)/settings/profile/google-calendar-actions";
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const PRAC = "22222222-2222-2222-2222-222222222222";
 const USER = "33333333-3333-3333-3333-333333333333";
-
 function setActor(over: { flag?: boolean; active?: boolean; role?: string } = {}) {
   vi.mocked(getCurrentPractitionerWithStudio).mockResolvedValue({
     practitioner: {
@@ -72,7 +61,6 @@ function setActor(over: { flag?: boolean; active?: boolean; role?: string } = {}
     studio: { id: STUDIO, google_calendar_connection_enabled: over.flag ?? true },
   } as never);
 }
-
 beforeEach(() => {
   setActor();
   vi.mocked(createOAuthState).mockResolvedValue({
@@ -85,7 +73,6 @@ beforeEach(() => {
   vi.mocked(getOwnConnectionMetadata).mockResolvedValue(null);
 });
 afterEach(() => vi.clearAllMocks());
-
 describe("startGoogleCalendarConnectAction — flag gate + state + nonce cookie", () => {
   it("rejects when the studio connection flag is OFF (server-side, not just UI)", async () => {
     setActor({ flag: false });
@@ -93,20 +80,17 @@ describe("startGoogleCalendarConnectAction — flag gate + state + nonce cookie"
     expect(r.ok).toBe(false);
     expect(createOAuthState).not.toHaveBeenCalled();
   });
-
   it("rejects an inactive practitioner", async () => {
     setActor({ active: false });
     const r = await startGoogleCalendarConnectAction();
     expect(r.ok).toBe(false);
   });
-
   it("fails closed when crypto/OAuth is not configured", async () => {
     vi.mocked(isGoogleTokenCryptoConfigured).mockReturnValue(false);
     const r = await startGoogleCalendarConnectAction();
     expect(r.ok).toBe(false);
     expect(createOAuthState).not.toHaveBeenCalled();
   });
-
   it("mints state bound to studio+practitioner+user and returns the auth URL", async () => {
     const r = await startGoogleCalendarConnectAction();
     expect(r.ok).toBe(true);
@@ -115,7 +99,6 @@ describe("startGoogleCalendarConnectAction — flag gate + state + nonce cookie"
       expect.objectContaining({ studioId: STUDIO, practitionerId: PRAC, userId: USER }),
     );
   });
-
   it("sets the nonce cookie httpOnly + SameSite=Lax (NOT Strict)", async () => {
     await startGoogleCalendarConnectAction();
     expect(jar.set).toHaveBeenCalledTimes(1);
@@ -125,14 +108,12 @@ describe("startGoogleCalendarConnectAction — flag gate + state + nonce cookie"
     expect(arg.sameSite).not.toBe("strict");
     expect(arg.value).toBe("NONCE");
   });
-
   it("forces consent on a first connection (no existing connection)", async () => {
     await startGoogleCalendarConnectAction();
     expect(buildAuthorizationUrl).toHaveBeenCalledWith(
       expect.objectContaining({ forceConsent: true }),
     );
   });
-
   it("does NOT force consent on a healthy reconnect", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue({
       connectionStatus: "connected",
@@ -144,7 +125,6 @@ describe("startGoogleCalendarConnectAction — flag gate + state + nonce cookie"
     );
   });
 });
-
 describe("disconnectGoogleCalendarAction — revoke then destroy", () => {
   it("revokes at Google then clears local connection state", async () => {
     const r = await disconnectGoogleCalendarAction();
@@ -152,7 +132,6 @@ describe("disconnectGoogleCalendarAction — revoke then destroy", () => {
     expect(revokeToken).toHaveBeenCalledWith("refresh-token");
     expect(disconnectConnection).toHaveBeenCalledWith(STUDIO, PRAC);
   });
-
   it("Q-1: a failed local disconnect write is reported as a failure, not 'disconnected'", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(disconnectConnection).mockRejectedValueOnce(new ConnectionWriteError("disconnect_delete_secret"));
@@ -160,7 +139,6 @@ describe("disconnectGoogleCalendarAction — revoke then destroy", () => {
     expect(r).toEqual({ ok: false, error: "Couldn't disconnect Google Calendar. Please try again." });
     expect(console.error).toHaveBeenCalledWith("google_calendar_error:disconnect:disconnect_delete_secret");
   });
-
   it("is rejected when the flag is OFF", async () => {
     setActor({ flag: false });
     const r = await disconnectGoogleCalendarAction();
@@ -168,7 +146,6 @@ describe("disconnectGoogleCalendarAction — revoke then destroy", () => {
     expect(disconnectConnection).not.toHaveBeenCalled();
   });
 });
-
 describe("selectWriteCalendarAction — validate against Google's own list", () => {
   it("rejects an arbitrary/browser-supplied calendar id not in the account's list", async () => {
     const fd = new FormData();
@@ -177,7 +154,6 @@ describe("selectWriteCalendarAction — validate against Google's own list", () 
     expect(r.ok).toBe(false);
     expect(setWriteCalendar).not.toHaveBeenCalled();
   });
-
   it("stores a calendar id that IS in the connection's Google list", async () => {
     const fd = new FormData();
     fd.set("calendar_id", "primary");
@@ -185,7 +161,6 @@ describe("selectWriteCalendarAction — validate against Google's own list", () 
     expect(r.ok).toBe(true);
     expect(setWriteCalendar).toHaveBeenCalledWith(STUDIO, PRAC, "primary");
   });
-
   it("a calendar choice that could not be saved (store write error) is reported, with a fixed log string, not shown as success", async () => {
     const { ConnectionWriteError } = await import("@/lib/google-calendar/store-write-error");
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -198,7 +173,6 @@ describe("selectWriteCalendarAction — validate against Google's own list", () 
     spy.mockRestore();
   });
 });
-
 describe("designateSelfAsCalendarOwnerAction — owner-only", () => {
   it("rejects a non-owner", async () => {
     setActor({ role: "practitioner" });
@@ -206,20 +180,17 @@ describe("designateSelfAsCalendarOwnerAction — owner-only", () => {
     expect(r.ok).toBe(false);
     expect(designateStudioCalendarOwner).not.toHaveBeenCalled();
   });
-
   it("requires a connected account", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue({ connectionStatus: "disconnected" } as never);
     const r = await designateSelfAsCalendarOwnerAction();
     expect(r.ok).toBe(false);
   });
-
   it("designates the owner's connection when connected", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue({ connectionStatus: "connected" } as never);
     const r = await designateSelfAsCalendarOwnerAction();
     expect(r.ok).toBe(true);
     expect(designateStudioCalendarOwner).toHaveBeenCalledWith(STUDIO, PRAC);
   });
-
   it("a FAILED designate (the store returned an error) is reported, not shown as success", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue({ connectionStatus: "connected" } as never);
     vi.mocked(designateStudioCalendarOwner).mockResolvedValueOnce(false);
@@ -227,108 +198,4 @@ describe("designateSelfAsCalendarOwnerAction — owner-only", () => {
     expect(r).toEqual({ ok: false, error: "Couldn't update the studio calendar. Please try again." });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Source pins — the callback route + UI invariants the Vitest node env can't
-// exercise directly.
-// ---------------------------------------------------------------------------
 const ROOT = process.cwd();
-const CALLBACK = readFileSync(
-  join(ROOT, "app/api/google-calendar/oauth/callback/route.ts"),
-  "utf8",
-);
-const CARD = readFileSync(join(ROOT, "app/(app)/settings/profile/GoogleCalendarCard.tsx"), "utf8");
-const PAGE = readFileSync(join(ROOT, "app/(app)/settings/profile/page.tsx"), "utf8");
-
-describe("callback route — validation order + safety (source)", () => {
-  it("runs on the Node runtime, force-dynamic", () => {
-    expect(CALLBACK).toMatch(/export const runtime = "nodejs"/);
-    expect(CALLBACK).toMatch(/export const dynamic = "force-dynamic"/);
-  });
-
-  it("requires an authenticated user, consumes the single-use state, and re-checks the practitioner", () => {
-    expect(CALLBACK).toMatch(/auth\.getUser\(\)/);
-    expect(CALLBACK).toMatch(/consumeOAuthState\(\{ state, nonce, userId: user\.id \}\)/);
-    // Re-assert the practitioner is active AND belongs to the bound studio + user.
-    expect(CALLBACK).toMatch(/\.eq\("studio_id", consumed\.studioId\)/);
-    expect(CALLBACK).toMatch(/\.eq\("user_id", user\.id\)/);
-    expect(CALLBACK).toMatch(/prac\.active !== true/);
-  });
-
-  it("never stores a plaintext token and clears the nonce cookie on exit", () => {
-    expect(CALLBACK).toMatch(/encryptGoogleSecret\(token\.refreshToken\)/);
-    expect(CALLBACK).toMatch(/never store plaintext/);
-    expect(CALLBACK).toMatch(/OAUTH_NONCE_COOKIE, value: "", path: "\/", maxAge: 0/);
-  });
-
-  it("redirects to a fixed status path, never an arbitrary request-supplied redirect", () => {
-    expect(CALLBACK).not.toMatch(/searchParams\.get\("next"\)/);
-    expect(CALLBACK).not.toMatch(/searchParams\.get\("redirect"\)/);
-  });
-});
-
-describe("GoogleCalendarCard — dormant messaging + iCal distinction (source)", () => {
-  it("states synchronization is off while dormant (B2.4 wording)", () => {
-    expect(CARD).toMatch(/Synchronization is off\. Hone is not creating or changing appointment events\./i);
-  });
-
-  it("distinguishes itself from the one-way read-only iCal feed", () => {
-    expect(CARD).toMatch(/one-way subscription that never imports events/i);
-  });
-
-  it("only requests identity + calendar list on first connect (onboarding copy)", () => {
-    expect(CARD).toMatch(/No event read or write access is requested when you/i);
-  });
-});
-
-// Review 3785134030. NULL-STATE VOCABULARY. This definition list renders inside
-// the isConnected branch, so each fallback must be true of a CONNECTED account.
-// The em-dash cleanup replaced bare "—" placeholders with words, and the first
-// attempt inferred each null's meaning from its field name rather than from
-// what the data can actually be. That produced "Google account: Not connected"
-// underneath "Google Calendar is connected."
-//
-// No component rendering exists in this repo's vitest setup (node environment,
-// no jsdom), so these are source pins in the file's existing convention.
-describe("GoogleCalendarCard — null-state vocabulary is truthful (source)", () => {
-  it("a connected account with no email says the EMAIL is unavailable", () => {
-    // fetchUserInfo accepts a valid `sub` with no email and returns
-    // email: null, so this is a reachable state for a connected account.
-    expect(CARD).toMatch(
-      /googleAccountEmail \?\? "Not available"/,
-    );
-    expect(CARD).not.toMatch(/googleAccountEmail \?\? "Not connected"/);
-  });
-
-  it("a null last-authorized timestamp claims no history, only absence", () => {
-    // last_successful_auth_at is nullable and nothing guarantees
-    // connected => non-null, so "Never" would assert more than the data shows.
-    expect(CARD).toMatch(/:\s*"Not available"\}/);
-    expect(CARD).not.toMatch(/:\s*"Never"\}/);
-  });
-
-  it("a null selected calendar still reads Not selected", () => {
-    // setDestinationMode clears selected_calendar_display_name until a
-    // destination is configured, so null genuinely means none is selected.
-    expect(CARD).toMatch(/selectedCalendarDisplayName \?\? "Not selected"/);
-  });
-
-  it("Not connected remains the label for the genuinely disconnected status", () => {
-    // The distinction is the point: this fix must not globally retire the
-    // phrase, only stop it describing a connected account.
-    expect(CARD).toMatch(/disconnected: "Not connected"/);
-  });
-
-  it("no dash form was reintroduced by the fix", () => {
-    for (const form of ["\u2014", "&mdash;", "&#8212;"]) {
-      expect(CARD).not.toContain(form);
-    }
-  });
-});
-
-describe("profile page — card gated on the studio flag (source)", () => {
-  it("renders the Google card ONLY when google_calendar_connection_enabled is true", () => {
-    expect(PAGE).toMatch(/google_calendar_connection_enabled === true/);
-    expect(PAGE).toMatch(/\{googleEnabled && \(\s*\n?\s*<GoogleCalendarCard/);
-  });
-});

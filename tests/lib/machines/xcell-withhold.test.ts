@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
 import type { StudioDevice } from "@/lib/machines/selection";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
-
 const dev = (deviceId: string, profileId: string) => ({ deviceId, profileId, profileVersion: 1, studioId: "s", displayName: deviceId, installedOptions: [], retiredAt: null }) as unknown as StudioDevice;
 const PUR = dev("unit-pur", XCELL_PUR_PROFILE_ID);
 const OTHER = dev("unit-other", "some:other-model");
@@ -22,7 +21,6 @@ const base = (over: Partial<In> = {}): In => ({
   clientLastMachine: null,
   ...over,
 });
-
 describe("a failed rollout read withholds the xCell unit and every selection pointing at it", () => {
   it("the unit leaves the device list; another machine stays", () => {
     expect(withholdXcellUnits(base()).devices.map((d) => d.deviceId)).toEqual(["unit-other"]);
@@ -58,7 +56,6 @@ describe("a failed rollout read withholds the xCell unit and every selection poi
     expect(r.remembered?.deviceId).toBe("unit-pur");
   });
 });
-
 describe("with the rollout OFF for a new setup, the unit is not offered and nothing may preselect it", () => {
   const off = (over: Partial<In> = {}) => withholdXcellUnits(base({ rollout: "off", ...over }));
   it("the unit leaves the list; another machine stays", () => {

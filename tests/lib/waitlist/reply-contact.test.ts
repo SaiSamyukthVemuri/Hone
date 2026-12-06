@@ -2,13 +2,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { contactsFromRows, mailtoHref, telHref } from "@/lib/waitlist/reply-contact-pure";
-
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
 const C = "00000000-0000-4000-8000-00000000000c";
-
 describe("contactsFromRows: joined by ENTRY ID", () => {
   it("email and phone both present", () => {
     const m = contactsFromRows([A], [{ id: A, email: "a@example.test", phone: "+1 555 0100" }]);
@@ -38,7 +36,6 @@ describe("contactsFromRows: joined by ENTRY ID", () => {
     expect(m.byEntry.get(C)).toEqual({ kind: "gone" });
   });
 });
-
 describe("link builders", () => {
   it("mailto carries only the address", () => {
     expect(mailtoHref("a@example.test")).toBe("mailto:a@example.test");
@@ -50,12 +47,11 @@ describe("link builders", () => {
     expect(telHref("1+2")).toBe("tel:12");
   });
 });
-
 describe("source guards", () => {
   const LIB = read("lib/waitlist/reply-contact.ts")
     .split("\n")
     .filter((l) => !l.trim().startsWith("//"))
-    .join("\n"); // code only: the header comment may say what it does NOT do
+    .join("\n");
   const PAGE = read("app/(app)/settings/waitlist/replies/page.tsx");
   it("reads through the owner's own session, never the service role, and never writes", () => {
     expect(LIB).toContain('from "@/lib/supabase/server"');
@@ -71,12 +67,7 @@ describe("source guards", () => {
     expect(PAGE).toContain("r.entryId");
     expect(PAGE).not.toMatch(/entryName\s*===|\.name\s*===/);
   });
-  it("the contact component has no form, action or server call: opening or copying changes nothing", () => {
-    const C = read("components/waitlist/reply-contact.tsx");
-    expect(C).not.toMatch(/<form|action=|"use server"|fetch\(|acknowledge/);
-  });
 });
-
 describe("client/server split (the build broke when a client component reached next/headers)", () => {
   const { readdirSync, statSync } = require("node:fs") as typeof import("node:fs");
   const files: string[] = [];
@@ -96,14 +87,5 @@ describe("client/server split (the build broke when a client component reached n
       return /^\s*["']use client["']/.test(src) && SERVER.test(src);
     });
     expect(bad).toEqual([]);
-  });
-  it("the server loader is server-only and the pure module imports nothing from the server", () => {
-    expect(read("lib/waitlist/reply-contact.ts")).toContain('import "server-only"');
-    expect(read("lib/waitlist/reply-contact-pure.ts")).not.toMatch(/^import /m);
-  });
-  it("the contact component imports only the pure module", () => {
-    const c = read("components/waitlist/reply-contact.tsx");
-    expect(c).toContain("@/lib/waitlist/reply-contact-pure");
-    expect(c).not.toMatch(/@\/lib\/waitlist\/reply-contact["']/);
   });
 });

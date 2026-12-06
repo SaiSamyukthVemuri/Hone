@@ -2,10 +2,8 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "v
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-
 const afterMock = vi.hoisted(() => ({ after: vi.fn() }));
 vi.mock("next/server", () => ({ after: afterMock.after }));
-
 import {
   OBSERVED_KEY_CONTEXT,
   OBSERVE_TIMEOUT_MS,
@@ -16,11 +14,9 @@ import {
   type ObserveDb,
   type ObservedPermission,
 } from "@/lib/permissions/observe-permission";
-
 const STUDIO = "5f0c1a2e-1111-4222-8333-444455556666";
 const APPT = "8a0c1a2e-1111-4222-8333-444455556666";
 const PRAC = "9b0c1a2e-1111-4222-8333-444455556666";
-
 let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   resetEngineAbsentNotice();
@@ -31,13 +27,11 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
-
 const dbReturning = (result: { data: unknown; error: unknown }): ObserveDb & { rpc: ReturnType<typeof vi.fn> } => ({
   rpc: vi.fn(() => Promise.resolve(result)),
 });
 const logged = (): string[] => (warn.mock.calls as unknown[][]).map((c) => String(c[0]));
 const book: ObservedPermission = { key: "appt.book", practitionerId: PRAC };
-
 describe("observePermission is observe-only by construction", () => {
   it("returns nothing for every engine answer, so no caller can branch on it", async () => {
     for (const result of [
@@ -51,7 +45,6 @@ describe("observePermission is observe-only by construction", () => {
       await expect(observePermissionNow(dbReturning(result), STUDIO, "practitioner", book)).resolves.toBeUndefined();
     }
   });
-
   it("never throws: a throwing rpc, a rejecting rpc and a client with no rpc at all", async () => {
     const throwing: ObserveDb = { rpc: () => { throw new Error("boom"); } };
     const rejecting: ObserveDb = { rpc: () => Promise.reject(new Error("boom")) };
@@ -61,7 +54,6 @@ describe("observePermission is observe-only by construction", () => {
     }
     expect(logged().every((l) => l.includes('"outcome":"unreadable"'))).toBe(true);
   });
-
   it("never throws when the client is built by a thunk that throws, rejects or hands back nothing", async () => {
     const thunks: Array<() => Promise<ObserveDb>> = [
       () => { throw new Error("cookies unavailable"); },
@@ -72,24 +64,20 @@ describe("observePermission is observe-only by construction", () => {
     expect(logged().filter((l) => l.includes('"outcome":"unreadable"'))).toHaveLength(3);
     expect(() => observePermission(thunks[0], STUDIO, "owner", book)).not.toThrow();
   });
-
   it("asks through a thunk exactly as through a client", async () => {
     const rpc = vi.fn(async () => ({ data: false, error: null }));
     await observePermissionNow(async () => ({ rpc }), STUDIO, "practitioner", book);
     expect(rpc).toHaveBeenCalledWith("has_studio_permission", expect.objectContaining({ p_key: "appt.book" }));
     expect(logged().some((l) => l.includes('"outcome":"would_deny"'))).toBe(true);
   });
-
   it("is typed to return void, so a caller cannot branch on it", () => {
     expectTypeOf(observePermission).returns.toBeVoid();
     expectTypeOf(observePermissionNow).returns.resolves.toBeVoid();
   });
-
   it("stays silent when the engine allows", async () => {
     await observePermissionNow(dbReturning({ data: true, error: null }), STUDIO, "owner", book);
     expect(warn).not.toHaveBeenCalled();
   });
-
   it("records would_deny for false, and unreadable for null, a non-boolean, a non-absent error and a partial apply", async () => {
     const cases: Array<[{ data: unknown; error: unknown }, string]> = [
       [{ data: false, error: null }, "would_deny"],
@@ -104,7 +92,6 @@ describe("observePermission is observe-only by construction", () => {
       expect(logged()[0], JSON.stringify(result)).toContain(`"outcome":"${outcome}"`);
     }
   });
-
   it("notes an absent engine once per process, not per request", async () => {
     const absent = { data: null, error: { code: "PGRST202", message: "Could not find the function public.has_studio_permission" } };
     await observePermissionNow(dbReturning(absent), STUDIO, "owner", book);
@@ -112,7 +99,6 @@ describe("observePermission is observe-only by construction", () => {
     expect(logged()).toHaveLength(1);
     expect(logged()[0]).toContain('"outcome":"engine_absent"');
   });
-
   it("gives up after the timeout and records unreadable, without waiting on a stuck engine", async () => {
     vi.useFakeTimers();
     const stuck: ObserveDb = { rpc: () => new Promise(() => {}) };
@@ -122,26 +108,22 @@ describe("observePermission is observe-only by construction", () => {
     expect(logged()[0]).toContain('"outcome":"unreadable"');
     expect(vi.getTimerCount()).toBe(0);
   });
-
   it("clears its timer on a normal answer", async () => {
     vi.useFakeTimers();
     await observePermissionNow(dbReturning({ data: true, error: null }), STUDIO, "owner", book);
     expect(vi.getTimerCount()).toBe(0);
   });
 });
-
 describe("observePermission stays off the user's path", () => {
   it("returns undefined at once, even when the engine never answers", () => {
     const stuck: ObserveDb = { rpc: () => new Promise(() => {}) };
     expect(observePermission(stuck, STUDIO, "owner", book)).toBeUndefined();
   });
-
   it("starts the read on the same tick, so the request is already in flight when it returns", () => {
     const db = dbReturning({ data: true, error: null });
     observePermission(db, STUDIO, "owner", book);
     expect(db.rpc).toHaveBeenCalledTimes(1);
   });
-
   it("hands after() a PROMISE, never a callback (SENTRY-AFTER-01)", () => {
     observePermission(dbReturning({ data: true, error: null }), STUDIO, "owner", book);
     expect(afterMock.after).toHaveBeenCalledTimes(1);
@@ -149,7 +131,6 @@ describe("observePermission stays off the user's path", () => {
     expect(typeof arg).not.toBe("function");
     expect(typeof (arg as Promise<void>).then).toBe("function");
   });
-
   it("still runs, and does not throw, when after() is unavailable (outside a request)", async () => {
     afterMock.after.mockImplementation(() => { throw new Error("outside a request scope"); });
     const db = dbReturning({ data: false, error: null });
@@ -157,7 +138,6 @@ describe("observePermission stays off the user's path", () => {
     await vi.waitFor(() => expect(logged()[0]).toContain('"outcome":"would_deny"'));
   });
 });
-
 describe("the call shape each key needs", () => {
   const cases: Array<[ObservedPermission, Record<string, unknown>]> = [
     [{ key: "appt.book", practitionerId: PRAC }, { p_appointment: null, p_practitioner: PRAC }],
@@ -170,12 +150,10 @@ describe("the call shape each key needs", () => {
     expect(db.rpc).toHaveBeenCalledTimes(1);
     expect(db.rpc).toHaveBeenCalledWith("has_studio_permission", { p_studio: STUDIO, p_key: ask.key, p_client: null, ...context });
   });
-
   it("the documented context table covers exactly the observed keys", () => {
     expect(Object.keys(OBSERVED_KEY_CONTEXT).sort()).toEqual(cases.map(([a]) => a.key).sort());
   });
 });
-
 describe("what reaches the logs", () => {
   it("carries the key, outcome and role, and no studio, appointment or practitioner id", async () => {
     await observePermissionNow(dbReturning({ data: false, error: null }), STUDIO, "practitioner", { key: "appt.move", appointmentId: APPT });
@@ -185,7 +163,6 @@ describe("what reaches the logs", () => {
     for (const id of [STUDIO, APPT, PRAC]) expect(line).not.toContain(id);
   });
 });
-
 describe("isEngineAbsent", () => {
   it("counts only a missing has_studio_permission", () => {
     expect(isEngineAbsent({ code: "PGRST202" })).toBe(true);
@@ -196,10 +173,6 @@ describe("isEngineAbsent", () => {
     expect(isEngineAbsent("nope")).toBe(false);
   });
 });
-
-// The statement-only rule, resolved with the TypeScript parser rather than by spelling: every call to
-// observePermission anywhere in app/ or lib/ must be a bare expression statement: its result (nothing) cannot feed a branch, and it is never awaited, so the engine
-// can neither become a decision nor slow the request.
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     if (name === "node_modules" || name.startsWith(".")) continue;
@@ -209,7 +182,6 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
 describe("every call site is statement-only", () => {
   const root = process.cwd();
   const sites: Array<{ file: string; ok: boolean }> = [];
@@ -227,14 +199,12 @@ describe("every call site is statement-only", () => {
     };
     visit(sf);
   }
-
   it("finds the known call sites (the check is not vacuous)", () => {
     const files = new Set(sites.map((s) => s.file));
     expect(files.has("app/(app)/calendar/actions.ts")).toBe(true);
     expect(files.has("app/(app)/calendar/move-appointment-actions.ts")).toBe(true);
     expect(sites.length).toBeGreaterThanOrEqual(3);
   });
-
   it("uses no result and never awaits it: each call is `observePermission(...);` on its own", () => {
     expect(sites.filter((s) => !s.ok)).toEqual([]);
   });
