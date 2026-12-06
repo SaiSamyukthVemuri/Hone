@@ -20,7 +20,8 @@ function definitionsThrough(throughFile?: string): { defs: Map<string, Definitio
   const defs = new Map<string, Definition>();
   const unparsed = new Set<string>();
   const header = /create\s+(?:or\s+replace\s+)?function\s+public\.(\w+)\s*\(/gi;
-  const fn = /create\s+(?:or\s+replace\s+)?function\s+public\.(\w+)\s*\([\s\S]*?(\$\w*\$)([\s\S]*?)\2/gi;
+  const fn =
+    /create\s+(?:or\s+replace\s+)?function\s+public\.(\w+)\s*\((?:(?!create\s+(?:or\s+replace\s+)?function\b)[\s\S])*?(\$\w*\$)([\s\S]*?)\2/gi;
   for (const file of files) {
     const src = readFileSync(path.join(MIGRATIONS, file), "utf8");
     const parsed = [...src.matchAll(fn)];
