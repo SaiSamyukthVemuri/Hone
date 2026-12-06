@@ -539,6 +539,7 @@ async function sendReminder(
     phone: gate.normalizedPhone,
     rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
     smsType,
+    appointmentId: args.appointmentId,
   });
   if (!permission.ok) {
     return { ok: false, skipped: true, reason: permission.reason };
@@ -853,6 +854,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     phone: gate.normalizedPhone,
     rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
     smsType: args.smsType,
+    appointmentId: args.appointmentId,
   });
   if (!permission.ok) {
     return { ok: false, skipped: true, reason: permission.reason };
