@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatGraceDate, graceNoticeText, type GraceRenewal, type LegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
+import { formatGraceDate, graceNoticeText, notSendingNoticeText, type GraceRenewal, type LegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
 
 // Sam, 6 Dec: the practitioner can SEE the legacy-consent grace. Studio-level notice plus the clients on it (Clients page), and a
 // badge on each such client's chart. Renders nothing when there is no current grace. Never shows a phone number.
@@ -17,6 +17,16 @@ export function LegacyGraceNotice({
   requestConsentHref?: (clientId: string) => string;
 }) {
   if (!roster) return null;
+  if (roster.notSending) {
+    return (
+      <section
+        data-legacy-grace-notice
+        className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+      >
+        <p className="font-medium">{notSendingNoticeText(roster.notSending)}</p>
+      </section>
+    );
+  }
   return (
     <section
       data-legacy-grace-notice

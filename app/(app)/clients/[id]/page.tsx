@@ -158,7 +158,7 @@ import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { profileNameLines } from "@/lib/clients/profile-name";
-import { loadStudioLegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
+import { graceUntilFor, loadStudioLegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
 import { LegacyGraceBadge } from "@/components/sms-legacy-grace";
 import { loadClientTextConsentState } from "@/lib/sms/client-consent-state";
 import { TextConsentRequestCard } from "./TextConsentRequestCard";
@@ -492,7 +492,7 @@ export default async function ClientCheatSheetPage({
     // HON-93: texts paused for want of a current agreement (renewal, or wording never recorded) -> "Request text consent". Read-only.
     loadClientTextConsentState(studio.id, client),
   ]);
-  const graceUntil = graceRoster?.onGrace.some((c) => c.clientId === client.id) ? graceRoster.until : null;
+  const graceUntil = graceUntilFor(graceRoster, client.id);
 
   // A failed draft read is NOT "no drafts": the editors then show a notice and start no autosave on keys they cannot read (the final Save still works).
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
