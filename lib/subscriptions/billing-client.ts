@@ -182,6 +182,13 @@ export function createBillingStripeClient(
   });
 
   // The owner's own Hone subscription, or an error: the id, test mode, customer, attempt and user must all match the request.
+  // The ONE subscription write (scripts/check-stripe-gates.mjs pins a single call site): a tier change, a cancellation at the
+  // end of the paid period, or its undo. Each is keyed by the owner's persisted request, so a retry never sends a second one.
+  // Nothing here ends a subscription immediately (Sam, 6 Dec, #1878).
+  function updateSubscription(id: string, params: Stripe.SubscriptionUpdateParams, key: string) {
+    return stripe.subscriptions.update(id, params, { idempotencyKey: key });
+  }
+
   async function ownedSubscription(change: TierChange | CancelChange) {
     const sub = await stripe.subscriptions.retrieve(change.subscription);
     if (sub.id !== change.subscription || sub.livemode || idOf(sub.customer) !== change.customer ||
@@ -217,11 +224,11 @@ export function createBillingStripeClient(
           current !== change.plan) return "refused";
       const price = await stripe.prices.retrieve(priceId);
       if (priceRefusal(price, priceId, PLANS[target])) throw new Error("Unexpected tier price");
-      const updated = await stripe.subscriptions.update(sub.id, {
+      const updated = await updateSubscription(sub.id, {
         items: [{ id: item.id, price: priceId, quantity: 1 }],
         proration_behavior: "none", payment_behavior: "error_if_incomplete",
         metadata: { hone_plan: target },
-      }, { idempotencyKey: "hone-tier-" + change.id });
+      }, "hone-tier-" + change.id);
       if (updated.id !== sub.id || updated.metadata.hone_plan !== target || updated.items.data[0]?.price.id !== priceId) {
         throw new Error("Tier change unconfirmed");
       }
@@ -239,15 +246,15 @@ export function createBillingStripeClient(
       if (change.target === "cancel") {
         const held = periodEnd(sub);
         if (held !== null) return { outcome: "scheduled", cancelAt: held };
-        const updated = await stripe.subscriptions.update(sub.id, { cancel_at_period_end: true }, { idempotencyKey: "hone-cancel-" + change.id });
+        const updated = await updateSubscription(sub.id, { cancel_at_period_end: true }, "hone-cancel-" + change.id);
         const end = updated.id === sub.id ? periodEnd(updated) : null;
         if (end === null) throw new Error("Cancellation unconfirmed");
         return { outcome: "scheduled", cancelAt: end };
       }
       if (periodEnd(sub) === null) return { outcome: "resumed", cancelAt: null };
       // A period-end schedule is undone by its own flag; a specific date set in Stripe is cleared (Stripe takes one or the other).
-      const updated = await stripe.subscriptions.update(sub.id, sub.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: "" },
-        { idempotencyKey: "hone-resume-" + change.id });
+      const updated = await updateSubscription(sub.id, sub.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: "" },
+        "hone-resume-" + change.id);
       if (updated.id !== sub.id || periodEnd(updated) !== null) throw new Error("Undo unconfirmed");
       return { outcome: "resumed", cancelAt: null };
     },

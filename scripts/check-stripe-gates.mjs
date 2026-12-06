@@ -162,11 +162,13 @@ const RULES = [
     exactly: 1,
     stripComments: true,
   },
+  // Sam (6 Dec, #1878): an owner's cancellation takes effect at the END of the paid period (subscriptions.update with
+  // cancel_at_period_end, above) and can be undone until then. Nothing in the app ends a subscription immediately.
   {
     name: "subscriptions.cancel",
     pattern: /\bsubscriptions\.cancel\b/g,
-    allowlist: ["lib/subscriptions/billing-client.ts"],
-    exactly: 1,
+    allowlist: [],
+    exactly: 0,
     stripComments: true,
   },
   {

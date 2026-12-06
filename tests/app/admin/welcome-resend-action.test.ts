@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // first send is one per studio (0430); this resend is the operator's deliberate extra one.
 
 const h = vi.hoisted(() => ({
-  deliver: vi.fn(async (..._args: unknown[]) => "sent"),
-  log: vi.fn(async (..._args: unknown[]) => undefined),
+  deliver: vi.fn<(...args: unknown[]) => Promise<string>>(async () => "sent"),
+  log: vi.fn<(...args: unknown[]) => Promise<undefined>>(async () => undefined),
   admin: true,
   owner: null as { id: string } | null,
   ownerError: null as { message: string } | null,

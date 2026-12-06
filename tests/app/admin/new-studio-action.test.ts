@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
   failInsert: null as string | null,
   user: { id: "operator-1", email: "operator@example.test" } as { id: string; email: string } | null,
   admin: true,
-  welcome: vi.fn(async (..._args: unknown[]) => "sent"),
+  welcome: vi.fn<(...args: unknown[]) => Promise<string>>(async () => "sent"),
 }));
 
 function matches(row: Row, f: Filter): boolean {

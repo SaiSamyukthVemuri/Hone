@@ -158,6 +158,46 @@ describe("/signup for a signed-in account", () => {
   });
 });
 
+// Sam (6 Dec, #1878): the third explicit path, creating ANOTHER studio, is intentional only: a confirmation the owner must
+// tick, and a request token minted for this rendering of the choice, so a double submit or a return reuses one purchase.
+describe("/signup: create another studio", () => {
+  const UUID = /name="request" value="([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})"/;
+  it("offers a separate, confirmed path with its own request token and the chosen plan", async () => {
+    S.memberships = [{ studioId: "s1", studioName: "Twin Solo Studio", role: "owner" }];
+    S.billing.s1 = { plan: "solo", status: "active" };
+    const html = await render({ plan: "studio" });
+    expect(html).toContain("Create another studio");
+    const tick = html.match(/<input[^>]*type="checkbox"[^>]*>/)![0];
+    for (const attr of ['name="confirm_another"', 'value="yes"', 'required=""']) expect(tick).toContain(attr);
+    expect(html).toContain("I want a separate, additional studio on the Studio plan, with its own subscription.");
+    expect(html).toContain("Continue to payment for a new studio");
+    expect(html.match(UUID)).not.toBeNull();
+    const another = html.slice(html.indexOf("Create another studio"));
+    expect(another).toMatch(/name="plan" value="studio"/);
+    // A new token per rendering: the same purchase is reused only within one rendering of the choice.
+    const again = await render({ plan: "studio" });
+    expect(again.match(UUID)![1]).not.toBe(html.match(UUID)![1]);
+  });
+
+  it.each([
+    ["another-confirm", "Tick the confirmation to create another studio."],
+    ["another-ineligible", "This account can’t start another studio. Email hello@hone.care."],
+    ["confirming-payment", "We’re confirming your payment. Your new studio appears here once it’s ready; refresh to check."],
+    ["checkout-open", "Another plan already has an open checkout. Resume that plan or try again after it expires."],
+    ["checkout-unavailable", "Checkout is temporarily unavailable. Please try again."],
+    ["checkout-expired", "Your previous checkout expired. Choose your plan again."],
+  ])("explains the %s return on the choice", async (reason, text) => {
+    S.memberships = [{ studioId: "s1", studioName: "Twin Studio", role: "owner" }];
+    const html = await render({ plan: "solo", reason });
+    expect(html).toContain(text);
+  });
+
+  it("an unknown reason shows nothing extra", async () => {
+    S.memberships = [{ studioId: "s1", studioName: "Twin Studio", role: "owner" }];
+    expect(await render({ plan: "solo", reason: "<script>" })).not.toContain("&lt;script&gt;");
+  });
+});
+
 describe("openOwnedStudio", () => {
   it("selects an owned studio and opens its dashboard", async () => {
     S.ownerRows = [{ studio_id: "s1", role: "owner" }];

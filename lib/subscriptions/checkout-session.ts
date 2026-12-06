@@ -88,6 +88,8 @@ export interface CheckoutRequest {
   /** The generation the database claimed for this submission; it keys the Stripe request. */
   generation?: number;
   restart?: { id: string; customer: string };
+  /** Paths on this origin Stripe returns to (0430: an existing owner's additional studio returns to the signup choice). */
+  returnPaths?: { success: string; cancel: string };
 }
 
 /**
@@ -182,8 +184,8 @@ export async function createSubscriptionCheckout(
       metadata,
       ...(req.attemptId ? { attemptId: req.restart?.id ?? req.attemptId } : {}),
       ...(req.generation !== undefined ? { generation: req.generation } : {}),
-      successUrl: origin + (req.restart ? "/settings/subscription?notice=restarting" : "/no-access?reason=confirming-payment"),
-      cancelUrl: origin + (req.restart ? "/settings/subscription" : "/no-access?plan=" + planKey),
+      successUrl: origin + (req.restart ? "/settings/subscription?notice=restarting" : req.returnPaths?.success ?? "/no-access?reason=confirming-payment"),
+      cancelUrl: origin + (req.restart ? "/settings/subscription" : req.returnPaths?.cancel ?? "/no-access?plan=" + planKey),
       expiresAt: now + CHECKOUT_SESSION_TTL_SECONDS,
     });
   } catch {

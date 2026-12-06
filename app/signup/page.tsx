@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ plan?: string | string[]; returning?: string }>;
+  searchParams: Promise<{ plan?: string | string[]; returning?: string; reason?: string | string[] }>;
 }) {
   if (!isSelfServeCheckoutEnabled(process.env)) notFound();
   const query = await searchParams;
@@ -35,7 +35,8 @@ export default async function SignupPage({
     // Sam (6 Dec): an owner is never returned to their studio silently; they choose. Anyone else continues to purchase.
     const owned = (await listActiveStudioMemberships()).filter((m) => m.role === "owner");
     if (owned.length === 0) redirect("/no-access?plan=" + plan);
-    return await ExistingStudioChoice({ plan, studios: owned });
+    const reason = typeof query.reason === "string" ? query.reason : undefined;
+    return await ExistingStudioChoice({ plan, studios: owned, reason });
   }
   // The plan is chosen in the form; a link without one opens the choice.
   return <SignupForm plan={returning ? null : plan} mode={returning ? "signin" : "start"} />;

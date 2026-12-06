@@ -442,6 +442,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(auth)/no-access/checkout-action.ts": {
     beginStudioCheckout: "not_staff(auth)+admin",
+    // #1878: an existing owner's explicitly confirmed additional studio; the same gates (verified account, never a
+    // receptionist), then 0430's claim_hone_another_studio rechecks ownership and receptionist state in the database.
+    beginAnotherStudioCheckout: "not_staff(auth)+admin",
   },
   "app/actions/demo.ts": {
     submitDemoRequest: "not_staff(public_booking)+admin",
@@ -880,6 +883,7 @@ export const RPC_NAMES: readonly string[] = [
   "finish_studio_welcome_email",
   "owe_studio_welcome_email",
   "record_hone_cancel_schedule",
+  "claim_hone_another_studio",
 ];
 
 // The real EXECUTE privileges of every database command above, read from a migrated database by
@@ -1138,6 +1142,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   finish_studio_welcome_email: "--sD",
   owe_studio_welcome_email: "--sD",
   record_hone_cancel_schedule: "--sD",
+  claim_hone_another_studio: "--sD",
 };
 
 // Call sites whose command name is not a literal, so the census cannot name the command. Each file is listed and must

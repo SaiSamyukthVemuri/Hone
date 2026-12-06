@@ -446,12 +446,20 @@ describe("check-stripe-gates: checkout.sessions is the HON-70 billing adapter on
     expect(r.stdout ?? "").toMatch(/^FAIL checkout\.sessions:/m);
   });
 
-  it.each(["update", "cancel"])("permits exactly one subscription %s in the sandbox billing adapter", (method) => {
-    const call = `await stripe.subscriptions.${method}(id);\n`;
-    const label = `subscriptions.${method}:`;
-    expect(runAgainst({ [BILLING_CLIENT]: call }).stdout).toContain(`PASS ${label} 1 occurrence(s)`);
-    expect(runAgainst({ [BILLING_CLIENT]: call + call }).stdout).toContain(`FAIL ${label}`);
-    expect(runAgainst({ "lib/stripe/x.ts": call }).stdout).toContain(`FAIL ${label}`);
+  it("permits exactly one subscription update in the sandbox billing adapter", () => {
+    const call = `await stripe.subscriptions.update(id);\n`;
+    expect(runAgainst({ [BILLING_CLIENT]: call }).stdout).toContain("PASS subscriptions.update: 1 occurrence(s)");
+    expect(runAgainst({ [BILLING_CLIENT]: call + call }).stdout).toContain("FAIL subscriptions.update");
+    expect(runAgainst({ "lib/stripe/x.ts": call }).stdout).toContain("FAIL subscriptions.update");
+  });
+
+  // Sam (6 Dec, #1878): an owner's cancellation takes effect at the end of the paid period (an update), so NOTHING may end
+  // a subscription immediately, not even in the billing adapter.
+  it("HARD-FAILS an immediate subscription cancel anywhere, including the billing adapter", () => {
+    const call = `await stripe.subscriptions.cancel(id);\n`;
+    expect(runAgainst({ [BILLING_CLIENT]: "export {};\n" }).stdout).toContain("PASS subscriptions.cancel: zero runtime source occurrences");
+    expect(runAgainst({ [BILLING_CLIENT]: call }).stdout).toContain("FAIL subscriptions.cancel");
+    expect(runAgainst({ "lib/stripe/x.ts": call }).stdout).toContain("FAIL subscriptions.cancel");
   });
 
   it("the billing client never uses getStripe() or the Connect key (separate account and client)", () => {
