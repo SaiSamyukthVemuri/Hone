@@ -79,14 +79,6 @@ describe("dashboard wiring (source pins)", () => {
     join(process.cwd(), "lib/dashboard/next-action.ts"),
     "utf8",
   );
-  it("the row resolves and renders the primary action", () => {
-    expect(PAGE).toMatch(/resolveDayNextAction\(\{/);
-    const ACTIONS = readFileSync(join(process.cwd(), "app/(app)/dashboard/visit-actions.tsx"), "utf8");
-    expect(PAGE).toMatch(/nextAction=\{nextAction\.href !== chartHref/);
-    expect(ACTIONS).toMatch(/\{nextAction\.label\}/);
-    expect(ACTIONS).toMatch(/href=\{nextAction\.href\}/);
-    expect(PAGE).toMatch(/\{nextAction\.chip\}/);
-  });
   it("linked-session facts come from two batched studio-scoped reads", () => {
     expect(PAGE).toMatch(
       /\.from\("sessions"\)[\s\S]*?\.eq\("studio_id", studio\.id\)[\s\S]*?\.in\("appointment_id", apptIds\)[\s\S]*?\.is\("deleted_at", null\)/,

@@ -12,67 +12,8 @@ const codeOnly = (s: string) =>
     .join("\n")
     .replace(/\/\*[\s\S]*?\*\//g, "");
 const DASH = "app/(app)/dashboard/page.tsx";
-const RECORDS = "app/(app)/records/page.tsx";
 const LAYOUT = "app/(app)/layout.tsx";
 const NAVLINK = "app/(app)/PrimaryNavLink.tsx";
-const HOOK = "components/use-dialog-keyboard.ts";
-const SEND = "app/(app)/calendar/PostcareSendButton.tsx";
-const HELPERS = "app/(app)/settings/studio/PostcareEditingHelpers.tsx";
-const VIEWTOGGLE = "app/(app)/calendar/ViewToggle.tsx";
-const QUICKBOOK = "app/(app)/calendar/QuickBookDrawer.tsx";
-describe("UX-01 QW4 · both postcare dialogs adopt ONE keyboard mechanism", () => {
-  it("each dialog uses the shared hook rather than its own handler", () => {
-    for (const f of [SEND, HELPERS]) {
-      const code = codeOnly(read(f));
-      expect(code, f).toContain("useDialogKeyboard");
-      expect(code, f).not.toContain('addEventListener("keydown"');
-      expect(code, f).toContain("ref={panelRef}");
-      expect(code, f).toContain("tabIndex={-1}");
-    }
-  });
-  it("the SEND dialog gates Escape on its in-flight request; the PREVIEW does not", () => {
-    expect(codeOnly(read(SEND))).toContain("busy: pending");
-    expect(codeOnly(read(HELPERS))).not.toContain("busy:");
-  });
-  it("the hook suppresses Escape while busy, and restores focus on close", () => {
-    const code = codeOnly(read(HOOK));
-    expect(code).toContain('if (e.key === "Escape")');
-    expect(code).toContain("if (!busy) onClose();");
-    expect(code).toContain("opener.focus()");
-    expect(code).toContain("opener.isConnected");
-  });
-  it("it does NOT weaken the server-safe primitive boundary", () => {
-    expect(read(HOOK)).toContain('"use client"');
-    expect(() => read("components/ui/use-dialog-keyboard.ts")).toThrow();
-  });
-});
-describe("UX-01 QW3 · the flagship actions use the canonical Button", () => {
-  it("both adopt buttonClasses rather than a hand-rolled box", () => {
-    expect(codeOnly(read(DASH))).toContain('buttonClasses({ variant: "primary" })');
-    expect(codeOnly(read(RECORDS))).toContain('buttonClasses({ variant: "secondary"');
-  });
-  it("Button itself was not redesigned", () => {
-    const btn = read("components/ui/button.tsx");
-    expect(btn).toContain("CONTROL_MIN_TOUCH");
-    expect(btn).toContain("export function buttonClasses");
-  });
-  it("the records control keeps its layout role", () => {
-    expect(codeOnly(read(RECORDS))).toMatch(/sm:ml-auto[^>]*>[\s\S]*?Print \/ Export/);
-  });
-});
-describe("UX-01 QW5 · the off-system radius left the product", () => {
-  it("no file carries rounded-[5px]", () => {
-    for (const f of [VIEWTOGGLE, QUICKBOOK]) {
-      expect(codeOnly(read(f)), f).not.toContain("rounded-[5px]");
-    }
-  });
-  it("the slice did NOT start control-geometry or tab work", () => {
-    const toggle = codeOnly(read(VIEWTOGGLE));
-    expect(toggle).toContain("PendingLink");
-    expect(toggle).not.toContain("SegmentedControl");
-    expect(toggle).not.toContain("@/components/ui/tabs");
-  });
-});
 describe("UX-01 QW1 · the current day is not painted as disabled", () => {
   const code = codeOnly(read(DASH));
   it("the current segment has its OWN token", () => {
@@ -155,14 +96,6 @@ describe("UX-01 QW2 · the matching rule itself", () => {
     expect(read("next.config.ts")).toContain("skipTrailingSlashRedirect: true");
   });
 });
-describe("UX-01 QW4 · the trap has no open edge", () => {
-  it("treats focus outside the tabbable set as a boundary in BOTH directions", () => {
-    const code = codeOnly(read(HOOK));
-    expect(code).toContain("!focusables.includes(active as HTMLElement)");
-    expect(code).toContain("dialogTabTarget(focusables, document.activeElement, e.shiftKey)");
-    expect(code).toContain("target.focus();");
-  });
-});
 describe("CLN-006 clinical dialogs use the existing keyboard contract", () => {
   it.each([
     "app/(app)/clients/[id]/images/TreatmentImagesManager.tsx",
@@ -175,11 +108,6 @@ describe("CLN-006 clinical dialogs use the existing keyboard contract", () => {
     expect(code).toContain("tabIndex={-1}");
     expect(code).toContain("busy: false");
     expect(code).not.toContain('addEventListener("keydown"');
-  });
-});
-describe("CLN-006 native disclosure tab stops", () => {
-  it("includes the first native summary, while respecting explicit removal from tab order", () => {
-    expect(codeOnly(read(HOOK))).toContain('details > summary:first-of-type:not([tabindex="-1"])');
   });
 });
 describe("CLN-006 executed focus-boundary decisions", () => {

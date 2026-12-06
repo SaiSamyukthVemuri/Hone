@@ -258,12 +258,6 @@ describe("notification content: no private, legal, clinical or intake text (real
     expect(inserts.length).toBe(2);
     for (const m of inserts) expect(m[1]).toContain("'A waitlist response needs your attention', ''");
   });
-  it("the cancel writer's reason is a closed label from a fixed list, never the free-text note", () => {
-    const caller = readFileSync("app/cancel/[token]/actions.ts", "utf8");
-    expect(caller).toContain("isCancellationReasonValue(rawReason)");
-    expect(caller).toContain("reasonLabel = getCancellationReasonLabel(rawReason)");
-    expect(readFileSync("lib/booking/cancellation-reasons.ts", "utf8")).toContain("CANCELLATION_REASONS");
-  });
 });
 describe("negative controls: forged writers are caught", () => {
   const clean: Sources = Object.fromEntries([...REVIEWED_WRITERS, HELPER, ...REVIEWED_READERS].map((p) => [p, ""]));

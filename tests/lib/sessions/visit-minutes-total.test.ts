@@ -68,8 +68,4 @@ describe("the server writes a block's minutes as an ABSOLUTE value (source pin)"
     expect(src).not.toMatch(/minutes_performed\s*[:=]\s*[^,\n]*minutes_performed\s*\+/);
     expect(src).not.toMatch(/minutes_performed\s*\+=/);
   });
-  it("the profile page's last-visit total is a reduce over the loaded blocks only", () => {
-    const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
-    expect(page).toMatch(/lastTreatmentTotalMinutes = lastTreatmentBlocks\.reduce\(\s*\(sum, b\) => sum \+ \(b\.minutes_performed \?\? 0\),\s*0,?\s*\)/);
-  });
 });

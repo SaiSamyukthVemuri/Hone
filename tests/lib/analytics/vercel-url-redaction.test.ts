@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import {  readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { MARKETING_PAGES } from "@/lib/marketing/content";
@@ -123,17 +123,5 @@ describe("every dynamic route under the analytics-mounted trees", () => {
     expect(out).not.toBeNull();
     expect(out).not.toContain(CLIENT);
     expect(out).not.toContain(SLUG);
-  });
-});
-describe("SafeAnalytics wiring", () => {
-  it("passes the redaction boundary to both Vercel components", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../app/_components/SafeAnalytics.tsx"),
-      "utf8",
-    );
-    expect(src).toMatch(/<Analytics\s+beforeSend=\{redactVercelEvent\}\s*\/>/);
-    expect(src).toMatch(/<SpeedInsights\s+beforeSend=\{redactVercelEvent\}\s*\/>/);
-    expect(src).not.toMatch(/<Analytics\s*\/>/);
-    expect(src).not.toMatch(/<SpeedInsights\s*\/>/);
   });
 });

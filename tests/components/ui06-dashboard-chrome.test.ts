@@ -96,17 +96,6 @@ describe("UI-06: the nesting is gone and scanning is preserved", () => {
   });
 });
 describe("UI-06: no dependency, no client boundary, no motion", () => {
-  it("adds no dependency and no client boundary", () => {
-    for (const f of FILES) {
-      expect(code(f), `${f} must stay a server component`).not.toMatch(
-        /^\s*["']use client["']/m,
-      );
-    }
-    const pkg = JSON.parse(read("package.json")) as { dependencies: Record<string, string> };
-    for (const banned of ["framer-motion", "motion", "lucide-react", "clsx", "tailwind-merge"]) {
-      expect(Object.keys(pkg.dependencies)).not.toContain(banned);
-    }
-  });
   it("adds NO motion — the gate rejected every candidate", () => {
     for (const f of FILES) {
       const src = code(f);

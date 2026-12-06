@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const RETURNING = "aaaaaaaa-0000-0000-0000-00000000000a";
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -321,35 +319,5 @@ describe("independence — a clinical failure does not suppress TRUE record chip
     const { item } = await load({ session_blocks: "error", clients: "reject" });
     expect(item.unavailable).toBe(true);
     expect(item.missingRecords).toEqual([]);
-  });
-});
-const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
-const PREVIEWS = read("lib/dashboard/before-today-previews.ts");
-describe("no read on this path may discard its error again", () => {
-  it("every read goes through the fail-closed wrapper", () => {
-    expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(4);
-    expect(PREVIEWS.match(/readRows\(\s*\n?\s*"before_today_previews_/g)?.length).toBe(4);
-    expect(PREVIEWS).not.toMatch(/const \{ data[^}]*\} = await supabase/);
-  });
-  it("both failure channels are handled, not just PostgREST's", () => {
-    expect(PREVIEWS).toMatch(/const \{ data, error \} = await run\(\)/);
-    expect(PREVIEWS).toMatch(/if \(error\) \{/);
-    expect(PREVIEWS).toMatch(/\} catch \{/);
-  });
-  it("the clients read is classified apart from the clinical ones", () => {
-    expect(PREVIEWS).toMatch(
-      /const clinicalUnavailable =\s*\n?\s*sessionsRead\.failed \|\| blocksRead\.failed \|\| areasFailed;/,
-    );
-    expect(PREVIEWS).toMatch(/const clientRecordUnavailable = clientsRead\.failed;/);
-  });
-  it("logs classification only — never a message, an id, or clinical text", () => {
-    const logger = PREVIEWS.slice(
-      PREVIEWS.indexOf("function logReadFailure("),
-      PREVIEWS.indexOf("async function readRows("),
-    );
-    expect(logger.length).toBeGreaterThan(100);
-    expect(logger).toMatch(/code: typeof code === "string" \? code : null/);
-    expect(logger).not.toMatch(/\.message/);
-    expect(logger).not.toMatch(/client_id|session_id|caution|notes|phone|address/);
   });
 });

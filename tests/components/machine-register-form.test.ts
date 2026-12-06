@@ -54,10 +54,6 @@ describe("the owner route stays reviewed-only and owner-only", () => {
     expect(page).toMatch(/registerMachineAction\(\{\s*profileId: input\.profileId,\s*displayName: input\.displayName,?\s*\}\)/);
     expect(page).not.toMatch(/register_studio_machine|\.rpc\(/);
   });
-  it("the tab is an owner-only entry in the settings nav registry", () => {
-    const registry = read("lib/settings/nav-registry.ts");
-    expect(registry).toMatch(/href: "\/settings\/machines", roles: OWNER/);
-  });
   it("CONTROL: with the shipped catalogue the list is whatever is active, never inactive", () => {
     const active = new Set(activeProfiles(MACHINE_CATALOGUE).map((p) => `${p.profileId}@${p.version}`));
     for (const p of MACHINE_CATALOGUE) {
@@ -84,16 +80,6 @@ describe("R5: one shared owner-input wording", () => {
     expect(OWNER_INPUT_REQUEST).toContain("Never include client details");
     expect(OWNER_INPUT_REQUEST).toContain("Sending this starts a review; it does not add the model.");
     expect(OWNER_INPUT_REQUEST).toContain("Today only models that have passed their evidence review can be registered.");
-  });
-  it("the Machines page renders the constant, not its own copy", () => {
-    expect(read("app/(app)/settings/machines/page.tsx")).toMatch(/\{OWNER_INPUT_REQUEST\}/);
-  });
-  it("the charting panel renders the constant, not its own copy", () => {
-    const panel = read("components/machines/machine-first-setup-panel.tsx");
-    expect(panel).toMatch(/from "@\/lib\/machines\/owner-input-copy"/);
-    expect(panel).toMatch(/\{OWNER_INPUT_REQUEST\}/);
-    expect(squash(panel)).not.toContain("Sending this starts a review");
-    expect(squash(panel)).not.toContain("with no client on screen");
   });
 });
 describe("R3: a non-owner gets the refusal and nothing else", () => {

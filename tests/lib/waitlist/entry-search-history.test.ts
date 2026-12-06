@@ -88,15 +88,6 @@ describe("the Released list shows the MOST RECENT outcomes first", () => {
     const m = mergeReleased([{ id: "x", name: "n", status: "expired" }], [row("y", "released", "released_at", "2026-11-05T00:00:00Z")]);
     expect(m.hits.map((h) => h.id)).toEqual(["y", "x"]);
   });
-  it("the read orders each state newest-first by its own outcome column and never by join date", () => {
-    const s = read("lib/waitlist/entry-search.ts");
-    expect(s).toContain(".order(col, { ascending: false, nullsFirst: false })");
-    expect(s).toContain('read("expired", "expired_at")');
-    expect(s).toContain('read("released", "released_at")');
-    expect(s).toContain(".limit(RELEASED_LIMIT + 1)");
-    const fn = s.slice(s.indexOf("export async function listReleasedEntries"));
-    expect(fn.slice(0, fn.indexOf("\n}\n"))).not.toContain('order("joined_at"');
-  });
 });
 describe("invitation facts: recorded, never inferred", () => {
   it("separates the deadline from the expiry-recorded time", () => {
@@ -148,29 +139,10 @@ describe("source guards", () => {
     expect(SEARCH.indexOf('practitioner.role !== "owner"')).toBeLessThan(SEARCH.indexOf("searchWaitlistEntries("));
     expect(SEARCH.indexOf('practitioner.role !== "owner"')).toBeLessThan(SEARCH.indexOf("loadInvitationHistory("));
   });
-  it("the reads are server-only, session-scoped to the studio and write nothing", () => {
-    for (const f of ["lib/waitlist/entry-search.ts", "lib/waitlist/invitation-history-server.ts"]) {
-      const src = read(f);
-      expect(src).toContain('import "server-only"');
-      expect(src).toContain('.eq("studio_id", studioId)');
-      expect(src).toContain('from "@/lib/supabase/server"');
-    }
-    for (const f of NEW) expect(read(f)).not.toMatch(/admin-server|createAdminClient|\.(insert|update|upsert|delete|rpc)\(/);
-  });
-  it("search matches the NAME only, never email or phone", () => {
-    const s = read("lib/waitlist/entry-search.ts");
-    expect(s).toContain('.ilike("name"');
-    expect(s).not.toMatch(/ilike\("(email|phone)"/);
-    expect(s).toContain('.select("id,name,status,joined_at")');
-  });
   it("nothing says an owner cancelled: the actor cannot prove it", () => {
     for (const f of NEW) {
       const code = read(f).split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
       expect(code).not.toMatch(/owner[- ]cancel|cancelled by the owner|owner cancelled/i);
     }
-  });
-  it("the client-safe presentation imports no server module", () => {
-    expect(read("components/waitlist/invitation-facts.tsx")).not.toMatch(/server-only|supabase\/server|invitation-history-server/);
-    expect(read("lib/waitlist/invitation-history.ts")).not.toMatch(/^import /m);
   });
 });

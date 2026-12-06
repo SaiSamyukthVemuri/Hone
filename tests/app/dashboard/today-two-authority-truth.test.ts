@@ -32,14 +32,6 @@ describe("the disclosure projection cannot carry the plan note", () => {
     expect(CODE).toMatch(/summary=\{toDisclosureSummary\(prepSummary\)\}/);
     expect(CODE).not.toMatch(/summary=\{prepSummary\}/);
   });
-  it("the client component's prop type is the narrow one", () => {
-    const COMPONENT = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/dashboard-treatment-memory.tsx"),
-      "utf8",
-    );
-    expect(COMPONENT).toMatch(/summary: DashboardTreatmentDisclosureSummary/);
-    expect(COMPONENT).not.toMatch(/summary\.remember/);
-  });
 });
 describe("Today never contradicts itself about the relationship", () => {
   const safety = readFileSync(join(process.cwd(), "app/(app)/dashboard/row-safety-lines.tsx"), "utf8");

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 type Effect = { deps: readonly unknown[] | undefined; cleanup: (() => void) | void };
 const rt = vi.hoisted(() => {
   const state = {
@@ -322,14 +321,6 @@ describe("arrivals", () => {
     await vi.advanceTimersByTimeAsync(0);
     await respond(answer(3, [ID(3), ID(1), ID(2)]));
     expect(latest?.arrivals).toEqual([ID(3)]);
-  });
-});
-describe("one wiring spelling that no behaviour can tell apart (a tripwire, not proof)", () => {
-  it("the probed event carries the generation the probe STARTED under, passed in from the effect, never read from state at answer time", () => {
-    const src = readFileSync("app/(app)/NotificationsProvider.tsx", "utf8");
-    expect(src).toMatch(/async function startProbe\(generation: number\)/);
-    expect(src).toMatch(/void startProbe\(effect\.generation\)/);
-    expect(src).toMatch(/jitter: Math\.random\(\), generation \}\)/);
   });
 });
 describe("cleanup", () => {

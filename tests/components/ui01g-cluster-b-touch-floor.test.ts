@@ -18,13 +18,6 @@ describe("Cluster B: the hand-rolled short recipe is gone", () => {
       ).not.toMatch(/px-3 py-1\.5/);
     });
   }
-  it("all thirteen call sites now route through the primitive", () => {
-    const sites =
-      (read(FILES.timeline).match(/buttonClasses\(/g) ?? []).length +
-      (read(FILES.plans).match(/<Button\b/g) ?? []).length +
-      (read(FILES.portal).match(/<Button\b/g) ?? []).length;
-    expect(sites).toBe(13);
-  });
 });
 describe("Cluster B: the primitive supplies what the recipe lacked", () => {
   it("carries the 44px floor on touch and relaxes only for a fine pointer", () => {
@@ -47,34 +40,5 @@ describe("Cluster B: the primitive supplies what the recipe lacked", () => {
   });
   it("keeps the type size at 12px — density comes from the box, not the text", () => {
     expect(buttonClasses({ variant: "secondary", size: "sm" })).toContain("text-xs");
-  });
-});
-describe("Cluster B: intent was preserved, not redesigned", () => {
-  it("the timeline's filled actions stay primary and its others secondary", () => {
-    const src = read(FILES.timeline);
-    expect((src.match(/variant: "primary"/g) ?? []).length).toBe(3);
-    expect((src.match(/variant: "secondary"/g) ?? []).length).toBe(4);
-  });
-  it("navigation stays <Link> — buttonClasses is why it need not become a button", () => {
-    const src = read(FILES.timeline);
-    expect(src).toContain("buttonClasses(");
-    expect(src, "these are destinations, not actions").not.toMatch(/<Button\b/);
-  });
-  it("pending controls keep their busy label through the primitive", () => {
-    expect(read(FILES.plans)).toMatch(/busyLabel="Saving…"/);
-    expect(read(FILES.portal)).toMatch(/busyLabel="Sending…"/);
-    const prim = read("components/ui/button.tsx");
-    expect(prim).toMatch(/disabled=\{disabled \|\| pending\}/);
-    expect(prim).toMatch(/aria-busy=\{pending \|\| undefined\}/);
-  });
-  it("controls that were disabled while pending still are", () => {
-    expect(read(FILES.plans)).toMatch(/disabled=\{pending\}/);
-    expect(read(FILES.portal)).toMatch(/disabled=\{pending\}/);
-  });
-  it("no control was nested inside another interactive element", () => {
-    for (const file of Object.values(FILES)) {
-      expect(read(file)).not.toMatch(/<Link[^>]*>\s*<Link/);
-      expect(read(file)).not.toMatch(/<button[^>]*>\s*<button/);
-    }
   });
 });

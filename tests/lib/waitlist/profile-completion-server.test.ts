@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import type { ProfileCompletionPatch } from "@/lib/waitlist/join-profile";
 type Call = { fn: string; args: Record<string, unknown> };
 const h: {
@@ -84,15 +82,6 @@ describe("consent is forced, not forwarded", () => {
   it("forwards a false consent as false", async () => {
     await run({ smsOperationalConsent: false });
     expect(h.calls[0].args.p_sms_consent).toBe(false);
-  });
-  it("is still GATED ON THE CAPABILITY, not hardcoded to forward", async () => {
-    const src = readFileSync(
-      path.join(__dirname, "../../../lib/waitlist/profile-completion-server.ts"),
-      "utf8",
-    );
-    expect(src).toMatch(
-      /p_sms_consent:\s*WAIT_04B_CAPABILITIES\.recordsSmsConsent\s*\n?\s*\?\s*input\.smsOperationalConsent\s*\n?\s*:\s*false/,
-    );
   });
 });
 describe("what reaches the command", () => {

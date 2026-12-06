@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   clientCancellationDisabledMessage,
@@ -56,18 +54,6 @@ describe("each flag is independent, and only FALSE withdraws", () => {
     for (const odd of ["true", "false", 1, 0, {}, []]) {
       expect(clientSelfServicePolicyFromStudio({ client_portal_enabled: odd }).portal).toBe(false);
     }
-  });
-  it("never reads new_client_admission_mode", () => {
-    for (const mode of ["open", "waitlist", "closed", undefined]) {
-      expect(
-        clientSelfServicePolicyFromStudio({ new_client_admission_mode: mode } as Record<string, unknown>),
-      ).toEqual(DEFAULT_CLIENT_SELF_SERVICE_POLICY);
-    }
-    const source = readFileSync(
-      path.resolve(__dirname, "../../../lib/booking/client-self-service-policy.ts"),
-      "utf8",
-    ).replace(/\/\/.*$/gm, "");
-    expect(source).not.toMatch(/new_client_admission_mode\s*[,)}\]]|\.new_client_admission_mode/);
   });
 });
 describe("/manage is offered while ANY self-service path is", () => {

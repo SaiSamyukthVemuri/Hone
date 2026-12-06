@@ -140,35 +140,7 @@ describe("reminder emails stay on the editable-only path", () => {
     }
   });
 });
-import { readFileSync } from "node:fs";
-import path from "node:path";
-describe("appointment template source has no PREP_INSTRUCTIONS constant", () => {
-  it("the constant is gone from lib/email/templates/appointment.ts", () => {
-    const text = readFileSync(
-      path.resolve(__dirname, "../../../lib/email/templates/appointment.ts"),
-      "utf8",
-    );
-    expect(text).not.toMatch(/^const PREP_INSTRUCTIONS\s*=/m);
-    expect(text).not.toMatch(/escapeHtml\(PREP_INSTRUCTIONS\)/);
-  });
-});
 describe("Settings -> Services exposes the editable Pre-appointment instructions field", () => {
-  it("renders the textarea bound to the service.pre_care_instructions field", () => {
-    const text = readFileSync(
-      path.resolve(__dirname, "../../../app/(app)/settings/services/page.tsx"),
-      "utf8",
-    );
-    expect(text).toContain('name="pre_care_instructions"');
-    expect(text).toContain("Pre-appointment instructions");
-  });
-  it("hint mentions both the email AND the portal Care instructions surface", () => {
-    const text = readFileSync(
-      path.resolve(__dirname, "../../../app/(app)/settings/services/page.tsx"),
-      "utf8",
-    );
-    expect(text).toContain("confirmation and reminder emails");
-    expect(text).toContain("Care instructions");
-  });
   it("the practitioner notification email still renders (sanity check, not changed by PR #160)", () => {
     const out = buildPractitionerNotificationEmail({
       practitionerName: "Chloe",

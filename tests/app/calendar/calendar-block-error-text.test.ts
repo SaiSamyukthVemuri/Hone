@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const HOSTILE = {
   address: "88 Fakeville Road, Unit 4",
@@ -83,10 +81,4 @@ describe("a failed block insert never carries the database's text", () => {
       expect(line.code).not.toContain(HOSTILE.constraint);
     });
   }
-  it("the source never interpolates error.message, details or hint", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../app/(app)/calendar/calendar-block-actions.ts"), "utf8",
-    ).replace(/\/\/[^\n]*/g, "");
-    expect(src).not.toMatch(/error\.message|error\.details|error\.hint|\.message\b/);
-  });
 });

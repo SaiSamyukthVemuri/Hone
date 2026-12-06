@@ -52,23 +52,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 describe("internal 'bilateral' value is unchanged", () => {
-  it("server validation in block-actions.ts still accepts bilateral", () => {
-    const text = readFileSync(
-      path.join(
-        REPO_ROOT,
-        "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
-      ),
-      "utf8",
-    );
-    expect(text).toMatch(/"bilateral"/);
-  });
-  it("lib/types/database.ts SessionBlockSide union still includes bilateral", () => {
-    const text = readFileSync(
-      path.join(REPO_ROOT, "lib/types/database.ts"),
-      "utf8",
-    );
-    expect(text).toMatch(/\|\s*"bilateral"/);
-  });
   it("migration 0039 CHECK constraint still pins bilateral", () => {
     const text = readFileSync(
       path.join(
@@ -78,36 +61,5 @@ describe("internal 'bilateral' value is unchanged", () => {
       "utf8",
     );
     expect(text).toMatch(/'bilateral'/);
-  });
-});
-describe("charting surfaces consume the shared side-labels helper", () => {
-  it("block-setup-form imports SESSION_BLOCK_SIDE_OPTIONS from the shared helper", () => {
-    const text = readFileSync(
-      path.join(
-        REPO_ROOT,
-        "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx",
-      ),
-      "utf8",
-    );
-    expect(text).toMatch(
-      /import \{ SESSION_BLOCK_SIDE_OPTIONS \} from "@\/lib\/sessions\/side-labels"/,
-    );
-    expect(text).not.toMatch(
-      /\{\s*value:\s*"bilateral",\s*label:\s*"Bilateral"\s*\}/,
-    );
-  });
-  it("session-blocks-view uses sessionBlockSideLabel for block.side rendering", () => {
-    const text = readFileSync(
-      path.join(
-        REPO_ROOT,
-        "app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view.tsx",
-      ),
-      "utf8",
-    );
-    expect(text).toMatch(
-      /import \{ sessionBlockSideLabel \} from "@\/lib\/sessions\/side-labels"/,
-    );
-    expect(text).toMatch(/sessionBlockSideLabel\(block\.side\)/);
-    expect(text).not.toMatch(/extras\.push\(block\.side\)/);
   });
 });

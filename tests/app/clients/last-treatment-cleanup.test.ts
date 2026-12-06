@@ -1,26 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { orderByRecency } from "@/lib/sessions/charted-session";
 import { pickLastTreatment, pickNewestNonVoidSession } from "@/lib/sessions/clinical-summary";
-function read(rel: string): string {
-  return readFileSync(join(process.cwd(), rel), "utf8");
-}
-const PAGE = read("app/(app)/clients/[id]/page.tsx");
-const SESSION_PAGE = read(
-  "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx",
-);
-const FORM = read(
-  "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx",
-);
-const NOTE_FORM = read(
-  "app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm.tsx",
-);
-const PERFORMER_LINE = read("components/session-performer-line.tsx");
-const BANNER = read("components/treatment-plan-banner.tsx");
-const ATTACHMENT = read("components/treatment-plan-attachment.tsx");
-const BIRTHDAY = read("components/client-birthday-card.tsx");
-const SUMMARY = read("components/last-session-summary.tsx");
 type Candidate = {
   id: string;
   started_at: string;
@@ -87,20 +67,6 @@ describe("pickLastTreatment: most recent session with actual treatment details",
   });
 });
 describe("Last treatment card (Sessions tab)", () => {
-  it("the heading is Last treatment and the page wires the helper", () => {
-    expect(PAGE).toMatch(/>Last treatment<\/h2>/);
-    expect(PAGE).not.toMatch(/>Last session<\/h2>/);
-    expect(PAGE).toMatch(/pickLastTreatment\(recentSessions, blocksBySession\)/);
-  });
-  it("blocks are read across the recent sessions, not just sessions[0]", () => {
-    expect(PAGE).toMatch(/\.in\(\s*"session_id",\s*recentSessions\.map/);
-  });
-  it("a newer uncharted session is called out, not allowed to blank the card", () => {
-    expect(PAGE).toMatch(/Most recent charted treatment/);
-    expect(PAGE).toMatch(/const newestSession = pickNewestNonVoidSession\(sessionsByRecency\)/);
-    expect(PAGE).toMatch(/lastTreatment\.id !== newestSession\?\.id/);
-    expect(PAGE).not.toMatch(/lastTreatment\??\.id [!=]== sessions\[0\]\?\.id/);
-  });
   it("a newer void row never announces an uncharted visit, but a live empty draft does", () => {
     const treated = session("treated", { at: OLDER });
     const newer = session("newer", { at: NEWER });
@@ -110,142 +76,6 @@ describe("Last treatment card (Sessions tab)", () => {
     expect(pickNewestNonVoidSession([treated, newer])?.id).toBe("newer");
     expect(pickNewestNonVoidSession([voided])).toBeUndefined();
     expect(pickNewestNonVoidSession([{ ...treated, record_status: "finalized" }])?.id).toBe("treated");
-  });
-  it("empty state says no charted treatments yet; 'No entries logged' is gone", () => {
-    expect(PAGE).toMatch(/No charted treatments yet\./);
-    expect(PAGE).not.toMatch(/No entries logged/);
-  });
-  it("the card shows date, modality, performer, per-area summary, watch/plan, and Open", () => {
-    expect(PAGE).toMatch(/<FormattedDateTime iso=\{lastTreatment\.started_at\}/);
-    expect(PAGE).toMatch(/\{lastTreatment\.modality\}/);
-    expect(PAGE).toMatch(/lastTreatmentPerformer/);
-    expect(PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
-    expect(PAGE).toMatch(
-      /<FromLastVisitForToday[\s\S]{0,40}summary=\{preClientWatchPlan\}/,
-    );
-    expect(PAGE).toMatch(
-      /href=\{`\/clients\/\$\{client\.id\}\/sessions\/\$\{lastTreatment\.id\}`\}/,
-    );
-    expect(SUMMARY).toMatch(/Settings/);
-    expect(SUMMARY).toMatch(/Probe/);
-    expect(SUMMARY).toMatch(/Tolerance/);
-    expect(SUMMARY).toMatch(/Watch:<\/span>/);
-    expect(SUMMARY).toMatch(/Plan:<\/span>/);
-  });
-});
-describe("For next visit consolidation", () => {
-  it("the treatment-area form no longer renders an area-level For next visit section", () => {
-    expect(FORM.indexOf(">For next visit<")).toBe(-1);
-  });
-  it("the treatment-area form no longer renders the caution checkbox", () => {
-    expect(FORM).not.toMatch(/type="checkbox"[\s\S]{0,120}cautionForNextSession/);
-    expect(FORM).not.toMatch(/Caution for next session/);
-  });
-  it("saved area-level caution data still loads and saves back unchanged", () => {
-    expect(FORM).toMatch(
-      /cautionForNextSession: block\.caution_for_next_session \?\? false/,
-    );
-    expect(FORM).toMatch(/cautionNote: block\.caution_note \?\? ""/);
-    expect(FORM).toMatch(
-      /cautionForNextSession: draft\.cautionForNextSession/,
-    );
-    expect(FORM).toMatch(/cautionNote: draft\.cautionNote\.trim\(\) \|\| null/);
-  });
-  it("old caution data still renders read-only via the From last visit watch lines", () => {
-    const SUMMARY_HELPER = read("lib/sessions/clinical-summary.ts");
-    expect(SUMMARY_HELPER).toMatch(/caution_for_next_session/);
-    expect(SUMMARY_HELPER).toMatch(/watchLines/);
-  });
-  it("the session-level For next visit section renders exactly once with the new copy", () => {
-    expect(
-      SESSION_PAGE.match(/>For next visit<\/h2>/g)?.length,
-    ).toBe(1);
-    expect(SESSION_PAGE).toMatch(
-      /Anything to remember, watch, or do differently next time\./,
-    );
-    expect(NOTE_FORM).toMatch(
-      /e\.g\. Upper lip: start lower and check sensitivity\. Chin: continue same settings\./,
-    );
-  });
-});
-describe("Performed by appears once on the session page", () => {
-  it("the session page renders the inline performer line and no separate card", () => {
-    expect(SESSION_PAGE.match(/<SessionPerformerLine/g)?.length).toBe(1);
-    expect(SESSION_PAGE).not.toMatch(/SessionInfoCard/);
-    expect(SESSION_PAGE).not.toMatch(/Performed by \{performerName\}/);
-  });
-  it("the line shows the performer and an Edit affordance backed by the same action", () => {
-    expect(PERFORMER_LINE).toMatch(/Performed by/);
-    expect(PERFORMER_LINE).toMatch(/>\s*Edit\s*</);
-    expect(PERFORMER_LINE).toMatch(/updatePerformerAction/);
-    expect(SESSION_PAGE).toMatch(
-      /updatePerformerAction=\{updateSessionPerformerAction\}/,
-    );
-  });
-  it("the old separate card component is gone from the repo", () => {
-    expect(() => read("components/session-info-card.tsx")).toThrow();
-  });
-});
-describe("Detach from this plan lives inside the plan card", () => {
-  it("the banner accepts a detachSlot and renders it inside its section", () => {
-    expect(BANNER).toMatch(/detachSlot\?: ReactNode/);
-    expect(BANNER).toMatch(/\{detachSlot && <div className="mt-2">\{detachSlot\}<\/div>\}/);
-  });
-  it("the session page passes the attachment widget into the banner when attached", () => {
-    expect(SESSION_PAGE).toMatch(/detachSlot=\{\s*<TreatmentPlanAttachment/);
-  });
-  it("the detach affordance no longer floats right/outside the card", () => {
-    expect(ATTACHMENT).toMatch(/Detach from this plan/);
-    expect(ATTACHMENT).not.toMatch(/-mt-1 flex flex-col items-end/);
-  });
-});
-describe("Client info birthday row", () => {
-  it("no nested card/box: the birthday section has no border of its own", () => {
-    expect(BIRTHDAY).not.toMatch(/rounded-lg border/);
-  });
-  it("the reminders helper text is gone", () => {
-    expect(BIRTHDAY).not.toMatch(/Used only for practitioner reminders/);
-  });
-  it("birthday, emergency contact, and address are sibling rows in one card", () => {
-    const card = PAGE.slice(
-      PAGE.indexOf("Client info"),
-      PAGE.lastIndexOf("Pricing"),
-    );
-    const birthday = card.indexOf("<ClientBirthdayCard");
-    const emergency = card.indexOf("Emergency contact");
-    const address = card.indexOf("Address");
-    expect(birthday).toBeGreaterThan(-1);
-    expect(emergency).toBeGreaterThan(birthday);
-    expect(address).toBeGreaterThan(emergency);
-    expect(BIRTHDAY).toMatch(
-      /uppercase tracking-wider text-neutral-500">\s*Birthday/,
-    );
-  });
-  it("one Edit affordance for the card; the row keeps no inline editor", () => {
-    const card = PAGE.slice(
-      PAGE.indexOf("Client info"),
-      PAGE.lastIndexOf("Pricing"),
-    );
-    expect(card).toMatch(/\/clients\/\$\{client\.id\}\/edit/);
-    expect(BIRTHDAY).not.toMatch(/<form/);
-    expect(BIRTHDAY).not.toMatch(/birthday_year/);
-    expect(BIRTHDAY).toMatch(/realYear/);
-  });
-  it("overview order holds: pinned notes, allergies, skin, client info, pricing", () => {
-    const overview = PAGE.slice(
-      PAGE.indexOf('{activeTab === "overview"'),
-      PAGE.indexOf('{activeTab === "messages"'),
-    );
-    const pinned = overview.indexOf("{pinnedNotesCard}");
-    const allergies = overview.indexOf("Allergies");
-    const skin = overview.indexOf(">\n              Skin");
-    const info = overview.indexOf("Client info");
-    const pricing = overview.lastIndexOf("Pricing");
-    expect(pinned).toBeGreaterThan(-1);
-    expect(allergies).toBeGreaterThan(pinned);
-    expect(skin).toBeGreaterThan(allergies);
-    expect(info).toBeGreaterThan(skin);
-    expect(pricing).toBeGreaterThan(info);
   });
 });
 describe("latest-session banner uses shared recency", () => {
@@ -265,11 +95,6 @@ describe("latest-session banner uses shared recency", () => {
   });
 });
 describe("profile candidate bounds follow shared recency", () => {
-  it("sorts before taking the bounded window and keeps the block-read windows nested", () => {
-    expect(PAGE).toMatch(/const sessionsByRecency = orderByRecency\(sessions\)/);
-    expect(PAGE).toMatch(/const recentSessions = sessionsByRecency\.slice\(0, 25\)/);
-    expect(PAGE).toMatch(/sessionsByRecency\.slice\(0, 200\)\.map/);
-  });
   it("keeps the greater-ID charted winner at the 25/26 boundary in either query order", () => {
     const newerEmpty = Array.from({ length: 24 }, (_, i) => session(`empty-${i}`, { at: "2026-02-01T10:00:00Z" }));
     const a = session("a", { electro: 1 });

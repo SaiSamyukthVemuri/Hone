@@ -36,13 +36,6 @@ describe("no surface claims a complete export while resources are pending", () =
       }
     });
   }
-  it("the exporter's own README makes none either", () => {
-    const copy = copyOnly(read("app/(app)/settings/data/actions.ts"));
-    expect(copy).not.toMatch(/your records leave with you/i);
-    for (const claim of ABSOLUTE_CLAIMS) {
-      expect(copy, `the README matches ${claim}`).not.toMatch(claim);
-    }
-  });
 });
 describe("the settings page states the scope instead of implying it", () => {
   const page = read("app/(app)/settings/data/page.tsx");

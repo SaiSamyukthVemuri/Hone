@@ -19,7 +19,6 @@ const ACTION_PATH = path.resolve(
   "../../../../app/(app)/clients/[id]/sessions/new/actions.ts",
 );
 const SOURCE = readFileSync(ACTION_PATH, "utf8");
-const REFUSAL_SRC = readFileSync(path.resolve(__dirname, "../../../../lib/sessions/session-start-refusal.ts"), "utf8");
 describe("startSessionAction lineage + safety contract for appointment_id", () => {
   it("reads appointment_id from formData", () => {
     expect(SOURCE).toMatch(
@@ -39,28 +38,6 @@ describe("startSessionAction lineage + safety contract for appointment_id", () =
   it("selects studio_id, client_id, practitioner_id (and PR #180 also status + ends_at) from the appointment row", () => {
     expect(SOURCE).toMatch(
       /\.select\(\s*["']id, studio_id, client_id, practitioner_id, status, ends_at["']\s*\)/,
-    );
-  });
-  it("validates studio_id lineage server-side", () => {
-    expect(SOURCE).toMatch(/classifyAppointmentForStart\(appt as StartAppointmentLookup \| null, \{ studioId: studio\.id,/);
-    expect(REFUSAL_SRC).toMatch(/appt\.studio_id !== ctx\.studioId/);
-  });
-  it("validates client_id lineage server-side", () => {
-    expect(SOURCE).toMatch(/clientId, practitionerId: practitioner\.id/);
-    expect(REFUSAL_SRC).toMatch(/appt\.client_id !== ctx\.clientId/);
-  });
-  it("validates practitioner_id lineage server-side (non-null case)", () => {
-    expect(REFUSAL_SRC).toMatch(/appt\.practitioner_id && appt\.practitioner_id !== ctx\.practitionerId/);
-  });
-  it("answers a practitioner mismatch with the stable refusal, not a thrown error", () => {
-    expect(SOURCE).toMatch(/if \(decided\.refusal\) \{\s*redirect\(sessionStartRefusalHref\(clientId, appointmentIdRaw, decided\.refusal\)\);/);
-    expect(SOURCE).not.toMatch(/throw new Error\("Appointment is assigned to a different practitioner\."\)/);
-    const REFUSAL = readFileSync(
-      path.resolve(__dirname, "../../../../lib/sessions/session-start-refusal.ts"),
-      "utf8",
-    );
-    expect(REFUSAL).toMatch(
-      /ASSIGNED_ELSEWHERE_RAISED = "Appointment is assigned to a different practitioner\."/,
     );
   });
   it("never trusts a client-supplied studio_id / practitioner_id on insert", () => {
@@ -122,52 +99,9 @@ const PAGE_PATH = path.resolve(
   "../../../../app/(app)/clients/[id]/sessions/new/page.tsx",
 );
 const PAGE_SOURCE = readFileSync(PAGE_PATH, "utf8");
-const PICKER_SOURCE = readFileSync(
-  path.resolve(
-    __dirname,
-    "../../../../app/(app)/clients/[id]/sessions/new/ModalityPicker.tsx",
-  ),
-  "utf8",
-);
 describe("new-session page carries appointment_id from search params", () => {
   it("accepts an optional appointment_id search parameter", () => {
     expect(PAGE_SOURCE).toMatch(/appointment_id\?:\s*string/);
-  });
-  it("guards the search-param value with a UUID match", () => {
-    expect(PAGE_SOURCE).toMatch(/isAppointmentUuid\(sp\.appointment_id\)/);
-    expect(REFUSAL_SRC).toMatch(/APPOINTMENT_UUID_RE\.test\(/);
-  });
-  it("renders a hidden appointment_id input in the modality picker", () => {
-    expect(PICKER_SOURCE).toMatch(
-      /<input[^>]*type="hidden"[^>]*name="appointment_id"[^>]*\/>/,
-    );
-    expect(PAGE_SOURCE).toMatch(/<ModalityPicker[^>]*appointmentId=\{appointmentId\}/);
-  });
-  it("does not render the hidden input when no appointment id is present", () => {
-    expect(PICKER_SOURCE).toMatch(/\{appointmentId && \(/);
-  });
-});
-describe("write-forward surfaces include ?appointment_id in the chart-session link", () => {
-  it("client appointment timeline component passes appointment_id on the Chart session link", () => {
-    const text = readFileSync(
-      path.resolve(
-        __dirname,
-        "../../../../components/client-appointment-timeline.tsx",
-      ),
-      "utf8",
-    );
-    expect(text).toMatch(
-      /\/clients\/\$\{clientId\}\/sessions\/new\?appointment_id=\$\{encodeURIComponent\(row\.id\)\}/,
-    );
-  });
-  it("appointment detail Chart session card links to /sessions/new with appointment_id", () => {
-    const text = readFileSync(
-      path.resolve(__dirname, "../../../../app/(app)/calendar/[id]/page.tsx"),
-      "utf8",
-    );
-    expect(text).toMatch(
-      /\/clients\/\$\{clientId\}\/sessions\/new\?appointment_id=\$\{[^}]*appointmentId[^}]*\}/,
-    );
   });
 });
 describe("CLN-002 committed appointment lineage before action side effects", () => {

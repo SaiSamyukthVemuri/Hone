@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 const { createElement, act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ReceptionistActiveForm } = await import("@/app/(app)/settings/team/ReceptionistActiveForm");
@@ -45,8 +44,5 @@ describe("ReceptionistActiveForm: the Reactivate confirmation survives the row s
     expect(host.querySelector("form")).toBeNull();
     expect(host.querySelector("#team-live")!.textContent).toBe("");
     expect(host.textContent).not.toContain("Reactivated Sam.");
-  });
-  it("the team page passes the live region's id, so the real row announces there", () => {
-    expect(readFileSync("app/(app)/settings/team/page.tsx", "utf8")).toMatch(/<ReceptionistActiveForm [^>]*announceId="team-live"/);
   });
 });

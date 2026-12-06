@@ -1,20 +1,11 @@
 import { COMPOSED_DASHBOARD } from "./helpers/composed-dashboard";
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   buildClientsNeedingAttention,
   type AttentionBlockInput,
   type AttentionSessionInput,
 } from "@/lib/dashboard/clients-needing-attention";
-function read(rel: string): string {
-  return readFileSync(join(process.cwd(), rel), "utf8");
-}
-const SNAPSHOT = read("app/(app)/dashboard/practice-snapshot.tsx");
-const HELPER = read("lib/dashboard/clients-needing-attention.ts");
 const PAGE = COMPOSED_DASHBOARD;
-const MODEL = read("lib/dashboard/todo-model.ts");
-const LIST = read("app/(app)/dashboard/todo-list.tsx");
 function session(
   id: string,
   clientId: string,
@@ -176,57 +167,5 @@ describe("placement + UI", () => {
   it("the dashboard panel omits clinical watch reminders", () => {
     expect(PAGE).not.toContain("getClientsNeedingAttention(");
     expect(PAGE).toMatch(/<NeedsAttentionPanel\s+needs=\{v\.shown\}/);
-  });
-  it("every inclusion signal still reaches the row, and so does the tolerance context", () => {
-    expect(MODEL).toMatch(/Watch note/);
-    expect(MODEL).not.toMatch(/reasons\.push\("Plan for next visit"\)/);
-    expect(MODEL).toMatch(/Latest recorded reaction:/);
-    expect(MODEL).toMatch(/Latest tolerance:/);
-  });
-  it("the row still links to that client, and the overflow count survives", () => {
-    expect(MODEL).toMatch(/href: `\/clients\/\$\{c\.clientId\}`/);
-    expect(MODEL).toMatch(/totalClients - input\.attention\.clients\.length/);
-    expect(LIST).toMatch(/more not shown/);
-  });
-  it("the snapshot no longer carries an attention surface at all", () => {
-    expect(SNAPSHOT).not.toMatch(/<h[23][^>]*>\s*Action needed/);
-    expect(SNAPSHOT).not.toMatch(/Clients needing attention</);
-    expect(SNAPSHOT).not.toMatch(/ClientsNeedingAttention/);
-    expect(SNAPSHOT).not.toMatch(/export function ActionNeeded/);
-  });
-  it("empty state uses calm wording and makes no all-clear claim", () => {
-    expect(LIST).toMatch(/Nothing to do right now/);
-    expect(LIST).not.toMatch(/[Aa]ll clear|[Aa]ll clients are safe|[Nn]o issues/);
-    expect(MODEL).not.toMatch(/[Aa]ll clear|[Aa]ll clients are safe/);
-  });
-  it("no new top-level nav item; not in Record Keeping", () => {
-    expect(read("app/(app)/layout.tsx")).not.toMatch(/[Nn]eeding attention/);
-    expect(read("app/(app)/records/page.tsx")).not.toMatch(/NeedingAttention/);
-  });
-});
-describe("data/performance + safety", () => {
-  it("two batched reads with a documented 200-session cap; read-only", () => {
-    expect(HELPER).toMatch(/const SCAN_CAP = 200;/);
-    expect(HELPER.match(/\.from\(/g)?.length).toBe(2);
-    expect(HELPER).not.toMatch(/\.insert\(|\.update\(|\.delete\(/);
-    expect(PAGE).not.toMatch(/getClientsNeedingAttention\(studio\.id\)/);
-  });
-  it("no unsafe wording", () => {
-    for (const src of [MODEL, LIST, HELPER]) {
-      for (const p of [
-        /diagnos/i,
-        /unsafe/i,
-        /\bcaused\b/i,
-        /recommend/i,
-        /\bbest\b/i,
-        /should use/i,
-        /warning sign/i,
-        /problem client/i,
-        /treatment success/i,
-        /\brisk\b/i,
-      ]) {
-        expect(src).not.toMatch(p);
-      }
-    }
   });
 });

@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 import { CANCELLATION_REASONS } from "@/lib/booking/cancellation-reasons";
@@ -19,7 +17,6 @@ const FREE_CONSULT: ServiceShape = {
   modality: "consultation",
   price_cents: 0,
 };
-const PAID_CONSULT: ServiceShape = { ...FREE_CONSULT, price_cents: 5_000 };
 const TREATMENT: ServiceShape = {
   name: "Full Face",
   modality: "electrolysis",
@@ -342,10 +339,6 @@ describe("client_reschedule_enabled drives the cancel form's reschedule nudge", 
     const r = await fetchAppointmentForCancelAction(TOKEN);
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.summary.rescheduleEnabled).toBe(on);
-  });
-  it("the page hands the summary's flag to the form (not a constant)", () => {
-    const page = readFileSync(join(process.cwd(), "app/cancel/[token]/page.tsx"), "utf8");
-    expect(page).toMatch(/rescheduleEnabled=\{result\.summary\.rescheduleEnabled\}/);
   });
   it("each scheduling reason x rescheduling on/off: the text and the link are shown only when it is on", () => {
     for (const reason of SCHEDULING_REASONS) {

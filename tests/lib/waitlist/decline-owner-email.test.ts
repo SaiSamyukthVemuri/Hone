@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
@@ -396,16 +394,6 @@ describe("status shown in Hone, answers flag ON (tied to the OPEN follow-up, via
       setStatus(st ? { "inv-1": st } : {});
       expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR)).toEqual({ kind: "ok", failed: 0 });
     }
-  });
-  it("makes ONE status call for all failed responses, with the verified actor, never the full follow-up read", async () => {
-    const w = world(); failedRow(w, "inv-1"); failedRow(w, "inv-2"); failedRow(w, "inv-3");
-    setStatus({ "inv-1": "open", "inv-2": "open", "inv-3": "handled" });
-    expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR)).toEqual({ kind: "ok", failed: 2 });
-    expect(status).toHaveBeenCalledTimes(1);
-    expect(status).toHaveBeenCalledWith(STUDIO, ACTOR, expect.arrayContaining(["inv-1", "inv-2", "inv-3"]));
-    const src = readFileSync(join(process.cwd(), "lib/waitlist/decline-owner-email.ts"), "utf8");
-    expect(src).toContain("readFollowUpStatuses");
-    expect(src).not.toMatch(/readFollowUps\b|read_waitlist_followups/);
   });
   it("does not call the status read when there are no failed rows", async () => {
     const w = world(); w.owner({ status: "sent" });

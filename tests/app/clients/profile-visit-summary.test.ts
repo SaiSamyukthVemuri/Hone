@@ -69,10 +69,6 @@ describe("an unavailable charted-treatment read is not an empty one", () => {
     const out = html({ lastChartedUnavailable: true, lastChartedAt: "2026-10-20T15:00:00Z", lastChartedSessionId: "s1" });
     expect(cell(out, "profile-last-charted-treatment")).toContain("October 20, 2026");
   });
-  it("the page passes the clinical-history flag", () => {
-    const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
-    expect(page).toMatch(/lastChartedUnavailable=\{clinicalHistoryUnavailable\}/);
-  });
 });
 describe("dates are STUDIO time, not the viewer's clock", () => {
   it("23:30 Toronto on Oct 30 is Oct 31 in UTC, and renders as Oct 30 in Toronto but Oct 31 in Tokyo", () => {

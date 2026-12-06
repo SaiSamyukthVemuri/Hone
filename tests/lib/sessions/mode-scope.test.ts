@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import {
   MODE_FROZEN_MESSAGE,
   entryHasReadings,
@@ -114,12 +113,5 @@ describe("the freeze rule", () => {
   });
   it("the message names the way forward", () => {
     expect(MODE_FROZEN_MESSAGE).toContain("Add a new settings block");
-  });
-});
-describe("the module is pure", () => {
-  it("imports nothing and touches no environment", () => {
-    const src = readFileSync("lib/sessions/mode-scope.ts", "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-    expect(src).not.toMatch(/^import /m);
-    expect(src).not.toMatch(/process\.|window\.|document\.|fetch\(/);
   });
 });

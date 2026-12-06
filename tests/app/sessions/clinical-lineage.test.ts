@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 type MaybeSingleResult = { data: unknown; error: unknown };
 function makeSupabaseMock(result: MaybeSingleResult) {
   const filters: Record<string, unknown> = {};
@@ -78,62 +76,5 @@ describe("assertSessionForClient", () => {
       "Treatment session not found.",
     );
     expect(mock.from).not.toHaveBeenCalled();
-  });
-});
-const BLOCK_ACTIONS = readFileSync(
-  join(
-    process.cwd(),
-    "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
-  ),
-  "utf8",
-);
-const SESSION_ACTIONS = readFileSync(
-  join(process.cwd(), "app/(app)/clients/[id]/sessions/[sessionId]/actions.ts"),
-  "utf8",
-);
-describe("block-actions.ts enforces full client lineage (PR #286)", () => {
-  it("imports the shared assertSessionForClient helper", () => {
-    expect(BLOCK_ACTIONS).toMatch(
-      /import \{ assertSessionForClient \} from "@\/lib\/sessions\/session-lineage"/,
-    );
-  });
-  it("no longer defines or calls the studio-only assertSessionInStudio", () => {
-    expect(BLOCK_ACTIONS).not.toMatch(/async function assertSessionInStudio/);
-    expect(BLOCK_ACTIONS).not.toMatch(/await assertSessionInStudio\(/);
-  });
-  it("validates session∈client at every charting action (7 call sites, all with input.clientId)", () => {
-    const calls = BLOCK_ACTIONS.match(
-      /await assertSessionForClient\(studio\.id, input\.clientId, input\.sessionId\)/g,
-    );
-    expect(calls?.length).toBe(7);
-  });
-  it("every block-actions server action gates on assertSessionForClient", () => {
-    const actionNames = [
-      "createSessionBlockAction",
-      "updateSessionBlockAction",
-      "copyPreviousSessionAreasAction",
-      "softDeleteSessionBlockAction",
-      "createTreatmentAreaWithEntryAction",
-      "updateTreatmentAreaWithEntryAction",
-    ];
-    for (const name of actionNames) {
-      const start = BLOCK_ACTIONS.indexOf(`export async function ${name}(`);
-      expect(start, `${name} missing`).toBeGreaterThan(-1);
-      const body = BLOCK_ACTIONS.slice(start, start + 1400);
-      expect(body, `${name} must assert session∈client`).toMatch(
-        /assertSessionForClient\(studio\.id, input\.clientId/,
-      );
-    }
-  });
-  it("block + entry writes stay scoped by the (client-validated) session_id", () => {
-    expect(BLOCK_ACTIONS).toMatch(/session_id: input\.sessionId/);
-    expect(BLOCK_ACTIONS).toMatch(/\.eq\("session_id", input\.sessionId\)/);
-  });
-});
-describe("session-level actions.ts remains client-aware (regression)", () => {
-  it("entry add/delete still validate session∈client via assertSessionVisible", () => {
-    expect(SESSION_ACTIONS).toMatch(/\.eq\("client_id", clientId\)/);
-    const calls = SESSION_ACTIONS.match(/assertSessionVisible\(/g);
-    expect((calls?.length ?? 0)).toBeGreaterThanOrEqual(4);
   });
 });

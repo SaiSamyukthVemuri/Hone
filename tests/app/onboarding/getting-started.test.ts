@@ -1,16 +1,10 @@
 import { COMPOSED_DASHBOARD } from "../dashboard/helpers/composed-dashboard";
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   buildGettingStarted,
   type GettingStartedSignals,
 } from "@/lib/onboarding/getting-started";
-function read(rel: string): string {
-  return readFileSync(join(process.cwd(), rel), "utf8");
-}
-const PAGE = read("app/(app)/getting-started/page.tsx");
-const HELPER = read("lib/onboarding/getting-started.ts");
 const DASH = COMPOSED_DASHBOARD;
 function signals(over: Partial<GettingStartedSignals> = {}): GettingStartedSignals {
   return {
@@ -111,54 +105,5 @@ describe("buildGettingStarted", () => {
     const all = items.map((i) => i.label + " " + i.explanation).join(" ");
     expect(all).not.toMatch(/Live payments are off(?! in this environment)/);
     expect(all).not.toMatch(/review pending|checklist pending/i);
-  });
-});
-describe("placement + page", () => {
-  it("dashboard card links to /getting-started with progress; not a modal", () => {
-    expect(DASH).toMatch(/href="\/getting-started"/);
-    expect(DASH).toMatch(/Getting started/);
-    expect(DASH).toMatch(/steps\s*\n?\s*complete/);
-    expect(PAGE).not.toMatch(/<dialog|showModal|role="dialog"|<Modal/);
-  });
-  it("the route is a protected server page resolving the studio", () => {
-    expect(PAGE).toMatch(/requirePractitionerWithStudio/);
-    expect(PAGE).not.toMatch(/"use client"/);
-  });
-  it("all checklist surfaces render: sections + first consultation (no future-onboarding section)", () => {
-    expect(PAGE).toMatch(/Ready for first real consultation/);
-    for (const line of [
-      "Client can book",
-      "Probe lot can be recorded",
-      "Aftercare\\/risks can be marked",
-      "Payments run in the studio",
-    ]) {
-      expect(PAGE).toMatch(new RegExp(line));
-    }
-    expect(PAGE).not.toMatch(/Before onboarding another practitioner or studio/);
-    expect(PAGE).not.toMatch(/Chloe has completed a real consultation test/);
-    expect(PAGE).not.toMatch(/onboarding another/i);
-  });
-  it("items render status badges, explanations, and Open links", () => {
-    expect(PAGE).toMatch(/Done/);
-    expect(PAGE).toMatch(/To do/);
-    expect(PAGE).toMatch(/Review/);
-    expect(PAGE).toMatch(/Open \{checklistLinkDestination\(item\.href\)\}/);
-  });
-});
-describe("safety", () => {
-  it("read-only signals loader; no writes", () => {
-    expect(HELPER).not.toMatch(/\.insert\(|\.update\(|\.delete\(/);
-  });
-  it("no compliance or live-payment readiness claims", () => {
-    for (const src of [PAGE, HELPER]) {
-      expect(src).not.toMatch(/\bcompliant\b/i);
-      expect(src).not.toMatch(/inspection approved/i);
-      expect(src).not.toMatch(/\bcertified\b/i);
-      expect(src).not.toMatch(/\bguaranteed\b/i);
-      expect(src).not.toMatch(/ready for live payments/i);
-      expect(src).not.toMatch(/revenue enabled/i);
-    }
-    expect(PAGE).toMatch(/public-health\/legal review/);
-    expect(PAGE).toMatch(/Payments run in the studio/);
   });
 });

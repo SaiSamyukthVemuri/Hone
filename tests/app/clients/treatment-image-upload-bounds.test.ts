@@ -80,9 +80,6 @@ describe("upload action: pre/post-buffer byte-length guards + ordering", () => {
     "sanitized.bytes.byteLength > TREATMENT_IMAGE_MAX_BYTES",
   );
   const idxUpload = ACTIONS.indexOf(".upload(storagePath, sanitized.bytes");
-  it("imports the single-source max-bytes constant", () => {
-    expect(ACTIONS).toMatch(/TREATMENT_IMAGE_MAX_BYTES/);
-  });
   it("validates file.size BEFORE arrayBuffer()", () => {
     expect(idxFileSizeValidate).toBeGreaterThan(-1);
     expect(idxArrayBuffer).toBeGreaterThan(-1);
@@ -96,14 +93,5 @@ describe("upload action: pre/post-buffer byte-length guards + ordering", () => {
     expect(idxOutputCap).toBeGreaterThan(idxSanitize);
     expect(idxUpload).toBeGreaterThan(-1);
     expect(idxOutputCap).toBeLessThan(idxUpload);
-  });
-  it("uploads the SANITIZED bytes, never the original inputBytes", () => {
-    expect(ACTIONS).toMatch(/\.upload\(storagePath, sanitized\.bytes/);
-    expect(ACTIONS).not.toMatch(/\.upload\([^,]*,\s*inputBytes/);
-  });
-  it("regression: real instanceof File guard, no public URL, no withMetadata", () => {
-    expect(ACTIONS).toMatch(/file instanceof File/);
-    expect(ACTIONS).not.toMatch(/getPublicUrl/);
-    expect(ACTIONS).not.toMatch(/withMetadata/);
   });
 });

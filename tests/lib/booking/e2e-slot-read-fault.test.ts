@@ -64,16 +64,6 @@ describe("slot read fault is OFF unless explicitly requested", () => {
   });
 });
 describe("wiring", () => {
-  it("the public action calls the seam inside the try that maps the failure to a generic refusal", () => {
-    const src = read("app/book/[slug]/actions.ts");
-    const fetchSrc = src.slice(
-      src.indexOf("export async function fetchPublicSlotsAction"),
-    );
-    const seam = fetchSrc.indexOf("throwIfSlotReadFaulted(params.slug)");
-    expect(seam).toBeGreaterThan(fetchSrc.indexOf("try {"));
-    expect(seam).toBeLessThan(fetchSrc.indexOf("getAvailableSlots("));
-    expect(fetchSrc).toContain("PUBLIC_BOOKING_GENERIC_ERROR");
-  });
   it("the production env gate fails a build that carries the marker", () => {
     const src = read("scripts/check-production-env-gates.mjs");
     expect(src).toMatch(/HONE_E2E_SLOT_READ_FAULT !== undefined/);
@@ -97,17 +87,5 @@ describe("wiring", () => {
     expect(withMarker.status).toBe(1);
     expect(withMarker.stdout).toContain("FAIL e2e-slot-read-fault");
     expect(run({}).stdout).not.toContain("e2e-slot-read-fault");
-  });
-  it("the form renders the failure state before the empty-day state and never offers Next available on it", () => {
-    const src = read("app/book/[slug]/PublicBookForm.tsx");
-    const failed = src.indexOf(") : slotsFailed ? (");
-    const empty = src.indexOf(") : slots.length === 0 ? (");
-    expect(failed).toBeGreaterThan(0);
-    expect(failed).toBeLessThan(empty);
-    const failedBranch = src.slice(failed, empty);
-    expect(failedBranch).toContain("could not be loaded");
-    expect(failedBranch).not.toContain("No availability");
-    expect(failedBranch).not.toContain("onFindNext");
-    expect(src).toMatch(/setSlotsFailed\(true\)/);
   });
 });

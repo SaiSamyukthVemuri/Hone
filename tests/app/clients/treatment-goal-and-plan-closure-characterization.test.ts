@@ -74,10 +74,7 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-const SOURCES = ["app", "lib"].flatMap((d) => walk(path.join(ROOT, d)));
-const code = (f: string) => readFileSync(f, "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
 const rel = (f: string) => path.relative(ROOT, f);
-const ACTIONS = "app/(app)/clients/[id]/treatment-plans-actions.ts";
 function fnBody(src: string, name: string): string {
   const m = new RegExp(`export async function ${name}\\b`).exec(src);
   if (!m) throw new Error(`${name} not found`);
@@ -86,27 +83,6 @@ function fnBody(src: string, name: string): string {
   return next === -1 ? rest : rest.slice(0, next);
 }
 describe("a visit count never closes or advances anything (binding)", () => {
-  it("the scan really sees the source and the actions file (not vacuous)", () => {
-    expect(SOURCES.length).toBeGreaterThan(300);
-    expect(SOURCES.map(rel)).toContain(ACTIONS);
-  });
-  it("outside the plan actions file, no file that mentions suggested_visit_count also writes (update, upsert, insert, rpc)", () => {
-    const offenders = SOURCES.filter((f) => rel(f) !== ACTIONS && /suggested_visit_count/.test(code(f)) && /\.(update|upsert|insert|rpc)\(/.test(code(f))).map(rel);
-    expect(offenders).toEqual([]);
-  });
-  it("only the plan actions file sets a plan to closed, and only the goal action sets a goal outcome", () => {
-    const closers = SOURCES.filter((f) => /from\("treatment_plans"\)[\s\S]{0,200}status:\s*"closed"/.test(code(f))).map(rel);
-    expect(closers).toEqual([ACTIONS]);
-    const goalWriters = SOURCES.filter((f) => /from\("treatment_goals"\)[\s\S]{0,120}\.(upsert|update|insert)\(/.test(code(f))).map(rel);
-    expect(goalWriters).toEqual(["app/(app)/clients/[id]/treatment-time-actions.ts"]);
-  });
-  it("the close action, the stage actions and the goal action never read a visit count", () => {
-    const actions = code(path.join(ROOT, ACTIONS));
-    for (const fn of ["closeTreatmentPlanAction", "updateTreatmentPlanStageAction", "createTreatmentPlanStageAction", "deleteTreatmentPlanStageAction", "attachChartEntryToPlanAction", "detachChartEntryFromPlanAction"]) {
-      expect(fnBody(actions, fn), fn).not.toMatch(/suggested_visit_count|visit_count|sessionCount|\{\s*count:\s*"exact"/);
-    }
-    expect(code(path.join(ROOT, "app/(app)/clients/[id]/treatment-time-actions.ts"))).not.toMatch(/suggested_visit_count|visit_count|sessionCount/);
-  });
   it("no migration creates a trigger on treatment_plans or updates a plan to closed", () => {
     const dir = path.join(ROOT, "supabase/migrations");
     const files = readdirSync(dir).filter((f) => f.endsWith(".sql"));

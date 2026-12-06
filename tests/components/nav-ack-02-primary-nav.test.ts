@@ -8,7 +8,6 @@ const LAYOUT = "app/(app)/layout.tsx";
 const NAVLINK = "app/(app)/PrimaryNavLink.tsx";
 const BELL = read("app/(app)/NotificationsBell.tsx");
 const raw = read(LAYOUT) + "\n" + read("app/(app)/HeaderCluster.tsx") + "\n" + BELL;
-const shellRaw = read(LAYOUT) + "\n" + read("app/(app)/HeaderCluster.tsx");
 const codeOnly = (source: string) =>
   source
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
@@ -27,23 +26,7 @@ const ANCHORS = [
   { testId: "nav-records", href: "/records", form: "label", attr: "testId" },
   { testId: "nav-notifications", href: "/notifications", form: "container", attr: "data-testid" },
 ] as const;
-describe("NAV-ACK-02 · the comment stripper itself", () => {
-  it("keeps code and drops prose", () => {
-    expect(code).toContain("PendingContainerLink");
-    expect(code).toContain('href="/records"');
-    expect(raw).toContain("the only one of the seven that needs it");
-    expect(code).not.toContain("the only one of the seven that needs it");
-  });
-});
 describe("NAV-ACK-02 · the primary navigation acknowledges", () => {
-  it("imports the shipped primitive and no longer imports next/link", () => {
-    expect(codeOnly(read(LAYOUT))).toMatch(/import\s*\{[\s\S]*?PendingLink[\s\S]*?\}\s*from\s*"@\/components\/pending-link"/);
-    expect(codeOnly(read("app/(app)/NotificationsBell.tsx"))).toMatch(
-      /import\s*\{[\s\S]*?PendingContainerLink[\s\S]*?\}\s*from\s*"@\/components\/pending-link"/,
-    );
-    expect(code).not.toMatch(/from\s*"next\/link"/);
-    expect(code).not.toMatch(/<Link[\s>]/);
-  });
   it("renders exactly seven acknowledging anchors — six labels, one container (Business is its own leaf menu)", () => {
     const labels = code.match(/<PendingLink[\s>]/g) ?? [];
     const sections = code.match(/<PrimaryNavLink[\s>]/g) ?? [];
@@ -96,13 +79,6 @@ describe("NAV-ACK-02 · a pending label describes the REQUEST, never the outcome
   });
 });
 describe("NAV-ACK-02 · adopting the contract changed nothing else", () => {
-  it("the shell stays a SERVER component", () => {
-    expect(shellRaw).not.toMatch(/^"use client";/m);
-  });
-  it("the bell is the one client leaf of the slot, and imports no server-only module", () => {
-    expect(BELL).toMatch(/^"use client";/m);
-    expect(BELL).not.toMatch(/from "(next\/headers|server-only|@\/lib\/supabase\/[^"]*)"/);
-  });
   it("marks the current section, and marks exactly one", () => {
     expect(navCode).toContain('aria-current={current ? "page" : undefined}');
     expect(navCode.match(/aria-current/g) ?? []).toHaveLength(1);

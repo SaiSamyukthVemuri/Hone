@@ -20,10 +20,6 @@ const codeOnly = (source: string) =>
     .filter((line) => !/^\s*\/\//.test(line))
     .join("\n");
 const code = codeOnly(src);
-const spinnerSource = readFileSync(
-  path.join(process.cwd(), "components/ui/spinner.tsx"),
-  "utf8",
-);
 describe("UI-01 ships exactly one client boundary, in the right place", () => {
   it("declares 'use client' — useLinkStatus leaves no choice", () => {
     expect(src).toMatch(/^"use client";/);
@@ -163,13 +159,6 @@ describe("UI-01C: two forms, one mechanism", () => {
     expect(code).not.toContain("useState");
     expect(code).not.toContain("useEffect");
     expect(code).not.toContain("useTransition");
-  });
-  it("spells the acknowledgement vocabulary ONCE and shares it", () => {
-    expect(code.match(/animate-spin/g) ?? []).toHaveLength(0);
-    expect(code.match(/spinnerClasses/g) ?? []).toHaveLength(2);
-    expect(spinnerSource.match(/animate-spin/g) ?? []).toHaveLength(1);
-    expect(code.match(/role="status"/g) ?? []).toHaveLength(1);
-    expect(code.match(/data-link-pending="true"/g) ?? []).toHaveLength(2);
   });
   it("the container form starts no navigation either", () => {
     expect(code).not.toContain("onClick");

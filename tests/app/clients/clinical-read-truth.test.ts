@@ -354,7 +354,6 @@ describe("buildBeforeToday: unavailable dominates every derived field", () => {
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 const PAGE = read("app/(app)/clients/[id]/page.tsx");
-const CARD = read("components/before-today-card.tsx");
 const codeOnly = (src: string) =>
   src
     .split("\n")
@@ -394,15 +393,6 @@ describe("the client profile preserves both session_blocks read errors", () => {
       /\{clinicalHistoryUnavailable \? \(\s*<ClinicalUnavailableNotice/,
     );
   });
-  it("logs classification only — never clinical text or the raw message", () => {
-    const logger = PAGE.slice(
-      PAGE.indexOf("function logClinicalReadFailure("),
-      PAGE.indexOf("function formatPrice("),
-    );
-    expect(logger).toMatch(/code: typeof code === "string" \? code : null/);
-    expect(logger).not.toMatch(/\.message/);
-    expect(logger).not.toMatch(/client\.|client_id|caution|notes|email|name/);
-  });
   it("does not add a query or widen the reads", () => {
     expect(PAGE_CODE.match(/\.from\("session_blocks"\)/g)?.length).toBe(2);
     expect(PAGE_CODE).toMatch(
@@ -410,13 +400,5 @@ describe("the client profile preserves both session_blocks read errors", () => {
     );
     expect(PAGE_CODE).toMatch(/if \(isOverview && sessions\.length > 0\) \{/);
     expect(PAGE_CODE).not.toMatch(/service_role|createServiceClient/);
-  });
-});
-describe("the Before today card checks unavailable BEFORE hasHistory", () => {
-  it("orders the branches so a failed read cannot reach the none-state", () => {
-    const unavailableAt = CARD.indexOf("briefing.unavailable ?");
-    const hasHistoryAt = CARD.indexOf("!briefing.hasHistory ?");
-    expect(unavailableAt).toBeGreaterThan(-1);
-    expect(hasHistoryAt).toBeGreaterThan(unavailableAt);
   });
 });

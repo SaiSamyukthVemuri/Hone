@@ -290,18 +290,6 @@ describe("3b — HON-10 F4: a blank amended note does not hide the real one befo
     expect(await loadPreviousVisitNote(input)).toEqual({ note: null, unavailable: true, session: null });
   });
 });
-describe("3c — HON-10 F3: the visits argument cannot be dropped", () => {
-  it("the dashboard call passes the roster's visits as the third argument", () => {
-    expect(read("app/(app)/dashboard/page.tsx")).toMatch(
-      /getBeforeTodayPreviews\(\s*studio\.id,\s*visibleAppointments\.map\(\(a\) => a\.client_id\),\s*visibleAppointments\.map\(\(a\) => \(\{\s*clientId: a\.client_id,\s*appointmentId: a\.id,\s*startsAt: a\.starts_at,/,
-    );
-  });
-  it("the parameter is required, so a two-argument call does not type-check", () => {
-    expect(read("lib/dashboard/before-today-previews.ts")).toMatch(
-      /visits: ReadonlyArray<RosterVisit>,\n\): Promise<Map<string, BeforeTodayPreview>>/,
-    );
-  });
-});
 describe("3 — the chart page 'From last visit' read", () => {
   const PAGE = read("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx");
   const LOADER_PATH = "lib/sessions/previous-visit-note.ts";

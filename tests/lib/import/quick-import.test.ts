@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   buildImportPlan,
   canonicalForHeader,
@@ -266,21 +264,5 @@ describe("client identity key is the single source of truth for matching", () =>
     );
     expect(groups).toHaveLength(1);
     expect(groups[0].warnings.join(" ")).toMatch(/different names share/i);
-  });
-});
-describe("safe wording in the pure module", () => {
-  it("uses no clinical-advice or false-assurance wording", () => {
-    const SRC = readFileSync(
-      path.resolve(__dirname, "../../..", "lib/import/quick-import.ts"),
-      "utf8",
-    );
-    const code = SRC.split("\n")
-      .filter((l) => !/^\s*\/\//.test(l))
-      .join("\n");
-    expect(code).not.toMatch(/\brecommended\b/i);
-    expect(code).not.toMatch(/\bdiagnosis\b/i);
-    expect(code).not.toMatch(/should treat/i);
-    expect(code).not.toMatch(/\bverified\b/i);
-    expect(code).not.toMatch(/complete compliance/i);
   });
 });

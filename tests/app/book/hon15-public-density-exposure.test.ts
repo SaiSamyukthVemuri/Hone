@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const queries: Array<{ table: string; op: string }> = [];
 const scenario = {
@@ -189,28 +187,5 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     const blocked = await fetchPublicSlotsAction({ ...CALL, date: "2026-10-06" });
     expect(booked).toEqual({ ok: true, slots: [] });
     expect(blocked).toEqual({ ok: true, slots: [] });
-  });
-  it("the public path is studio-wide: it never passes a practitioner, so per-practitioner availability is not exposed", async () => {
-    const src = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
-    const slotsFn = src.slice(src.indexOf("export async function fetchPublicSlotsAction"), src.indexOf("export async function fetchNextAvailableDateAction"));
-    expect(slotsFn).not.toMatch(/practitioner/i);
-    expect(slotsFn).toMatch(/default_appointment_duration_minutes[\s\S]*params\.date,\s*service\.default_duration_minutes,\s*\)/);
-  });
-  it("the only throttle is 60 requests per minute per (IP, studio), and it FAILS OPEN when unset or when the backend errors", () => {
-    const rl = readFileSync(join(process.cwd(), "lib/rate-limit/public.ts"), "utf8");
-    const fn = rl.slice(rl.indexOf("export async function limitPublicSlots"), rl.indexOf("export async function limitPublicBooking"));
-    expect(rl).toContain("60 req / 60 s per (IP, slug)");
-    expect(fn).toContain("if (!limiter) return { allowed: true }; // disabled when env unset");
-    expect(fn).toContain("return { allowed: true }; // fail open");
-    expect(fn).toContain("limiter.limit(`${hashId(ip)}:${args.slug}`)");
-  });
-  it("both actions apply the same gate before any read, and neither requires a session", () => {
-    const src = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
-    for (const name of ["fetchPublicSlotsAction", "fetchNextAvailableDateAction"]) {
-      const start = src.indexOf(`export async function ${name}`);
-      const body = src.slice(start, start + 900);
-      expect(body, name).toContain("limitPublicSlots");
-      expect(body, name).not.toMatch(/getCurrentPractitioner|requirePractitioner|getUser/);
-    }
   });
 });

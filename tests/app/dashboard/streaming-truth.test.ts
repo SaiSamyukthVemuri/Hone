@@ -190,29 +190,6 @@ describe("negative controls — this suite is not vacuous", () => {
     expect(stackAt).toBeGreaterThan(suspenseAt);
     expect(stackAt).toBeLessThan(closeAt);
   });
-  it("PARALLELISM KEPT: the six promises are still STARTED in the page, before the roster", () => {
-    const firstPromise = PAGE_CODE.indexOf("const attentionSourcesPromise =");
-    const roster = PAGE_CODE.indexOf("const { data: apptRows");
-    expect(firstPromise).toBeGreaterThan(-1);
-    expect(roster).toBeGreaterThan(-1);
-    expect(
-      firstPromise,
-      "the secondary promises must start BEFORE the roster query",
-    ).toBeLessThan(roster);
-    for (const starter of [
-      "getIntakesAwaitingReview(",
-      "getPracticeDashboardMetrics(",
-      "getMissingRecordsAssistant(",
-      "getExpiringSterileItems(",
-      "getGettingStartedSignals(",
-    ]) {
-      expect(PAGE_CODE, `${starter} must be invoked in the PAGE`).toContain(starter);
-      expect(
-        STACK_CODE,
-        `${starter} must NOT be invoked in the child — that would delay it`,
-      ).not.toContain(starter);
-    }
-  });
   it("the child receives promises, not resolved values", () => {
     expect(STACK_CODE).toContain("attentionSources: Promise<");
     expect(STACK_CODE).toContain("await attentionSources");

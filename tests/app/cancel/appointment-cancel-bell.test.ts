@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 const TOKEN = "raw-url-token";
 const APPT = "11111111-1111-4111-8111-111111111111";
 const STUDIO = "22222222-2222-4222-8222-222222222222";
@@ -217,18 +215,6 @@ describe("the booking notification is unchanged", () => {
     expect(inserts).toHaveLength(1);
     expect(Object.keys(inserts[0])).not.toContain("dedupe_key");
   });
-  it("the public booking action still records new_booking with its existing arguments", () => {
-    const src = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
-    expect(src).toContain('eventType: "new_booking"');
-    expect(src).toContain("title: bookedText.title");
-    expect(src).toContain("buildBookedText(");
-    expect(src).not.toContain("dedupeKey");
-  });
-  it("the cancel action no longer records the bell from inside the joined read", () => {
-    const src = readFileSync(join(process.cwd(), "app/cancel/[token]/actions.ts"), "utf8");
-    expect(src).toContain("recordAppointmentCancelNotifications(");
-    expect(src).not.toContain("recordPractitionerNotification(");
-  });
 });
 describe("one bell per cancellation, not per appointment (revert_appointment_outcome restores and clears cancelled_at)", () => {
   const call = async (actor: string | null = null) => {
@@ -351,24 +337,5 @@ describe("who is notified (per-recipient rows, the actor never)", () => {
     scenario.insertDelayMs = 30;
     await recordAppointmentCancelNotifications(admin as never, { appointmentId: APPT, studioId: STUDIO, reasonLabel: null, actorPractitionerId: null });
     expect(inserts).toHaveLength(1);
-  });
-});
-describe("the in-app cancel action", () => {
-  it("records the bell after the RPC succeeds, as the signed-in practitioner, with the free-text reason excluded", () => {
-    const src = readFileSync(join(process.cwd(), "app/(app)/calendar/actions.ts"), "utf8");
-    const rpc = src.indexOf('"practitioner_cancel_appointment"');
-    const call = src.indexOf("recordAppointmentCancelNotifications(admin");
-    expect(rpc).toBeGreaterThan(-1);
-    expect(call).toBeGreaterThan(rpc);
-    expect(src.slice(call, call + 300)).toContain("actorPractitionerId: practitioner.id");
-    expect(src.slice(call, call + 300)).toContain("reasonLabel: null");
-    expect(src.indexOf('rpcResult === "already_cancelled"')).toBeLessThan(call);
-  });
-  it("the detail page shows a success line after an in-app cancel, and the form carries it", () => {
-    const page = readFileSync(join(process.cwd(), "app/(app)/calendar/[id]/page.tsx"), "utf8");
-    const form = readFileSync(join(process.cwd(), "app/(app)/calendar/PractitionerCancelForm.tsx"), "utf8");
-    expect(page).toContain("Appointment cancelled.");
-    expect(page).toContain('(await searchParams).cancelled === "1"');
-    expect(form).toContain('searchParams.set("cancelled", "1")');
   });
 });

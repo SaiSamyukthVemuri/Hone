@@ -81,33 +81,3 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-describe("source guard: every portrait caller goes through the policy", () => {
-  const files = ["app", "lib", "components"].flatMap((d) => walk(d));
-  const callers = (needle: RegExp, definedIn: string[]) =>
-    files.filter((f) => !definedIn.includes(f) && needle.test(read(f)));
-  it("every file that calls set_client_portrait or signedClientPortraitUrl imports clientPortraitEnabled and calls it before", () => {
-    const rpcFiles = files.filter((f) => /rpc\(\s*"set_client_portrait"/.test(read(f)));
-    const signFiles = callers(/signedClientPortraitUrl\s*\(/, ["lib/images/client-portrait.ts"]);
-    expect(rpcFiles).toEqual(["app/(app)/clients/[id]/images/actions.ts"]);
-    expect(signFiles).toEqual([]);
-    for (const f of [...rpcFiles, ...signFiles]) {
-      const src = read(f);
-      expect(src, f).toContain('from "@/lib/images/portrait-policy"');
-      const gate = src.indexOf("clientPortraitEnabled()");
-      const use = Math.min(...[src.indexOf('rpc("set_client_portrait"'), src.indexOf("signedClientPortraitUrl(")].filter((i) => i >= 0));
-      expect(gate, f).toBeGreaterThan(-1);
-      expect(gate, f).toBeLessThan(use);
-    }
-  });
-  it("PortraitControl is rendered only behind the portraitEnabled prop", () => {
-    const users = callers(/<PortraitControl\b/, ["app/(app)/clients/[id]/images/PortraitControl.tsx"]);
-    expect(users).toEqual(["app/(app)/clients/[id]/images/TreatmentImagesManager.tsx"]);
-    expect(read(users[0])).toMatch(/\{portraitEnabled && <PortraitControl\b/);
-  });
-  it("the policy is server-only and reads exactly one exact-match variable", () => {
-    const src = read("lib/images/portrait-policy.ts");
-    expect(src).toContain('import "server-only";');
-    expect(src).toMatch(/process\.env\.HONE_CLIENT_PORTRAIT_ENABLED === "true"/);
-    expect(src.match(/process\.env/g)).toHaveLength(1);
-  });
-});

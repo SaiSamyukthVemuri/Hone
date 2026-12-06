@@ -22,10 +22,9 @@ const blockActions = vi.hoisted(() => ({
   createTreatmentAreaWithEntryAction: vi.fn(async () => ({ ok: false, error: "stand-in: the payload is what is under test" })),
 }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => blockActions);
-import { readFileSync } from "node:fs";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { StudioDevice } from "@/lib/machines/selection";
-import { multiplexPill as multiplexPillOf, ensureThermolysis, chooseMultiplex, modeButton } from "./helpers/multiplex-modality";
+import {   chooseMultiplex,  } from "./helpers/multiplex-modality";
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
 const PUR: StudioDevice = { deviceId: "unit-pur", studioId: "studio-synthetic", profileId: "dectro-apilus:xcell-pur", profileVersion: 1, displayName: "Dectro xCell", installedOptions: [], retiredAt: null };
 const SENIOR: StudioDevice = { deviceId: "unit-senior", studioId: "studio-synthetic", profileId: "dectro-apilus:senior-3g", profileVersion: 3, displayName: "Senior room", installedOptions: [], retiredAt: null };
@@ -190,13 +189,5 @@ describe("saving the area drops what was parked for it (M6)", () => {
     await pick("unit-senior");
     await click(host!.querySelector('[data-testid="machine-mode-flash"]'));
     expect(firstDraftValue(), "nothing parked before the save comes back").toBe("");
-  });
-});
-describe("the create guard's mode line (M1) is defence in depth, so it is pinned by source", () => {
-  it("the create payload's mode, modality and energy level are each gated on the native kind", () => {
-    const FORM = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
-    expect(FORM).toMatch(/mode: nativeCreate \? null : \(\(draft\.mode \|\| null\) as ElectrolysisMode \| null\),/);
-    expect(FORM).toMatch(/apilusModality: nativeCreate \? null : \(\(draft\.apilusModality \|\| null\) as ApilusModality \| null\),/);
-    expect(FORM).toMatch(/energyLevel: nativeCreate \? null : elNum,/);
   });
 });

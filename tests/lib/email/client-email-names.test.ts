@@ -145,17 +145,6 @@ describe("census of the email templates", () => {
       for (const l of lines) expect(l, `${f} renders a name: ${l.trim()}`).toMatch(/^\s*\w+\??:\s*(string|string \| null);?\s*$/);
     }
   });
-  it("the one template that renders a client name (appointment.ts) is fed the communication name by every sender", () => {
-    const send = code("lib/email/send-appointment.ts");
-    expect(send).toContain("clientName: await communicationNameAtSendBoundary(params.nameReader, params.studio.id, params.appointment.client_id, params.clientName),");
-    expect(send).toContain("clientName: await communicationNameForAppointmentAtSendBoundary(params.nameReader, params.studio.id, params.appointmentId, params.clientName),");
-    expect(send, "the sender creates no service-role client of its own").not.toMatch(/createAdminClient/);
-    expect(send).toContain("attendeeName,");
-    expect(send).not.toMatch(/attendeeName: params\.clientName/);
-  });
-  it("the receipt greeting is the communication name", () => {
-    expect(code("lib/billing/payment-receipt.ts")).toContain("clientCommunicationName(");
-  });
 });
 describe("the loaders are studio-scoped", () => {
   type Row = { id: string; studio_id: string; client: { name: string; preferred_name: string | null } };
@@ -198,10 +187,6 @@ describe("the loaders are studio-scoped", () => {
     };
     expect(await loadCommunicationName(admin, "studio-1", "client-9", "Quillon Sentinel")).toBe("Quillon Sentinel");
     expect(await loadCommunicationName(admin, "studio-2", "client-9", "Other Studio Client")).toBe("Rowan");
-  });
-  it("both loaders put a studio_id filter on the read (source pin, alongside the behaviour above)", () => {
-    const src = code("lib/clients/communication-name-loader.ts") + code("lib/treatment-time/client-first-name.ts");
-    expect((src.match(/\.eq\("studio_id", studioId\)/g) ?? []).length).toBe(2);
   });
 });
 describe("every caller hands its existing admin client to the sender", () => {

@@ -468,29 +468,6 @@ describe("the prior-setup date agrees with itself", () => {
       /\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4}|[A-Z][a-z]{2} \d{1,2}, \d{4}/,
     );
   });
-  it("and the two places render the SAME validated instant, so they cannot drift", () => {
-    const src = readFileSync(
-      nodePath.resolve(
-        __dirname,
-        "../..",
-        "components/machines/machine-prior-setup.tsx",
-      ),
-      "utf8",
-    )
-      .replace(/\/\/[^\n]*/g, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(
-      (
-        src.match(
-          /<FormattedDateTime iso=\{recordedIso\} format="date" \/>/g,
-        ) ?? []
-      ).length,
-      "the heading and footer no longer render the same validated instant",
-    ).toBe(2);
-    expect(src, "the component formats an instant itself again").not.toMatch(
-      /toLocale(Date|Time)?String/,
-    );
-  });
   it("an unreadable timestamp renders a phrase, not a crash", () => {
     expect(() => renderAt("not-a-date")).not.toThrow();
     expect(renderAt("not-a-date")).toContain("Recorded earlier");

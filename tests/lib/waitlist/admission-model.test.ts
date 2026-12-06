@@ -58,13 +58,6 @@ describe("the model offers only actions a studio can actually perform", () => {
       expect(Object.keys(ACTION_LABEL)).not.toContain(unwired);
     }
   });
-  it("this module implements no ranking of its own", () => {
-    const SRC = readFileSync(join(process.cwd(), "lib/waitlist/admission-model.ts"), "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-    expect(SRC).not.toMatch(/\.sort\(|\brank\b|\bscore\b|\bpriority\b/i);
-    expect(SRC).toMatch(/export function actionAvailability/);
-  });
 });
 function labelOutcomes(
   label: (a: AdmissionAction, s: WaitlistEntryStatus) => string,

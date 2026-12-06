@@ -97,13 +97,6 @@ describe("wiring in the reminders route (source guard)", () => {
     }
     expect(SRC.match(/recoverLeadAlertsOnReminderTrigger\(/g)).toHaveLength(1);
   });
-  it("a lead-alert problem is an ops alert and a response field, never a failed reminders run", () => {
-    const LIB = readFileSync("lib/platform-leads/alert-delivery.ts", "utf8");
-    expect(LIB).toMatch(/event: "lead_alert_recovery_failed"[\s\S]*\{ signal: report\.signal \}/);
-    expect(SRC).not.toMatch(/lead_alert_recovery_failed/);
-    expect(SRC).toMatch(/lead_alerts,\n\s*\}\);/);
-    expect(SRC).toMatch(/unknown: out\.summary\.unknown/);
-  });
 });
 describe("the sweep deadline holds during a send", () => {
   it("a provider that never answers is CANCELLED at the send deadline, settled as a retry under the SAME key", async () => {

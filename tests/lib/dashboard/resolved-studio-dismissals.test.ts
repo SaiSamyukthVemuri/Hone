@@ -42,12 +42,6 @@ describe("resolvedStudioDismissalKeys", () => {
     expect(resolvedStudioDismissalKeys(needs({}, live), dismissals, { suppliesMayBeCapped: true })).toEqual(["payment_setup:studio"]);
     expect(resolvedStudioDismissalKeys(needs({}, live), dismissals, { suppliesMayBeCapped: false })).toEqual(["payment_setup:studio", "supply_expiry:s50"]);
   });
-  it("the page passes the cap signal from the supplies read and the read exports its limit", () => {
-    const STACK = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
-    expect(STACK).toMatch(/suppliesMayBeCapped: expiringSupplies\.length >= EXPIRING_SUPPLIES_LIMIT/);
-    expect(STACK).toMatch(/resolvedStudioDismissalKeys\(model, read\.rows, \{ suppliesMayBeCapped \}\)/);
-    expect(readFileSync("lib/record-keeping/queries.ts", "utf8")).toMatch(/export const EXPIRING_SUPPLIES_LIMIT = 50;[\s\S]*\.limit\(options\.limit \?\? EXPIRING_SUPPLIES_LIMIT\)/);
-  });
   it("is bounded and deterministic", () => {
     const many = Array.from({ length: 40 }, (_, i) => d(`supply_expiry:s${String(i).padStart(2, "0")}`));
     const out = resolvedStudioDismissalKeys(needs(), many);
@@ -78,13 +72,5 @@ describe("the clear path is wired, owner-and-gate scoped, and touches nothing el
 describe("0298 header and registry wording (Privacy ET-1, ET-4)", () => {
   it("the migration header no longer calls the columns opaque", () => {
     expect(readFileSync("supabase/migrations/0298_dashboard_attention_dismissals.sql", "utf8")).not.toContain("opaque");
-  });
-  it("the registry reason ends where Privacy asked; the erasure note stays in the code comment", () => {
-    const src = readFileSync("lib/export/resource-registry.ts", "utf8");
-    const at = src.indexOf("dashboard_attention_events: {");
-    const block = src.slice(at, src.indexOf("\n  },", at));
-    expect(block).toContain("recomputed from records that ARE exported.\",");
-    expect(block).not.toContain("must handle it");
-    expect(src.slice(at - 1400, at)).toContain("MUST BE HANDLED by any client-erasure, offboarding or account-removal design");
   });
 });

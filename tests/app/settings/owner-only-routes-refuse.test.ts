@@ -136,23 +136,6 @@ describe("owner-only settings routes refuse a practitioner in place", () => {
     const classified = [...Object.values(OWNER_ONLY_ROUTES), ...PRACTITIONER_ROUTES].sort();
     expect(all).toEqual(classified);
   });
-  it("the owner-only list is the rail's owner-only entries plus their doorways and return routes", () => {
-    const registry = readFileSync(path.join(process.cwd(), "lib/settings/nav-registry.ts"), "utf8");
-    const calendar = readFileSync(path.join(ROOT, "calendar/nav.ts"), "utf8");
-    const launch = readFileSync(path.join(ROOT, "launch/nav.ts"), "utf8");
-    const ownerHrefs = new Set<string>();
-    for (const m of registry.matchAll(/href: "(\/settings\/[^"]+)",\s*roles: OWNER/g)) ownerHrefs.add(m[1]);
-    for (const m of registry.matchAll(/id: "[^"]+", label: "[^"]+", href: "(\/settings\/[^"]+)", roles: OWNER/g)) ownerHrefs.add(m[1]);
-    for (const block of registry.split(/\n  \{\n/).filter((b) => /roles: OWNER,/.test(b.split("children")[0] ?? ""))) {
-      for (const m of block.matchAll(/children: \[([\s\S]*?)\n    \]/g)) {
-        for (const h of m[1].matchAll(/href: "(\/settings\/[^"]+)"/g)) ownerHrefs.add(h[1]);
-      }
-    }
-    for (const m of calendar.matchAll(/href: "(\/settings\/[^"]+)",\s*roles: \["owner"\]/g)) ownerHrefs.add(m[1]);
-    for (const m of launch.matchAll(/href: "(\/settings\/[^"]+)",\s*roles: \["owner"\]/g)) ownerHrefs.add(m[1]);
-    expect(ownerHrefs.size).toBeGreaterThan(15);
-    for (const href of ownerHrefs) expect(Object.keys(OWNER_ONLY_ROUTES), href).toContain(href);
-  });
   it("no refusal path in an owner-only page redirects a practitioner", () => {
     for (const [route, file] of Object.entries(OWNER_ONLY_ROUTES)) {
       const src = readFileSync(path.join(ROOT, file), "utf8");

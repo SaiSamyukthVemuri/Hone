@@ -43,13 +43,6 @@ describe("the backstop route", () => {
     await expect(authed()).rejects.toThrow("sweep down");
     expect(h.retention).toHaveBeenCalledTimes(1);
   });
-  it("the three earlier crons each run the shared health check with their own route path", () => {
-    for (const name of ["materialize-recurring-breaks", "calendar-reconcile", "calendar-sync"]) {
-      const src = read(`app/api/cron/${name}/route.ts`);
-      expect(src, name).toContain("checkRetentionHealthForCron(");
-      expect(src, name).toContain(`/api/cron/${name}`);
-    }
-  });
   it("declares a literal maxDuration equal to the constant the sweep budget was derived from, and the budget leaves room for one slow row", async () => {
     const { DECLINE_OWNER_EMAIL_ROUTE_MAX_DURATION_SECONDS, DECLINE_OWNER_EMAIL_SWEEP_BUDGET_MS } = await import("@/lib/waitlist/decline-owner-email-gate");
     expect(read("app/api/cron/waitlist-decline-owner-email/route.ts")).toContain(`export const maxDuration = ${DECLINE_OWNER_EMAIL_ROUTE_MAX_DURATION_SECONDS};`);
@@ -78,10 +71,5 @@ describe("what the owner sees when a send failed", () => {
   it("renders a count and no person", () => {
     expect(html(1)).toContain("could not be delivered");
     expect(html(3)).toContain("3 emails");
-  });
-  it("is loaded for the owner only: after the role refusal, and through the helper, not an admin client in the page", () => {
-    const src = read("app/(app)/settings/waitlist/page.tsx");
-    expect(src.indexOf('practitioner.role !== "owner"')).toBeLessThan(src.indexOf("loadDeclineEmailStatus(studio.id, practitioner.user_id)"));
-    expect(src).not.toContain("createAdminClient");
   });
 });

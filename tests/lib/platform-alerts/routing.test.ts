@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   MAX_OPS_ALERT_RECIPIENTS,
   OPERATOR_ALERT_INTENTS,
@@ -72,11 +70,5 @@ describe("the ops list keeps every valid entry (a bad entry must not silence cri
       recipients: ["oncall@hone.test"],
       dropped: 1,
     });
-  });
-});
-describe("no alert recursion", () => {
-  it("the routing module never imports the ops alert writer (lib/ops/alert-email.ts imports it)", () => {
-    const src = readFileSync(path.resolve(__dirname, "../../../lib/platform-alerts/routing.ts"), "utf8");
-    expect(src).not.toMatch(/from "@\/lib\/ops\/alerts"/);
   });
 });

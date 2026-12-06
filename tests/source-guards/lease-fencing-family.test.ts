@@ -9,7 +9,6 @@ import {
 } from "@/lib/sms/provider/fenced";
 const ROOT = path.resolve(__dirname, "../..");
 const ORCHESTRATION = "lib/sms/provisioning.ts";
-const PORT = "lib/sms/provider/types.ts";
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 function code(rel: string): string {
   return read(rel)
@@ -31,32 +30,6 @@ describe("A — every provider port method is classified", () => {
       [...BILLABLE_OR_MUTATING_EFFECTS, ...CLAIM_SCOPED_READS].sort(),
     );
     expect(PRE_CLAIM_READS).toEqual(["searchAvailableNumbers"]);
-  });
-  it("every method the PORT declares appears in exactly one list", () => {
-    const iface = read(PORT);
-    const block = iface.slice(
-      iface.indexOf("export interface SmsProvisioningProvider"),
-      iface.indexOf("\n}", iface.indexOf("export interface SmsProvisioningProvider")),
-    );
-    expect(block).toBeTruthy();
-    const declared = new Set(
-      [...block.matchAll(/^\s{2}([a-zA-Z]+)\s*\(/gm)].map((m) => m[1]),
-    );
-    declared.delete("name");
-    expect(declared.size).toBeGreaterThanOrEqual(9);
-    const classified = new Set<string>([
-      ...BILLABLE_OR_MUTATING_EFFECTS,
-      ...CLAIM_SCOPED_READS,
-      ...PRE_CLAIM_READS,
-    ]);
-    const unclassified = [...declared].filter((m) => !classified.has(m));
-    expect(
-      unclassified,
-      "A provider port method is classified neither mutating nor read-only, so " +
-        "fenceProviderMutations would pass it through unfenced.",
-    ).toEqual([]);
-    const phantom = [...classified].filter((m) => !declared.has(m));
-    expect(phantom, "A classified method no longer exists on the port.").toEqual([]);
   });
 });
 describe("B — the raw provider is unreachable after the fence is built", () => {

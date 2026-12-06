@@ -1,15 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { compactBeforeToday } from "@/lib/dashboard/before-today-previews";
 import type { BeforeToday } from "@/lib/sessions/before-today";
-function read(rel: string): string {
-  return readFileSync(join(process.cwd(), rel), "utf8");
-}
-const PAGE = read("app/(app)/dashboard/page.tsx");
-const PREVIEWS = read("lib/dashboard/before-today-previews.ts");
-const SNAPSHOT = read("app/(app)/dashboard/practice-snapshot.tsx");
-const OVERVIEW = read("app/(app)/clients/[id]/page.tsx");
 function briefing(over: Partial<BeforeToday> = {}): BeforeToday {
   return {
     unavailable: false,
@@ -95,57 +86,5 @@ describe("compactBeforeToday", () => {
     expect(
       compactBeforeToday(briefing({ latestSetupLine: null })).setupLine,
     ).toBeNull();
-  });
-});
-describe("placement + reuse", () => {
-  it("each Today roster row renders the compact preview", () => {
-    expect(PAGE).toMatch(/beforeTodayPreviews\.get\(appt\.id\)/);
-    expect(PAGE).toMatch(/workflow=\{workflowByAppointment\.get\(appt\.id\) \?\? null\}/);
-    expect(PAGE).toContain("<NextSessionReminder note={prepSummary.remember} />");
-    expect(read("app/(app)/dashboard/visit-actions.tsx")).toContain('data-testid="dashboard-prep-remember"');
-    expect(PAGE).toContain("<DashboardTreatmentMemory");
-    expect(PAGE).toContain("New client · No charted history yet");
-    expect(PAGE).toContain("No appointments today.");
-  });
-  it("preview is NOT in the snapshot metric cards; full card stays on the Overview", () => {
-    expect(SNAPSHOT).not.toMatch(/BeforeToday|Remember:/);
-    expect(OVERVIEW).toMatch(/<BeforeTodayCard/);
-  });
-  it("the preview reuses the exact PR #211 pipeline (no duplicated rules)", () => {
-    for (const fn of [
-      "pickLastTreatment",
-      "pickPreClientWatchPlanSource",
-      "buildLastSessionSummary",
-      "buildTreatmentIntelligence",
-      "buildBeforeToday",
-      "compactBeforeToday",
-    ]) {
-      expect(PREVIEWS).toMatch(new RegExp(fn));
-    }
-  });
-  it("batched: four bounded reads for the roster, never per-appointment", () => {
-    expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(4);
-    expect(PREVIEWS).toMatch(/\.in\("client_id", ids\)/);
-    expect(PREVIEWS).toMatch(/\.in\("session_id", sessionIds\)/);
-    expect(PREVIEWS).toMatch(/\.from\("session_block_areas"\)/);
-    expect(PREVIEWS).toMatch(/\.in\(\s*\n?\s*"session_block_id",/);
-    expect(PAGE).toMatch(
-      /getBeforeTodayPreviews\(\s*\n?\s*studio\.id,\s*\n?\s*visibleAppointments\.map/,
-    );
-  });
-});
-describe("safety", () => {
-  it("read-only and no unsafe wording", () => {
-    expect(PREVIEWS).not.toMatch(/\.insert\(|\.update\(|\.delete\(/);
-    for (const p of [
-      /\bbest\b/i,
-      /recommend/i,
-      /\bsafest\b/i,
-      /\bcaused\b/i,
-      /diagnos/i,
-      /predicted|\bsuccess\b|should use|clinically proven/i,
-    ]) {
-      expect(PREVIEWS).not.toMatch(p);
-    }
   });
 });

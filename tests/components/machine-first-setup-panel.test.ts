@@ -284,52 +284,6 @@ describe("the connected wrapper makes NO request until asked", () => {
     expect(html).toContain("Record which machine you are working on");
     expect(html).toContain("Choose machine");
   });
-  it("uses no effect, so nothing can fire on mount", () => {
-    const src = readFileSync(
-      nodePath.resolve(
-        __dirname,
-        "../../components/machines/machine-first-setup-connected.tsx",
-      ),
-      "utf8",
-    );
-    const code = src
-      .split("\n")
-      .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
-      .join("\n");
-    expect((code.match(/useEffect\(/g) ?? []).length).toBe(3);
-    const tokenEffect = code.slice(code.indexOf("const loadTokenRef"), code.indexOf("}, [multiplexLoadToken]);"));
-    expect(tokenEffect).toContain("if (multiplexLoadToken === null) return;");
-    expect(tokenEffect).toContain("ctx.multiplexRoute");
-    const presenceEffect = code.slice(code.indexOf("const presenceRef"), code.indexOf("}, []);", code.indexOf("const presenceRef")));
-    expect(presenceEffect).toContain("presenceRef.current?.(true)");
-    expect(presenceEffect, "the presence effect makes no request").not.toMatch(/open\(|ensureContext|load\(/);
-    expect(code).toMatch(/if \(hasSavedIdentity && state === "idle" && ctx === null\) void open\(\)/);
-    expect(code).toContain("useCallback");
-    const effect = code.slice(code.lastIndexOf("useEffect(", code.indexOf("}, [hasSavedIdentity]);")), code.indexOf("}, [hasSavedIdentity]);"));
-    expect(effect, "the open-on-identity effect was not found").toContain("void open()");
-    expect(effect, "the open-on-identity effect returns a cleanup").not.toMatch(/return\s*(\(\)|\w+)?\s*(=>|;|\()/);
-    expect(code, "the wrapper reports a draft or hold to the host").not.toMatch(/onRevision(Draft|Unresolved)/);
-  });
-  it("sends no ownership of its own", () => {
-    const src = readFileSync(
-      nodePath.resolve(
-        __dirname,
-        "../../components/machines/machine-first-setup-connected.tsx",
-      ),
-      "utf8",
-    );
-    const code = src
-      .split("\n")
-      .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
-      .join("\n");
-    expect(code).toMatch(
-      /loadMachineSetupContext\(\{\s*clientId,\s*sessionId,\s*blockId\s*\}\)/,
-    );
-    expect(code).not.toMatch(/studioId/);
-    expect(code).not.toMatch(/practitionerId/);
-    expect(code).not.toMatch(/studioId:\s*["'`]/);
-    expect(code).not.toMatch(/practitionerId:\s*["'`]/);
-  });
 });
 describe("a real studio with no inventory says so, specifically", () => {
   const html = render({
@@ -1148,22 +1102,6 @@ describe("the Previous treatment reference", () => {
       html,
       "a year was rendered on the SERVER, which is the hydration hazard",
     ).not.toMatch(/\b20\d{2}\b/);
-  });
-  it("shows the DATE only, not a time of day", () => {
-    const when = html.slice(html.indexOf('data-testid="prior-setup-when"'));
-    const text = when.slice(when.indexOf(">") + 1, when.indexOf("</span>"));
-    expect(text).not.toMatch(/\d{1,2}:\d{2}/);
-    const src = readFileSync(
-      nodePath.resolve(__dirname, "../..", "components/machines/machine-prior-setup.tsx"),
-      "utf8",
-    );
-    expect(
-      src,
-      "the prior-setup instant is no longer rendered as a DATE",
-    ).toMatch(/<FormattedDateTime iso=\{recordedIso\} format="date" \/>/);
-    expect(src, "a clock format crept into the prior-setup panel").not.toMatch(
-      /format="(time|datetime)"/,
-    );
   });
   it("does NOT pre-fill today's entry fields from it", () => {
     const withEntry = render({

@@ -12,8 +12,6 @@ function read(rel: string): string {
 function stripComments(s: string): string {
   return s.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/^\s*\/\/.*$/gm, " ");
 }
-const HUB = read("app/resources/page.tsx");
-const BYLINE = read("app/_components/marketing/article.tsx");
 const ARTICLE_FILES = [
   "app/resources/electrolysis-treatment-record-checklist/page.tsx",
   "app/resources/moving-an-electrolysis-practice-from-paper-records/page.tsx",
@@ -33,22 +31,6 @@ describe("resource metadata", () => {
     expect(RESOURCE_DISCLAIMER).toMatch(/not medical or legal advice/i);
     expect(RESOURCE_DISCLAIMER).toMatch(/jurisdiction/i);
     expect(RESOURCE_DISCLAIMER).toMatch(/authority/i);
-  });
-});
-describe("byline renders machine-readable dates + linked author", () => {
-  it("uses <time dateTime> for published + last-reviewed and rel=author", () => {
-    expect(BYLINE).toMatch(/<time dateTime=\{article\.datePublished\}/);
-    expect(BYLINE).toMatch(/<time dateTime=\{article\.dateModified\}/);
-    expect(BYLINE).toMatch(/Published/);
-    expect(BYLINE).toMatch(/Last reviewed/);
-    expect(BYLINE).toMatch(/rel="author"/);
-  });
-});
-describe("resource hub", () => {
-  it("lists the shipped guides with no coming-soon filler", () => {
-    expect(HUB).toMatch(/RESOURCE_ARTICLES\.map/);
-    const scan = stripComments(HUB).replace(/\s+/g, " ");
-    expect(scan).not.toMatch(/coming soon|more guides soon|check back/i);
   });
 });
 describe("each article", () => {

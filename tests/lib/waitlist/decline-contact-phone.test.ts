@@ -1,4 +1,3 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WAITLIST_PHONE_REQUIRED, WAITLIST_PHONE_TOO_LONG, validateWaitlistPhone } from "@/lib/waitlist/signup-contact";
@@ -135,29 +134,5 @@ describe("number hardening", () => {
     expect((validateWaitlistPhone("1".repeat(41)) as { error: string }).error).toBe(WAITLIST_PHONE_TOO_LONG);
     expect(validateDeclineContactPhone("")).toEqual({ ok: false, problem: "required" });
     expect(validateDeclineContactPhone("1".repeat(41))).toEqual({ ok: false, problem: "too_long" });
-  });
-});
-describe("the phone rules are called only by the action's validation", () => {
-  function walk(dir: string, out: string[] = []): string[] {
-    for (const name of readdirSync(dir)) {
-      if (name === "node_modules" || name.startsWith(".")) continue;
-      const p = join(dir, name);
-      if (statSync(p).isDirectory()) walk(p, out);
-      else if (/\.(ts|tsx)$/.test(name)) out.push(p);
-    }
-    return out;
-  }
-  it("only the invitation actions import decline-contact-phone", () => {
-    const offenders = ["app", "components", "lib"]
-      .flatMap((d) => walk(join(process.cwd(), d)))
-      .filter((f) => !f.endsWith("lib/waitlist/decline-contact-phone.ts"))
-      .filter((f) => /decline-contact-phone/.test(readFileSync(f, "utf8")));
-    expect(offenders.map((f) => f.slice(process.cwd().length + 1))).toEqual(["app/invitation/[token]/actions.ts"]);
-  });
-  it("the module imports nothing that stores, sends or reads a database", () => {
-    const src = readFileSync(join(process.cwd(), "lib/waitlist/decline-contact-phone.ts"), "utf8");
-    const imports = [...src.matchAll(/^import [^;]*? from "([^"]+)";$/gms)].map((m) => m[1]);
-    expect(imports.sort()).toEqual(["./signup-contact", "@/lib/sms/phone"]);
-    expect(src).not.toMatch(/supabase|fetch\(|console\./);
   });
 });

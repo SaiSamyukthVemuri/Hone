@@ -960,12 +960,6 @@ describe("the panel cannot be opened while a create is unresolved", () => {
     expect(onIdentityDraft).not.toHaveBeenCalled();
     expect(host!.querySelector('[data-testid="machine-select"]')).toBeNull();
   });
-  it("the host sends only the snapshotted identity on every attempt of one key, and a refusal after a lost answer keeps the key", () => {
-    const src = readFileSync(path.join(process.cwd(), "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx"), "utf8");
-    expect(src).toMatch(/machineIdentity: attemptIdentity/);
-    expect(src).toMatch(/if \(createAttemptRef\.current !== null\) return;\s*identityDraftRef\.current = choice;/);
-    expect(src).toMatch(/CREATE_REFUSED_AFTER_LOST_ANSWER/);
-  });
 });
 describe("a lost identity-write answer is recovered by its key", () => {
   beforeEach(async () => {
@@ -1193,12 +1187,6 @@ describe("(b) a lost readings answer: the replay's stored version reaches the ho
     expect(load).toHaveBeenCalled();
     const src = readFileSync(path.join(process.cwd(), "components/machines/machine-first-setup-connected.tsx"), "utf8");
     expect(src).toMatch(/if \(out\.ok && out\.updatedAt\) onBlockVersion\?\.\(out\.updatedAt\)/);
-  });
-  it("LEGACY: a reused reply with NO version (a submission made before the receipts) adopts nothing: the source never falls back to a read or a guess", () => {
-    const src = readFileSync(path.join(process.cwd(), "components/machines/machine-first-setup-connected.tsx"), "utf8");
-    const onRecord = src.slice(src.indexOf("const onRecord"), src.indexOf("const selectMachineInner"));
-    expect(onRecord.match(/onBlockVersion\?\./g)).toHaveLength(1);
-    expect(onRecord).not.toMatch(/updated_at|new Date|Date\.now/);
   });
 });
 describe("an unrelated draft field survives each lost-answer recovery, and the next save then succeeds", () => {

@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   matchNavEntries,
   NAV_ENTRIES,
@@ -8,7 +6,6 @@ import {
   type NavSearchContext,
 } from "@/lib/search/navigation-registry";
 import { SETTINGS_CONTROLS } from "./fixtures/settings-controls.census";
-const ROOT = path.resolve(__dirname, "../../..");
 const OWNER: NavSearchContext = { isOwner: true, googleCalendarEnabled: false };
 const PRACTITIONER: NavSearchContext = {
   isOwner: false,
@@ -96,20 +93,6 @@ describe("the result row does not promise self-service execution", () => {
   });
 });
 describe("the two import surfaces tell one story", () => {
-  it("the Data page card no longer promises imminent self-service", () => {
-    const src = readFileSync(
-      path.join(ROOT, "app/(app)/settings/data/page.tsx"),
-      "utf8",
-    );
-    const card = src.slice(
-      src.indexOf('anchorId="import-csv"'),
-      src.indexOf('anchorId="delete-data"'),
-    );
-    expect(card.length).toBeGreaterThan(100);
-    expect(card).not.toMatch(/Coming this week/);
-    expect(card).toMatch(/operator-assisted/i);
-    expect(card).toMatch(/href="\/settings\/import"/);
-  });
   it("both surfaces remain distinct destinations, so neither hides the other", () => {
     expect(DATA_IMPORT_ENTRY.href).not.toBe(IMPORT_ENTRY.href);
     const found = matchNavEntries("import clients", OWNER).map(

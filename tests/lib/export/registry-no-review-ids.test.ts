@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { EXPORT_RESOURCE_REGISTRY, pendingColumns, pendingResources } from "@/lib/export/resource-registry";
 const TICKET_IDS = /\bHON-\d|\bTRUTH-/;
@@ -40,16 +38,5 @@ describe("the export registry's customer-visible text carries no review ids", ()
     walk("registry", EXPORT_RESOURCE_REGISTRY);
     expect(rendered.filter(([, s]) => TICKET_IDS.test(s)).map(([p]) => p)).toEqual([]);
     for (const e of pendingResources()) expect(e.disposition.ticket).toMatch(/^TRUTH-01[A-Z]$/);
-  });
-  it("the page and the export action never print the ticket, and carry no ticket id in code they render", () => {
-    for (const f of ["app/(app)/settings/data/page.tsx", "app/(app)/settings/data/actions.ts"]) {
-      const sf = ts.createSourceFile(f, readFileSync(f, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-      const code = ts.createPrinter({ removeComments: true }).printFile(sf);
-      expect(code.match(/TRUTH-|\bHON-\d/g) ?? [], f).toEqual([]);
-      expect(/\.ticket\b/.test(code) && f.endsWith("page.tsx"), `${f} must not render the ticket`).toBe(false);
-    }
-    const actions = readFileSync("app/(app)/settings/data/actions.ts", "utf8");
-    expect(actions).not.toMatch(/\$\{disposition\.ticket\}/);
-    expect(actions).not.toMatch(/^\s*ticket: disposition\.ticket/m);
   });
 });

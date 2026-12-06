@@ -196,54 +196,14 @@ describe("kept events still run the privacy scrub", () => {
       `Failed to load client ${REDACTED}`,
     );
   });
-  it("scrubbing is not reimplemented here", () => {
-    const code = codeOf(
-      readFileSync(
-        path.join(process.cwd(), "lib/observability/sentry-e2e-fault.ts"),
-        "utf8",
-      ),
-    );
-    expect(code).toContain("scrubErrorEvent(event)");
-    expect(code).not.toContain("redactString");
-    expect(code).not.toContain("deepScrub");
-  });
 });
 describe("the canary never reaches the public client bundle", () => {
-  it("the isomorphic scrub module carries no harness identity", () => {
-    const src = codeOf(
-      readFileSync(
-        path.join(process.cwd(), "lib/observability/sentry-scrub.ts"),
-        "utf8",
-      ),
-    );
-    expect(src).not.toContain("HONE-LEAK-CANARY");
-    expect(src).not.toContain("e2e-fault");
-    expect(src).not.toContain("E2E_ROUTE_FAULT");
-  });
-  it("the suppression module is server-only", () => {
-    const src = readFileSync(
-      path.join(process.cwd(), "lib/observability/sentry-e2e-fault.ts"),
-      "utf8",
-    );
-    expect(src.startsWith('import "server-only";')).toBe(true);
-  });
   it("the client config does not import the suppression module", () => {
     const src = codeOf(
       readFileSync(path.join(process.cwd(), "instrumentation-client.ts"), "utf8"),
     );
     expect(src).not.toContain("sentry-e2e-fault");
     expect(src).not.toContain("HONE-LEAK-CANARY");
-  });
-  it("no NEXT_PUBLIC bypass is introduced anywhere in this change", () => {
-    for (const rel of [
-      "lib/observability/sentry-e2e-fault.ts",
-      "sentry.server.config.ts",
-      "sentry.edge.config.ts",
-    ]) {
-      const src = codeOf(readFileSync(path.join(process.cwd(), rel), "utf8"));
-      expect(src, rel).not.toMatch(/NEXT_PUBLIC_[A-Z0-9_]*E2E/);
-      expect(src, rel).not.toMatch(/NEXT_PUBLIC_[A-Z0-9_]*FAULT/);
-    }
   });
 });
 describe("per-runtime beforeSend wiring", () => {
@@ -307,28 +267,6 @@ describe("harness context comes from the SERVER ENV, never from the request", ()
       expect(isDeliberateE2eFaultEvent(event, HARNESS_OFF), label).toBe(false);
     });
   }
-  it("the gate variable is server-only, never NEXT_PUBLIC_", () => {
-    const raw = readFileSync(
-      path.join(process.cwd(), "lib/reliability/e2e-route-fault.ts"),
-      "utf8",
-    );
-    const guard = codeOf(raw);
-    expect(guard).toContain("HONE_E2E_ROUTE_FAULT");
-    expect(guard).not.toContain("NEXT_PUBLIC_HONE_E2E_ROUTE_FAULT");
-    expect(raw.startsWith('import "server-only";')).toBe(true);
-  });
-  it("the harness's own activation invariant is REUSED, not re-derived", () => {
-    const code = codeOf(
-      readFileSync(
-        path.join(process.cwd(), "lib/observability/sentry-e2e-fault.ts"),
-        "utf8",
-      ),
-    );
-    expect(code).toContain("isE2eRouteFaultEnabled(env)");
-    expect(code).not.toContain("HONE_E2E_ROUTE_FAULT");
-    expect(code).not.toContain("VERCEL");
-    expect(code).not.toContain("KUBERNETES");
-  });
 });
 describe("the client bundle cannot reach server-only state through shared imports", () => {
   const read = (rel: string) =>

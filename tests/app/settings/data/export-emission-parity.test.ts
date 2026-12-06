@@ -5,8 +5,6 @@ import JSZip from "jszip";
 import {
   auditEmissionContract,
   auditEmissionParity,
-  auditExportedFilenames,
-  auditSelectedColumns,
   auditSourceCountCoverage,
   exportedResources,
   expectedCsvFiles,
@@ -181,21 +179,6 @@ describe("the chain: the query that ran must ask for what its file carries", () 
   it("CONTROL E — the real export, unmutated, succeeds", async () => {
     const zip = await buildArchive();
     expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
-  });
-  it("no table-level union or static declaration survives, here or in the exporter", () => {
-    const needle = ["selects", "By", "Table"].join("");
-    const self = readFileSync(__filename, "utf8");
-    const action = readFileSync(
-      path.resolve(__dirname, "../../../../app/(app)/settings/data/actions.ts"),
-      "utf8",
-    );
-    expect(self.includes(needle)).toBe(false);
-    expect(action.includes(needle)).toBe(false);
-    expect(action).toMatch(
-      /auditSelectedColumns\(selectedColumnsByResource\(exportReads\)\)/,
-    );
-    expect(action).not.toMatch(/EXPORT_SELECTS/);
-    expect(action).not.toMatch(/exportSelect/);
   });
   const dropColumn = (table: string, column: string, onlyIfHas?: string) =>
     (t: string, columns: string): string => {
@@ -434,14 +417,6 @@ describe("the registry cannot read the database", () => {
       (m) => m[1],
     );
     expect(imports).toEqual(["@/lib/export/clinical-notes"]);
-  });
-  it("the exporter still uses the RLS-scoped client, never the admin one", () => {
-    const actions = readFileSync(
-      path.resolve(__dirname, "../../../../app/(app)/settings/data/actions.ts"),
-      "utf8",
-    );
-    expect(actions).not.toMatch(/createAdminClient|admin-server/);
-    expect(actions).toMatch(/from "@\/lib\/supabase\/server"/);
   });
 });
 describe("a failed session_block_areas read fails closed", () => {

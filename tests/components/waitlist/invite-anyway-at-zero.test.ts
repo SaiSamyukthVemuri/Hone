@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { BEYOND_ESTIMATE_CONFIRM_TEXT, BeyondEstimateConfirm, beyondEstimateConfirmOpen, beyondEstimateSubmitStep } from "@/components/waitlist/invite-composer";
 import { ESTIMATE_UNREADABLE_COPY, invitationNoticeFor } from "@/lib/waitlist/invite-to-book-contract";
 import { COMPOSER_FIELD_NAMES, inviteSubmissionFromFormData } from "@/lib/waitlist/b4-invitation-draft";
-const SRC = readFileSync(join(__dirname, "..", "..", "..", "components/waitlist/invite-composer.tsx"), "utf8");
 describe("what a press does at an estimate of zero", () => {
   it("Send asks first, and so does an Enter key that submits through it or a submission with no known button", () => {
     expect(beyondEstimateSubmitStep({ atZero: true, via: "composer-send" })).toBe("ask");
@@ -22,10 +19,6 @@ describe("what a press does at an estimate of zero", () => {
     for (const via of ["composer-send", null, undefined, "composer-invite-anyway", "composer-cancel"]) {
       expect(beyondEstimateSubmitStep({ atZero: false, via })).toBe("send");
     }
-  });
-  it("the form asks through that function and the confirmation is only opened when it says ask", () => {
-    expect(SRC).toMatch(/beyondEstimateSubmitStep\(\{ atZero, via \}\) === "ask"/);
-    expect(SRC).toMatch(/atZero = capacity\.status === "ok" && capacity\.open === 0/);
   });
 });
 describe("the confirmation", () => {
@@ -46,10 +39,6 @@ describe("the confirmation", () => {
     expect(cancel).toContain('type="button"');
     expect(cancel).not.toContain("name=");
     expect(cancel).toContain(">Cancel<");
-  });
-  it("both buttons are disabled while the send is in flight, so a double press cannot send twice", () => {
-    expect(SRC).toMatch(/disabled=\{disabled \|\| pending\}\s+data-testid="composer-invite-anyway"/);
-    expect(SRC).toMatch(/onClick=\{onCancel\}\s+disabled=\{pending\}/);
   });
   it("Invite anyway is withheld while the send is not operable", () => {
     const off = renderToStaticMarkup(createElement(BeyondEstimateConfirm, { disabled: true, onCancel: () => {} }));

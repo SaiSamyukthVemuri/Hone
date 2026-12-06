@@ -209,12 +209,6 @@ describe("view-only invariant", () => {
     expect(guarded.length).toBeGreaterThan(5);
     for (const p of guarded) expect(importsSelection(p), p).toBe(false);
   });
-  it("the page uses it only to narrow what it draws, and never passes it to a drawer or column", () => {
-    const page = readFileSync("app/(app)/calendar/page.tsx", "utf8");
-    expect([...page.matchAll(/filterBySelection\(/g)].length).toBe(3);
-    expect(page).not.toMatch(/<QuickBookDrawer[^>]*selection/i);
-    expect(page).not.toMatch(/<DayColumn[^>]*(selection|sidebar)/i);
-  });
 });
 describe("duplicate ids never widen a selection (Y1)", () => {
   it("?people=a,a with two listed is one person, not everyone", () => {

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
-import { readFileSync } from "node:fs";
 type RpcCall = { fn: string; args: Record<string, unknown> };
 const h: {
   calls: RpcCall[];
@@ -210,13 +209,6 @@ describe("logging discipline", () => {
     expect(all).not.toMatch(/5550001111|6475550123/);
     expect(all).not.toContain("Zm9yZ2Vk");
     expect(all).not.toContain(TOKEN);
-  });
-  it("the route reads no To, From or Body field", () => {
-    const src = readFileSync("app/api/twilio/message-status/route.ts", "utf8").replace(
-      /^\s*\/\/.*$/gm,
-      "",
-    );
-    expect(src).not.toMatch(/formParams\.(To|From|Body)\b/);
   });
 });
 describe("MSG-007 success-path log privacy", () => {

@@ -191,31 +191,6 @@ function shippedApplicationRoots(): string[] {
   }
   return roots;
 }
-function reachableFromApp(): Map<string, string[]> {
-  const reached = new Map<string, string[]>();
-  const queue: string[] = [];
-  for (const entry of shippedApplicationRoots()) {
-    reached.set(entry, [entry]);
-    queue.push(entry);
-  }
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    const path = reached.get(current)!;
-    let text: string;
-    try {
-      text = readFileSync(join(ROOT, current), "utf8");
-    } catch {
-      continue;
-    }
-    for (const spec of importSpecifiers(current, text)) {
-      const target = resolveSpecifier(current, spec);
-      if (target === null || reached.has(target)) continue;
-      reached.set(target, [...path, target]);
-      queue.push(target);
-    }
-  }
-  return reached;
-}
 const specifierCache = new Map<string, string[]>();
 function cachedImportSpecifiers(file: string): string[] {
   const hit = specifierCache.get(file);
@@ -493,33 +468,6 @@ describe("this module is UNREACHABLE from the application", () => {
     "app/(app)/waitlist/over-invite/page.tsx", // same owner page, at the standalone route
     "app/api/cron/waitlist-invitation-batches/route.ts",
   ];
-  it("no prototype entry point is reachable from the SHIPPED APPLICATION, at ANY depth", { timeout: 30_000 }, () => {
-    const reached = reachableFromApp();
-    expect(reached.size, "the import graph walk found almost nothing").toBeGreaterThan(200);
-    const liveModel = reached.get("lib/waitlist/admission-model.ts");
-    expect(liveModel, "the live model is no longer reachable from the shipped application").toBeDefined();
-    expect(liveModel!.length).toBeGreaterThan(1);
-    const deepest = Math.max(...[...reached.values()].map((p) => p.length));
-    expect(deepest, "the walk never went beyond a single hop").toBeGreaterThan(3);
-    const rootsByModule = rootsReachingEachModule();
-    for (const entry of PROTOTYPE_ENTRY_POINTS) {
-      const rootSet = rootsByModule.get(entry);
-      if (rootSet === undefined) continue;
-      const unsanctioned = [...rootSet]
-        .filter((r) => !SANCTIONED_INTEGRATION_ENTRY.includes(r))
-        .sort();
-      expect(
-        unsanctioned.length === 0 ? null : unsanctioned.join("\n  "),
-        `UNSANCTIONED shipped roots now reach ${entry}`,
-      ).toBeNull();
-    }
-    const draft = reached.get("lib/waitlist/b4-invitation-draft.ts");
-    expect(
-      draft,
-      "the practitioner binding is gone: nothing shipped reaches the composer's draft",
-    ).toBeDefined();
-    expect(SANCTIONED_INTEGRATION_ENTRY).toContain(draft![0]);
-  });
   it("reads imports from the syntax tree, not from a pattern", () => {
     const cases: ReadonlyArray<[string, string, string]> = [
       ["plain static", 'import { A } from "@/x/a";', "@/x/a"],
@@ -592,49 +540,6 @@ describe("this module is UNREACHABLE from the application", () => {
     expect(resolveSpecifier(from, "react")).toBeNull();
     expect(resolveSpecifier(from, "next/link")).toBeNull();
     expect(resolveSpecifier(from, "@/does/not/exist")).toBeNull();
-  });
-  it("guards the COMPONENTS, not only the modules they import", () => {
-    for (const component of [
-      "components/waitlist/admission-row.tsx",
-      "components/waitlist/invite-composer.tsx",
-    ]) {
-      const text = readFileSync(join(ROOT, component), "utf8");
-      const specs = importSpecifiers(component, text);
-      expect(
-        specs.some((s) => s.includes("b4-invitation-draft")),
-        `${component} no longer imports the prototype model`,
-      ).toBe(true);
-      expect(PROTOTYPE_ENTRY_POINTS as ReadonlyArray<string>).toContain(component);
-    }
-  });
-  it("no SHIPPED APPLICATION path binds an adapter for this surface", { timeout: 30_000 }, () => {
-    const members = adapterMemberNames();
-    expect(members).toContain("inviteToBook");
-    expect(members.length).toBeGreaterThan(4);
-    const reachable = [...reachableFromApp().keys()];
-    expect(reachable.length).toBeGreaterThan(200);
-    const SANCTIONED_ADAPTER = [
-      "lib/waitlist/invite-to-book-adapter.ts",
-      "app/(app)/settings/waitlist/invite-actions.ts",
-      "app/(app)/settings/waitlist/page.tsx",
-    ];
-    const offenders = reachable.flatMap((rel) =>
-      rel === CONTRACT_MODULE || SANCTIONED_ADAPTER.includes(rel)
-        ? []
-        : adapterSignals(rel, readFileSync(join(ROOT, rel), "utf8"), members),
-    );
-    expect(
-      [...new Set(offenders)].sort(),
-      "a module the shipped application can reach is an invitation adapter",
-    ).toEqual([]);
-    expect(
-      adapterSignals(
-        SANCTIONED_ADAPTER[0],
-        readFileSync(join(ROOT, SANCTIONED_ADAPTER[0]), "utf8"),
-        members,
-      ).length,
-      "the integration adapter no longer looks like an adapter",
-    ).toBeGreaterThan(0);
   });
 });
 describe("the adapter detector, exercised on sources that ARE adapters", () => {

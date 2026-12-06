@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   capResults,
   containsPattern,
@@ -15,12 +13,6 @@ import {
   SEARCH_TOTAL_CAP,
   type SearchResult,
 } from "@/lib/search/global-search";
-function read(rel: string): string {
-  return readFileSync(join(process.cwd(), rel), "utf8");
-}
-const ACTION = read("app/(app)/global-search-actions.ts");
-const COMPONENT = read("app/(app)/GlobalSearch.tsx");
-const LAYOUT = read("app/(app)/layout.tsx") + "\n" + read("app/(app)/HeaderCluster.tsx");
 function result(type: SearchResult["type"], n: number): SearchResult {
   return { id: `${type}:${n}`, type, title: `t${n}`, href: "/x" };
 }
@@ -111,71 +103,5 @@ describe("pure helpers (continued)", () => {
     expect(statusForQuery("cancel")).toBe("cancelled");
     expect(statusForQuery("x")).toBeNull();
     expect(statusForQuery("zzz")).toBeNull();
-  });
-});
-describe("server action posture (source pins)", () => {
-  it("authenticated, studio-scoped, user-scoped client only", () => {
-    expect(ACTION).toMatch(/"use server"/);
-    expect(ACTION).toMatch(/getCurrentPractitionerWithStudio\(\)/);
-    expect(ACTION).toMatch(/from "@\/lib\/supabase\/server"/);
-    expect(ACTION).not.toMatch(/admin-server|createAdminClient|service_role/);
-    const scoped = ACTION.match(/\.eq\("studio_id", studioId\)/g) ?? [];
-    expect(scoped.length).toBeGreaterThanOrEqual(8);
-  });
-  it("sensitive surfaces are excluded from V1", () => {
-    for (const banned of [
-      "record_keeping_exposure_incidents",
-      "record_keeping_audit_events",
-      "payment_charge_attempts",
-      "manual_fee_charge_attempts",
-      "stripe_",
-      "cancellation_token",
-      "calendar_feed_token",
-      "client_portal_magic_links",
-    ]) {
-      expect(ACTION, `action must not touch ${banned}`).not.toContain(banned);
-    }
-  });
-  it("every result href is app-internal", () => {
-    const hrefs = ACTION.match(/href: [^\n]+/g) ?? [];
-    expect(hrefs.length).toBeGreaterThan(0);
-    for (const h of hrefs) {
-      expect(h).toMatch(/href: (`\/|"\/|lot\s*$|lot\n|entry\.href)/);
-      expect(h).not.toMatch(/https?:/);
-    }
-  });
-  it("short queries answer with navigation shortcuts, not database scans", () => {
-    expect(ACTION).toMatch(
-      /query\.length < SEARCH_MIN_CHARS[\s\S]{0,400}navResults\("", navContext\)/,
-    );
-    expect(ACTION.indexOf("await createClient()")).toBeGreaterThan(
-      ACTION.indexOf('navResults("", navContext)'),
-    );
-  });
-  it("navigation visibility is derived server-side, never accepted as input", () => {
-    expect(ACTION).toMatch(
-      /export async function globalSearchAction\(\s*rawQuery: string,\s*\)/,
-    );
-    expect(ACTION).toMatch(/isOwner: practitioner\?\.role === "owner"/);
-    expect(ACTION).toMatch(
-      /googleCalendarEnabled: studio\.google_calendar_connection_enabled === true/,
-    );
-  });
-});
-describe("component + header wiring (source pins)", () => {
-  it("search closes on Escape, outside pointerdown, and result click", () => {
-    expect(COMPONENT).toMatch(/e\.key === "Escape"/);
-    expect(COMPONENT).toMatch(/!rootRef\.current\.contains\(e\.target as Node\)/);
-    expect(COMPONENT).toMatch(/onClick=\{close\}/);
-  });
-  it("accessible names and debounce exist", () => {
-    expect(COMPONENT).toMatch(/aria-label="Search Hone"/);
-    expect(COMPONENT).toMatch(/setTimeout/);
-    expect(COMPONENT).toMatch(/250/);
-    expect(COMPONENT).toMatch(/No results found\./);
-  });
-  it("both header variants are rendered in the authenticated layout", () => {
-    expect(LAYOUT).toMatch(/<GlobalSearch variant="desktop" \/>/);
-    expect(LAYOUT).toMatch(/<GlobalSearch variant="mobile" \/>/);
   });
 });

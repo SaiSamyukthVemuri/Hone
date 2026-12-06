@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import {  readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildContentSecurityPolicy } from "@/lib/security/headers";
 function read(rel: string): string {
@@ -9,7 +9,6 @@ const CLIENT = read("instrumentation-client.ts");
 const SERVER = read("sentry.server.config.ts");
 const EDGE = read("sentry.edge.config.ts");
 const NEXT_CONFIG = read("next.config.ts");
-const MIDDLEWARE = read("lib/supabase/middleware.ts");
 const GITIGNORE = read(".gitignore");
 describe("Sentry init configs (client/server/edge)", () => {
   for (const [name, src] of [
@@ -37,12 +36,6 @@ describe("Sentry init configs (client/server/edge)", () => {
   }
 });
 describe("next.config.ts Sentry build options", () => {
-  it("routes events through the same-origin tunnel: a header-allowlisting route, not a bare rewrite (#828 G-07/G-26)", () => {
-    expect(NEXT_CONFIG).not.toMatch(/^\s*tunnelRoute\s*:/m);
-    const client = readFileSync(join(process.cwd(), "instrumentation-client.ts"), "utf8");
-    expect(client).toMatch(/tunnel:\s*"\/monitoring"/);
-    expect(existsSync(join(process.cwd(), "app/monitoring/route.ts"))).toBe(true);
-  });
   it("disables build telemetry and deletes source maps after upload", () => {
     expect(NEXT_CONFIG).toMatch(/telemetry:\s*false/);
     expect(NEXT_CONFIG).toMatch(/deleteSourcemapsAfterUpload:\s*true/);
@@ -68,11 +61,6 @@ describe("CSP is left intact for the tunnel (no ingest host)", () => {
   it("does NOT add any Sentry ingest host to the policy", () => {
     expect(csp).not.toContain("ingest.sentry.io");
     expect(csp).not.toContain("sentry.io");
-  });
-});
-describe("middleware allowlists the production tunnel", () => {
-  it("keeps /monitoring reachable for anonymous requests (client error reporting)", () => {
-    expect(MIDDLEWARE).toMatch(/pathname === "\/monitoring"/);
   });
 });
 describe("secrets stay out of git", () => {

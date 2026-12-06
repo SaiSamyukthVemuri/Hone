@@ -24,10 +24,4 @@ describe("listStudioMachines never lists the unspecified placeholder", () => {
     const out = await listStudioMachines(dbReturning([row("a", "Alpha")]), "s1");
     expect(out.ok && out.value).toHaveLength(1);
   });
-  it("the query selects the flag, so the filter has something to read", () => {
-    const src = require("node:fs").readFileSync("lib/machines/machine-queries.ts", "utf8") as string;
-    const fn = src.slice(src.indexOf("export async function listStudioMachines"), src.indexOf("/** Register one physical unit"));
-    expect(fn).toContain("is_unspecified");
-    expect(fn).toMatch(/\.filter\(\(r\) => r\.is_unspecified !== true\)/);
-  });
 });

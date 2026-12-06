@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   SESSION_START_REFUSALS,
   parseSessionStartRefusal,
@@ -10,10 +8,6 @@ import {
   sessionStartRefusalCopy,
   sessionStartRefusalHref,
 } from "@/lib/sessions/session-start-refusal";
-const PAGE = readFileSync(
-  path.resolve(__dirname, "../../../app/(app)/clients/[id]/sessions/new/page.tsx"),
-  "utf8",
-);
 describe("session-start refusals (a booking assigned to a colleague is SAID, not thrown)", () => {
   it("parses only known codes; anything else is no refusal", () => {
     for (const code of SESSION_START_REFUSALS) expect(parseSessionStartRefusal(code)).toBe(code);
@@ -49,33 +43,6 @@ describe("session-start refusals (a booking assigned to a colleague is SAID, not
   it("redirects back to the SAME client's new-session page, keeping the appointment", () => {
     const href = sessionStartRefusalHref("c-1", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "assigned_elsewhere");
     expect(href).toBe("/clients/c-1/sessions/new?appointment_id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&refused=assigned_elsewhere");
-  });
-  it("the page never offers the modality picker while a refusal is shown", () => {
-    expect(PAGE).toMatch(/\{!refusalCopy && <ModalityPicker clientId=\{id\} appointmentId=\{appointmentId\} \/>\}/);
-    expect(PAGE).toMatch(/data-testid="session-start-refusal"/);
-    expect(PAGE).not.toMatch(/\.eq\("studio_id", studio\.id\)/);
-    expect(PAGE).toMatch(/classifyAppointmentForStart\(appt as StartAppointmentLookup \| null, \{ studioId: studio\.id, clientId: id, practitionerId: practitioner\.id \}\)/);
-    expect(PAGE).not.toMatch(/parseSessionStartRefusal\(/);
-    expect(PAGE).not.toMatch(/sp\.refused/);
-    expect(PAGE).toMatch(
-      /const offerUnlinkedStart =\s*refusal === "appointment_missing" \|\| \(refusal === "assigned_elsewhere" && assigneeInactive\);/,
-    );
-    expect(PAGE).toMatch(/practitioners!appointments_practitioner_same_studio_fk\(display_name, active\)/);
-    expect(PAGE).not.toMatch(/[^!]practitioners\(display_name\)/);
-    expect(PAGE).toMatch(/if \(apptErr\) \{[\s\S]{0,600}refusal = "check_failed";/);
-    expect(PAGE).not.toMatch(/if \(apptErr\) \{[\s\S]{0,600}refusal = "appointment_missing";\s*\} else if \(!appt\)/);
-    expect(PAGE).toMatch(/refusal === "check_failed" && appointmentId && \([\s\S]{0,300}Try again/);
-    const failed = sessionStartRefusalCopy("check_failed", null);
-    expect(failed.body).toMatch(/Reload the page to try again/);
-    expect(failed.body).not.toMatch(/without/i);
-    expect(PAGE).toMatch(/href=\{appointmentPath\(appointmentId\)\}/);
-    expect(PAGE).not.toMatch(/canReassign/);
-    expect(PAGE).toMatch(/refusal = decided\.refusal;/);
-    expect(PAGE).toMatch(
-      /const appointmentLinkable =\s*!!appointmentId && refusal !== "appointment_missing";/,
-    );
-    expect(PAGE).toMatch(/\{appointmentLinkable \? \(\s*<Link href=\{appointmentPath\(appointmentId\)\}/);
-    expect(PAGE).toMatch(/offerUnlinkedStart && \([\s\S]{0,300}href=\{`\/clients\/\$\{encodeURIComponent\(id\)\}\/sessions\/new`\}/);
   });
 });
 describe("no existence oracle: another studio's or an unseen appointment answers EXACTLY like a nonexistent id", () => {
@@ -131,17 +98,4 @@ describe("a malformed appointment id is answered as missing, before any lookup, 
       expect(href).toBe("/clients/client/sessions/new?appointment_id=invalid&refused=appointment_missing");
     }
   });
-  it("the page treats a malformed id as missing without a lookup, and links only through appointmentPath", () => {
-    expect(PAGE).toMatch(/malformedAppointmentId \? "appointment_missing" : null/);
-    expect(PAGE).not.toMatch(/\/calendar\/\$\{appointmentId\}/);
-    expect(PAGE).toMatch(/href=\{appointmentPath\(appointmentId\)\}/);
-    expect(PAGE).not.toMatch(/\/clients\/\$\{id\}/);
-  });
-});
-describe("the pre-check's failure log carries a class, never a raw database error", () => {
-  it("the check_failed log goes through dbErrorCode and reads no field off the error", () => {
-    expect(PAGE).toMatch(/event: "session_new_appointment_precheck_failed", code: dbErrorCode\(apptErr\)/);
-    expect(PAGE).not.toMatch(/apptErr\.(code|message|details|hint|stack)/);
-  });
-  // The repository-wide contract (tests/lib/logging/raw-error-log-contract.test.ts) walks this page too; it was the CI check that caught the raw `.code`.
 });

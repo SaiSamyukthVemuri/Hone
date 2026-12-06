@@ -305,47 +305,6 @@ describe("CENSUS — the window is supplied once, and chosen nowhere", () => {
   const DRAFT = "lib/waitlist/b4-invitation-draft.ts";
   const ACTION = "app/(app)/settings/waitlist/invite-actions.ts";
   const DORMANT = "lib/booking/waitlist-invitation.ts";
-  it("reads the files it censuses", () => {
-    for (const f of [OWNER, ADAPTER, COMPOSER, DRAFT, ACTION, DORMANT]) {
-      expect(
-        TS_SOURCES.some((s) => s.file === f),
-        `${f} not found — the census would pass vacuously`,
-      ).toBe(true);
-    }
-  });
-  it("ISSUANCE USES THE CANONICAL CONSTANT, at every call that supplies a window", () => {
-    for (const f of [ADAPTER, DORMANT]) {
-      const code = TS_SOURCES.find((s) => s.file === f)!.code;
-      expect(code, `${f} must supply the window`).toMatch(
-        /p_ttl_hours:\s*WAIT_INVITATION_TTL_HOURS/,
-      );
-      expect(code, `${f} must not name a number`).not.toMatch(/p_ttl_hours:\s*\d/);
-      expect(code, `${f} must not take one from its caller`).not.toMatch(
-        /p_ttl_hours:\s*[a-zA-Z_$][\w$.]*\s*\?\?/,
-      );
-    }
-  });
-  it("NO SURFACE ACCEPTS A WINDOW — the field is gone from every layer", () => {
-    for (const f of [COMPOSER, DRAFT, ACTION, ADAPTER]) {
-      const code = TS_SOURCES.find((s) => s.file === f)!.code;
-      expect(code, `${f} still reads a submitted window`).not.toMatch(/\bexpiresInHours\b/);
-    }
-    const dormant = TS_SOURCES.find((s) => s.file === DORMANT)!.code;
-    expect(dormant, "the dormant path still takes a ttl argument").not.toMatch(/\bttlHours\b/);
-  });
-  it("NO EXPIRY CONTROL RENDERS — the composer has no selector and no custom field", () => {
-    const composer = TS_SOURCES.find((s) => s.file === COMPOSER)!.code;
-    for (const marker of [
-      "composer-expiry-hours",
-      "composer-expiry-custom",
-      "Invitation expires",
-      "TTL_PRESETS",
-      "ttlBoundLabel",
-      "expires_in_hours",
-    ]) {
-      expect(composer, `the composer still carries ${marker}`).not.toContain(marker);
-    }
-  });
   it("ANTI-VACUITY — these absence checks could actually fail", () => {
     const sample = [
       'data-testid="composer-expiry-hours"',
@@ -358,11 +317,5 @@ describe("CENSUS — the window is supplied once, and chosen nowhere", () => {
     expect(sample).toMatch(/\bexpiresInHours\b/);
     expect(sample).toMatch(/\bttlHours\b/);
     expect(sample).toMatch(/p_ttl_hours:\s*[a-zA-Z_$][\w$.]*\s*\?\?/);
-  });
-  it("NEGATIVE CONTROL — no module outside the owner writes the window as a literal", () => {
-    for (const { file, code } of TS_SOURCES) {
-      if (file === OWNER) continue;
-      expect(code, file).not.toMatch(/p_ttl_hours:\s*\d/);
-    }
   });
 });

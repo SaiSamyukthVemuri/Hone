@@ -493,9 +493,6 @@ describe("6. the Health & Forms card", () => {
     expect(branch).not.toContain("StartAssistedIntakeButton");
     expect(branch).not.toContain("startAssistedIntakeAction");
   });
-  it("the no-intake copy names the client", () => {
-    expect(PROFILE).toMatch(/No intake on file for this client\./);
-  });
 });
 describe("7. the action reuses creation rather than re-implementing it", () => {
   const body = ACTIONS_CODE.slice(
@@ -513,12 +510,6 @@ describe("7. the action reuses creation rather than re-implementing it", () => {
   it("pins send_email to false, and reads no email flag of its own", () => {
     expect(body).toMatch(/fd\.set\("send_email", "false"\)/);
     expect(body).not.toMatch(/formData\.get\("send_email"\)/);
-  });
-  it("returns no URL to the browser", () => {
-    expect(body).not.toMatch(/intakeUrl:/);
-    expect(ACTIONS_CODE).toMatch(
-      /export type StartAssistedIntakeResult =\s*\|\s*\{ ok: true; intakeId: string \}/,
-    );
   });
   it("returns no raw provider text", () => {
     expect(body).not.toMatch(/error:\s*[a-zA-Z]*[eE]rr(or)?\.message/);

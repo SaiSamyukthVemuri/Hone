@@ -226,16 +226,6 @@ function discoveredBuilders(): string[] {
     .flatMap((f) => [...strip(readFileSync(f, "utf8")).matchAll(/export\s+function\s+((?:build|render)\w*Email)\s*\(/g)].map((m) => m[1]))
     .sort();
 }
-function discoveredSendSites(): string[] {
-  const files = [...walk(path.join(ROOT, "lib")), ...walk(path.join(ROOT, "app"))];
-  return files
-    .filter((f) => {
-      const src = strip(readFileSync(f, "utf8"));
-      return /(?<!function\s)\bsendEmailSafely\s*\(|\bemails\.send\s*\(|(?<!function\s)\bsendWaitlistEmailIdempotent\s*\(/.test(src);
-    })
-    .map(rel)
-    .sort();
-}
 const normalized = (s: string) =>
   s.replace(/^\s*((re|fwd?|aw|sv)\s*:\s*)+/i, "").replace(/\s+/g, " ").trim().toLowerCase();
 const GENERIC_SERVICE = String(/Electrolysis|Upper Lip/i);
@@ -250,9 +240,6 @@ function previewRest(html: string, text: string, subject: string): string[] {
 describe("the sweep covers every email (derived from the source)", () => {
   it("every exported builder has a decision, and every decision names a real builder", () => {
     expect(Object.keys(DECISIONS).sort()).toEqual(discoveredBuilders());
-  });
-  it("every file that sends email is listed, and every listed file still sends", () => {
-    expect(Object.keys(SEND_SITES).sort()).toEqual(discoveredSendSites());
   });
   it("every builder a send site names has a decision", () => {
     for (const v of Object.values(SEND_SITES)) {

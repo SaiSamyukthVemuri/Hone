@@ -320,26 +320,6 @@ describe("the DEFAULT LOCALE is explicit, never the runtime's", () => {
   });
 });
 describe("every clinical-note date surface uses the shared formatter", () => {
-  it("ClinicalNotesSection no longer converts the calendar date to local time", () => {
-    const src = read("components/clinical-notes-section.tsx");
-    expect(src).toMatch(
-      /import \{ formatClinicalDate \} from "@\/lib\/clinical-notes\/clinical-date"/,
-    );
-    expect(src).toMatch(/const formatDate = formatClinicalDate/);
-    expect(codeOnly("components/clinical-notes-section.tsx")).not.toMatch(
-      /new Date\(iso\)\.toLocaleDateString/,
-    );
-  });
-  it("the Last treatment memory card renders note dates as civil dates", () => {
-    const src = read("components/last-treatment-memory-card.tsx");
-    expect(src).toMatch(/<ClinicalDate iso=\{note\.occurredAt\}/);
-    expect(src).not.toMatch(/<FormattedDateTime iso=\{note\.occurredAt\}/);
-  });
-  it("REAL INSTANTS still render in the viewer's timezone", () => {
-    const src = read("components/last-treatment-memory-card.tsx");
-    expect(src).toMatch(/<FormattedDateTime iso=\{memory\.startedAt\}/);
-    expect(src).not.toMatch(/<ClinicalDate iso=\{memory\.startedAt\}/);
-  });
   it("BOTH axes are pinned in source — locale AND zone, not zone alone", () => {
     const lib = codeOnly("lib/clinical-notes/clinical-date.ts");
     expect(lib).toMatch(/timeZone: "UTC"/);

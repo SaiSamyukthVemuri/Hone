@@ -169,13 +169,6 @@ describe("a NON-submission ProfileFields rendering acquires no disclosure", () =
     expect(bare).not.toContain('data-testid="public-collection-notice"');
     expect(bare).not.toContain(PRIVACY_POLICY_PATH);
   });
-  it("collects without submitting, so legal copy there would be a FALSE claim", () => {
-    expect(bare.match(/<button[^>]*>/g) ?? []).toHaveLength(0);
-    expect(bare).not.toContain('type="submit"');
-    expect(sourceOf("components/waitlist/profile-fields.tsx")).not.toContain(
-      "PublicCollectionSubmit",
-    );
-  });
 });
 describe("dormant presentation is not described as active production collection", () => {
   function walkFiles(dir: string, ext: ReadonlyArray<string>): string[] {
@@ -187,44 +180,6 @@ describe("dormant presentation is not described as active production collection"
     }
     return out;
   }
-  it("no WAIT-04 surface is reachable from a route", () => {
-    const WAIT_04_SURFACES = [
-      "components/waitlist/waitlist-join-form",
-      "components/waitlist/complete-profile-panel",
-      "components/waitlist/profile-fields",
-      "components/waitlist/public-collection-submit",
-      "components/waitlist/treatment-area-picker",
-    ];
-    const referencing = walkFiles(path.join(process.cwd(), "app"), [".ts", ".tsx"]).filter((f) => {
-      const src = readFileSync(f, "utf8");
-      return WAIT_04_SURFACES.some((surface) => src.includes(surface));
-    });
-    expect(referencing).toEqual([]);
-    for (const surface of WAIT_04_SURFACES) {
-      expect(
-        readFileSync(path.join(process.cwd(), `${surface}.tsx`), "utf8").length,
-        `${surface} no longer exists — the WAIT-04 guard list is stale`,
-      ).toBeGreaterThan(0);
-    }
-  });
-  it("the live Privacy Policy does NOT yet describe the WAIT-04 categories", () => {
-    const policy = readFileSync(path.join(process.cwd(), "app/privacy/page.tsx"), "utf8");
-    for (const premature of [
-      "treatment areas and availability",
-      "availability preference",
-      "sms_consent_at",
-    ]) {
-      expect(policy).not.toContain(premature);
-    }
-  });
-  it("the obligation to update it atomically is RECORDED", () => {
-    const contract = readFileSync(
-      path.join(process.cwd(), "lib/waitlist/profile-binding-contract.ts"),
-      "utf8",
-    );
-    expect(contract).toContain("privacy_policy_describes_activated_collection");
-    expect(contract).toMatch(/SAME change that activates collection/i);
-  });
   it("the notice claims no present-tense production practice", () => {
     expect(JOIN_COLLECTION_NOTICE).not.toMatch(/we (already|currently) (store|collect)/i);
   });

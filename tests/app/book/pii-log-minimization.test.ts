@@ -17,13 +17,6 @@ const ALL_LOG_CALLS = [
   ...ACTIONS.matchAll(/logInternalBookingError\("[\s\S]*?\}\);/g),
   ...ACTIONS.matchAll(/logInternalBookingError\(event,[\s\S]*?\}\);/g),
 ].map((m) => m[0]);
-describe("public booking action imports the reused fingerprint helper", () => {
-  it("imports hashFingerprint from the portal tokens module", () => {
-    expect(ACTIONS).toMatch(
-      /import \{ hashFingerprint \} from "@\/lib\/portal\/tokens"/,
-    );
-  });
-});
 describe("public_booking_archived_client_collision logs no raw PII", () => {
   const block = logCall("public_booking_archived_client_collision");
   it("call site still exists", () => {

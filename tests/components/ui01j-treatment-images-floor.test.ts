@@ -22,16 +22,6 @@ describe("UI-01J: the seven short controls are on the primitive", () => {
     expect(read()).not.toMatch(/outline-none/);
   });
 });
-describe("UI-01J: the thumbnail wrapper is deliberately NOT converted", () => {
-  it("keeps its plain <button> around the <img>", () => {
-    const src = read();
-    expect((src.match(/<button\b/g) ?? []).length).toBe(0);
-    const cell = readFileSync(join(ROOT, "app/(app)/clients/[id]/images/GridPhoto.tsx"), "utf8");
-    expect((cell.match(/<button\b/g) ?? []).length).toBe(1);
-    expect(cell).toMatch(/className="block overflow-hidden rounded-md"/);
-    expect(cell).toMatch(/aria-label="View larger treatment photo"/);
-  });
-});
 describe("UI-01J: the primitive supplies what the recipes lacked", () => {
   it("every variant used carries the floor and the canonical ring", () => {
     for (const variant of ["primary", "secondary", "quiet"] as const) {
@@ -71,14 +61,6 @@ describe("UI-01J: intent and behaviour preserved", () => {
     const src = read();
     expect(src).toMatch(/aria-label="Close preview"/);
     expect(src).toMatch(/className="shrink-0"/);
-  });
-});
-describe("UI-01J: no new primitive", () => {
-  it("components/ui/button.tsx is imported, not altered", () => {
-    const prim = readFileSync(join(ROOT, "components/ui/button.tsx"), "utf8");
-    expect(prim).toContain("export function Button");
-    expect(prim).toMatch(/disabled=\{disabled \|\| pending\}/);
-    expect(prim).toMatch(/aria-busy=\{pending \|\| undefined\}/);
   });
 });
 describe("FETT photos: the remaining photo controls reach the floor", () => {

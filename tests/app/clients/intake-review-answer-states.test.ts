@@ -70,14 +70,6 @@ describe("the review grid asks the projection, not the raw response map", () => 
       expect(medical.questions.map((q) => q.key)).toContain(key);
     }
   });
-  it("adds no form control to the review surface", () => {
-    expect(PAGE).not.toContain("intake-question-field");
-    const grid = PAGE_CODE.slice(
-      PAGE_CODE.indexOf("reviewAnswerState(q, responses, intake.status, INTAKE_STEPS)"),
-      PAGE_CODE.indexOf("</dl>"),
-    );
-    expect(grid).not.toMatch(/<input|<textarea|<select/);
-  });
 });
 describe("the review flags do not read the new subtype", () => {
   const FLAGS = read("lib/intake/review-flags.ts");

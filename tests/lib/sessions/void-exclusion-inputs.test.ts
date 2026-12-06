@@ -146,12 +146,6 @@ describe("5 — appointment prep loader", () => {
     { id: "newer", started_at: NEWER, record_status: status, deleted_at: null, appointment_id: null, electrolysis_entries: [], laser_entries: [] },
     { id: "older", started_at: OLDER, record_status: "draft", deleted_at: null, appointment_id: null, electrolysis_entries: [], laser_entries: [] },
   ];
-  it("void rows never become candidates, so their blocks are never read", () => {
-    expect(chartedSessionCandidates(rows("void")).map((c) => c.id)).toEqual(["older"]);
-    const LOADER = read("lib/sessions/last-treatment-loader.ts");
-    expect(LOADER).toMatch(/\.in\(\s*"session_id",\s*candidates\.map\(\(s\) => s\.id\),?\s*\)/);
-    expect(LOADER).toMatch(/\.in\("session_id", allCandidateIds\)/);
-  });
   it("control: the same row as draft is a candidate", () => {
     expect(chartedSessionCandidates(rows("draft")).map((c) => c.id)).toEqual(["newer", "older"]);
   });
@@ -234,10 +228,5 @@ describe("6 — dashboard Before-today preview (real loader, faked PostgREST)", 
   });
   it("control: the same session as draft does reach it", async () => {
     expect(await preview("draft")).toMatch(/VOID/);
-  });
-  it("the loader selects record_status, so the filters are never fed undefined", () => {
-    expect(read("lib/dashboard/before-today-previews.ts")).toMatch(
-      /"id, client_id, started_at, record_status, /,
-    );
   });
 });

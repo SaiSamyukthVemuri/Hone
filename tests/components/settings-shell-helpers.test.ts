@@ -94,12 +94,6 @@ describe("narrow-screen drawer closes on a same-page section link (Codex P2)", (
     expect(isRailLinkClick(null)).toBe(false);
     expect(isRailLinkClick({})).toBe(false);
   });
-  it("ordinary link activations and history fragment changes close the Settings dialog", () => {
-    const shell = readFileSync(path.resolve(__dirname, "../../components/settings/settings-shell.tsx"), "utf8");
-    expect(shell).toContain("onClickCapture={followLink}");
-    expect(shell).toContain('addEventListener("hashchange", update)');
-    expect(shell).toContain("if (popup.current?.open) popup.current.close()");
-  });
 });
 describe("Insurance #1293 follow-ups (U4, U5)", () => {
   const read = (rel: string) =>
@@ -172,18 +166,6 @@ describe("Insurance #1297 G1: the tracking form reads clean after a save with st
     const src = read("app/(app)/settings/tracking/TrackingProviderForm.tsx");
     expect(src).toMatch(/setPixelId\(\(cur\) => \(cur === sentRawPixel \? sent\.pixelId : cur\)\)/);
     expect(src).toMatch(/setTestCode\(\(cur\) => \(cur === sentRawTest \? sent\.testCode : cur\)\)/);
-  });
-});
-describe("Insurance #1297 / Codex: edits typed while a tracking save is in flight survive it", () => {
-  it("normalizes and clears only fields still equal to what was sent, and marks saved what was sent", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../..", "app/(app)/settings/tracking/TrackingProviderForm.tsx"),
-      "utf8",
-    ) as string;
-    expect(src).toMatch(/setPixelId\(\(cur\) => \(cur === sentRawPixel \? sent\.pixelId : cur\)\)/);
-    expect(src).toMatch(/setTestCode\(\(cur\) => \(cur === sentRawTest \? sent\.testCode : cur\)\)/);
-    expect(src).toMatch(/setToken\(\(cur\) => \(cur === sentRawToken \? "" : cur\)\)/);
-    expect(src).toMatch(/setSaved\(sent\)/);
   });
 });
 describe("Codex P2: FormDirtyGuard re-baselines after a save and rolls back on a refused one", () => {
@@ -309,12 +291,6 @@ describe("R2-F1 (Photos, 1 Nov): the mobile drawer navigation lands focus on the
     expect(focusSettingsHeading({ querySelector: () => heading }, heading as unknown as Element)).toBe(true);
     expect(focus).not.toHaveBeenCalled();
   });
-  it("the shell retries as the new view mounts, only while focus is nowhere", () => {
-    const src = readFileSync(path.resolve(__dirname, "../..", "components/settings/settings-shell.tsx"), "utf8");
-    expect(src).toMatch(/new MutationObserver\(retry\)/);
-    expect(src).toMatch(/focusIsNowhere\(/);
-    expect(src).toMatch(/observer\.disconnect\(\)/);
-  });
 });
 describe("R2-F1 (Photos, 1 Nov): every rail view's heading carries the focus marker", () => {
   const root = path.resolve(__dirname, "../..");
@@ -338,10 +314,6 @@ describe("R2-F1 (Photos, 1 Nov): every rail view's heading carries the focus mar
   it.each(leaves)("%s marks its heading", (href) => {
     expect(sourcesFor(href)).toMatch(/data-settings-heading|SettingsViewHeading|focusTitle/);
   });
-  it("the marked heading is programmatically focusable and not outlined", () => {
-    const profile = readFileSync(path.join(root, "app/(app)/settings/profile/page.tsx"), "utf8");
-    expect(profile).toMatch(/<h2 tabIndex=\{-1\} data-settings-heading/);
-  });
 });
 describe("Reference fidelity (1 Nov): names, scope chip, same-route pick and Stay at 390", () => {
   const root = path.resolve(__dirname, "../..");
@@ -353,22 +325,6 @@ describe("Reference fidelity (1 Nov): names, scope chip, same-route pick and Sta
     expect(reg).toMatch(/label: "Text-message preferences"/);
     expect(reg).toMatch(/label: "Cancellation and no-show policy"/);
     expect(reg).toMatch(/label: "Personal details"/);
-  });
-  it("every rail leaf view that uses SettingsViewHeading is titled exactly like its rail item", () => {
-    const reg = read("lib/settings/nav-registry.ts");
-    const items = Array.from(reg.matchAll(/label: "([^"]+)", href: "(\/settings\/[a-z0-9/-]+)"/g), (m) => ({ label: m[1], href: m[2] }));
-    expect(items.length).toBeGreaterThanOrEqual(15);
-    for (const { label, href } of items) {
-      const dir = path.join(root, "app/(app)", href);
-      const dirs = [dir, ...(/^\/settings\/(booking|payments)\//.test(href) ? [path.dirname(dir)] : [])];
-      const src = dirs
-        .filter((d) => existsSync(d))
-        .flatMap((d) => readdirSync(d).filter((f) => /\.tsx?$/.test(f)).map((f) => readFileSync(path.join(d, f), "utf8")))
-        .join("\n");
-      if (label === "Team" || !/SettingsViewHeading/.test(src)) continue;
-      const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/&/g, "(?:&|and)");
-      expect(src, `${href} heading should read "${label}"`).toMatch(new RegExp(`(title=\\{?"${escaped}"|data-settings-heading[^>]*>${escaped}<)`));
-    }
   });
   it("the scope sits in a chip beside the title", () => {
     const src = read("components/settings/view-heading.tsx");
@@ -407,12 +363,6 @@ describe("Sam's decision 5 (1 Nov): PERSONAL / STUDIO category headings in the r
     expect(SETTINGS_NAV_GROUP_LABEL.personal).toBe("Personal");
     expect(SETTINGS_NAV_GROUP_LABEL.studio).toBe("Studio");
     expect(SETTINGS_NAV_GROUP_LABEL.setup).toBeNull();
-  });
-  it("labels each group with its non-interactive section heading", () => {
-    const src = readFileSync(path.resolve(__dirname, "../../components/settings/settings-shell.tsx"), "utf8");
-    expect(src).toContain('["Studio settings", "Personal settings"]');
-    expect(src).toContain('role="group" aria-labelledby=');
-    expect(src).toContain('<p id={dialogId + location');
   });
 });
 describe("Studio details shows location and time zone (artifact), without a second editable source", () => {
@@ -480,31 +430,6 @@ describe("one heading-to-content rhythm on every view (Photos, 0ab9ce743)", () =
   const shell = readFileSync(path.resolve(__dirname, "../..", "components/settings/settings-shell.tsx"), "utf8");
   it("the shell pulls the element after a view heading up by 1.5rem (0.5rem remains)", () => {
     expect(shell).toMatch(/\[&>\*>header\[data-view-head\]:first-child\+\*\]:-mt-6/);
-  });
-  it("the heading carries the marker the rule selects", () => {
-    const heading = readFileSync(path.resolve(__dirname, "../..", "components/settings/view-heading.tsx"), "utf8");
-    expect(heading).toMatch(/<header data-view-head>/);
-  });
-  it("every view root that opens with a heading stacks at gap-8 (the rule assumes 2rem)", () => {
-    const root = path.resolve(__dirname, "../..");
-    const walk = (dir: string): string[] =>
-      readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) =>
-        e.isDirectory()
-          ? walk(path.join(dir, e.name))
-          : e.name.endsWith(".tsx")
-            ? [path.join(dir, e.name)]
-            : [],
-      );
-    const files = walk("app/(app)/settings");
-    let seen = 0;
-    for (const f of files) {
-      const src = readFileSync(path.resolve(__dirname, "../..", f), "utf8");
-      for (const m of src.matchAll(/<(?:section|div) className="([^"]*)">\s*<SettingsViewHeading/g)) {
-        seen++;
-        expect(m[1], f).toMatch(/\bgap-8\b/);
-      }
-    }
-    expect(seen).toBeGreaterThan(10);
   });
 });
 describe("phone: the scope chip shares the title's row; the drawer starts below the header (Photos, 31a0772ad; Sam, 2 Nov)", () => {

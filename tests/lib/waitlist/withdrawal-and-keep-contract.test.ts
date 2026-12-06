@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {  describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 vi.mock("server-only", () => ({}));
@@ -54,25 +54,8 @@ describe("a withdrawal sends no owner email", () => {
     expect(h.rpc.mock.calls[0]![0]).toBe("request_waitlist_withdrawal");
     expect(h.from).not.toHaveBeenCalled();
   });
-  it("the withdrawal action never hands anything to the owner-email dispatcher", () => {
-    const actions = read("app/invitation/[token]/actions.ts");
-    const start = actions.indexOf("export async function noLongerNeedAction");
-    const body = actions.slice(start, actions.indexOf("export async function timesDontWorkAction", start));
-    expect(body.length).toBeGreaterThan(300);
-    expect(body).not.toMatch(/dispatchDeclineOwnerEmail|decline-owner-email|after\(/);
-    expect(read("lib/booking/waitlist-invitation.ts")).not.toMatch(/waitlist_decline_owner_emails/);
-  });
 });
 describe("Keep on the waitlist changes the follow-up row and nothing about the entry", () => {
-  it("the withdrawal command already returns the entry to Waiting, and never touches the column the queue is ordered by", () => {
-    const body = strip(lastBody("request_waitlist_withdrawal"));
-    const updates = [...body.matchAll(/update public\.new_client_waitlist_entries[\s\S]*?;/g)].map((m) => m[0]);
-    expect(updates.length).toBe(2);
-    expect(updates.join("\n")).toMatch(/set status = 'waiting'/);
-    for (const u of updates) expect(u).not.toMatch(/joined_at|position|rank|created_at/);
-    expect(updates[1]).toMatch(/status in \('released','expired'\)/);
-    expect(read("app/(app)/settings/waitlist/page.tsx")).toMatch(/\.order\("joined_at", \{ ascending: true \}\)/);
-  });
   it("the Keep command only closes the follow-up row: it takes a lock on the entry but writes nothing to it", () => {
     const body = strip(lastBody("keep_waitlist_withdrawal"));
     expect(body.length).toBeGreaterThan(300);

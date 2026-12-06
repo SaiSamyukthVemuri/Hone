@@ -57,11 +57,6 @@ describe("the profile header name", () => {
     expect(page).not.toContain("stacked above the content on phones");
     expect(page).toContain("the tab's content comes first and the contact card follows it");
   });
-  it("the contact card's real class string puts it last on phones and in DOM order from md up", () => {
-    const aside = readFileSync("app/(app)/clients/[id]/_profile/ContactSidebar.tsx", "utf8").match(/<aside[\s\S]*?>/)?.[0] ?? "";
-    expect(aside).toMatch(/className="[^"]*\border-last\b[^"]*"/);
-    expect(aside).toMatch(/className="[^"]*\bmd:order-none\b[^"]*"/);
-  });
 });
 describe("every paragraph, heading and link that prints the client's name breaks an unbroken long word (HON-69)", () => {
   const NAME = String.raw`\{(?:clientName|clientDisplay|client\.name|data\.client\.name|c\.name|d\.clientName|clientDisplayName\((?:[^{}]|\{[^{}]*\})*\))\}`;

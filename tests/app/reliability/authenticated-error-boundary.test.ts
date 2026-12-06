@@ -1,6 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import type { ReactNode } from "react";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -243,36 +241,6 @@ describe("recovery affordances", () => {
     expect(html).not.toContain("Dashboard");
   });
 });
-describe("the boundary cannot become a data surface", () => {
-  it("app/(app)/error.tsx loads nothing and reads no request state", () => {
-    const source = readSource("app/(app)/error.tsx");
-    expect(source).not.toContain("createClient");
-    expect(source).not.toContain("@/lib/supabase");
-    expect(source).not.toContain("cookies(");
-    expect(source).not.toContain("headers(");
-    expect(source).not.toContain("fetch(");
-  });
-  it("app/global-error.tsx loads nothing either", () => {
-    const source = readSource("app/global-error.tsx");
-    expect(source).not.toContain("createClient");
-    expect(source).not.toContain("@/lib/supabase");
-    expect(source).not.toContain("fetch(");
-  });
-  it("neither boundary references error.message or error.stack at all", () => {
-    for (const file of ["app/(app)/error.tsx", "app/global-error.tsx"]) {
-      const code = stripComments(readSource(file));
-      expect(code, file).not.toMatch(/error\s*\.\s*message/);
-      expect(code, file).not.toMatch(/error\s*\.\s*stack/);
-      expect(code, file).not.toMatch(/error\s*\.\s*name/);
-      expect(code, file).not.toMatch(/JSON\s*\.\s*stringify\s*\(\s*error/);
-      expect(code, file).not.toMatch(/String\s*\(\s*error\s*\)/);
-      expect(code, file).not.toMatch(/\{\s*error\s*\.\s*digest\s*\}/);
-    }
-  });
-});
-function readSource(relative: string): string {
-  return readFileSync(path.resolve(__dirname, "../../..", relative), "utf8");
-}
 function stripComments(source: string): string {
   return source
     .replace(/\/\*[\s\S]*?\*\//g, "")

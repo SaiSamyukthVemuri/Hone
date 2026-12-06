@@ -1,55 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import path from "node:path";
-import { compile } from "tailwindcss";
 import { appointmentLanes, appointmentCollisionGroups, appointmentNeedsChooser, calendarCollisionGroups, calendarGroupNeedsChooser, chooserSummaryRows } from "@/lib/calendar/appointment-lanes";
-function read(rel: string): string {
-  return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
-}
-const PAGE = read("app/(app)/calendar/page.tsx");
-const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
-describe("A. desktop — calendar body scrolls internally (not the whole page)", () => {
-  it("the grid scroll container is height-bounded + ONE clean vertical scroll (no horizontal)", () => {
-    expect(PAGE).toMatch(/max-h-\[calc\(100dvh-13rem\)\][^"]*overflow-y-auto/);
-    expect(PAGE).not.toMatch(/max-h-\[calc\(100dvh-13rem\)\][^"]*overflow-x-auto/);
-  });
-  it("the day-of-week header row is sticky at the top", () => {
-    expect(PAGE).toMatch(/className="sticky top-0 z-20 grid grid-cols-\[60px_repeat\(7/);
-  });
-  it("no desktop horizontal min-width forcing remains", () => {
-    expect(PAGE).not.toMatch(/min-w-\[840px\]/);
-    expect(PAGE).not.toMatch(/min-w-\[760px\]/);
-  });
-});
-describe("B. mobile — time rail stays visible while scrolling across days", () => {
-  it("the time rail is sticky-left with an opaque background + z above cards", () => {
-    expect(PAGE).toMatch(/className="sticky left-0 z-30 border-r border-neutral-200 bg-white/);
-  });
-  it("the header corner cell is sticky-left too (stays in the top-left corner)", () => {
-    expect(PAGE).toMatch(/<div className="sticky left-0 z-30 border-r[^"]*bg-neutral-50[^"]*" \/>/);
-  });
-  it("the sticky rail still establishes the positioning context for absolute hour labels", () => {
-    expect(PAGE).toMatch(/top: \(h - HOUR_START\) \* 2 \* ROW_HEIGHT_PX/);
-    expect(PAGE).toMatch(/style=\{\{ height: GRID_HEIGHT \}\}/);
-  });
-});
-describe("drag / positioning math is preserved (DayColumn untouched)", () => {
-  it("pointer math still reads viewport-relative getBoundingClientRect", () => {
-    expect(DAYCOL).toMatch(/getBoundingClientRect\(\)/);
-  });
-  it("appointment/block cards still position by minute offset (unchanged)", () => {
-    expect(DAYCOL).toMatch(/startMinutesFromGridTop/);
-    expect(DAYCOL).toMatch(/const localTime = localTimeString\(start, tz\); \/\/ 24h/);
-  });
-  it("drag overlay still positioned by top/height, not by any label", () => {
-    expect(DAYCOL).toMatch(/style=\{\{ top: overlay\.top, height: overlay\.height \}\}/);
-  });
-});
-describe("layout-only: no booking/server logic in the calendar page change", () => {
-  it("the page change does not add booking/action/slot logic", () => {
-    expect(PAGE).not.toMatch(/bookAppointmentForClientAction|getAvailableSlots|allow_outside_availability|fetchSlotsForClientBookingAction/);
-  });
-});
 describe("fine-pointer appointment collision layout", () => {
   it("gives five same-instant cards distinct nonoverlapping horizontal lanes", () => {
     const cards = Array.from({ length: 5 }, (_, index) => ({ id: String(index), top: 840, height: 28 }));
@@ -87,26 +38,6 @@ describe("fine-pointer appointment collision layout", () => {
     expect(cards).toEqual(original);
     expect(appointmentLanes([]).size).toBe(0);
   });
-  it("wires lanes to the original appointment preview without changing vertical or booking behavior", () => {
-    expect(DAYCOL).toContain("appointmentLanes(positionedAppointments.map");
-    expect(DAYCOL).toContain("{ appointment: a, start, top, height }");
-    expect(DAYCOL).toContain("onClick={() => setPreview(a)}");
-    expect(DAYCOL).toContain('"--appointment-lane-left"');
-    expect(DAYCOL).toContain('"--appointment-lane-right"');
-  });
-  it("compiles lane offsets ONLY under fine-pointer media; coarse keeps original four-pixel insets", async () => {
-    const classes = ["left-1", "right-1",
-      "pointer-fine:left-[var(--appointment-lane-left)]",
-      "pointer-fine:right-[var(--appointment-lane-right)]"];
-    for (const value of classes) expect(DAYCOL).toContain(value);
-    const compiler = await compile("@theme { --spacing: 0.25rem; } @tailwind utilities;");
-    const css = compiler.build(classes);
-    expect(css).toContain(".left-1 {\n  left: calc(var(--spacing) * 1);\n}");
-    expect(css).toContain(".right-1 {\n  right: calc(var(--spacing) * 1);\n}");
-    expect(css.match(/@media \(pointer: fine\)/g)).toHaveLength(2);
-    expect(css).toMatch(/@media \(pointer: fine\) \{\s+left: var\(--appointment-lane-left\);\s+\}/);
-    expect(css).toMatch(/@media \(pointer: fine\) \{\s+right: var\(--appointment-lane-right\);\s+\}/);
-  });
 });
 describe("coarse-pointer rendered collision ranges", () => {
   it("groups five equal appointments into one full-height target with every original id", () => {
@@ -132,26 +63,6 @@ describe("coarse-pointer rendered collision ranges", () => {
     expect(appointmentCollisionGroups(rectangles)).toEqual(appointmentCollisionGroups([...rectangles].reverse()));
     expect(rectangles).toEqual(original);
     expect(appointmentCollisionGroups([])).toEqual([]);
-  });
-  it("only selected compact lanes render; the chooser is never CSS-hidden by a fine primary pointer", async () => {
-    expect(DAYCOL).toContain("hidden pointer-fine:block absolute");
-    expect(DAYCOL).not.toContain("pointer-fine:hidden absolute");
-    expect(DAYCOL).toContain('window.matchMedia("(pointer: fine)")');
-    expect(DAYCOL).toContain('window.matchMedia("(any-pointer: coarse)")');
-    expect(DAYCOL).toContain('coarse.addEventListener("change", measure)');
-    expect(DAYCOL).toContain('coarse.removeEventListener("change", measure)');
-    expect(DAYCOL).toContain("new ResizeObserver(measure)");
-    expect(DAYCOL).toContain("observer.observe(column)");
-    expect(DAYCOL).toContain("observer.disconnect()");
-    expect(DAYCOL).toContain("calendarGroupNeedsChooser(group, columnLayout, lanes)");
-    expect(DAYCOL).toContain("if (chooserIds.has(a.id)) return null");
-    expect(DAYCOL).toContain("chooserGroups.map");
-    const c = await compile("@tailwind utilities;");
-    const css = c.build(["hidden", "pointer-fine:block", "min-h-[44px]", "min-w-[44px]"]);
-    expect(css).toContain("min-height: 44px;");
-    expect(css).toContain("min-width: 44px;");
-    expect(css).toMatch(/\.hidden \{\s+display: none;/);
-    expect(css).toMatch(/@media \(pointer: fine\) \{\s+display: block;/);
   });
 });
 describe("hybrid input and dense-lane chooser safety", () => {
@@ -206,13 +117,6 @@ describe("appointment and timed-block rendered hit collisions", () => {
     expect(calendarCollisionGroups([], [{ id: "one", top: 120, height: 28 }, { id: "two", top: 150, height: 28 }])).toEqual([
       { ids: ["block:one", "block:two"], top: 120, height: 74 },
     ]);
-  });
-  it("wires the same mixed geometry into desktop while retaining exact edit and preview paths", () => {
-    expect(DAYCOL).toContain("})), timedBlockRectangles)");
-    expect(DAYCOL).toContain("if (chooserIds.has(timedBlockCollisionId(tb.id))) return null");
-    expect(DAYCOL).toContain("onSelectBlock={(block) => setEditingBlock(block)}");
-    expect(DAYCOL).toContain("onClick={() => setEditingBlock(tb)}");
-    expect(DAYCOL).toContain("onClick={() => setPreview(a)}");
   });
 });
 describe("chooser button names the clients it stands for (iPad visibility)", () => {

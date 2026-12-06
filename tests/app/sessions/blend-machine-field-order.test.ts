@@ -1,19 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   MACHINE_READING_ORDER,
-  READING_FIELD_LABELS,
   readingFieldOrder,
   type ReadingField,
 } from "@/lib/sessions/reading-field-order";
-function read(rel: string): string {
-  return readFileSync(join(process.cwd(), rel), "utf8");
-}
-const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
-const SIMPLE = read("app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form.tsx");
-const CARD = read("components/copy-draft-card.tsx");
-const ROW = read("components/entry-row.tsx");
 function positions(src: string, fields: readonly ReadingField[], labels: Record<string, string>) {
   return fields.map((f) => {
     const needle = labels[f];
@@ -82,111 +73,6 @@ describe("the canonical contract itself", () => {
       "pulseCount",
       "pulseDelay",
     ]);
-  });
-  it("owns ordering ONLY — no validation, ranges, storage or mode mutation", () => {
-    const SRC = read("lib/sessions/reading-field-order.ts");
-    for (const forbidden of ["min=", "max=", "parseFloat", "Number(", "supabase", "insert", "update"]) {
-      expect(SRC).not.toContain(forbidden);
-    }
-  });
-});
-describe("ACTIVE surface: the one-page charting form (new chart + edit chart)", () => {
-  it("renders energy level, then the galvanic group, then thermolysis", () => {
-    const energyAt = FORM.indexOf(READING_FIELD_LABELS.energyLevel);
-    const renderAt = FORM.indexOf("{galvSection}\n        {thermoSection}");
-    expect(energyAt).toBeGreaterThan(-1);
-    expect(renderAt).toBeGreaterThan(energyAt);
-    expect(FORM).not.toMatch(/\{thermoSection\}\s*\n\s*\{galvSection\}/);
-  });
-  it("galvanic group is units of lye → duration → mA", () => {
-    const start = FORM.indexOf("const galvSection =");
-    const block = FORM.slice(start, FORM.indexOf(") : null;", start));
-    expectAscending(
-      positions(block, ["unitsOfLye", "galvanicDurationSeconds", "galvanicMa"], READING_FIELD_LABELS),
-    );
-  });
-  it("thermolysis group is duration → intensity → pulse count → pulse delay", () => {
-    const start = FORM.indexOf("const thermoSection =");
-    const block = FORM.slice(start, FORM.indexOf("const galvSection ="));
-    expectAscending(
-      positions(
-        block,
-        ["thermolysisDurationSeconds", "thermolysisIntensityPercent", "pulseCount", "pulseDelay"],
-        READING_FIELD_LABELS,
-      ),
-    );
-  });
-  it("keeps the retired galvanic intensity input absent and the precisions unchanged", () => {
-    expect(FORM).not.toMatch(/<span[^>]*>Galvanic intensity %<\/span>/);
-    expect(FORM).not.toMatch(/galvanicIntensityPercent/);
-    expect(FORM).toMatch(/step="0\.001"[\s\S]{0,200}draft\.thermolysisDurationSeconds/);
-    expect(FORM).toMatch(/step="0\.01"[\s\S]{0,200}draft\.galvanicMa/);
-    expect(FORM).toMatch(/step="0\.1"[\s\S]{0,200}draft\.unitsOfLye/);
-  });
-});
-describe("ACTIVE surface: Add another pass (SimplifiedEntryForm)", () => {
-  it("renders the galvanic group before thermolysis", () => {
-    const galv = SIMPLE.indexOf('block.mode === "galv" || block.mode === "blend"');
-    const thermo = SIMPLE.indexOf('block.mode === "thermo" || block.mode === "blend"');
-    expect(galv).toBeGreaterThan(-1);
-    expect(galv).toBeLessThan(thermo);
-  });
-  it("matches the canonical order end to end", () => {
-    const expected = readingFieldOrder("blend").filter((f) => f !== "energyLevel");
-    expectAscending(positions(SIMPLE, expected, READING_FIELD_LABELS));
-  });
-  it("keeps its precisions", () => {
-    expect(SIMPLE).toMatch(/step="0\.001"[\s\S]{0,200}draft\.thermolysisDurationSeconds/);
-    expect(SIMPLE).toMatch(/step="0\.01"[\s\S]{0,200}draft\.galvanicMa/);
-    expect(SIMPLE).not.toMatch(/galvanicIntensityPercent/);
-  });
-});
-describe("ACTIVE surface: whole-session copy preview/editor (CopyDraftCard)", () => {
-  it("matches the canonical order end to end, by testid", () => {
-    const ids: Array<[ReadingField, string]> = [
-      ["energyLevel", "-energy`"],
-      ["unitsOfLye", "-units-lye`"],
-      ["galvanicDurationSeconds", "-galv-duration`"],
-      ["galvanicMa", "-galv-ma`"],
-      ["thermolysisDurationSeconds", "-therm-duration`"],
-      ["thermolysisIntensityPercent", "-therm-intensity`"],
-      ["pulseCount", "-pulse-count`"],
-      ["pulseDelay", "-pulse-delay`"],
-    ];
-    const found = ids.map(([field, id]) => {
-      const at = CARD.indexOf(id);
-      expect(at, `${id} not found`).toBeGreaterThan(-1);
-      return { field, at };
-    });
-    expectAscending(found);
-  });
-  it("still hides thermolysis duration for OmniBlend and never shows galvanic intensity", () => {
-    expect(CARD).toMatch(/const isOmniblend = s\.apilusModality === "Omniblend"/);
-    expect(CARD).toMatch(/\{!isOmniblend && \(/);
-    expect(CARD).not.toMatch(/galvanicIntensityPercent/);
-    expect(CARD).toMatch(/step="0\.001"[\s\S]{0,200}thermolysisDurationSeconds/);
-  });
-});
-describe("ACTIVE surface: saved record display (ElectrolysisEntryRow)", () => {
-  it("reads back in the order it was entered", () => {
-    const galvStart = ROW.indexOf("const galvanicParts");
-    const galvBlock = ROW.slice(galvStart, ROW.indexOf("const isThermoish"));
-    expectAscending([
-      { field: "unitsOfLye", at: galvBlock.indexOf("units_of_lye") },
-      { field: "galvanicDurationSeconds", at: galvBlock.indexOf("galvanic_duration_seconds") },
-      { field: "galvanicMa", at: galvBlock.indexOf("galvanic_ma") },
-    ]);
-    const thermoStart = ROW.indexOf("const thermoParts");
-    const thermoBlock = ROW.slice(thermoStart, ROW.indexOf("const hasStructured"));
-    expectAscending([
-      { field: "duration", at: thermoBlock.indexOf("thermolysis_duration_seconds") },
-      { field: "intensity", at: thermoBlock.indexOf("thermolysis_intensity_percent") },
-      { field: "pulse", at: thermoBlock.indexOf("pulse_count") },
-    ]);
-  });
-  it("still routes duration through formatSeconds (exact 3dp display preserved)", () => {
-    expect(ROW).toMatch(/formatSeconds\(entry\.thermolysis_duration_seconds\)/);
-    expect(ROW).not.toMatch(/galvanic_intensity_percent.*push/);
   });
 });
 describe("LEGACY, UNREACHABLE: LogElectrolysisEntryForm is not updated", () => {

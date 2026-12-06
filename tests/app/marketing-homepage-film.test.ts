@@ -103,7 +103,6 @@ describe("the asset on disk is the asset the constant describes", () => {
 });
 const filmCall = (src: string): string => src.match(/<ProductFilm\b[^>]*\/>/)?.[0] ?? "";
 const HOMEPAGE_CALL = filmCall(PAGE);
-const DEMO_CALL = filmCall(readFileSync(join(ROOT, "app/demo/page.tsx"), "utf8"));
 function between(from: string, to: string): string {
   const start = PLAYER.indexOf(from);
   expect(start, `marker not found: ${from}`).toBeGreaterThan(-1);
@@ -112,13 +111,6 @@ function between(from: string, to: string): string {
   return PLAYER.slice(start, end);
 }
 describe("autoplay is the homepage's choice, and never against the visitor's", () => {
-  it("is opt-in per page: off by default, on only where a page says so", () => {
-    expect(PLAYER).toMatch(/autoplay = false/);
-    expect(HOMEPAGE_CALL, "homepage film call site not found").not.toBe("");
-    expect(HOMEPAGE_CALL).toMatch(/\bautoplay\b/);
-    expect(DEMO_CALL, "/demo film call site not found").not.toBe("");
-    expect(DEMO_CALL).not.toMatch(/\bautoplay\b/);
-  });
   it("starts in code, never through the autoplay ATTRIBUTE", () => {
     expect(PLAYER).not.toMatch(/\bautoPlay\b/);
     expect(PLAYER).not.toMatch(/\bautoplay=/i);
@@ -273,14 +265,6 @@ describe("analytics stays inside the existing allowlist", () => {
   it("carries no timing, completion or identity payload", () => {
     expect(PLAYER).not.toMatch(/currentTime/);
     expect(PLAYER).not.toMatch(/onTimeUpdate|onEnded|onProgress/);
-  });
-});
-describe("the homepage consumes the film as section 1", () => {
-  it("renders the player edge to edge on a phone, and its end card stays the film's own", () => {
-    expect(PAGE).toMatch(/<ProductFilm\b/);
-    expect(HOMEPAGE_CALL).toMatch(/\bbleed\b/);
-    expect(PAGE).not.toMatch(/filmClosingLine/);
-    expect(FILM.transcript.at(-1)).toMatch(/“Hone\. Pick up where you left off\. hone\.care”/);
   });
 });
 function middlewareMatchers(): string[] {

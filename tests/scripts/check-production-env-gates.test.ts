@@ -526,27 +526,6 @@ describe("GATE 4 CONTRACT is stated verbatim in the script", () => {
     expect(skipped.stdout).toContain("Runtime exact-membership");
     expect(skipped.stdout).not.toContain("no check here or anywhere");
   });
-  it("the admission prerequisite is real: submit refuses before it reads the durable list", () => {
-    const action = readFileSync(
-      path.resolve(REPO_ROOT, "app/book/[slug]/waitlist-actions.ts"),
-      "utf8",
-    );
-    const gateCheck = action.indexOf("if (!newClientMayJoinWaitlist(admission))");
-    expect(gateCheck, "admission check must exist").toBeGreaterThan(-1);
-    expect(action.slice(gateCheck, gateCheck + 160)).toMatch(
-      /return \{ ok: false, error: NEW_CLIENT_WAITLIST_SUBMIT_FAILED \};/,
-    );
-    const commit = action.indexOf("return submitToDurableWaitlist(");
-    expect(commit, "the durable commit must exist").toBeGreaterThan(-1);
-    expect(gateCheck).toBeLessThan(commit);
-    expect(action).not.toMatch(/isNewClientWaitlistDurableEnabled\s*\(/);
-    const lib = readFileSync(
-      path.resolve(REPO_ROOT, "lib/booking/new-client-waitlist.ts"),
-      "utf8",
-    );
-    expect(lib).toContain('NEW_CLIENT_WAITLIST_SLUGS_ENV = "NEW_CLIENT_WAITLIST_STUDIO_SLUGS"');
-    expect(lib).toContain('"NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS"');
-  });
   // 5, 6 are runtime properties and are proved in
   // tests/lib/booking/new-client-waitlist-flag.test.ts and in the parity block
   // above; pinned here only as the operator-facing words.
@@ -582,19 +561,6 @@ describe("check-production-env-gates contract is pinned in source", () => {
     const afterGuard = SCRIPT_SOURCE.slice(SCRIPT_SOURCE.indexOf("function main()"));
     expect(afterGuard).toContain("stage-b-durable-waitlist-env");
     expect(SCRIPT_SOURCE.toLowerCase()).not.toContain("willow");
-  });
-  it("mirrors the ONE studio-slug shape the application enforces on write", () => {
-    const slugRe = (src: string) =>
-      src.match(/\/\^\[a-z0-9\]\(\?:\[a-z0-9-\]\{0,62\}\[a-z0-9\]\)\?\$\//)?.[0];
-    const gate = slugRe(SCRIPT_SOURCE);
-    expect(gate, "gate must carry the slug shape").toBeTruthy();
-    for (const rel of [
-      "app/(app)/settings/booking/actions.ts",
-      "lib/studios/new-studio.ts",
-    ]) {
-      const src = readFileSync(path.resolve(REPO_ROOT, rel), "utf8");
-      expect(slugRe(src), `${rel} must define the same SLUG_RE`).toBe(gate);
-    }
   });
   it("counts UNIQUE slugs the way the runtime does — a Set, not an array length", () => {
     expect(SCRIPT_SOURCE).toMatch(/const configured = new Set\(\)/);

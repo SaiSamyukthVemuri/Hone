@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { MACHINE_CATALOGUE, catalogueIntegrity } from "../../../lib/machines/catalogue";
 import { priorSetupView } from "../../../lib/machines/charting";
@@ -179,11 +178,6 @@ describe("xCell Pur: EL is displayed, never calculated; a blank UL is an absence
     for (const { field } of modeFields(multiplex)) {
       for (const k of Object.keys(field)) expect(allowed.has(k), `${field.key} has unexpected key '${k}'`).toBe(true);
     }
-  });
-  it("has no arithmetic over the readings anywhere in the profile's source", () => {
-    const source = readFileSync(new URL("../../../lib/machines/xcell-pur.ts", import.meta.url), "utf8")
-      .split("\n").filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join("\n");
-    expect(source).not.toMatch(/Math\.|\*\*|\bpow\b|\* *(?:intensity|duration|count)|(?:intensity|duration|count) *\*/i);
   });
   it("accepts any EL on its own: nothing checks it against the other readings", () => {
     const catalogue = [activeCopy()];

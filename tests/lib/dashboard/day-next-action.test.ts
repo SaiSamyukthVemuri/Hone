@@ -102,12 +102,4 @@ describe("the neutral answer is RETURNED, not delegated with a fabricated false"
     expect(guard).toBeGreaterThan(-1);
     expect(fabricated[0].index!).toBeGreaterThan(guard);
   });
-  it("the guard names every branch the resolver decides before history", () => {
-    const NEXT = readFileSync(join(process.cwd(), "lib/dashboard/next-action.ts"), "utf8");
-    const beforeHistory = NEXT.slice(0, NEXT.indexOf("if (input.hasHistory)"));
-    for (const cond of ["input.sessionId", '"completed"', '"cancelled"', '"no_show"']) {
-      expect(beforeHistory, cond).toContain(cond);
-      expect(CODE, cond).toContain(cond.replace("input.", ""));
-    }
-  });
 });

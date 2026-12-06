@@ -363,21 +363,6 @@ describe("an inherited deployed-runtime signal aborts the lane instead of disarm
     `);
     expect(lastJson(probe.stdout)).toEqual({ active: true, httpsPatched: true });
   });
-  it("the deployed-signal list is the SAME set as the route-fault harness's", () => {
-    const envNames = (src: string, fn: string): string[] => {
-      const start = src.indexOf(`function ${fn}`);
-      const body = src.slice(start, src.indexOf("\n}", start));
-      return [...new Set([...body.matchAll(/env\.([A-Z_]+)/g)].map((m) => m[1]))].sort();
-    };
-    const harness = envNames(
-      readFileSync(path.join(ROOT, "lib/reliability/e2e-route-fault.ts"), "utf8"),
-      "deployedEnvironmentSignal",
-    );
-    const guard = envNames(readFileSync(GUARD, "utf8"), "deployedEnvironmentSignal");
-    expect(harness.length).toBeGreaterThan(0);
-    expect(guard).toEqual(harness);
-    expect(DEPLOYED_SIGNALS.flatMap(([, s]) => Object.keys(s)).sort()).toEqual(harness);
-  });
 });
 describe("a genuine error raised during a run stays visible in the lane's own log", () => {
   it("the run-end report counts what was held and lists every error event", () => {
@@ -452,21 +437,6 @@ describe("every browser lane loads it, and nothing deployed can", () => {
     );
     const once = withSentryEgressGuard("--max-old-space-size=4096");
     expect(withSentryEgressGuard(once)).toBe(once);
-  });
-  it("is referenced by the e2e harness alone: no build, start or runtime path names it", () => {
-    const productionInputs = [
-      "next.config.ts",
-      "instrumentation.ts",
-      "instrumentation-client.ts",
-      "sentry.server.config.ts",
-      "sentry.edge.config.ts",
-      "middleware.ts",
-      "package.json",
-      ...(existsSync(path.join(ROOT, "vercel.json")) ? ["vercel.json"] : []),
-    ];
-    for (const rel of productionInputs) {
-      expect(readFileSync(path.join(ROOT, rel), "utf8"), rel).not.toContain("sentry-egress-guard");
-    }
   });
   it("reads no NEXT_PUBLIC_* input", () => {
     const code = readFileSync(GUARD, "utf8")

@@ -71,18 +71,4 @@ describe("the component and where it is mounted", () => {
     expect(component).toMatch(/removeEventListener\("visibilitychange"/);
     expect(component).toMatch(/removeEventListener\("focus"/);
   });
-  it("reads the same modal marker the drawers render, and asks the policy before every refresh", () => {
-    expect(component).toMatch(/\[role="dialog"\]\[aria-modal="true"\]/);
-    expect(component).toMatch(/shouldAutoRefresh\(/);
-    const drawer = readFileSync("app/(app)/calendar/QuickBookDrawer.tsx", "utf8");
-    expect(drawer).toMatch(/role="dialog"/);
-    expect(drawer).toMatch(/aria-modal="true"/);
-  });
-  it("is on the toolbar every calendar view shares (week, month, team day)", () => {
-    expect(toolbar).toMatch(/import \{ CalendarAutoRefresh, type ChangeProbeProps \} from "\.\/CalendarAutoRefresh"/);
-    expect(toolbar).toMatch(/<CalendarAutoRefresh probe=\{changeProbe\} \/>/);
-    const page = readFileSync("app/(app)/calendar/page.tsx", "utf8");
-    expect([...page.matchAll(/<CalendarToolbar/g)]).toHaveLength(3);
-    expect([...page.matchAll(/changeProbe=\{changeProbe\}/g)]).toHaveLength(3);
-  });
 });

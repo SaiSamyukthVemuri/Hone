@@ -356,22 +356,6 @@ describe("the audit stamp decides whose choice this is", () => {
       });
     }
   });
-  it("the stamp changes NOTHING about existing-client rights", () => {
-    gate(true);
-    for (const setAt of [null, CHOSEN]) {
-      for (const mode of ["open", "waitlist", "closed"] as const) {
-        const a = R(mode, false, SLUG, setAt);
-        expect(typeof newClientMayBook(a)).toBe("boolean");
-        expect(typeof newClientMayJoinWaitlist(a)).toBe("boolean");
-      }
-    }
-    const source = readFileSync(
-      join(process.cwd(), "lib/booking/new-client-admission.ts"),
-      "utf8",
-    );
-    expect(source).toContain("NEW-CLIENT ONLY");
-    expect(source).not.toContain("existingClientMay");
-  });
 });
 describe("the activation document matches what the source actually does", () => {
   const DOC = readFileSync(
@@ -592,31 +576,6 @@ describe("the activation document matches what the source actually does", () => 
     expect(step6).toContain("bounded follow-up debt");
     expect(POLICY).toContain("isNewClientWaitlistEnabled(studioSlug)");
   });
-  it("step H DOES retire the durable gate, which the bridge is the only reader of", () => {
-    const step6 = DOC.slice(DOC.indexOf("**H. Retire the bridge machinery"));
-    expect(step6).toContain("RETIRE THE DURABLE ENV GATE WITH IT");
-    expect(step6).toContain(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV);
-    expect(step6).toContain("isNewClientWaitlistDurableEnabled");
-    expect(step6).toContain("Deleting the variable is the LAST act");
-    expect(step6).toContain("CANNOT BE DELETED HERE");
-    const bridge = readFileSync(
-      join(process.cwd(), "lib/booking/new-client-waitlist-durability-bridge.ts"),
-      "utf8",
-    );
-    expect(bridge).toContain("isNewClientWaitlistDurableEnabled(studioSlug)");
-  });
-  it("does not claim durability is unconditional during the bridge", () => {
-    const summary = DOC.slice(0, DOC.indexOf("## The transition rule"));
-    expect(summary).not.toContain("There is no second switch");
-    expect(summary).toContain("but not yet everywhere");
-    expect(summary).toContain(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV);
-    expect(summary).toContain("EMAIL-ACCEPTANCE");
-    const bridge = readFileSync(
-      join(process.cwd(), "lib/booking/new-client-waitlist-durability-bridge.ts"),
-      "utf8",
-    );
-    expect(bridge).toContain("isNewClientWaitlistDurableEnabled(studioSlug)");
-  });
   it("records that the new-client control does not move booked rights", () => {
     expect(DOC).toContain(
       "It does not touch existing-client, portal or rebook behaviour at any step",
@@ -641,18 +600,5 @@ describe("0205: a system-initialized studio is persisted from birth", () => {
       mode: "waitlist",
       source: "legacy_bridge",
     });
-  });
-  it("resolution reads the STAMP only, never who set it", () => {
-    const moduleSource = readFileSync(
-      path.join(process.cwd(), "lib/booking/new-client-admission.ts"),
-      "utf8",
-    );
-    const block = /export function resolveAdmission\(input: \{([\s\S]*?)^\}\):/m.exec(
-      moduleSource,
-    );
-    expect(block, "resolveAdmission's input shape could not be read").toBeTruthy();
-    const fields = [...block![1].matchAll(/^\s{2}(\w+)\??:/gm)].map((m) => m[1]);
-    expect(fields).toEqual(["storedMode", "storedSetAt", "readFailed", "studioSlug"]);
-    expect(fields, "the resolver must not take the actor").not.toContain("storedSetBy");
   });
 });

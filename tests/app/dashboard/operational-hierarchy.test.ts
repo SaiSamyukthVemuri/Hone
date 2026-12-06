@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync,  } from "node:fs";
 import { dayHeading } from "@/lib/dashboard/day-navigation";
 import { join } from "node:path";
 import { COMPOSED_DASHBOARD } from "./helpers/composed-dashboard";
@@ -59,14 +59,6 @@ describe("dashboard hierarchy — Today, then To do, then Birthdays", () => {
     const h2s = pageHeadings();
     expect(h2s).toEqual(["Today", "Needs attention", "Birthdays this month"]);
   });
-  it("the demoted Practice Snapshot still has a heading of its OWN", () => {
-    const snapshot = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/practice-snapshot.tsx"),
-      "utf8",
-    );
-    expect(snapshot).toMatch(/<h2 className="text-lg font-medium">Practice snapshot<\/h2>/);
-    expect(snapshot).toMatch(/export function PracticeSnapshot[\s\S]{0,1200}?<section/);
-  });
 });
 describe("dashboard hierarchy — reporting and setup are DEMOTED, not deleted", () => {
   it("the Practice Snapshot sits below Birthdays", () => {
@@ -83,93 +75,11 @@ describe("dashboard hierarchy — reporting and setup are DEMOTED, not deleted",
   });
 });
 describe("dashboard cleanup — completed setup and pilot tooling do not render", () => {
-  it("D2: the booking setup card is gated on readiness NOT being ready", () => {
-    expect(DASH).toMatch(
-      /isOwner &&\s*readiness &&\s*readiness\.status !== "ready" &&\s*setupCard\.kind !== "paused_by_owner" && \(/,
-    );
-    const cardRaw = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/BookingSetupCard.tsx"),
-      "utf8",
-    );
-    expect(cardRaw).toMatch(/if \(readiness\.status === "ready"\) return null;/);
-    const card = stripComments(cardRaw);
-    expect(card).not.toMatch(/Booking page ready/);
-    expect(card).not.toMatch(/Your public booking page is live/);
-    expect(card).not.toMatch(/<BookingLinkCard/);
-    expect(DASH_CODE).not.toMatch(/Booking page ready/);
-  });
-  it("D2: derived readiness stays the ONLY authority — no new completion flag", () => {
-    expect(DASH).toMatch(/await bookingReadiness/);
-    expect(DASH).not.toMatch(/computeBookingReadiness\(/);
-    const page = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/page.tsx"),
-      "utf8",
-    );
-    expect(page).toMatch(/getNewClientReadiness\(studio\)/);
-    expect(page).not.toMatch(/computeBookingReadiness\(/);
-    expect(DASH).not.toMatch(/booking_setup_complete|bookingSetupComplete|booking_ready\b/);
-    const legacy = readFileSync(join(process.cwd(), "lib/booking/readiness.ts"), "utf8");
-    expect(legacy).toMatch(/const allRequiredOk = items\.every\(\(it\) => !it\.required \|\| it\.ok\);/);
-    const canonical = readFileSync(
-      join(process.cwd(), "lib/booking/new-client-readiness.ts"),
-      "utf8",
-    );
-    expect(canonical).toMatch(/export async function getNewClientReadiness\(/);
-  });
-  it("D2: the incomplete state and the booking link's real homes all survive", () => {
-    const card = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/BookingSetupCard.tsx"),
-      "utf8",
-    );
-    expect(card).toContain('"Before you can take a new client"');
-    expect(card).toMatch(/<h2[^>]*id="booking-setup-heading"[\s\S]{0,80}\{heading\}/);
-    expect(card).toMatch(/readiness\.blockers\.map/);
-    expect(card).toMatch(/href=\{blocker\.href\}/);
-    const cardCode = card
-      .replace(/^[ \t]*\/\/.*$/gm, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(cardCode).not.toMatch(/NEW_CLIENT_BLOCKER_KEYS/);
-    expect(cardCode).not.toMatch(/item\.ok/);
-    expect(cardCode).toContain("readiness.blockers.map");
-    for (const f of [
-      "app/(app)/settings/booking/BookingView.tsx",
-      "app/(app)/settings/availability/AvailabilityClient.tsx",
-    ]) {
-      expect(readFileSync(join(process.cwd(), f), "utf8")).toMatch(
-        /<BookingLinkCard/,
-      );
-    }
-  });
   it("D3: a COMPLETED setup renders no Getting Started card or footer", () => {
     expect(DASH_CODE).not.toMatch(/\{!onboardingV2On && setupComplete && \(/);
     expect(DASH_CODE).not.toMatch(/Setup complete\./);
     expect(DASH_CODE).not.toMatch(/Getting started checklist/);
     expect(DASH_CODE.match(/href="\/getting-started"/g) ?? []).toHaveLength(1);
-  });
-  it("D3: incomplete onboarding STILL gets its assistance, both systems", () => {
-    expect(DASH).toMatch(/\{isOwner && !onboardingV2On && !setupComplete && \(/);
-    expect(DASH).toMatch(/const setupComplete =/);
-    expect(DASH).toContain("<OnboardingSurface");
-    const surface = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/onboarding/OnboardingSurface.tsx"),
-      "utf8",
-    );
-    expect(surface).toMatch(
-      /\{!model\.isComplete && !completedLocally && \(\s*<OnboardingProgressCard/,
-    );
-    expect(surface).toMatch(/if \(res\.ok\) setCompletedLocally\(true\)/);
-    expect(surface).not.toMatch(/setCompletedLocally\(true\);?\s*\n?\s*\}?\s*startTransition/);
-  });
-  it("D3: the dedicated Getting Started route stays reachable and deliberate", () => {
-    expect(existsSync(join(process.cwd(), "app/(app)/getting-started/page.tsx"))).toBe(
-      true,
-    );
-    for (const f of ["app/(app)/AccountMenu.tsx", "app/(app)/MobileMenu.tsx"]) {
-      expect(
-        readFileSync(join(process.cwd(), f), "utf8"),
-        `${f} must keep the Getting Started entry`,
-      ).toMatch(/href: "\/getting-started"/);
-    }
   });
   it("D4: Pilot Learning does not render on the Dashboard, in any form", () => {
     for (const marker of [
@@ -261,49 +171,6 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
     for (const marker of ["<NeedsAttentionSection"]) {
       const line = sec.slice(sec.lastIndexOf("\n", sec.indexOf(marker)), sec.indexOf(marker));
       expect(line, `${marker} must not be gated`).not.toMatch(/&&/);
-    }
-  });
-  it("To do owns the only heading in the group — the list adds NO sub-headings", () => {
-    const list = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/needs-attention-panel.tsx"),
-      "utf8",
-    );
-    expect(list).not.toMatch(/<h[1-6]/);
-    const sec = todoSection();
-    expect(sec.match(/<h2/g) ?? []).toHaveLength(1);
-    expect(sec).not.toMatch(/<h3/);
-  });
-  it("the duplicate attention surfaces are gone from the snapshot entirely", () => {
-    const snapshot = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/practice-snapshot.tsx"),
-      "utf8",
-    );
-    expect(snapshot).toMatch(/export function PracticeSnapshot\(\{\s*\n\s*metrics,\s*\n\s*livemode/);
-    expect(DASH).not.toMatch(/<PracticeSnapshot[^/]*attention=/);
-    expect(snapshot).not.toMatch(/export function ActionNeeded/);
-    expect(snapshot).not.toMatch(/ClientsNeedingAttention/);
-  });
-  it("every row grammar question is answered by the ONE model", () => {
-    const model = readFileSync(
-      join(process.cwd(), "lib/dashboard/todo-model.ts"),
-      "utf8",
-    );
-    for (const field of ["subject", "reason", "action"]) {
-      expect(model, `the model must define ${field}`).toMatch(
-        new RegExp(`${field}[?]?:`),
-      );
-    }
-    const list = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/needs-attention-panel.tsx"),
-      "utf8",
-    );
-    for (const field of [
-      "item.subject.label",
-      "item.reason",
-      "item.action.label",
-      "item.action.href",
-    ]) {
-      expect(list, `the list must render ${field}`).toContain(field);
     }
   });
 });

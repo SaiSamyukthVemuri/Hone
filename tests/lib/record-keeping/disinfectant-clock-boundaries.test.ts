@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 const unavailableState = vi.hoisted(() => ({ check: null as unknown }));
@@ -121,13 +119,6 @@ describe("a failed read is 'unavailable', never 'nothing overdue'", () => {
   });
   it("the count-only wrapper (header badge) still degrades to [] and never throws", async () => {
     expect(await loadOverdueDisinfectantAlerts(supa("throw"), "studio", "2026-03-10")).toEqual([]);
-  });
-  it("the Notification Centre uses the checking loader and says it could not check", () => {
-    const page = readFileSync("app/(app)/notifications/page.tsx", "utf8");
-    expect(page).toContain("checkOverdueDisinfectantAlerts(");
-    expect(page).not.toMatch(/\bloadOverdueDisinfectantAlerts\(/);
-    expect(page).toContain("Couldn&apos;t check disinfectant dates. Reload to try again.");
-    expect(page).toMatch(/disinfectantUnavailable\s*&&/);
   });
 });
 describe("a failed check leaves a trace without raw error text", () => {

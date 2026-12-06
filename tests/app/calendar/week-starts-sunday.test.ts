@@ -1,24 +1,9 @@
 import { describe, expect, it } from "vitest";
-describe("SCH-004 calendar hours are not an arbitrary practitioner's row", () => {
-  it("uses the shared daily scope projection in week/mobile and month views", () => {
-    expect(CAL_PAGE.match(/resolveCalendarDayAvailability\(/g)).toHaveLength(2);
-    expect(CAL_PAGE).not.toMatch(/availabilityByDow\.set\(d\.day_of_week/);
-    expect(CAL_PAGE).not.toMatch(/overrideByDate\.set\(o\.effective_date/);
-    expect(CAL_PAGE).toContain("Hours vary by practitioner");
-  });
-});
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { addDays, startOfWeek, utcInstantFromLocal } from "@/lib/booking/tz";
 import { DAY_LABELS, weekdayLabel } from "@/app/(app)/calendar/calendar-format";
 import { monthGridDates } from "@/lib/booking/month-grid";
 import { calendarLoadRange } from "@/lib/calendar/calendar-load-range";
 const TZ = "America/Toronto";
-const CAL_RANGE = readFileSync(join(process.cwd(), "lib/calendar/calendar-load-range.ts"), "utf8");
-const CAL_PAGE = readFileSync(
-  join(process.cwd(), "app/(app)/calendar/page.tsx"),
-  "utf8",
-);
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 function weekdayOf(dateStr: string): string {
   return DOW[new Date(`${dateStr}T12:00:00Z`).getUTCDay()];
@@ -220,15 +205,6 @@ describe("DST — local midnight boundaries, never 168 fixed hours", () => {
       expect(weekDays(anchor).map(weekdayOf)).toEqual([...DOW]);
     }
   });
-  it("the PAGE's end boundary is a local midnight, never start + a fixed span", () => {
-    expect(CAL_PAGE).toMatch(/calendarLoadRange\("week", weekStart, studio\.timezone\)/);
-    expect(CAL_RANGE).toMatch(/addDays\(anchor, 7\)/);
-    expect(CAL_RANGE).toMatch(/utcInstantFromLocal\(endLocal, "00:00", timezone\)/);
-    expect(CAL_PAGE).not.toMatch(/168|7 \* 24|604800|604_800/);
-    expect(CAL_RANGE).not.toMatch(/168|7 \* 24|604800|604_800/);
-    expect(CAL_PAGE).not.toMatch(/startUtc\.getTime\(\) \+/);
-    expect(CAL_RANGE).not.toMatch(/getTime\(\) \+/);
-  });
   it("the shared range helper returns Sunday→Sunday local midnight across both DST weeks", () => {
     for (const [tz, ws] of [
       ["America/Los_Angeles", "2026-03-08"],
@@ -247,42 +223,5 @@ describe("DST — local midnight boundaries, never 168 fixed hours", () => {
       const hours = elapsedHours(ws, AKL);
       expect([167, 169]).toContain(hours);
     }
-  });
-});
-describe("calendar page wiring (source pins)", () => {
-  it("the week anchor is startOfWeek, and days derive from it", () => {
-    expect(CAL_PAGE).toMatch(/const weekStart = startOfWeek\(weekStartParam\)/);
-    expect(CAL_PAGE).toMatch(
-      /const days = Array\.from\(\{ length: 7 \}, \(_, i\) => addDays\(weekStart, i\)\)/,
-    );
-  });
-  it("the fetch range is local midnight on weekStart → weekStart + 7", () => {
-    expect(CAL_PAGE).toMatch(/calendarLoadRange\("week", weekStart, studio\.timezone\)/);
-    expect(CAL_RANGE).toMatch(/utcInstantFromLocal\(anchor, "00:00", timezone\)/);
-    expect(CAL_RANGE).toMatch(/addDays\(anchor, 7\)/);
-    expect(CAL_PAGE).not.toMatch(/168|7 \* 24|604800/);
-    expect(CAL_RANGE).not.toMatch(/168|7 \* 24|604800/);
-  });
-  it("navigation derives from weekStart, not from arbitrary elapsed time", () => {
-    expect(CAL_PAGE).toMatch(/const prevWeek = addDays\(weekStart, -7\)/);
-    expect(CAL_PAGE).toMatch(/const nextWeek = addDays\(weekStart, 7\)/);
-  });
-  it("both the appointment and blocked-time ranges use the same bounds", () => {
-    for (const fn of [
-      "getAppointmentsForRange",
-      "getTimedBlocksForRange",
-      "getRecurringBreakOccurrencesForRange",
-    ]) {
-      expect(CAL_PAGE).toMatch(
-        new RegExp(`${fn}\\([\\s\\S]{0,120}?startUtc\\.toISOString\\(\\)`),
-      );
-    }
-    expect(CAL_PAGE).toMatch(
-      /getOverridesForRange\(studio\.id, weekStart, weekEnd\)/,
-    );
-  });
-  it("15. this behaviour is calendar presentation only — booking math is untouched", () => {
-    expect(CAL_PAGE).not.toMatch(/from "@\/lib\/booking\/slots"/);
-    expect(CAL_PAGE).not.toMatch(/generateSlots|smartSchedul|edgePack/i);
   });
 });

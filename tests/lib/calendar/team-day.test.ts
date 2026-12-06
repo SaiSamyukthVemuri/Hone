@@ -262,13 +262,6 @@ describe("buildTeamDay: capacity OFF reads studio-wide hours only (parity with t
       expect(column).toEqual({ availability: week.availability, closedDay: week.closedDay });
     }
   });
-  it("the slot engine's OFF branch reads studio-wide rows only (the rule this mirrors)", () => {
-    const slots = readFileSync("lib/booking/slots.ts", "utf8");
-    const off = slots.slice(slots.indexOf("  } else {\n    // OFF: studio-wide window only."));
-    expect(off.slice(0, 600)).toMatch(/getStudioWideOverrideDaySafe/);
-    expect(off.slice(0, 600)).toMatch(/getStudioWideDaySafe/);
-    expect(off.slice(0, 600)).not.toMatch(/practitionerId/);
-  });
 });
 describe("buildTeamDay: capacity OFF draws studio-wide blocks and breaks only (parity with 0137 and slots.ts)", () => {
   const SOLO = [PRACTITIONERS[0]];

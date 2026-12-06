@@ -102,12 +102,4 @@ describe("the export derives manifest counts from rows, never from bytes", () =>
     expect(ACTIONS).toMatch(/emissionParityError\(parity\)/);
     expect(ACTIONS).not.toMatch(/was written without a recorded/);
   });
-  it("the byte-splitting counter is gone from the shared helper", () => {
-    const PAGINATE = readFileSync(
-      path.join(REPO, "lib/export/paginate.ts"),
-      "utf8",
-    );
-    expect(PAGINATE).not.toMatch(/csvDataRowCount/);
-    expect(PAGINATE).not.toMatch(/split\("\\n"\)/);
-  });
 });

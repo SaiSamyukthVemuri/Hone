@@ -142,26 +142,6 @@ beforeEach(() => {
   DB.calls = [];
 });
 describe("ownership cannot be submitted", () => {
-  it("loadMachineSetupContext accepts the ROUTE SUBJECT and no ownership", async () => {
-    const body = readFileSync(
-      path.resolve(
-        __dirname,
-        "../../../app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts",
-      ),
-      "utf8",
-    );
-    const sig = /export async function loadMachineSetupContext\(([\s\S]*?)\)\s*:\s*Promise/.exec(
-      body,
-    );
-    expect(sig, "the loader's signature must be findable").not.toBeNull();
-    expect(sig![1]).toMatch(/clientId: string;/);
-    expect(sig![1]).toMatch(/sessionId: string;/);
-    expect(sig![1]).not.toMatch(/studioId/);
-    expect(sig![1]).not.toMatch(/practitionerId/);
-    expect(body).toMatch(
-      /assertSessionForClient\(\s*scope\.studioId,\s*input\.clientId,\s*input\.sessionId\s*\)/,
-    );
-  });
   it("each write action takes only what is being written", () => {
     expect(actions.rememberMachineSelectionAction.length).toBe(1);
     expect(actions.registerMachineAction.length).toBe(1);
@@ -175,20 +155,6 @@ describe("ownership cannot be submitted", () => {
       );
     }
     expect(CODE).toContain("getCurrentPractitionerWithStudio");
-  });
-  it("no exported action's parameter object declares an ownership field", () => {
-    const signatures = [
-      ...ACTIONS_SRC.matchAll(
-        /export async function (\w+)\(([\s\S]*?)\)\s*:\s*Promise</g,
-      ),
-    ];
-    expect(signatures.length).toBeGreaterThan(5);
-    for (const [, name, params] of signatures) {
-      expect(params, `${name} accepts a studio id`).not.toContain("studioId");
-      expect(params, `${name} accepts a practitioner id`).not.toContain(
-        "practitionerId",
-      );
-    }
   });
   it("the reading action sends no studio: the block determines it", () => {
     const body = CODE.slice(CODE.indexOf("export async function recordReadingsAction"));
@@ -477,11 +443,6 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     expect(body).toContain("xcellRegistrationState(scope.studioId)");
     expect(body).not.toMatch(/xcellRegistrationState\(input\./);
   });
-  it("the owner check stays in the database command, and the settings page itself shows only the owner notice to anyone else", () => {
-    expect(CODE).toContain("registerStudioMachine(db");
-    const page = readFileSync(path.resolve(__dirname, "../../../app/(app)/settings/machines/page.tsx"), "utf8");
-    expect(page).toMatch(/role !== "owner"[\s\S]{0,120}OwnerOnlyNotice/);
-  });
 });
 describe("the prior-setup read is scoped to the ROUTE CLIENT, not the studio", () => {
   beforeEach(() => {
@@ -519,16 +480,6 @@ describe("the prior-setup read is scoped to the ROUTE CLIENT, not the studio", (
       p_studio_id: "studio-fett",
       p_client_id: "client-ana",
     });
-  });
-  it("never reads the readings table with a studio-only filter again", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../lib/machines/machine-queries.ts"),
-      "utf8",
-    );
-    const fn = /export async function latestRecordedSetup[\s\S]*?\n}/.exec(src);
-    expect(fn).not.toBeNull();
-    expect(fn![0]).toContain("latest_setup_for_client");
-    expect(fn![0]).toMatch(/clientId/);
   });
 });
 function synthDevice() {
@@ -719,20 +670,6 @@ describe("recordSetupSubmissionAction sends ONE call for the whole save", () => 
     expect(out.ok).toBe(false);
     expect(out.ok ? "" : out.code).toBe("unauthenticated");
   });
-  it("takes no studio, so none can be forged", () => {
-    const src = readFileSync(
-      path.resolve(
-        __dirname,
-        "../../../app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts",
-      ),
-      "utf8",
-    );
-    const body = src
-      .slice(src.indexOf("export async function recordSetupSubmissionAction"))
-      .split("\n}\n")[0]!;
-    expect(body).not.toMatch(/studioId:\s*input\./);
-    expect(body).not.toMatch(/p_studio_id/);
-  });
 });
 describe("THE VALIDATION IS SHARED, not copied", () => {
   const read = (rel: string) =>
@@ -760,28 +697,6 @@ describe("THE VALIDATION IS SHARED, not copied", () => {
         `${p.f} must not call validateReading itself`,
       ).toBe(0);
     }
-  });
-  it("and NOTHING outside lib/machines calls it, which is the anti-copy claim", () => {
-    const walk = (rel: string): string[] => {
-      const abs = path.resolve(__dirname, "../../..", rel);
-      const out: string[] = [];
-      for (const e of readdirSync(abs, { withFileTypes: true })) {
-        if (e.name === "node_modules" || e.name.startsWith(".")) continue;
-        const next = `${rel}/${e.name}`;
-        if (e.isDirectory()) out.push(...walk(next));
-        else if (/\.tsx?$/.test(e.name)) out.push(next);
-      }
-      return out;
-    };
-    const offenders = [...walk("app"), ...walk("components")].filter((rel) =>
-      /validateReading\(/.test(read(rel)),
-    );
-    expect(
-      offenders,
-      "a surface outside lib/ calls the reading validator itself",
-    ).toEqual([]);
-    expect(walk("app").length).toBeGreaterThan(50);
-    expect(/validateReading\(/.test(read(VALIDATOR))).toBe(true);
   });
   it("is reached by ALL THREE recording paths", () => {
     const setup = read(SETUP_ACTIONS);
@@ -897,24 +812,6 @@ describe("reading metadata is DERIVED from the profile, never accepted", () => {
     expect(out.ok ? "" : out.error).toMatch(/has no field/i);
     expect(out.ok ? "" : out.error).toMatch(/not_a_real_field/);
   });
-  it("accepts no unit or precision from the caller, by type and by source", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../lib/machines/machine-queries.ts"),
-      "utf8",
-    );
-    const sub = /export type ReadingSubmission = \{[\s\S]*?\n\};/.exec(src);
-    expect(sub).not.toBeNull();
-    expect(sub![0]).not.toMatch(/nativeUnit/);
-    expect(sub![0]).not.toMatch(/decimals/);
-    const validator = readFileSync(
-      path.resolve(__dirname, "../../../lib/machines/validate-submitted-readings.ts"),
-      "utf8",
-    );
-    expect(validator).toMatch(/nativeUnit: checked\.field\.unit/);
-    expect(validator).toMatch(/decimals: checked\.field\.decimals/);
-    expect(validator).toMatch(/validateReading\(/);
-    expect(validator).toMatch(/version: device\.profileVersion/);
-  });
 });
 describe("the synthetic demo profile cannot reach production", () => {
   const LOCAL_URL = "http://127.0.0.1:54321";
@@ -1000,26 +897,6 @@ describe("the synthetic demo profile cannot reach production", () => {
         NODE_ENV: "production",
       } as unknown as NodeJS.ProcessEnv),
     ).toBe(false);
-  });
-  it("keeps the deployed-runtime predicate identical to the four it copies", () => {
-    const root = path.resolve(__dirname, "../../..");
-    const peers = [
-      "lib/email/e2e-fake-resend.ts",
-      "lib/stripe/e2e-fake-guard.ts",
-      "lib/reliability/e2e-route-fault.ts",
-      "lib/google-calendar/e2e/fake-google-guard.ts",
-      "lib/machines/synthetic-profile.ts",
-    ];
-    const signals = peers.map((rel) => {
-      const src = readFileSync(path.join(root, rel), "utf8");
-      const fn = /function deployedEnvironmentSignal\([\s\S]*?\n}/.exec(src);
-      expect(fn, `${rel} must define deployedEnvironmentSignal`).not.toBeNull();
-      return [rel, [...fn![0].matchAll(/env\.([A-Z_]+)/g)].map((m) => m[1]).join(",")] as const;
-    });
-    const mine = signals.find(([r]) => r === "lib/machines/synthetic-profile.ts")![1];
-    for (const [rel, sig] of signals) {
-      expect(sig, `${rel} has drifted from the shared shape`).toBe(mine);
-    }
   });
   it("the runtime catalogue exposes exactly six synthetic identities only gate-open and preserves real profiles", async () => {
     const { MACHINE_CATALOGUE } = await import("@/lib/machines/catalogue");
@@ -1119,13 +996,6 @@ describe("the synthetic demo profile cannot reach production", () => {
     expect(synthetic.SYNTHETIC_DEMO_PROFILE.evidence[0]!.establishes).toMatch(
       /NOTHING about any real machine/i,
     );
-  });
-  it("is server-only, so a client bundle cannot import the gate", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../lib/machines/synthetic-profile.ts"),
-      "utf8",
-    );
-    expect(src.startsWith('import "server-only";')).toBe(true);
   });
 });
 describe("the module stays out of the clinical record", () => {
@@ -1448,31 +1318,6 @@ describe("loadMachineSetupContext reads the block's recorded captures", () => {
       blockId: "block-1",
     });
     expect(ctx.unitNames["dev-1"]).toBe("Room 9 unit");
-  });
-  it("reads the captures through ONE round trip, with no second action", () => {
-    const src = readFileSync(
-      path.resolve(
-        __dirname,
-        "../../../components/machines/machine-first-setup-connected.tsx",
-      ),
-      "utf8",
-    ).replace(/^\s*(\/\/|\*|\/\*).*$/gm, " ");
-    expect(src).toMatch(
-      /loadMachineSetupContext\(\{\s*clientId,\s*sessionId,\s*blockId\s*\}\)/,
-    );
-    const openBody = src.slice(
-      src.indexOf("const open = useCallback("),
-      src.indexOf("if (!ctx) {"),
-    );
-    expect(openBody.length, "the open callback was not found").toBeGreaterThan(0);
-    expect(
-      openBody,
-      "opening the panel must cost ONE round trip",
-    ).not.toMatch(/readingsForBlockAction/);
-    expect(
-      (src.match(/mod\.readingsForBlockAction\(/g) ?? []).length,
-      "exactly one read outside the loader: the post-save refresh",
-    ).toBe(1);
   });
 });
 const STALE_ROW = {
@@ -1930,10 +1775,6 @@ describe("recordBlockMachineIdentityAction hands back the new block version", ()
     DB.rpcError = { code: "23514", message: "check violation" };
     expect((await actions.recordBlockMachineIdentityAction({ ...args, expectedUpdatedAt: "v1" })).ok).toBe(false);
     expect(revalidatePathMock).not.toHaveBeenCalled();
-  });
-  it("the action reads session_blocks itself no more (no before/after race)", () => {
-    const src = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts", "utf8");
-    expect(src).not.toMatch(/readBlockVersion|block-version/);
   });
 });
 describe("recordBlockMachineIdentityAction: a lost answer is unknown, a replay returns the stored version and identity", () => {

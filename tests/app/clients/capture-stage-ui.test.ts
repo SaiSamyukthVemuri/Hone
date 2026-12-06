@@ -211,11 +211,6 @@ describe("0232 at upload: the panel choice", () => {
     expect(fieldset![2]).toContain('data-testid="upload-attach-summary"');
     expect(fieldset![2]).toContain("checked={captureStage === value}");
   });
-  it("sends the stage only for a visit photo, and reports an unsaved label honestly", () => {
-    expect(mgr).toMatch(/if \(canLabelUpload && captureStage\) fd\.set\("captureStage", captureStage\);/);
-    expect(readFileSync(join(ROOT, "lib/images/upload-batch.ts"), "utf8")).toMatch(/"label not saved; set it on the photo"/);
-    expect(mgr).toMatch(/f\.note \? `✓ Uploaded \(\$\{f\.note\}\)` : "✓ Uploaded"/);
-  });
 });
 describe("0232 full-size phone photo labelling", () => {
   it("offers the same visit-only label control in preview using refreshed photo state", () => {

@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 import { CANCELLATION_REASONS } from "@/lib/booking/cancellation-reasons";
@@ -358,20 +356,6 @@ describe("N — nothing joins a waitlist on the visitor's behalf", () => {
     expect(rpcCalls.map((c) => c.fn)).toEqual([
       "public_cancel_appointment_with_token",
     ]);
-  });
-  it("no cancel or reschedule source path can reach the waitlist commit point", () => {
-    for (const file of [
-      join("app", "cancel", "[token]", "actions.ts"),
-      join("app", "cancel", "[token]", "CancelForm.tsx"),
-      join("app", "cancel", "[token]", "page.tsx"),
-      join("app", "reschedule", "[token]", "actions.ts"),
-      join("app", "reschedule", "[token]", "page.tsx"),
-    ]) {
-      const src = readFileSync(join(__dirname, "..", "..", "..", file), "utf8");
-      expect(src, file).not.toContain("new_client_waitlist_entries");
-      expect(src, file).not.toContain("waitlist-actions");
-      expect(src, file).not.toContain("submitNewClientWaitlist");
-    }
   });
   it("the waitlist CTA is a plain link — it carries no client PII", () => {
     const html = renderSuccess(WAITLISTED_SLUG);

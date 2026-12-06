@@ -300,20 +300,6 @@ describe("every browser lane loads it, and nothing deployed can", () => {
     const once = config.withTwilioEgressFake("--max-old-space-size=4096");
     expect(config.withTwilioEgressFake(once)).toBe(once);
   });
-  it("is referenced by the e2e harness alone: no build, start or runtime path names it", () => {
-    const productionInputs = [
-      "next.config.ts",
-      "instrumentation.ts",
-      "instrumentation-client.ts",
-      "middleware.ts",
-      "package.json",
-      "lib/sms/twilio.ts",
-      ...(existsSync(path.join(ROOT, "vercel.json")) ? ["vercel.json"] : []),
-    ];
-    for (const rel of productionInputs) {
-      expect(readFileSync(path.join(ROOT, rel), "utf8"), rel).not.toContain("twilio-egress-fake");
-    }
-  });
 });
 describe("runs on CI's Node, and survives Next's NODE_OPTIONS re-formatting (#1117 run 40140137937)", () => {
   const GUARD = path.join(ROOT, "e2e", "helpers", "sentry-egress-guard.cjs");

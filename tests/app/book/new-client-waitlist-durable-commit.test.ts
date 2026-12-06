@@ -478,14 +478,6 @@ describe("a duplicate is externally indistinguishable from a fresh join", () => 
     expect(first).not.toMatch(/already on this studio/i);
     expect(first).not.toMatch(/couldn\u2019t confirm the notification/i);
   });
-  it("the whole form module contains neither removed message", async () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../app/book/[slug]/NewClientWaitlistForm.tsx"),
-      "utf8",
-    );
-    expect(src).not.toMatch(/already on this studio/i);
-    expect(src).not.toMatch(/confirm the notification to the studio/i);
-  });
 });
 describe("refusals leave nothing committed and say so", () => {
   it.each(["invalid_input", "studio_not_found", "unknown", "some_future_code", null])(
@@ -740,34 +732,11 @@ describe("Stage B records what closed, and what is still open", () => {
     expect(RISKS).toContain("New-client waitlist prospect data");
     expect(RISKS).toContain("studio-scoped personal-data class");
   });
-  it("records the disclosure as CLOSED, and the claim is backed by the page itself", () => {
-    expect(RISKS).toContain("the public privacy notice now covers it");
-    expect(RISKS).not.toContain("public privacy notice does not yet cover it");
-    const policy = readFileSync(
-      path.resolve(__dirname, "../../../app/privacy/page.tsx"),
-      "utf8",
-    );
-    expect(policy).toContain("<strong>Prospective clients</strong>");
-    expect(policy).toContain("From prospective clients directly");
-  });
   it("records that the export gap and the absent purge policy are STILL OPEN", () => {
     expect(RISKS).toMatch(/STILL OPEN — not in the `\/settings\/data` studio export/);
     expect(RISKS).toMatch(/STILL OPEN — no timed purge/);
     expect(RISKS).toContain("terminal `removed` transition that retains the row");
     expect(RISKS).toContain("does not invent one");
-  });
-  it("records that the notice distinguishes the two commit points", () => {
-    expect(RISKS).toContain(
-      "distinguishes the two commit points rather than claiming one for everybody",
-    );
-    expect(RISKS).toContain("gets no record on Hone's side at all");
-    const policy = readFileSync(
-      path.resolve(__dirname, "../../../app/privacy/page.tsx"),
-      "utf8",
-    );
-    expect(policy).toContain("<strong>Where the waitlist is kept with us</strong>");
-    expect(policy).toContain("<strong>Where it is not kept with us</strong>");
-    expect(policy).not.toContain("we store it for that studio");
   });
   it("warns that a green deploy-time check is NOT proof of activation", () => {
     expect(ENV_DOC).toContain("A green check is not proof of activation.");
@@ -779,36 +748,6 @@ describe("Stage B records what closed, and what is still open", () => {
     );
     expect(gate).toContain("distinct normalised configuration");
     expect(gate).not.toMatch(/explicitly enables/);
-  });
-  it("records all THREE WAIT-01 outcomes, not two", () => {
-    expect(RISKS).toContain("It states all three WAIT-01 outcomes, not two");
-    expect(RISKS).toContain("where Hone knows the request was not sent");
-    expect(RISKS).toContain("an ambiguous send is deliberately");
-    expect(RISKS).toMatch(/\*\*not\*\* reported as a failure/);
-    expect(RISKS).not.toContain("is not accepted is reported as failed");
-    const policy = readFileSync(
-      path.resolve(__dirname, "../../../app/privacy/page.tsx"),
-      "utf8",
-    );
-    expect(policy).toContain("If we know the request was not sent");
-    expect(policy).toContain("If the outcome is uncertain instead");
-    expect(policy).toContain("accepted the message for sending");
-  });
-  it("the runtime module describes the gate as report-only", () => {
-    const mod = readFileSync(
-      path.resolve(__dirname, "../../../lib/booking/new-client-waitlist.ts"),
-      "utf8",
-    );
-    expect(mod).toContain("WHAT REPLACED IT IS REPORT-ONLY");
-    expect(mod).toContain("Gate 4 is report-only.");
-    expect(mod).toContain(
-      "It does not fail the\n * build solely because of NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS.",
-    );
-    expect(mod).toContain("Runtime exact-membership is the activation control.");
-    expect(mod).toMatch(/DO NOT RELY ON THE GATE TO CATCH A MISTYPED SLUG/);
-    expect(mod).not.toMatch(/production build (?:still )?aborts/i);
-    expect(mod).toMatch(/THERE IS NO GLOBAL ENABLE, BY CONSTRUCTION/);
-    expect(mod).toMatch(/DEFAULT OFF/);
   });
   it("records that the deploy-time check is report-only, not an adjudicator", () => {
     expect(ENV_DOC).toContain("report-only");

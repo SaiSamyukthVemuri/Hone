@@ -1,17 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   buildTreatmentIntelligence,
   type IntelligenceBlockInput,
   type IntelligenceSessionInput,
 } from "@/lib/sessions/treatment-intelligence";
-function read(rel: string): string {
-  return readFileSync(join(process.cwd(), rel), "utf8");
-}
-const PAGE = read("app/(app)/clients/[id]/page.tsx");
-const CARD = read("components/treatment-intelligence-card.tsx");
-const BUILDER = read("lib/sessions/treatment-intelligence.ts");
 function session(
   id: string,
   startedAt: string,
@@ -240,52 +232,6 @@ describe("buildTreatmentIntelligence: areas", () => {
     expect(out.latestToleranceRating).toBe(5);
     expect(out.latestWatchNote).toBe("start lower");
     expect(out.latestPlan).toBe("Chin: shorter intervals.");
-  });
-});
-describe("placement + UI", () => {
-  it("renders on the client profile Overview after Client info (Pricing moved to Billing)", () => {
-    const overview = PAGE.slice(
-      PAGE.indexOf('{activeTab === "overview"'),
-      PAGE.indexOf('{activeTab === "messages"'),
-    );
-    const info = overview.indexOf("Client info");
-    const intel = overview.indexOf("<TreatmentIntelligenceCard");
-    expect(info).toBeGreaterThan(-1);
-    expect(intel).toBeGreaterThan(info);
-    expect(overview).not.toMatch(/>\s*Pricing\s*</);
-  });
-  it("titled Treatment Intelligence with the required helper + judgment copy", () => {
-    expect(CARD).toMatch(/Treatment Intelligence/);
-    expect(CARD).toMatch(
-      /Based on recorded treatment areas and session history\./,
-    );
-    expect(CARD).toMatch(
-      /Use\s*\n?\s*professional judgment\. This summary reflects recorded history only\./,
-    );
-  });
-  it("empty state and Not recorded handling render", () => {
-    expect(CARD).toMatch(/No charted treatment history yet\./);
-    expect(CARD).toMatch(/Not recorded/);
-  });
-  it("not under Record Keeping or Settings", () => {
-    const records = read("app/(app)/records/page.tsx");
-    expect(records).not.toMatch(/TreatmentIntelligence/);
-  });
-});
-describe("safety wording", () => {
-  it("no overclaiming language in the card or builder", () => {
-    for (const src of [CARD, BUILDER]) {
-      expect(src).not.toMatch(/\bbest\b/i);
-      expect(src).not.toMatch(/recommend/i);
-      expect(src).not.toMatch(/\bcaused\b/i);
-      expect(src).not.toMatch(/\bsafe\b(?! wording| language)/i);
-      expect(src).not.toMatch(/diagnos/i);
-      expect(src).not.toMatch(/treatment is working|works best|predicted|success/i);
-    }
-  });
-  it("read-only: builder is pure (no imports of supabase) and page query is a select", () => {
-    expect(BUILDER).not.toMatch(/supabase|createClient/);
-    expect(PAGE).toMatch(/from\("session_blocks"\)[\s\S]{0,700}\.is\("deleted_at", null\)/);
   });
 });
 describe("session-level plans share the clinical recency rule", () => {

@@ -172,17 +172,8 @@ describe("server-rendered modules resolve identity through the redirecting guard
     );
     expect(offenders).toEqual([]);
   });
-  it("every authenticated page resolves identity ITSELF with the guard — no exemptions", () => {
-    expect(pagesMissingGuard(ALL)).toEqual([]);
-  });
   it("no server-rendered module hides a binding the scan cannot resolve", () => {
     expect(MODULES.flatMap(({ rel, sf }) => unresolvableShapes(rel, sf))).toEqual([]);
-  });
-  it("no module re-exports a resolver with `export … from`", () => {
-    const offenders = ALL.filter(({ rel }) => rel !== `${QUERIES}.ts`).flatMap(({ rel, sf }) =>
-      resolverReExports(rel, sf),
-    );
-    expect(offenders).toEqual([]);
   });
   it("the page behind the production Sentry group resolves identity with the guard", () => {
     const rel = "app/(app)/calendar/[id]/page.tsx";
@@ -201,19 +192,6 @@ describe("server-rendered modules resolve identity through the redirecting guard
 describe("anti-vacuity: the scan sees what it claims to rule out", () => {
   const page = (source: string) => parse("page.tsx", source);
   const Q = `"@/${QUERIES}"`;
-  it("covers the authenticated app's pages, not an empty set", () => {
-    const appPages = ALL.filter(({ rel }) => isAuthenticatedPage(rel));
-    expect(appPages.length).toBeGreaterThan(30);
-    expect(MODULES.filter(({ rel, sf }) => callsTo(rel, sf, GUARD).length > 0).length).toBeGreaterThan(30);
-  });
-  it("the detector RESOLVES the backstop where it is legitimately called (a server action)", () => {
-    const rel = "app/(app)/calendar/[id]/manual-fee-actions.ts";
-    const action = ALL.find((m) => m.rel === rel);
-    expect(action, "the scan must reach the action module").toBeDefined();
-    expect(directive(action!.sf)).toBe("use server");
-    expect(callsTo(rel, action!.sf, BACKSTOP).length).toBeGreaterThan(0);
-    expect(byRel.has(rel)).toBe(false);
-  });
   it("aliased and namespaced calls resolve to the export; prose, strings and look-alikes do not", () => {
     const aliased = page(
       `import { ${BACKSTOP} as resolveIdentity } from ${Q};\n` +

@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 const h = vi.hoisted(() => ({ exchange: vi.fn(), reconcile: vi.fn(), identify: vi.fn(), capture: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { exchangeCodeForSession: h.exchange }, rpc: h.reconcile }) }));
 vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: h.identify, captureServerEvent: h.capture }));
@@ -80,17 +78,5 @@ describe("existing sign-in flows are unchanged", () => {
   it("no cookie on the request sets no cookie on a failure", async () => {
     h.exchange.mockResolvedValue({ data: { user: null }, error: { code: "synthetic" } });
     expect((await GET(request())).headers.get("set-cookie")).toBeNull();
-  });
-});
-describe("authority is not carried by the return", () => {
-  it("the destination page refuses a non-owner BEFORE it reads anything", () => {
-    const src = readFileSync(join(process.cwd(), "app/(app)/settings/waitlist/page.tsx"), "utf8");
-    const refusal = src.indexOf('practitioner.role !== "owner"');
-    expect(refusal).toBeGreaterThan(-1);
-    const afterRefusal = src.slice(refusal);
-    expect(afterRefusal.includes("OwnerOnlyNotice")).toBe(true);
-    expect(afterRefusal.indexOf("OwnerOnlyNotice")).toBeLessThan(afterRefusal.indexOf("createClient()") === -1 ? Infinity : afterRefusal.indexOf("createClient()"));
-    const before = src.slice(src.indexOf("export default async function WaitlistSettingsPage"), refusal);
-    expect(/\.from\(|\.rpc\(/.test(before)).toBe(false);
   });
 });

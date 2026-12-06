@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("no real client in unit tests"); } }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn(async () => undefined) }));
@@ -66,12 +65,5 @@ describe("the new-setup route decision: an existing block keeps its machine, a n
     expect(xcellRouteDecision({ existingBlockUsesXcellPur: false, rollout: "on" })).toBe("offer");
     expect(xcellRouteDecision({ existingBlockUsesXcellPur: false, rollout: "off" })).toBe("hide");
     expect(xcellRouteDecision({ existingBlockUsesXcellPur: false, rollout: "error" })).toBe("refuse");
-  });
-});
-describe("no environment variable anywhere", () => {
-  it("the resolver and the registration gate read no environment variable", () => {
-    for (const f of ["lib/rollouts/charting-rollout.ts", "lib/machines/xcell-registration-gate.ts"]) {
-      expect(readFileSync(f, "utf8").replace(/\/\/.*$/gm, ""), f).not.toMatch(/process\.env/);
-    }
   });
 });

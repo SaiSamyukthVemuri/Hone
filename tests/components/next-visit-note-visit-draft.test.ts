@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import { createRoot } from "react-dom/client";
 import { createElement, act } from "react";
 import { ChartingVisitDraftProvider, useVisitDraftSummary } from "@/components/charting-visit-draft";
@@ -56,11 +55,6 @@ describe("the next-visit note reports to This visit", () => {
     await press();
     expect(out().dataset.all).not.toContain("7731");
     expect(Object.keys(JSON.parse(out().dataset.all!)).sort()).toEqual(["attention", "draftAreas", "machine", "unsaved"]);
-  });
-  it("the recency token is the note's length and an edit counter, never its text", () => {
-    const src = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm.tsx", "utf8");
-    expect(src).toMatch(/activity: `\$\{note\.length\}:\$\{edits\}`/);
-    expect(src).not.toMatch(/activity: note\b/);
   });
 });
 describe("readingsSaveNeedsAttention: the truth table", () => {

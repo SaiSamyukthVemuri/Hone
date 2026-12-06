@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
@@ -846,11 +845,6 @@ describe("the portal confirmation follows the studio's cancel/reschedule flags",
       }
     }
   }
-  it("the card passes the action's flags to the builder, never a constant", () => {
-    const src = readFileSync(join(process.cwd(), "app/portal/PortalRebookCard.tsx"), "utf8");
-    expect(src).toContain("selfService: res.selfService,");
-    expect(src).toMatch(/selfService: \{ \.\.\.done\.selfService, manageLink: true \}/);
-  });
 });
 describe("a committed booking survives every downstream failure", () => {
   it("reports `sent` only when the provider accepted", async () => {

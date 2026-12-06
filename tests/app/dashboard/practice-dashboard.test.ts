@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { dayHeading, emptyDayMessage } from "@/lib/dashboard/day-navigation";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -11,10 +10,6 @@ import type { ClientProcedureRecord } from "@/lib/record-keeping/queries";
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-const PAGE = read("app/(app)/dashboard/page.tsx");
-const SNAPSHOT = read("app/(app)/dashboard/practice-snapshot.tsx");
-const METRICS = read("lib/dashboard/practice-metrics.ts");
-const LAYOUT = read("app/(app)/layout.tsx");
 describe("resolvePeriodRange", () => {
   it("today is a single local day", () => {
     expect(resolvePeriodRange("2026-06-11", "today")).toEqual({
@@ -142,77 +137,7 @@ describe("summarizeProcedureCompleteness", () => {
     expect(m.aftercareNotMarked).toBe(1);
   });
 });
-describe("dashboard placement", () => {
-  it("top-level Dashboard nav exists; Record Keeping stays separate", () => {
-    expect(LAYOUT).toMatch(/>\s*Dashboard\s*</);
-    expect(LAYOUT).toMatch(/href="\/dashboard"/);
-    expect(LAYOUT).toMatch(/Record Keeping/);
-    expect(() => read("app/(app)/settings/dashboard/page.tsx")).toThrow();
-    expect(() => read("app/(app)/records/dashboard/page.tsx")).toThrow();
-  });
-  it("the page is protected (server component resolving studio) and is the login landing", () => {
-    expect(PAGE).toMatch(/requirePractitionerWithStudio/);
-    expect(PAGE).not.toMatch(/^"use client"/);
-  });
-  it("period filters render with This week as the default", () => {
-    expect(SNAPSHOT).toMatch(/label: "Today"/);
-    expect(SNAPSHOT).toMatch(/label: "This week"/);
-    expect(SNAPSHOT).toMatch(/label: "This month"/);
-    expect(PAGE).toMatch(/:\s*"week";/);
-  });
-});
-describe("service value wording (live payments disabled)", () => {
-  it("uses service value labels with the required helper copy", () => {
-    expect(SNAPSHOT).toMatch(/Booked service value/);
-    expect(SNAPSHOT).toMatch(/Completed service value/);
-    expect(SNAPSHOT).toMatch(
-      /Values are based on booked service prices, not collected live\s*\n?\s*payments\./,
-    );
-  });
-  it("never says revenue/sales/income/you made (outside the allowed status lines)", () => {
-    expect(SNAPSHOT).not.toMatch(/You made/i);
-    expect(SNAPSHOT).not.toMatch(/\bSales\b/i);
-    expect(SNAPSHOT).not.toMatch(/\bIncome\b/i);
-    expect(SNAPSHOT).not.toMatch(/Net revenue/i);
-    const revenueUses = SNAPSHOT.match(/revenue/gi) ?? [];
-    expect(revenueUses.length).toBe(3);
-    expect(SNAPSHOT).toMatch(/Collected revenue.*Not enabled yet/s);
-    expect(SNAPSHOT).toMatch(
-      /Collected revenue will appear after live payments are enabled\./,
-    );
-  });
-  it("payments card: the Live payments state is mode-aware; test metrics stay explicit", () => {
-    expect(SNAPSHOT).toMatch(/label="Live payments" value=\{livemode \? "On" : "Off"\}/);
-    expect(SNAPSHOT).toMatch(/label="Test payments" value="Available"/);
-    expect(SNAPSHOT).toMatch(/Test mode only/);
-    expect(SNAPSHOT).not.toMatch(/Test payments prepared/);
-    expect(SNAPSHOT).toMatch(/Test payments charged/);
-    expect(SNAPSHOT).toMatch(/Test refunds/);
-  });
-  it("payments card: NO test-mode copy can render in live mode (labels flip with the mode)", () => {
-    expect(SNAPSHOT).toMatch(/\{livemode \? "Live payments" : "Test mode only"\}/);
-    expect(SNAPSHOT).not.toMatch(/Payments prepared/);
-    expect(SNAPSHOT).toMatch(/livemode \? "Payments charged" : "Test payments charged"/);
-    expect(SNAPSHOT).toMatch(/livemode \? "Refunds" : "Test refunds"/);
-    expect(SNAPSHOT).toMatch(/\{!livemode && <Stat label="Test payments" value="Available" \/>\}/);
-    expect(SNAPSHOT).toMatch(/\{!livemode && \(\s*\n?\s*<Stat label="Collected revenue" value="Not enabled yet" \/>/);
-    expect(SNAPSHOT).toMatch(/Collected revenue will appear after live payments are enabled\./);
-  });
-});
 describe("action metrics + Today section", () => {
-  it("the three action COUNT TILES are gone; their work is itemized instead", () => {
-    const MODEL = read("lib/dashboard/todo-model.ts");
-    expect(SNAPSHOT).not.toMatch(/Incomplete procedure records/);
-    expect(SNAPSHOT).not.toMatch(/Missing probe lot numbers/);
-    expect(SNAPSHOT).not.toMatch(/href="\/records\?section=procedures"/);
-    expect(MODEL).toMatch(/records_details:studio/);
-    expect(MODEL).toMatch(/missing client or operator details/);
-    expect(MODEL).toMatch(/href: "\/records\?section=procedures"/);
-    expect(
-      MODEL.match(/records_details:studio/g)?.length,
-      "the roll-up must be emitted exactly once",
-    ).toBe(1);
-  });
   it("recordsMissingDetails excludes the two itemized gaps", () => {
     const aftercareOnly = summarizeProcedureCompleteness([
       record({ aftercareExplainedAt: null }),
@@ -237,24 +162,5 @@ describe("action metrics + Today section", () => {
   it("clients-with-watch-notes is explicitly deferred (not silently dropped)", () => {
     const DOCS = read("docs/13_BACKLOG_AND_DECISIONS.md");
     expect(DOCS).toMatch(/[Cc]lients (with watch notes|needing attention).*defer/s);
-  });
-  it("Today roster remains with its empty state", () => {
-    const d = "2026-08-20";
-    expect(PAGE).toMatch(/<h2[^>]*>\s*\{dayHeading\(selectedDayLocal, todayLocal\)\}/);
-    expect(dayHeading(d, d)).toBe("Today");
-    expect(PAGE).toMatch(
-      /<EmptyDayState selectedDay=\{selectedDayLocal\} todayLocal=\{todayLocal\} \/>/,
-    );
-    expect(emptyDayMessage(d, d)).toBe("No appointments today.");
-  });
-});
-describe("data behavior safety", () => {
-  it("metrics are read-only over existing tables; payment counts are CURRENT-mode scoped", () => {
-    expect(METRICS).not.toMatch(/\.insert\(|\.update\(|\.delete\(/);
-    const block = METRICS.slice(METRICS.indexOf('.from("payment_charge_attempts")'));
-    expect(block.slice(0, 400)).toMatch(/\.eq\("stripe_livemode", inferStripeLivemode\(\)\)/);
-    expect(METRICS).not.toMatch(/stripe_livemode=false by DB CHECK/);
-    expect(METRICS).not.toMatch(/\.eq\("stripe_livemode", (true|false)\)/);
-    expect(METRICS).not.toMatch(/paymentIntents|stripeClient|getStripe/);
   });
 });

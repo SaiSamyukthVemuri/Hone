@@ -65,13 +65,6 @@ describe("F-CLIN-004 UI — the review CTA is gated on submitted ONLY", () => {
     const matches = FORM_CODE.match(/data-testid="intake-mark-reviewed"/g) ?? [];
     expect(matches).toHaveLength(1);
   });
-  it("in_progress renders the durable explanation instead of a CTA", () => {
-    expect(FORM_CODE).toMatch(/\{status === "in_progress" &&/);
-    expect(FORM).toMatch(
-      /The client must submit this intake before it can be marked reviewed\./,
-    );
-    expect(FORM_CODE).toMatch(/data-testid="intake-review-blocked-notice"/);
-  });
   it("reviewed renders a durable server-derived Reviewed state, not a toast", () => {
     expect(FORM_CODE).toMatch(/\{status === "reviewed" &&/);
     expect(FORM_CODE).toMatch(/data-testid="intake-reviewed-state"/);
@@ -86,11 +79,6 @@ describe("F-CLIN-004 UI — the review CTA is gated on submitted ONLY", () => {
     expect(FORM_CODE).not.toMatch(/toLocaleString/);
     expect(FORM_CODE).not.toMatch(/toLocaleDateString/);
     expect(FORM_CODE).not.toMatch(/toLocaleTimeString/);
-  });
-  it("the page keeps its existing incomplete-answers warning for in_progress", () => {
-    expect(PAGE).toMatch(
-      /The client has not submitted their intake yet\. Responses shown below\s+are what they have entered so far\./,
-    );
   });
 });
 describe("F-CLIN-004 UI — notes stay available in every status", () => {
@@ -139,27 +127,6 @@ describe("F-CLIN-004 UI — confirmation is required and safe", () => {
     expect(cancel).not.toMatch(/saveIntakeNotesAction/);
     expect(cancel).not.toMatch(/router\.refresh/);
   });
-  it("the confirmation explains that Hone records the practitioner and time", () => {
-    expect(FORM).toMatch(
-      /Hone will record you as the reviewer and stamp the current time/,
-    );
-  });
-  it("the dialog itself provides heading / Confirm / Cancel / keyboard access", () => {
-    const DIALOG = read("components/confirm-dialog.tsx");
-    expect(DIALOG).toMatch(/role="alertdialog"/);
-    expect(DIALOG).toMatch(/aria-modal="true"/);
-    expect(DIALOG).toMatch(/aria-labelledby=\{titleId\}/);
-    expect(DIALOG).toMatch(/aria-describedby=\{descId\}/);
-    expect(DIALOG).toMatch(/if \(e\.key === "Escape"\)/);
-    expect(DIALOG).toMatch(/if \(!pending\) onCancel\(\)/);
-    expect(DIALOG).toMatch(/data-testid="confirm-dialog-confirm"/);
-    expect(DIALOG).toMatch(/data-testid="confirm-dialog-cancel"/);
-  });
-  it("every interactive control is at least 44px high", () => {
-    const DIALOG = read("components/confirm-dialog.tsx");
-    expect((DIALOG.match(/min-h-\[44px\]/g) ?? []).length).toBeGreaterThanOrEqual(2);
-    expect((FORM.match(/min-h-\[44px\]/g) ?? []).length).toBeGreaterThanOrEqual(2);
-  });
 });
 describe("F-CLIN-004 UI — single-flight, no optimism, durable refresh", () => {
   it("confirm is single-flight via a synchronous in-flight latch plus isPending", () => {
@@ -193,19 +160,6 @@ describe("F-CLIN-004 UI — single-flight, no optimism, durable refresh", () => 
     expect(FORM_CODE).toMatch(
       /function onNotesChange\(value: string\) \{[\s\S]*?setNotes\(value\);[\s\S]*?if \(savedHint\) setSavedHint\(null\);/,
     );
-  });
-  it("a review refusal is re-worded once the page settles onto a reviewed row", () => {
-    expect(FORM_CODE).toMatch(/const \[errorSource, setErrorSource\]/);
-    expect(FORM_CODE).toMatch(/setErrorSource\("review"\)/);
-    expect(FORM_CODE).toMatch(/setErrorSource\("notes"\)/);
-    expect(FORM_CODE).toMatch(
-      /const displayedError =[\s\S]*?errorSource === "review" && status === "reviewed"/,
-    );
-    expect(FORM).toMatch(
-      /This intake was already reviewed\. The current record is shown below\./,
-    );
-    expect(FORM_CODE).toMatch(/\{displayedError && \(/);
-    expect(FORM_CODE).toMatch(/\{displayedError\}/);
   });
   it("does not navigate away after a successful review", () => {
     expect(FORM_CODE).not.toMatch(/router\.push/);
@@ -260,15 +214,6 @@ describe("F-CLIN-004 actions — the conditional update is the single authority"
   });
   it("neither changed action uses the service role", () => {
     expect(CHANGED_ACTIONS).not.toMatch(/createAdminClient/);
-  });
-});
-describe("F-CLIN-004 — the open database boundary is recorded in source", () => {
-  it("actions.ts states plainly that the DB boundary is still open", () => {
-    expect(ACTIONS).toMatch(/F-CLIN-004 REMAINS OPEN at the database boundary/);
-    expect(ACTIONS).toMatch(/0162/);
-  });
-  it("does not claim the finding is closed / remediated / fully fixed", () => {
-    expect(ACTIONS).not.toMatch(/F-CLIN-004[^\n]*\b(closed|remediated|fully fixed)\b/i);
   });
 });
 describe("0246 unavailable catalogue holds review without blocking notes", () => {

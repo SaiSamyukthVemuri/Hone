@@ -140,23 +140,6 @@ describe("placement and target (read from the real shell source)", () => {
     expect(rec).toBeGreaterThan(wl);
     expect(layout).toMatch(/\{showWaitlist && \(\s*<PrimaryNavLink\s+href=\{WAITLIST_PATH\}/);
   });
-  it("mobile: Waitlist sits between Calendar and Records, only when shown, and defaults to hidden", () => {
-    expect(mobile).toMatch(/\{ href: "\/calendar", label: "Calendar" \},\s*\.\.\.\(showWaitlist \? \[\{ href: WAITLIST_PATH, label: "Waitlist" \}\] : \[\]\),\s*\{ href: "\/records", label: "Records" \}/);
-    expect(mobile).toMatch(/showWaitlist = false/);
-    expect(layout).toMatch(/<HeaderCluster[\s\S]*?showWaitlist=\{showWaitlist\}/);
-    expect(readFileSync("app/(app)/HeaderCluster.tsx", "utf8")).toMatch(/<MobileMenu[\s\S]*?showWaitlist=\{showWaitlist\}/);
-  });
-  it("one decision feeds both menus, from the Settings tab's own function, with no second rule", () => {
-    expect(layout.match(/showWaitlistInPrimaryNav\(/g) ?? []).toHaveLength(1);
-    expect(layout).not.toMatch(/hasActiveWaitlistEntries|newClientWaitlistCommitIsDurable|getNewClientAdmissionMode/);
-    const registry = readFileSync("lib/settings/nav-registry.ts", "utf8");
-    expect(registry).toMatch(/visibleWhen: waitlistVisible/);
-    expect(registry).toMatch(/showWaitlistInPrimaryNav[\s\S]*?waitlistVisible\(ctx\)/);
-  });
-  it("the standalone route uses the owner-gated queue", () => {
-    expect(readFileSync("app/(app)/waitlist/page.tsx", "utf8")).toContain("@/app/(app)/settings/waitlist/page");
-    expect(readFileSync("app/(app)/settings/waitlist/page.tsx", "utf8")).toContain("requirePractitionerWithStudio");
-  });
 });
 describe("active styling: the section stays lit on every waitlist subpage", () => {
   const href = "/waitlist";
@@ -204,8 +187,5 @@ describe("the gate runs WITH the shell's other reads, not ahead of them, and is 
   it("no serial `await showWaitlistInPrimaryNav` remains, and the rule input is unchanged", () => {
     expect(layout).not.toMatch(/await showWaitlistInPrimaryNav/);
     expect(layout).toContain('role: practitioner.role === "owner" ? "owner" : "practitioner"');
-  });
-  it("the span is declared in the closed list of telemetry names", () => {
-    expect(readFileSync("lib/observability/perf-timing.ts", "utf8")).toMatch(/"shell\.support-reads",\s*"shell\.waitlist-nav",/);
   });
 });

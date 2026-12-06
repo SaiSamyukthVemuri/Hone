@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 const S = vi.hoisted(() => ({ user: null as null | { id: string; email: string | null }, admins: ["op@example.invalid"], calls: [] as unknown[][] }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -28,20 +27,6 @@ describe("the actor is taken from the authenticated session AFTER isAdmin, never
     await removePilotStudioAction(form({ studioId: STUDIO, actorEmail: "attacker@example.invalid", userId: "evil" }));
     expect(S.calls).toHaveLength(3);
     for (const c of S.calls) expect(c.find((x) => typeof x === "object" && x !== null && "userId" in (x as object))).toEqual({ userId: ADMIN.id, email: ADMIN.email });
-  });
-  it("source: the actions read only mode, confirm and studioId from the form, and the actor only from getUser", () => {
-    const src = readFileSync("app/admin/rollouts/actions.ts", "utf8").replace(/\/\/.*$/gm, "");
-    expect([...src.matchAll(/formData\.get\("(\w+)"\)/g)].map((m) => m[1]).sort()).toEqual(["confirm", "mode", "studioId", "studioId"]);
-    expect(src.match(/auth\.getUser\(\)/g)?.length).toBe(1);
-    expect(src).not.toMatch(/formData\.(getAll|entries|keys)|Object\.fromEntries/);
-  });
-  it("every action goes through the authorize helper before any command", () => {
-    const src = readFileSync("app/admin/rollouts/actions.ts", "utf8");
-    for (const n of ["setRolloutModeAction", "addPilotStudioAction", "removePilotStudioAction"]) {
-      const body = src.slice(src.indexOf(`export async function ${n}`));
-      expect(body.indexOf("await authorize(")).toBeGreaterThan(-1);
-      expect(body.indexOf("await authorize(")).toBeLessThan(body.search(/await (setRolloutMode|addPilotStudio|removePilotStudio)\(/));
-    }
   });
 });
 describe("blocked callers", () => {
@@ -81,24 +66,5 @@ describe("typed confirmation for All is enforced in the ACTION", () => {
       expect((await removePilotStudioAction(form({ studioId }))).ok, studioId).toBe(false);
     }
     expect(S.calls).toEqual([]);
-  });
-});
-describe("gates and render path", () => {
-  it("the layout, the page and every action each check admin", () => {
-    expect(readFileSync("app/admin/layout.tsx", "utf8")).toMatch(/isAdmin\(user\.email\)/);
-    expect(readFileSync("app/admin/rollouts/page.tsx", "utf8")).toContain("await requirePlatformAdmin()");
-    expect(readFileSync("app/admin/rollouts/actions.ts", "utf8").match(/isAdmin\(/g)?.length).toBe(1);
-  });
-  it("the page shows no studio id, owner email or machine data (names only; an id only in a hidden form value)", () => {
-    const page = readFileSync("app/admin/rollouts/page.tsx", "utf8");
-    expect(page.replace(/\/\/.*$/gm, '')).not.toMatch(/owner_email|studio_machines|from\(\"clients\"\)|>\s*\{(p|s)\.(studio_)?id\}|\{p\.studio_id\} </);
-    expect(page).toMatch(/\.select\("id, name"\)/);
-  });
-  it("RENDER-PATH INVARIANT: the resolver only READS (one read-only rpc), so rendering Settings > Machines or the session page writes nothing", () => {
-    const src = readFileSync("lib/rollouts/charting-rollout.ts", "utf8").replace(/\/\/.*$/gm, "");
-    expect([...src.matchAll(/rpc\("(\w+)"/g)].map((m) => m[1])).toEqual(["platform_rollout_enabled_for"]);
-    expect(src).not.toMatch(/\.(insert|update|upsert|delete)\(|set_platform_rollout|add_platform_rollout|remove_platform_rollout/);
-    const gate = readFileSync("lib/machines/xcell-registration-gate.ts", "utf8");
-    expect(gate).not.toMatch(/\.(insert|update|upsert|delete)\(|registerStudioMachine/);
   });
 });

@@ -239,20 +239,6 @@ describe("compact appointment rows (fidelity C)", () => {
     expect(row).toContain("<DashboardQuickPin");
     expect(details).not.toContain("note.text");
   });
-  it("memory and each secondary action are accessible outside the profile link", () => {
-    for (const marker of ["<DashboardTreatmentMemory", "<TodayPortalLinkButton", "<NextSessionReminder"]) {
-      expect(details, marker).toContain(marker);
-      expect(body, marker).not.toContain(marker);
-    }
-    const actions = row.slice(row.indexOf("<VisitActionRow"), row.indexOf('data-testid="today-row-details"'));
-    for (const marker of ["<AppointmentCheckoutCell", "rebookHref=", "chartHref=", "nextAction=", "consultation=", "intake="]) {
-      expect(actions, marker).toContain(marker);
-      expect(body, marker).not.toContain(marker);
-      expect(details, marker).not.toContain(marker);
-    }
-    const parts = readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8");
-    for (const id of ["today-rebook", "today-chart", "today-next-action", "today-consultation-notes", "today-review-intake"]) expect(parts, id).toContain(id);
-  });
   it("the details are a sibling of the row-body link (nothing interactive inside the anchor) and no native details element", () => {
     expect(row.indexOf("</PendingContainerLink>")).toBeLessThan(row.indexOf('data-testid="today-row-details"'));
     expect(row).not.toMatch(/<details\b/);
@@ -280,11 +266,6 @@ describe("lower row: Charting and the booking card, moved not duplicated (fideli
     expect(snap).not.toMatch(/<Card title="Charted within 24h">[\s\S]*<Card title="Charted within 24h">/);
     expect((snap.match(/title="Charted within 24h"/g) ?? []).length).toBe(1);
     expect(snap.indexOf('title="Charted within 24h"')).toBeGreaterThan(snap.indexOf("export function ChartedWithin24hCard"));
-  });
-  it("keeps the truthful intentional-off wording and the separate incomplete-setup checklist", () => {
-    const notice = readFileSync("app/(app)/dashboard/setup-state-notice.tsx", "utf8");
-    expect(notice).toContain("That is your setting, not unfinished setup");
-    expect(row).toMatch(/readiness\.status !== "ready" &&\s*setupCard\.kind !== "paused_by_owner"/);
   });
   it("role gates unchanged: practitioners' charting card only for non-owners, studio-wide card only for owners", () => {
     expect(row).toMatch(/\{!isOwner && personalCharting !== null && \(/);

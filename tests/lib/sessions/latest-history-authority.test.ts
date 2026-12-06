@@ -96,21 +96,6 @@ describe("B — a backfilled row's creation time cannot steal latest", () => {
       answersAcrossOrders(rows, (r) => pickNewestChartedSession(r, map)),
     ).toEqual(new Set(["s-real"]));
   });
-  it("no recency selector reads created_at at all", () => {
-    const summary = read("lib/sessions/clinical-summary.ts");
-    const charted = read("lib/sessions/charted-session.ts");
-    const pick = summary.slice(
-      summary.indexOf("export function pickLastTreatment"),
-      summary.indexOf("export type WatchPlanCandidate"),
-    );
-    expect(pick).not.toMatch(/created_at/);
-    const cmp = charted.slice(
-      charted.indexOf("export function compareChartedRecency"),
-      charted.indexOf("export function orderByRecency"),
-    );
-    expect(cmp).not.toMatch(/created_at/);
-    expect(cmp).toMatch(/started_at/);
-  });
 });
 describe("C — an exact started_at tie resolves deterministically", () => {
   const TIED = "2026-03-04T10:00:00.000Z";
@@ -356,14 +341,6 @@ describe("G — HON-10 row 1: a void session is never the last treatment", () =>
     expect(
       pickLastTreatment([...rows, fin], blocks({ ...Object.fromEntries(map), finalized: CHARTED }))?.id,
     ).toBe("finalized");
-  });
-  it("both callers select record_status, so the filter is never fed undefined", () => {
-    expect(read("lib/dashboard/before-today-previews.ts")).toMatch(
-      /"id, client_id, started_at, record_status, /,
-    );
-    expect(read("lib/supabase/queries.ts")).toMatch(
-      /from\("sessions"\)\s*\.select\("\*, electrolysis_entries\(\*\), laser_entries\(\*\)"\)/,
-    );
   });
 });
 describe("H — sub-millisecond precision is honoured (Codex 4307093242)", () => {

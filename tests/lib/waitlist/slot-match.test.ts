@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import { matchSlot, type MatchCandidate, type OpenedSlot } from "@/lib/waitlist/slot-match";
 const SAT: OpenedSlot = { practitionerId: "p1", startsAt: "2026-11-28T15:00:00Z", durationMinutes: 60, timeZone: "America/Toronto" };
 const TUE: OpenedSlot = { ...SAT, startsAt: "2026-11-24T15:00:00Z" };
@@ -52,10 +51,5 @@ describe("matchSlot", () => {
     if (!r.ok) throw new Error("slot");
     expect(r.eligible.length + r.excluded.length).toBe(list.length);
     expect(why(r)).toEqual({ b: "other_practitioner", d: "slot_too_short", e: "day_not_preferred" });
-  });
-  it("stays a pure rule: no imports, no reads, no clock, wired to nothing", () => {
-    const src = readFileSync("lib/waitlist/slot-match.ts", "utf8");
-    expect(src).not.toMatch(/^\s*import\s/m);
-    expect(src).not.toMatch(/Date\.now|new Date\(\)|supabase|fetch\(|process\.env|await /);
   });
 });

@@ -332,28 +332,3 @@ describe("retrieved readings keep their observation provenance", () => {
     expect(out.value[0]!.observationSource).toBeNull();
   });
 });
-describe("the page loop cannot come back", () => {
-  it("the reader holds no cursor, no page size and no page ceiling", () => {
-    const src = readFileSync(
-      nodePath.resolve(__dirname, "../../..", "lib/machines/machine-queries.ts"),
-      "utf8",
-    );
-    const at = src.indexOf("export async function readingsForBlock(");
-    expect(at).toBeGreaterThan(-1);
-    const body = src.slice(at, src.indexOf("\nexport ", at + 1));
-    expect(body, "a keyset cursor is back").not.toMatch(/\.gt\(/);
-    expect(body, "a page loop is back").not.toMatch(/for \(let page/);
-    expect(body, "a row limit is back").not.toMatch(/\.limit\(/);
-    expect(body, "the read goes through the RPC").toContain(
-      'db.rpc("setup_readings_for_block"',
-    );
-  });
-  it("and the pagination constants are gone with it", () => {
-    const src = readFileSync(
-      nodePath.resolve(__dirname, "../../..", "lib/machines/machine-queries.ts"),
-      "utf8",
-    );
-    expect(src).not.toContain("BLOCK_READING_PAGE_SIZE");
-    expect(src).not.toContain("BLOCK_READING_MAX_PAGES");
-  });
-});

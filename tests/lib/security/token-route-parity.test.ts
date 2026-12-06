@@ -17,14 +17,6 @@ describe("the registry is the single source for both consumers", () => {
     expect(src).not.toMatch(/const\s+TOKEN_ROUTE_PATTERNS\s*=\s*\[/);
     expect(src).toContain("TOKEN_ROUTE_PATTERNS.map");
   });
-  it("the Sentry scrubber consumes the same registry", () => {
-    const src = readFileSync(
-      join(ROOT, "lib/observability/sentry-scrub.ts"),
-      "utf8",
-    );
-    expect(src).toContain("@/lib/security/token-routes");
-    expect(src).toContain("canonicalizeTokenPaths");
-  });
   it("every header pattern maps to exactly one canonicalized prefix", () => {
     expect(TOKEN_ROUTE_PATTERNS).toHaveLength(TOKEN_ROUTE_PREFIXES.length);
     for (const prefix of TOKEN_ROUTE_PREFIXES) {

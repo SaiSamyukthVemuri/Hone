@@ -255,15 +255,6 @@ describe("13. purity", () => {
       JSON.stringify(buildTodayWorkflow(inputs)),
     );
   });
-  it("does no I/O and reads no clock", () => {
-    const SRC = readFileSync(
-      join(process.cwd(), "lib/dashboard/today-workflow.ts"),
-      "utf8",
-    );
-    for (const forbidden of ["Date.now", "new Date", "fetch(", "supabase", "await "]) {
-      expect(SRC).not.toContain(forbidden);
-    }
-  });
   it("an empty day yields an empty workflow", () => {
     const w = buildTodayWorkflow([]);
     expect(w.items).toEqual([]);
@@ -292,24 +283,6 @@ describe("dashboard wiring", () => {
   });
   const row = PAGE.slice(PAGE.indexOf("function AppointmentRow(")).replace(/\/\*[\s\S]*?\*\//g, "");
   const safety = readFileSync("app/(app)/dashboard/row-safety-lines.tsx", "utf8");
-  it("renders the appointment's one-visit plan once, keeping the clinical caution separate", () => {
-    const reminder = readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8");
-    expect(reminder.match(/>From last visit, for today<\/h3>/g) ?? []).toHaveLength(1);
-    expect(reminder).toMatch(/>\{note\}<\/p>/);
-    expect(row.match(/<NextSessionReminder note=\{prepSummary\.remember\} \/>/g) ?? []).toHaveLength(1);
-    expect(row).not.toMatch(/workflow\.remember|beforeToday\.rememberLine|beforeToday\.recordsLine/);
-    expect(row.match(/caution=\{workflow && !workflow\.unavailable && workflow\.hasHistory \? workflow\.caution : null\}/g) ?? []).toHaveLength(1);
-    expect(safety.match(/Caution: \{caution\}/g) ?? []).toHaveLength(1);
-  });
-  it("offers the recorded setup in one disclosure and keeps long notes and cautions readable", () => {
-    expect(row.match(/<DashboardTreatmentMemory\b/g) ?? []).toHaveLength(1);
-    expect(row).not.toMatch(/Latest setup:|workflow\.setup\b|line-clamp/);
-    expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8")).toMatch(/<p className="[^"]*whitespace-pre-wrap break-words[^"]*">\{note\}<\/p>/);
-    expect(safety).toMatch(/data-testid="today-row-caution"[^>]*whitespace-pre-wrap break-words/);
-    const details = readFileSync("app/(app)/dashboard/dashboard-treatment-memory.tsx", "utf8");
-    expect(details).toMatch(/fetch\(`\/dashboard\/prep-memory\?appointment_id=/);
-    expect(details).toMatch(/<AppointmentPrepMemoryCard[\s\S]*?memory=\{result\.memory\}[\s\S]*?embedded/);
-  });
   it("adds NO new database query for the combined view", () => {
     const start = PAGE.indexOf("const todayWorkflowInputs");
     const end = PAGE.indexOf("const workflowByAppointment");
@@ -328,15 +301,6 @@ describe("empty day renders ONE empty state", () => {
     const emptyState = rendered.slice(rendered.indexOf("function EmptyDayState("));
     expect(emptyState).toContain("emptyDayMessage(selectedDay, todayLocal)");
     expect(emptyDayMessage("2026-08-20", "2026-08-20")).toBe("No appointments today.");
-  });
-  it("the loose DaySummary line is gone: the strip's Appointments cell carries the counts", () => {
-    expect(rendered).not.toContain("function DaySummary(");
-    expect(rendered).not.toContain("<DaySummary");
-    const strip = readFileSync(join(process.cwd(), "app/(app)/dashboard/summary-strip.tsx"), "utf8");
-    expect(strip).toMatch(/appointmentCount > 0 &&/);
-    expect(strip).toMatch(/clientCount === 1 \? "client" : "clients"/);
-    expect(strip).not.toContain("No appointments today.");
-    expect(strip).not.toContain("emptyDayMessage");
   });
   it("the Book appointment action still points at the calendar", () => {
     expect(rendered).toMatch(

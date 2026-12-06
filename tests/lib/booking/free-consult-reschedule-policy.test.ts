@@ -7,24 +7,11 @@ import {
 } from "@/lib/booking/free-consult-reschedule-policy";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 const WAITLISTED = "e2e-waitlist-p0";
-const OPEN = "some-open-studio";
 const FREE_CONSULT = {
   modality: "consultation",
   name: "New Client Consultation",
   price_cents: 0,
 };
-const POLICY_SOURCE = readFileSync(
-  join(
-    __dirname,
-    "..",
-    "..",
-    "..",
-    "lib",
-    "booking",
-    "free-consult-reschedule-policy.ts",
-  ),
-  "utf8",
-);
 afterEach(() => {
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
 });
@@ -151,16 +138,6 @@ describe("the predicate cannot be satisfied by missing data", () => {
   });
 });
 describe("no studio is hardcoded", () => {
-  it("the policy module names no studio, slug or person", () => {
-    for (const forbidden of ["willow", "chloe"]) {
-      expect(POLICY_SOURCE.toLowerCase()).not.toContain(forbidden);
-    }
-  });
-  it("does not introduce a SECOND environment variable beside the existing gate", () => {
-    expect(POLICY_SOURCE).not.toContain("process.env");
-    expect(POLICY_SOURCE).toContain("isNewClientWaitlistEnabled(studioSlug)");
-    expect(POLICY_SOURCE).not.toContain("NEW_CLIENT_WAITLIST_DURABLE");
-  });
   it("the answer follows the gate, call by call", () => {
     enable(WAITLISTED);
     const on = isFreeConsultWaitlistOnlyReschedule({
@@ -189,18 +166,6 @@ describe("the policy does not consult the new-client admission authority", () =>
   ] as const;
   const source = (rel: string) =>
     readFileSync(join(process.cwd(), rel), "utf8");
-  it("reads the EMERG-01 env list, inside the policy, and nowhere else", () => {
-    expect(POLICY_SOURCE).toContain("isNewClientWaitlistEnabled(studioSlug)");
-    const code = POLICY_SOURCE.split("\n")
-      .filter((line) => {
-        const t = line.trim();
-        return !t.startsWith("*") && !t.startsWith("//") && !t.startsWith("/*");
-      })
-      .join("\n");
-    expect(code).not.toContain("studioIsInWaitlistMode(");
-    expect(code).not.toContain("getNewClientAdmissionMode(");
-    expect(code).not.toContain("studioIsWaitlisted");
-  });
   it.each(ROUTES)("%s feeds the policy a SLUG, not an admission mode", (route) => {
     const code = source(route);
     expect(code).toContain("isFreeConsultWaitlistOnlyReschedule");

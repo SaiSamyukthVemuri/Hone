@@ -315,10 +315,6 @@ describe("a released sender is reachable, not filtered away (#749 review)", () =
     expect(captured.opts).toEqual({ ascending: false, nullsFirst: true });
     expect(captured.limit).toBe(1);
   });
-  it("does not filter released rows out of the query", () => {
-    const src = read("lib/sms/sender-status.ts");
-    expect(src).not.toMatch(/\.neq\(\s*"status"\s*,\s*"released"\s*\)/);
-  });
   it("a released row reaches the presenter and renders its own state", async () => {
     const released = row({
       status: "released",

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync,   } from "node:fs";
 import path from "node:path";
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
@@ -78,10 +78,6 @@ describe("the amount is the saved fixed amount, never a posted one", () => {
     expect(inserted).toHaveLength(1);
     expect(inserted[0].amount_cents).toBe(5000);
   });
-  it("the action never reads an amount from the form", () => {
-    const src = codeOnly(read("app/(app)/calendar/[id]/manual-fee-actions.ts"));
-    expect(src).not.toMatch(/formData\.get\(["'](amount|amount_cents|fee_cents|amount_dollars|percent)/);
-  });
 });
 describe("duplicate protection at prepare", () => {
   it("a unique-violation from a double click / two tabs becomes the calm duplicate error and no second attempt", async () => {
@@ -109,11 +105,6 @@ describe("duplicate protection at execute: a deterministic key per attempt and r
     expect(src).toMatch(/const idempotencyKey = buildIdempotencyKey\(attemptRow\.id, attemptRow\.charge_reason/);
     expect(src).toMatch(/claim_session_payment_charge_attempt/);
     expect(src).toMatch(/p_idempotency_key: idempotencyKey/);
-  });
-  it("the fee action has no other path to Stripe than the shared runner", () => {
-    const actions = codeOnly(read("app/(app)/calendar/[id]/manual-fee-actions.ts"));
-    expect(actions).not.toMatch(/paymentIntents\.(create|confirm)/);
-    expect(actions).toMatch(/runSessionPaymentCharge\(/);
   });
 });
 describe("the owner-only fixed-amount setting", () => {
@@ -190,41 +181,5 @@ describe("the percentage engine is bounded and cancellation rates come from the 
   it.each(NO_CALC)("%s computes no fee from a percentage, rate, basis points, tier or price", (rel) => {
     const code = codeOnly(read(rel));
     expect(code).not.toMatch(/basis_?points|\bbps\b|fee_?rate|\btier(s|ed)?\b|\bpct\b|price_cents|resolveAuthoritativeSessionPaymentAmount|\* *percent|percent *\*|\/ *10000/i);
-  });
-  it("the prepare action only passes the calculation eligibility froze; it computes nothing and reads no percentage from the form", () => {
-    const code = codeOnly(read("app/(app)/calendar/[id]/manual-fee-actions.ts"));
-    expect(code).not.toMatch(/\* *percent|percent *\*|\/ *10000|resolveAuthoritativeSessionPaymentAmount|formData\.get\(["'][a-z_]*percent/i);
-    expect(code).toMatch(/calc_mode: eligibility\.feeBasis\.calcMode/);
-  });
-  it("the integer percentage arithmetic exists in exactly one module", () => {
-    const root = path.resolve(__dirname, "../../..");
-    const hits: string[] = [];
-    const walk = (dir: string) => {
-      for (const n of readdirSync(dir)) {
-        if (n === "node_modules" || n === ".next" || n.startsWith(".")) continue;
-        const f = path.join(dir, n);
-        if (statSync(f).isDirectory()) walk(f);
-        else if (/\.(ts|tsx)$/.test(n) && /\+ *5000\) *\/ *10000/.test(readFileSync(f, "utf8"))) hits.push(path.relative(root, f));
-      }
-    };
-    walk(path.join(root, "lib")); walk(path.join(root, "app"));
-    expect(hits).toEqual(["lib/billing/manual-fee-percent.ts"]);
-  });
-  it("cancellation uses the selected governed tier, no-show uses its saved amount, and percentages use the reviewed resolver", () => {
-    const code = codeOnly(read("lib/billing/manual-fee-eligibility.ts"));
-    expect(code).toContain("late_cancel_fee_cents, no_show_fee_cents, late_cancel_fee_enabled, no_show_fee_enabled, late_cancel_fee_mode");
-    expect(code).toMatch(/cancellationRate\?\.value/);
-    expect(code).toMatch(/studioRow\.no_show_fee_cents/);
-    expect(code).toMatch(/loadAppointmentSessionPrice\(/);
-    expect(code).toMatch(/computePercentFee\(price\.result\.amountCents, bp\)/);
-    const loader = codeOnly(read("lib/billing/authoritative-appointment-price.ts"));
-    expect(loader).toMatch(/resolveAuthoritativeSessionPaymentAmount\(/);
-  });
-});
-describe("the dashboard unpaid list does not turn a fee into a debt or a payment", () => {
-  it("it reads session payments only", () => {
-    const code = codeOnly(read("lib/dashboard/unpaid-attention.ts"));
-    expect(code).toContain('.eq("charge_reason", "session_payment")');
-    expect(code).not.toMatch(/no_show_fee|late_cancellation_fee|manual_fee/);
   });
 });

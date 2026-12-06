@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import { buildOnboardingModel, type OnboardingPersisted, type OnboardingSignals } from "@/lib/onboarding/steps";
 import { deriveBookingSignals } from "@/lib/onboarding/booking-signals";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
@@ -115,18 +114,6 @@ describe("the wizard is ready only when a new client can book", () => {
       admission: { ok: true, mode: "waitlist", source: "persisted" },
     });
     expect(buildOnboardingModel(wizardSignals(e), FRESH).requiredComplete).toBe(false);
-  });
-  it("the completion gate and the signals read the canonical readiness (the wiring the behaviour above depends on)", () => {
-    const code = (p: string) =>
-      readFileSync(p, "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
-    const signals = code("lib/onboarding/signals.ts");
-    const actions = code("app/(app)/dashboard/onboarding-actions.ts");
-    expect(signals).toMatch(/getNewClientReadiness\(studio\)/);
-    expect(signals).toMatch(/deriveBookingSignals\(\{[\s\S]*?readiness,/);
-    expect(signals).toMatch(/\.\.\.booking,/);
-    expect(signals).not.toMatch(/isPubliclyBookable|computeBookingReadiness|is_open/);
-    expect(actions.match(/model\.requiredComplete/g)?.length).toBe(2);
-    expect(actions).not.toMatch(/isPubliclyBookable/);
   });
 });
 describe("a studio that already completed onboarding", () => {

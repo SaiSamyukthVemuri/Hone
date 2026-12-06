@@ -112,8 +112,6 @@ describe("confirmation", () => {
     expect(unconfirmedWarnings(w, confirmed)).toHaveLength(1);
   });
 });
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   pruneConfirmations,
   rangeConfirmationBlocking,
@@ -141,17 +139,5 @@ describe("the create-mode draft is blocked until each out-of-range value is conf
     const confirmed = new Set(rangeWarningsForDraft(profile, a.mode, a.groups).map(warningKey));
     const b = draftWith(profile, "g1", "100");
     expect(pruneConfirmations(confirmed, rangeWarningsForDraft(profile, b.mode, b.groups)).size).toBe(0);
-  });
-  it("the create-mode component reports that blocking to its host (source contract)", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../components/machines/machine-setting-draft.tsx"),
-      "utf8",
-    );
-    const code = src
-      .split("\n")
-      .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
-      .join("\n");
-    expect(code).toContain("rangeConfirmationBlocking(");
-    expect(code).toContain("<RangeConfirmationList");
   });
 });

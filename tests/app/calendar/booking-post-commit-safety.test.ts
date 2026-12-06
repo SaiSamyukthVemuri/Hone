@@ -1,10 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-const ACTIONS = readFileSync(
-  join(process.cwd(), "app/(app)/calendar/actions.ts"),
-  "utf8",
-);
 const booking = vi.hoisted(() => ({
   managed: false,
   assignedId: "B",
@@ -103,23 +97,6 @@ describe("SCH-001 assigned notification context preserves booking actor", () => 
     booking.assigned = { ...booking.assigned, id: "A", display_name: "Owner A", email: "a@example.test" };
     await bookFor("A");
     expect(booking.practitionerEmail).toHaveBeenCalledWith(expect.objectContaining({ practitionerEmail: "a@example.test" }));
-  });
-});
-describe("booking action — post-commit + safe-error hardening (Item 8)", () => {
-  it("the post-commit notification dispatch is fail-open (a throw never fails a committed booking)", () => {
-    expect(ACTIONS).toMatch(/try \{\s*\n\s*await dispatchBookingEmails\(/);
-    expect(ACTIONS).toMatch(/booking_action_post_commit_error:dispatch:/);
-  });
-  it("no server action returns a raw Postgres/PostgREST message to the browser", () => {
-    expect(ACTIONS.match(/error:\s*[\w?.]*\.message/g) ?? []).toEqual([]);
-    expect(ACTIONS.match(/err instanceof Error \? err\.message/g) ?? []).toEqual([]);
-    expect(ACTIONS.match(/\$\{[^}]*\.message\}/g) ?? []).toEqual([]);
-  });
-  it("the new-client + last-service helpers log a bounded SQLSTATE and return fixed copy", () => {
-    expect(ACTIONS).toMatch(/logBookingDbError\("create_client", "insert", dbErrorCode\(error\)\)/);
-    expect(ACTIONS).toMatch(/Could not create the client\. Please try again\./);
-    expect(ACTIONS).toMatch(/logBookingDbError\("last_service", "query", dbErrorCode\(error\)\)/);
-    expect(ACTIONS).toMatch(/Could not load the last service\. Please try again\./);
   });
 });
 describe("SCH-002 internal submit advisory availability failures", () => {

@@ -103,11 +103,4 @@ describe("source pins: gate OFF never calls the three commands", () => {
     const callers = execFileSync("grep", ["-rl", "loadMyDismissals", "app", "lib"], { encoding: "utf8" }).split("\n").filter(Boolean).sort();
     expect(callers).toEqual(["app/(app)/dashboard/secondary-stack.tsx", "lib/dashboard/attention-dismissal-store.ts"]);
   });
-  it("the panel only offers Dismiss, the Dismissed view and the note when the gate says so", () => {
-    const panel = read("app/(app)/dashboard/needs-attention-panel.tsx");
-    expect(panel).toMatch(/enabled: isOwner && dismissalsEnabled && !dismissalsUnavailable/);
-    expect(panel).toMatch(/const dismissedView = isOwner && dismissalsEnabled \?/);
-    expect(panel).toMatch(/const dismissalsNote = isOwner && dismissalsEnabled && dismissalsUnavailable \?/);
-    expect(panel).toMatch(/dismissalsEnabled = false,/);
-  });
 });

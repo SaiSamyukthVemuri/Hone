@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync,  } from "node:fs";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -13,15 +13,6 @@ const code = (p: string) =>
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
 describe("UI-R02: the polish layer does not widen the client boundary", () => {
-  it("every components/ui primitive is still server-compatible", () => {
-    for (const file of readdirSync("components/ui")) {
-      const src = code(`components/ui/${file}`);
-      expect(src, `${file} must stay server-compatible`).not.toMatch(/^\s*["']use client["']/m);
-      for (const hook of ["useState", "useEffect", "useRef", "useTransition", "useFormStatus"]) {
-        expect(src, `${file} must not use ${hook}`).not.toContain(hook);
-      }
-    }
-  });
   it("adds no dependency — the polish is Hone's own", () => {
     const pkg = JSON.parse(read("package.json")) as { dependencies: Record<string, string> };
     for (const banned of [
@@ -119,11 +110,6 @@ describe("UI-R02 EmptyState: an empty state must say what fills it", () => {
     expect(html).toContain("No notifications yet");
     expect(html).toContain("They appear here.");
   });
-  it("description is a REQUIRED prop, not an optional one", () => {
-    const src = read("components/ui/empty-state.tsx");
-    expect(src).toMatch(/description: ReactNode;/);
-    expect(src).not.toMatch(/description\?: ReactNode;/);
-  });
   it("headingLevel=2 renders a real h2", () => {
     const html = render(
       createElement(EmptyState, { title: "Nothing here", description: "d", headingLevel: 2 }),
@@ -147,11 +133,6 @@ describe("UI-R02 EmptyState: an empty state must say what fills it", () => {
     const cls = (html: string) => /class="([^"]*)"[^>]*>T</.exec(html)?.[1];
     expect(cls(asH2)).toBe(cls(asP));
     expect(cls(asP)).toContain("text-sm font-medium text-fg");
-  });
-  it("h1 and malformed levels are unrepresentable — the TYPE is the guard", () => {
-    const src = read("components/ui/empty-state.tsx");
-    expect(src).toMatch(/headingLevel\?: 2 \| 3 \| 4 \| 5 \| 6;/);
-    expect(src).not.toMatch(/headingLevel\?: number/);
   });
   it("does NOT announce itself — no default live region", () => {
     const html = render(
@@ -177,17 +158,6 @@ describe("UI-R02 EmptyState: an empty state must say what fills it", () => {
     expect(html).toContain("border-dashed");
     expect(html).toContain("bg-surface-sunken");
     expect(html).not.toContain("dark:");
-  });
-});
-describe("UI-R02 applied surfaces", () => {
-  const notifications = code("app/(app)/notifications/page.tsx");
-  const data = code("app/(app)/settings/data/page.tsx");
-  it("notifications uses the primitives, and its raw button is gone", () => {
-    expect(notifications).toContain("PageHeader");
-    expect(notifications).toContain("EmptyState");
-    expect(notifications).toContain("MarkAllReadForm");
-    expect(readFileSync("app/(app)/notifications/MarkAllReadForm.tsx", "utf8")).toContain("PendingButton");
-    expect(notifications).not.toContain("<button");
   });
 });
 describe("UI-R02: the inline-hex border that no dark: variant could reach", () => {

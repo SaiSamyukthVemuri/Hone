@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import {  readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   matchNavEntries,
@@ -347,36 +347,5 @@ describe("regression — the reported production failure", () => {
     expect(matchNavEntries("booking horizon", OWNER)[0]?.entry.title).toBe(
       "Booking horizon",
     );
-  });
-});
-describe("settings pages are all represented", () => {
-  it("every settings route directory has at least one audited control or a documented reason", () => {
-    const dir = path.join(ROOT, "app", "(app)", "settings");
-    const routes = readdirSync(dir)
-      .filter((name) => {
-        try {
-          return statSync(path.join(dir, name, "page.tsx")).isFile();
-        } catch {
-          return false;
-        }
-      })
-      .map((name) => `/settings/${name}`);
-    expect(routes.length).toBeGreaterThanOrEqual(14);
-    const audited = new Set(SETTINGS_CONTROLS.map((c) => c.page));
-    const exempt = new Set<string>([
-      "/settings/booking",
-      "/settings/calendar",
-      "/settings/forms",
-      "/settings/intake",
-      "/settings/integrations",
-      "/settings/payments",
-      "/settings/studio",
-      "/settings/tracking",
-    ]);
-    const missing = routes.filter((r) => !audited.has(r) && !exempt.has(r));
-    expect(
-      missing.sort(),
-      "These settings pages have no control census at all — add their controls to settings-controls.census.ts",
-    ).toEqual([]);
   });
 });

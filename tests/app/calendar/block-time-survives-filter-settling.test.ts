@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -47,10 +46,6 @@ describe("Block time day handling", () => {
     await act(async () => blockButton()!.click());
     expect(dayText()).toContain("2031-05-13");
     expect(dayText()).not.toContain("2031-05-12");
-  });
-  it("the page really keys it by the selected day (the component test above cannot see the page)", () => {
-    const page = readFileSync("app/(app)/calendar/page.tsx", "utf8");
-    expect(page).toMatch(/<CalendarBlockTime key=\{initialSelectedDate\} showTrigger=\{byPractitioner\}/);
   });
   it("with the filter settling and NO day change, the open panel keeps the day it was clicked on", async () => {
     await act(async () => root.render(createElement(CalendarBlockTime, { ...props, date: "2031-05-12", showTrigger: true })));

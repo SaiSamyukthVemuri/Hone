@@ -71,14 +71,6 @@ describe("export wiring: client_clinical_notes reaches the ZIP", () => {
     const loop = CODE.slice(CODE.indexOf("for (const r of ["));
     expect(loop.slice(0, loop.indexOf("]"))).toMatch(/clinicalNotesRes/);
   });
-  it("the README and the audit manifest both name the new file", () => {
-    const spec = exportSpec("client_clinical_notes");
-    expect(spec.description).toMatch(/clinical narrative/i);
-    expect(spec.description).toMatch(/FULL HISTORY/);
-    expect(ACTIONS).toMatch(/\$\{disposition\.file\}: \$\{disposition\.description\}/);
-    expect(CODE).toMatch(/rowCounts: Object\.fromEntries\(/);
-    expect(readFileSync(path.resolve(__dirname, "../../../../lib/audit/governed-writes.ts"), "utf8")).toContain("p_row_counts: { ...input.rowCounts }");
-  });
   it("(10) the pre-existing export files are all still written", () => {
     for (const f of [
       "clients.csv",

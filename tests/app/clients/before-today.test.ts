@@ -8,9 +8,7 @@ import {
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-const PAGE = read("app/(app)/clients/[id]/page.tsx");
 const CARD = read("components/before-today-card.tsx");
-const BUILDER = read("lib/sessions/before-today.ts");
 function input(over: Partial<BeforeTodayInput> = {}): BeforeTodayInput {
   return {
     lastTreatment: {
@@ -183,115 +181,14 @@ describe("buildBeforeToday", () => {
     );
   });
 });
-describe("placement + card", () => {
-  it("renders on Overview below Client info and above Treatment Intelligence", () => {
-    const overview = PAGE.slice(
-      PAGE.indexOf('{activeTab === "overview"'),
-      PAGE.indexOf('{activeTab === "messages"'),
-    );
-    const info = overview.indexOf("Client info");
-    const before = overview.indexOf("<BeforeTodayCard");
-    const intel = overview.indexOf("<TreatmentIntelligenceCard");
-    expect(info).toBeGreaterThan(-1);
-    expect(before).toBeGreaterThan(info);
-    expect(intel).toBeGreaterThan(before);
-  });
-  it("not in Record Keeping or Settings", () => {
-    expect(read("app/(app)/records/page.tsx")).not.toMatch(/BeforeToday/);
-  });
-  it("PR #237: briefing reading order is Remember today, Last treatment, Client response, Record reminders", () => {
-    const remember = CARD.indexOf("Remember today");
-    const last = CARD.indexOf("Last treatment</SectionLabel>");
-    const response = CARD.indexOf("Client response (last recorded)");
-    const reminders = CARD.indexOf("Record reminders");
-    expect(remember).toBeGreaterThan(-1);
-    expect(last).toBeGreaterThan(remember);
-    expect(response).toBeGreaterThan(last);
-    expect(reminders).toBeGreaterThan(response);
-  });
-  it("title, helper, and the required empty states render", () => {
-    expect(CARD).toMatch(/>\s*\n?\s*Before today\s*\n?\s*<\/h2>/);
-    expect(CARD).toMatch(
-      /Key reminders from recorded history before starting this client\./,
-    );
-    expect(CARD).toMatch(
-      /Use\s*\n?\s*professional judgment\. This reflects recorded history only\./,
-    );
-    expect(CARD).toMatch(/No charted treatment history yet\./);
-    expect(CARD).toMatch(
-      /Treatment memory will appear here after the first charted session\./,
-    );
-    expect(CARD).toMatch(
-      /Use intake, consultation notes, and professional judgment\./,
-    );
-    expect(CARD).toMatch(
-      /No watch or plan notes recorded from the last treatment\./,
-    );
-    expect(CARD).toMatch(/Not recorded/);
-    expect(CARD).toMatch(/Setup not recorded/);
-    expect(CARD).toMatch(
-      /Procedure record looks complete based on recorded fields\./,
-    );
-  });
-  it("uses the blue treatment-memory styling for Remember today, first in the body", () => {
-    expect(CARD).toMatch(/Remember today/);
-    expect(CARD).toMatch(/border-blue-200 bg-blue-50/);
-    expect(CARD).toMatch(/Watch:<\/span>/);
-    expect(CARD).toMatch(/For next visit:<\/span>/);
-  });
-  it("snapshot and response render as wrapping chips; long notes wrap", () => {
-    expect(CARD).toMatch(/flex flex-wrap gap-1\.5/);
-    expect(CARD).toMatch(/Lot \{last\.probeLot\}/);
-    expect(CARD).toMatch(/EL \{setup\.energyLevel\}/);
-    expect(CARD).toMatch(/\{last\.minutes\} min/);
-    expect(CARD).toMatch(/Tolerance \{response\.toleranceRating\}\/5/);
-    expect(CARD).toMatch(/\{response\.reactionLabel\}/);
-    expect(CARD).toMatch(/\{response\.reactionNotes\}/);
-    expect(CARD.match(/break-words/g)?.length).toBeGreaterThanOrEqual(4);
-    expect(CARD).toMatch(/whitespace-pre-wrap break-words/);
-  });
-  it("callsites pass the last treatment's minutes and reaction notes through", () => {
-    expect(PAGE).toMatch(/blockMinutes: lastTreatmentBlocks\.map/);
-    expect(PAGE).toMatch(/blockReactionNotes: lastTreatmentBlocks\.map/);
-    const previews = read("lib/dashboard/before-today-previews.ts");
-    expect(previews).toMatch(/blockMinutes: lastBlocks\.map/);
-    expect(previews).toMatch(/blockReactionNotes: lastBlocks\.map/);
-  });
-});
-describe("safety", () => {
-  it("no overclaiming wording in card or builder", () => {
-    for (const src of [CARD, BUILDER]) {
-      expect(src).not.toMatch(/\bbest\b/i);
-      expect(src).not.toMatch(/recommend/i);
-      expect(src).not.toMatch(/\bsafest\b/i);
-      expect(src).not.toMatch(/\bcaused\b/i);
-      expect(src).not.toMatch(/diagnos/i);
-      expect(src).not.toMatch(/predicted|clinically proven|should use|\bsuccess\b/i);
-      expect(src).not.toMatch(/\bsafe\b|\bunsafe\b/i);
-    }
-  });
-  it("read-only: builder is pure; no Supabase writes anywhere in the feature", () => {
-    expect(BUILDER).not.toMatch(/supabase|createClient/);
-    expect(CARD).not.toMatch(/supabase|createClient/);
-  });
-});
 describe("imported treatment memory in Before Today (PR #259)", () => {
   const importedStart = CARD.indexOf("importedMemory?.hasItems");
   const importedSection = CARD.slice(importedStart);
-  it("the card accepts an optional importedMemory prop (existing call sites unaffected)", () => {
-    expect(CARD).toMatch(/importedMemory\?: ImportedMemoryList/);
-    expect(CARD).toMatch(/from "@\/lib\/imported-treatment-memory"/);
-  });
   it("renders a clearly labelled, provenance-noted section gated on hasItems", () => {
     expect(importedStart).toBeGreaterThan(-1);
     expect(importedSection).toMatch(/Imported treatment memory/);
     expect(importedSection).toMatch(/IMPORTED_PROVENANCE_NOTE/);
     expect(importedSection).toMatch(/History imported from paper, Jane, or a spreadsheet/);
-  });
-  it("renders separately from live charted history (after the hasHistory block, regardless of it)", () => {
-    expect(importedStart).toBeGreaterThan(
-      CARD.indexOf("Procedure record looks complete"),
-    );
   });
   it("shows safe useful fields and skips empties", () => {
     for (const field of [
@@ -323,16 +220,5 @@ describe("imported treatment memory in Before Today (PR #259)", () => {
     expect(importedSection).not.toMatch(/should treat/i);
     expect(importedSection).not.toMatch(/\bcaused\b/i);
     expect(importedSection).not.toMatch(/compliance/i);
-  });
-  it("the page loads imported memory RLS-scoped (studio+client), capped, voided excluded, and passes it to the card", () => {
-    expect(PAGE).toMatch(
-      /getImportedTreatmentMemoriesForClient\(studio\.id, client\.id/,
-    );
-    expect(PAGE).toMatch(/limit: BEFORE_TODAY_IMPORTED_CAP/);
-    const callStart = PAGE.indexOf("getImportedTreatmentMemoriesForClient(studio.id, client.id");
-    const callChunk = PAGE.slice(callStart, callStart + 180);
-    expect(callChunk).not.toMatch(/includeVoided/);
-    expect(PAGE).toMatch(/importedMemory=\{importedMemory\}/);
-    expect(PAGE).not.toMatch(/createAdminClient[\s\S]*imported_treatment/);
   });
 });

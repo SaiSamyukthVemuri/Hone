@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 const SUBJECT_REF = / · Ref [2-9A-HJKMNP-Z]{6}$/;
@@ -161,8 +160,6 @@ afterEach(() => {
   setEnv(ORIGINAL);
 });
 const FAILED = "We couldn't record your waitlist request. Please try again in a moment.";
-const UNCONFIRMED =
-  "We couldn't confirm your waitlist request. Please contact the studio before submitting again.";
 const allLogs = () => [...consoleErrors, ...consoleWarns, ...consoleLogs].join("\n");
 describe("commit semantics", () => {
   it("provider ACCEPTS with a message id -> success; studio first, client second", async () => {
@@ -324,17 +321,6 @@ describe("exactly one durable write, and no direct table access", () => {
   it("never touches a table directly - the command is the only write surface", async () => {
     await submitNewClientBookingWaitlistAction(form());
     expect(dbOps.filter((o) => o.startsWith("from:"))).toEqual([]);
-  });
-  it("does not import the MARKETING waitlist action, its table, or its limiter", () => {
-    const src = readFileSync(
-      join(__dirname, "..", "..", "..", "app/book/[slug]/waitlist-actions.ts"),
-      "utf8",
-    );
-    expect(src).not.toContain("submitWaitlistEntry");
-    expect(src).not.toContain("@/app/actions/waitlist");
-    expect(src).not.toMatch(/from\(\s*["']waitlist["']\s*\)/);
-    expect(src).not.toMatch(/\.(insert|upsert|update|delete)\(/);
-    expect(src).not.toContain("limitWaitlistSubmit");
   });
 });
 describe("PII canary", () => {

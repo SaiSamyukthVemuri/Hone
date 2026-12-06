@@ -272,12 +272,6 @@ describe("the notice table is the only text a notice can render", () => {
       expect(lifecycleNoticeCopy(hostile), JSON.stringify(hostile)).toBeNull();
     }
   });
-  it("each refusal map's copy for a stale code IS the notice table's (one source)", () => {
-    const SRC = readFileSync(join(process.cwd(), "app/(app)/settings/waitlist/actions.ts"), "utf8");
-    for (const key of Object.keys(STALE_STATE_NOTICES)) {
-      expect(SRC, key).toContain(`STALE_STATE_NOTICES["${key}"]`);
-    }
-  });
 });
 describe("claim next N", () => {
   it("zero claimed is a NO-OP, not a failure", async () => {

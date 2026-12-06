@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 const jar = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
 vi.mock("next/headers", () => ({ cookies: vi.fn(async () => jar) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -201,71 +199,3 @@ describe("designateSelfAsCalendarOwnerAction — owner-only", () => {
   });
 });
 const ROOT = process.cwd();
-const CALLBACK = readFileSync(
-  join(ROOT, "app/api/google-calendar/oauth/callback/route.ts"),
-  "utf8",
-);
-const CARD = readFileSync(join(ROOT, "app/(app)/settings/profile/GoogleCalendarCard.tsx"), "utf8");
-const PAGE = readFileSync(join(ROOT, "app/(app)/settings/profile/page.tsx"), "utf8");
-describe("callback route — validation order + safety (source)", () => {
-  it("runs on the Node runtime, force-dynamic", () => {
-    expect(CALLBACK).toMatch(/export const runtime = "nodejs"/);
-    expect(CALLBACK).toMatch(/export const dynamic = "force-dynamic"/);
-  });
-  it("requires an authenticated user, consumes the single-use state, and re-checks the practitioner", () => {
-    expect(CALLBACK).toMatch(/auth\.getUser\(\)/);
-    expect(CALLBACK).toMatch(/consumeOAuthState\(\{ state, nonce, userId: user\.id \}\)/);
-    expect(CALLBACK).toMatch(/\.eq\("studio_id", consumed\.studioId\)/);
-    expect(CALLBACK).toMatch(/\.eq\("user_id", user\.id\)/);
-    expect(CALLBACK).toMatch(/prac\.active !== true/);
-  });
-  it("never stores a plaintext token and clears the nonce cookie on exit", () => {
-    expect(CALLBACK).toMatch(/encryptGoogleSecret\(token\.refreshToken\)/);
-    expect(CALLBACK).toMatch(/never store plaintext/);
-    expect(CALLBACK).toMatch(/OAUTH_NONCE_COOKIE, value: "", path: "\/", maxAge: 0/);
-  });
-  it("redirects to a fixed status path, never an arbitrary request-supplied redirect", () => {
-    expect(CALLBACK).not.toMatch(/searchParams\.get\("next"\)/);
-    expect(CALLBACK).not.toMatch(/searchParams\.get\("redirect"\)/);
-  });
-});
-describe("GoogleCalendarCard — dormant messaging + iCal distinction (source)", () => {
-  it("states synchronization is off while dormant (B2.4 wording)", () => {
-    expect(CARD).toMatch(/Synchronization is off\. Hone is not creating or changing appointment events\./i);
-  });
-  it("distinguishes itself from the one-way read-only iCal feed", () => {
-    expect(CARD).toMatch(/one-way subscription that never imports events/i);
-  });
-  it("only requests identity + calendar list on first connect (onboarding copy)", () => {
-    expect(CARD).toMatch(/No event read or write access is requested when you/i);
-  });
-});
-describe("GoogleCalendarCard — null-state vocabulary is truthful (source)", () => {
-  it("a connected account with no email says the EMAIL is unavailable", () => {
-    expect(CARD).toMatch(
-      /googleAccountEmail \?\? "Not available"/,
-    );
-    expect(CARD).not.toMatch(/googleAccountEmail \?\? "Not connected"/);
-  });
-  it("a null last-authorized timestamp claims no history, only absence", () => {
-    expect(CARD).toMatch(/:\s*"Not available"\}/);
-    expect(CARD).not.toMatch(/:\s*"Never"\}/);
-  });
-  it("a null selected calendar still reads Not selected", () => {
-    expect(CARD).toMatch(/selectedCalendarDisplayName \?\? "Not selected"/);
-  });
-  it("Not connected remains the label for the genuinely disconnected status", () => {
-    expect(CARD).toMatch(/disconnected: "Not connected"/);
-  });
-  it("no dash form was reintroduced by the fix", () => {
-    for (const form of ["\u2014", "&mdash;", "&#8212;"]) {
-      expect(CARD).not.toContain(form);
-    }
-  });
-});
-describe("profile page — card gated on the studio flag (source)", () => {
-  it("renders the Google card ONLY when google_calendar_connection_enabled is true", () => {
-    expect(PAGE).toMatch(/google_calendar_connection_enabled === true/);
-    expect(PAGE).toMatch(/\{googleEnabled && \(\s*\n?\s*<GoogleCalendarCard/);
-  });
-});

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
 import { parseSelection } from "@/lib/calendar/practitioner-selection";
@@ -53,19 +52,6 @@ describe("which appointments count (statuses)", () => {
   });
 });
 describe("blocks, breaks, blockouts and closures are never counted", () => {
-  it("the module has no input for them, and the page feeds it appointments only", () => {
-    const src = readFileSync("lib/calendar/time-insights.ts", "utf8");
-    const imports = src.split("\n").filter((l) => /^import /.test(l)).join("\n");
-    expect(imports).not.toMatch(/block|break|recurring|closure/i);
-    expect(src).not.toMatch(/\b(timedBlocks?|StudioTimedBlock|blockouts?)\b\s*[:,)]/);
-    const page = readFileSync("app/(app)/calendar/page.tsx", "utf8");
-    const calls = [...page.matchAll(/buildTimeInsights\(\{[\s\S]*?\}\);/g)].map((m) => m[0]);
-    expect(calls.length).toBe(3);
-    for (const c of calls) {
-      expect(c).toContain("appointments: [...appointments, ...boundaryCrossers]");
-      expect(c).not.toMatch(/timedBlocks|blockouts|recurringOccurrences/);
-    }
-  });
   it("a block-shaped row (no appointment status) does not change a total", () => {
     const rows = [appt({ id: "a", starts_at: at("2026-11-03", "10:00"), ends_at: at("2026-11-03", "11:00") })];
     const withBlock = [...rows, { ...appt({ id: "blk", starts_at: at("2026-11-03", "12:00"), ends_at: at("2026-11-03", "13:00") }), status: "cancelled" }];

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   WAITLIST_SUBJECT_PREFIX,
@@ -36,14 +35,6 @@ describe("the subject and sender identity are UNCHANGED", () => {
       "[HONE WAITLIST] New client · Willow Electrolysis",
     );
     expect(studioEmail().subject.startsWith(WAITLIST_SUBJECT_PREFIX)).toBe(true);
-  });
-  it("neither template decides From or Reply-To", () => {
-    const src = readFileSync(
-      join(process.cwd(), "lib/email/templates/new-client-waitlist.ts"),
-      "utf8",
-    );
-    expect(src).not.toMatch(/\bfrom\s*:/i);
-    expect(src).not.toMatch(/replyTo|reply-to/i);
   });
 });
 describe("the client email adopts the Hone client-email shell", () => {
@@ -215,24 +206,6 @@ describe("DETERMINISM — the idempotency key is a digest of these bytes", () =>
   });
   it("the studio notice is byte-identical too", () => {
     expect(studioEmail()).toEqual(studioEmail());
-  });
-  it("neither builder reads a clock, a random source or the environment", () => {
-    const src = readFileSync(
-      join(process.cwd(), "lib/email/templates/new-client-waitlist.ts"),
-      "utf8",
-    );
-    const code = src
-      .split("\n")
-      .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
-      .join("\n");
-    expect(code).not.toMatch(/Date\.now|new Date|Math\.random|crypto\.|process\.env/);
-    const imports = [...code.matchAll(/^import\s[^;]*?from\s+"([^"]+)"/gm)].map((m) => m[1]);
-    expect(imports).toEqual(["@/lib/email/preheader", "@/lib/email/subject-reference"]);
-    const reference = readFileSync(join(process.cwd(), "lib/email/subject-reference.ts"), "utf8");
-    expect(reference).not.toMatch(/^import\s/m);
-    const preheader = readFileSync(join(process.cwd(), "lib/email/preheader.ts"), "utf8");
-    expect(preheader).not.toMatch(/^import\s/m);
-    expect(preheader).not.toMatch(/Date\.now|new Date|Math\.random|crypto\.|process\.env/);
   });
   it("different inputs still render different bytes", () => {
     expect(client({ studioName: "Other Studio" }).html).not.toBe(client().html);

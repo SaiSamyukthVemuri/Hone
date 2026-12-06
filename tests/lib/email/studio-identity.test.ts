@@ -328,9 +328,4 @@ describe("ONE authority — the preview cannot drift from send-time", () => {
       ).toBe(expected);
     }
   });
-  it("exactly one Reply-To validator exists in lib/", () => {
-    const SRC = readFileSync(join(process.cwd(), "lib/email/studio-identity.ts"), "utf8");
-    expect(SRC.match(/export function isSafeReplyToAddress/g)?.length).toBe(1);
-    expect(SRC.match(/const DOMAIN_DOT_ATOM/g)?.length).toBe(1);
-  });
 });

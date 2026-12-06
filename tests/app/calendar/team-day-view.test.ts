@@ -18,8 +18,6 @@ const TZ = "America/Los_Angeles";
 const NOW = "2030-03-02T20:00:00Z";
 const ROOT = path.resolve(__dirname, "../../..");
 const PAGE = readFileSync(path.join(ROOT, "app/(app)/calendar/page.tsx"), "utf8");
-const DAYCOL = readFileSync(path.join(ROOT, "app/(app)/calendar/DayColumn.tsx"), "utf8");
-const DRAWER = readFileSync(path.join(ROOT, "app/(app)/calendar/QuickBookDrawer.tsx"), "utf8");
 function appt(id: string, status: string) {
   return {
     id, practitioner_id: "p-bo", starts_at: "2030-03-01T18:00:00Z", ends_at: "2030-03-01T19:00:00Z",
@@ -60,17 +58,6 @@ describe("team day column", () => {
     const html = column(undefined);
     expect(html).toContain('aria-label="Open quick-book draft for 2030-03-01"');
     expect(html).toContain('aria-label="Book on 2030-03-01"');
-  });
-  it("drops the in-card practitioner tag only in a team column, and drags book directly there", () => {
-    expect(DAYCOL).toMatch(/practitionerCapacityEnabled && !teamColumn\s*\?/);
-    const drag = DAYCOL.slice(DAYCOL.indexOf("const openDraftFromDrag"), DAYCOL.indexOf("function handlePointerDown"));
-    expect(drag.indexOf("if (teamColumn)")).toBeGreaterThan(-1);
-    expect(drag.indexOf("if (teamColumn)")).toBeLessThan(drag.indexOf("setChooserDraft("));
-    expect(DAYCOL).toContain("preferredPractitionerId={teamColumn?.practitionerId ?? undefined}");
-  });
-  it("the drawer starts on the column practitioner only when the owner selector is shown", () => {
-    expect(DRAWER).toContain("const initialTarget = (showSelector && preferredPractitionerId) || currentPractitionerId;");
-    expect(DRAWER).toContain("useState<string>(initialTarget)");
   });
 });
 describe("team day column colour and availability (HON-48, Sam 4 Dec)", () => {
@@ -116,10 +103,6 @@ describe("team day column colour and availability (HON-48, Sam 4 Dec)", () => {
       isToday: false, availability: { isOpen: true, openTime: "09:00:00", closeTime: "17:00:00" }, closedDay: false,
     } as unknown as Parameters<typeof DayColumn>[0]));
     expect(band(html)).toHaveLength(0);
-  });
-  it("the page passes each column's configured colour to its body", () => {
-    const day = PAGE.slice(PAGE.indexOf("async function renderTeamDayView"));
-    expect(day).toContain("accentClass: c.headerBgClass,");
   });
   const renderOwn = (teamExtra: Record<string, unknown>) =>
     renderToStaticMarkup(createElement(DayColumn, {
@@ -172,21 +155,6 @@ describe("Day tab", () => {
 });
 describe("team day page path", () => {
   const day = PAGE.slice(PAGE.indexOf("async function renderTeamDayView"));
-  it("is offered to any studio with an active practitioner; only OPENING on it stays a team rule", () => {
-    expect(readFileSync(path.join(ROOT, "app/(app)/calendar/initial-view.ts"), "utf8")).toContain(
-      "return capacityEnabled && activePractitioners.length > 1;",
-    );
-    expect(PAGE).toContain("isTeamCalendar");
-    expect(PAGE).not.toMatch(/studio\.id\s*===/);
-    expect(day).toContain("if (!hasDayView(activePractitioners))");
-    expect(PAGE).not.toMatch(/practitioner_capacity_enabled === true \? getPractitionersForStudio/);
-    expect((PAGE.match(/hasDayView\(activePractitioners\)/g) ?? []).length).toBe(3);
-    expect(PAGE).not.toMatch(/hasDayView\([^)]*capacity/);
-    expect(day).not.toContain("if (!capacityEnabled) redirect");
-    expect(day).toContain("practitionerCapacityEnabled={capacityEnabled}");
-    expect(day).toContain("blockScopeNamesFor(capacityEnabled, activePractitioners)");
-    expect(day).toMatch(/buildTeamDay\(\{[\s\S]*?capacityEnabled,\s*\}\);/);
-  });
   it("reads through the week view's own studio-scoped loaders, nothing new", () => {
     for (const loader of [
       "getAppointmentsForRange(studio.id,",

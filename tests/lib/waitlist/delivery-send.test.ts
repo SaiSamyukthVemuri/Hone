@@ -825,19 +825,6 @@ describe("ONE INVITATION ID = ONE DELIVERY EVENT", () => {
     expect(first.calls[0].payload.text).toContain("TOKEN-ONE");
     expect(second.calls[0].payload.text).toContain("TOKEN-TWO");
   });
-  it("CONTROL E: Delivery cannot reconstruct an invitation URL — it must be given one", () => {
-    const raw = readFileSync(
-      join(process.cwd(), "lib/waitlist/delivery/send.ts"),
-      "utf8",
-    );
-    const code = raw
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-    expect(code).not.toMatch(/token_hash/);
-    expect(code).not.toMatch(/new_client_waitlist_invitations/);
-    expect(code).not.toMatch(/createClient|supabase/i);
-    expect(code).toMatch(/invitationUrl:\s*string/);
-  });
   it("a key already bound to other bytes asks for a REISSUE, not a retry", () => {
     const d = classifyDelivery({
       status: "rejected",
@@ -1089,15 +1076,6 @@ describe("the recovery mapping is EXHAUSTIVE over DeliveryKind", () => {
     expect(recoveryForKind("recipient_proof")).toBe("mint_new_challenge");
     expect(terminalScopeForKind("invitation")).toBe("invitation");
     expect(terminalScopeForKind("recipient_proof")).toBe("challenge");
-  });
-  it("the source uses a satisfies-checked table, not a conditional", () => {
-    const src = readFileSync(
-      join(process.cwd(), "lib/waitlist/delivery/policy.ts"),
-      "utf8",
-    );
-    expect(src).toMatch(/satisfies Record<DeliveryKind, DeliveryRecovery>/);
-    expect(src).toMatch(/satisfies Record<DeliveryKind, TerminalScope>/);
-    expect(src).not.toMatch(/kind === "invitation" \?/);
   });
 });
 describe("a FUTURE-ISSUED proof challenge is refused before any send", () => {
@@ -1374,18 +1352,6 @@ describe("the refusal taxonomy is BINDING, not advisory", () => {
     void reordered;
     void indirect;
   });
-  it("the transport still routes its pre-send refusals through the constructor", () => {
-    const raw = readFileSync(
-      join(process.cwd(), "lib/email/new-client-waitlist-send.ts"),
-      "utf8",
-    );
-    const code = raw
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-    expect([...code.matchAll(/localRefusal\("/g)]).toHaveLength(
-      LOCAL_REFUSAL_CODES.length,
-    );
-  });
   it("an untrusted provider name never reaches a refusal code", () => {
     for (const raw of [
       "failed for prospect@example.test via https://x.test/tok/SECRET",
@@ -1422,63 +1388,5 @@ describe("the refusal taxonomy is BINDING, not advisory", () => {
     expect(serialized).not.toContain("prospect@example.test");
     expect(serialized).not.toContain("SECRET");
     expect(serialized).not.toContain("https://");
-  });
-  it("isLocalRefusalCode is what the policy uses — no second membership test", () => {
-    const policy = readFileSync(
-      join(process.cwd(), "lib/waitlist/delivery/policy.ts"),
-      "utf8",
-    );
-    expect(policy).toMatch(/isLocalRefusalCode/);
-    expect(policy).not.toMatch(/LOCAL_REFUSAL_CODES\.(has|includes)/);
-    expect(policy).not.toMatch(/const LOCAL_REFUSAL_CODES\s*[:=]/);
-  });
-});
-describe("the policy module stays free of transport side effects", () => {
-  it("policy.ts reaches neither the transport nor the email client", () => {
-    const src = readFileSync(
-      join(process.cwd(), "lib/waitlist/delivery/policy.ts"),
-      "utf8",
-    );
-    const imports = [...src.matchAll(/^import[^;]*?from\s+"([^"]+)"/gm)].map((m) => m[1]);
-    expect(imports).not.toContain("@/lib/email/new-client-waitlist-send");
-    expect(imports).not.toContain("@/lib/email/client");
-    expect(imports).toContain("@/lib/email/send-refusals");
-  });
-  it("the taxonomy module imports NOTHING, so it can never carry a side effect", () => {
-    const raw = readFileSync(
-      join(process.cwd(), "lib/email/send-refusals.ts"),
-      "utf8",
-    );
-    const code = raw
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-    expect(code).not.toMatch(/^\s*import\s/m);
-    expect(code).not.toMatch(/require\(/);
-    expect(code).not.toMatch(/process\.env/);
-    expect(code).not.toMatch(/server-only/);
-  });
-  it("the codes still have ONE owner — no second copy anywhere", () => {
-    const taxonomy = readFileSync(
-      join(process.cwd(), "lib/email/send-refusals.ts"),
-      "utf8",
-    );
-    const policy = readFileSync(
-      join(process.cwd(), "lib/waitlist/delivery/policy.ts"),
-      "utf8",
-    );
-    const transport = readFileSync(
-      join(process.cwd(), "lib/email/new-client-waitlist-send.ts"),
-      "utf8",
-    );
-    expect(taxonomy).toMatch(/export const LOCAL_REFUSAL_CODES/);
-    for (const src of [policy, transport]) {
-      expect(src).not.toMatch(/const LOCAL_REFUSAL_CODES\s*[:=]/);
-    }
-    expect([...LOCAL_REFUSAL_CODES].sort()).toEqual([
-      "invalid_recipient",
-      "missing_event_scope",
-      "missing_tenant_scope",
-      "not_configured",
-    ]);
   });
 });

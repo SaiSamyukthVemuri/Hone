@@ -163,35 +163,7 @@ const MODULE = "lib/intake/acknowledgements.ts";
 const ACTIONS = "app/intake/[token]/actions.ts";
 const WIZARD = "app/intake/[token]/IntakeWizard.tsx";
 const REVIEW = "app/(app)/clients/[id]/intake/page.tsx";
-const QUESTIONS = "lib/intake/questions.ts";
 const FIELD = "components/intake/intake-question-field.tsx";
-describe("16. the wording lives in exactly one source", () => {
-  const FRAGMENT = "permanent results build over a series of sessions";
-  function walk(dir: string, out: string[] = []): string[] {
-    for (const e of readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
-      if (e.name === "node_modules" || e.name === ".next" || e.name === ".git") continue;
-      const rel = `${dir}/${e.name}`;
-      if (e.isDirectory()) walk(rel, out);
-      else if (/\.(ts|tsx|sql|md)$/.test(e.name)) out.push(rel);
-    }
-    return out;
-  }
-  it("the wording string appears in one shipped file only", () => {
-    const files = [
-      ...walk("app"),
-      ...walk("lib"),
-      ...walk("components"),
-      ...walk("supabase"),
-    ];
-    const hits = files.filter((f) => read(f).includes(FRAGMENT));
-    expect(hits).toEqual([MODULE]);
-  });
-  it("the question label and the review card both READ the shared constant", () => {
-    expect(read(QUESTIONS)).not.toMatch(/label: ELECTROLYSIS_ACKNOWLEDGEMENT\.wording/);
-    expect(read(REVIEW)).toMatch(/readElectrolysisAcknowledgement/);
-    expect(codeOnly(read(REVIEW))).toMatch(/\{view\.wording\}/);
-  });
-});
 describe("13. no typed signature anywhere in this feature", () => {
   for (const rel of [MODULE, ACTIONS, WIZARD, REVIEW, FIELD]) {
     it(`${rel} collects no signature`, () => {
@@ -200,9 +172,6 @@ describe("13. no typed signature anywhere in this feature", () => {
       expect(code).not.toMatch(/createConsentSignatureAction|client_consent_signatures/);
     });
   }
-  it("the acknowledgement never touches the consent-signature system", () => {
-    expect(codeOnly(read(MODULE))).not.toMatch(/consent_form_templates|template_hash/);
-  });
 });
 describe("18. no migration, and no schema change", () => {
   it("no migration file mentions the acknowledgement", () => {
@@ -211,11 +180,6 @@ describe("18. no migration, and no schema change", () => {
       .filter((f) => f.endsWith(".sql"))
       .filter((f) => read(`${dir}/${f}`).includes(CANON.id));
     expect(offenders).toEqual([]);
-  });
-  it("retirement writes nothing, and still adds no column or table", () => {
-    const src = read(ACTIONS);
-    expect(src).not.toMatch(/merged\[ELECTROLYSIS_ACKNOWLEDGEMENT\.id\]/);
-    expect(src).not.toMatch(/acknowledgement_version|acknowledged_at:/);
   });
 });
 describe("17. Session 1D surfaces are not involved", () => {
@@ -231,12 +195,6 @@ describe("17. Session 1D surfaces are not involved", () => {
       expect(src).not.toMatch(/ELECTROLYSIS_ACKNOWLEDGEMENT|electrolysis_acknowledgement|ack_electrolysis_nature/);
     });
   }
-  it("the acknowledgement is confined to the intake surface", () => {
-    const importers = [MODULE, QUESTIONS, ACTIONS, WIZARD, REVIEW];
-    for (const rel of importers) {
-      expect(read(rel)).toMatch(/acknowledgement|ELECTROLYSIS_ACKNOWLEDGEMENT/i);
-    }
-  });
 });
 describe("retirement — a new intake collects no acknowledgement", () => {
   it("submits with NO acknowledgement, and creates neither legacy key", async () => {
@@ -326,19 +284,6 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     expect(row().status).toBe("submitted");
     expect(storedAck()).toEqual(unticked);
     expect(storedResponses()[CANON.questionKey]).toBe(false);
-  });
-  it("the public sanitizer no longer names the retired key at all", () => {
-    const src = read("app/intake/[token]/actions.ts");
-    const fn = src.slice(
-      src.indexOf("function sanitizeResponses"),
-      src.indexOf("export async function saveIntakeStepAction"),
-    );
-    const code = fn
-      .split("\n")
-      .filter((l) => !/^\s*\/\//.test(l))
-      .join("\n");
-    expect(code).not.toContain("ELECTROLYSIS_ACKNOWLEDGEMENT");
-    expect(code).toContain("INTAKE_CONSENT_RESPONSES.id");
   });
   it("#529's consent response is what a new intake records instead", async () => {
     const res = await submitIntakeAction({

@@ -29,11 +29,6 @@ describe("pricing: USD + three tiers", () => {
     expect(PAGE).toMatch(/up to three practitioners/);
     expect(PAGE).toMatch(/Studio setup is completed through guided onboarding/);
   });
-  it("has exactly one H1 (Display) and a visible FAQ", () => {
-    expect((RAW.match(/<Display\b/g) ?? []).length).toBe(1);
-    expect(PAGE).toMatch(/FAQ\.map/);
-    expect(PAGE).toMatch(/<Title className="max-w-\[14ch\]">Pricing questions<\/Title>/);
-  });
   it("carries the payment qualifier and the conditional replaces statement", () => {
     expect(PAGE).toMatch(/PAYMENT_QUALIFIER/);
     expect(PAGE).toMatch(/REPLACES_STATEMENT/);

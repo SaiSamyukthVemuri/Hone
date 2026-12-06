@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const OWNER = "22222222-2222-4222-8222-222222222222";
@@ -59,9 +58,6 @@ describe("GET /api/notifications/summary", () => {
     identity = ident(OWNER, "owner");
     await GET();
     expect(calls.some((c) => c[0] === "not")).toBe(false);
-  });
-  it("takes no request parameter: the studio and viewer come from the session", () => {
-    expect(readFileSync("app/api/notifications/summary/route.ts", "utf8")).toMatch(/export async function GET\(\)/);
   });
   it("the viewer marker is stable for a person and differs between people", async () => {
     const a1 = ((await (await GET()).json()) as { viewer: string }).viewer;

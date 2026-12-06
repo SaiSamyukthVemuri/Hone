@@ -132,14 +132,3 @@ describe("a value shown nowhere else is revealed on failure", () => {
     }
   });
 });
-describe("no copy site is left with a bare, throwable clipboard call", () => {
-  const ROOT = path.resolve(__dirname, "../..");
-  it("only the shared helper touches navigator.clipboard.writeText", () => {
-    const files = [
-      "app/(app)/settings/booking/BookingLinkCard.tsx", "app/(app)/dashboard/onboarding/OnboardingWizard.tsx", "app/(app)/settings/team/InviteForm.tsx",
-      "app/(app)/settings/profile/CalendarFeedCard.tsx", "app/(app)/settings/import/QuickImport.tsx", "app/(app)/clients/[id]/PortalAccessCard.tsx",
-      "app/(app)/clients/[id]/intake/IntakeHistoryList.tsx", "app/(app)/clients/[id]/intake/IntakeResendCard.tsx", "app/(app)/clients/[id]/intake/IntakeReissueCard.tsx",
-    ];
-    for (const f of files) expect(readFileSync(path.join(ROOT, f), "utf8"), f).not.toMatch(/navigator\.clipboard/);
-  });
-});

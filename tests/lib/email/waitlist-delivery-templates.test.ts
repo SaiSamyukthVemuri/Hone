@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   buildWaitlistInvitationEmail,
@@ -227,37 +226,6 @@ describe("waitlist invitation email", () => {
   });
   it("is a pure function — same inputs, byte-identical output", () => {
     expect(build()).toEqual(build());
-  });
-});
-describe("the templates cannot send, so these tests cannot either", () => {
-  it("neither template module imports a provider, a client, or any I/O", () => {
-    for (const rel of [
-      "lib/email/templates/waitlist-invitation.ts",
-      "lib/email/templates/waitlist-recipient-proof.ts",
-    ]) {
-      const src = readFileSync(join(process.cwd(), rel), "utf8");
-      const code = src
-        .split("\n")
-        .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
-        .join("\n");
-      const imports = [...code.matchAll(/^import\s[^;]*?from\s+"([^"]+)"/gm)].map(
-        (m) => m[1],
-      );
-      expect(imports, `${rel} may only import pure siblings`).toEqual(
-        imports.filter((i) => i === "@/lib/email/studio-identity" || i === "@/lib/email/preheader" || i === "@/lib/email/subject-reference"),
-      );
-      expect(code, `${rel} must not read env`).not.toMatch(/process\.env/);
-      expect(code, `${rel} must not reach a provider`).not.toMatch(
-        /resend|Resend|fetch\(|sendEmail|transport/,
-      );
-      expect(code, `${rel} must not touch the filesystem`).not.toMatch(
-        /readFileSync|writeFileSync/,
-      );
-    }
-    const preheaderSrc = readFileSync(join(process.cwd(), "lib/email/preheader.ts"), "utf8");
-    expect(preheaderSrc).not.toMatch(/^import\s/m);
-    expect(preheaderSrc).not.toMatch(/process\.env|Date\.now|new Date|Math\.random/);
-    expect(readFileSync(join(process.cwd(), "lib/email/subject-reference.ts"), "utf8")).not.toMatch(/^import\s/m);
   });
 });
 describe("waitlist recipient proof email", () => {

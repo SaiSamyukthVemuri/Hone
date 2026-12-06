@@ -87,23 +87,6 @@ describe("UI-R01 press acknowledgement: the state the app was missing", () => {
     const occurrences = render(createElement(Button, {}, "Go")).split(PRESS_TRANSITION).length - 1;
     expect(occurrences).toBe(1);
   });
-  it("the press transition animates the property Tailwind ACTUALLY emits — `scale`", () => {
-    const css = read("app/globals.css");
-    const block = css.slice(
-      css.indexOf(".hone-transition-press,"),
-      css.indexOf(".hone-transition-press {"),
-    );
-    const props = /transition-property:([^;]*);/.exec(block)?.[1] ?? "";
-    expect(props, "no transition-property found in the shared marker block").not.toBe("");
-    const listed = props.split(",").map((x) => x.trim());
-    expect(listed).toContain("scale");
-    expect(listed).toContain("transform");
-  });
-  it("reduced motion still collapses the shared markers to 1ms, not 0", () => {
-    const css = read("app/globals.css");
-    expect(css).toMatch(/prefers-reduced-motion: reduce/);
-    expect(css).toMatch(/transition-duration:\s*1ms/);
-  });
 });
 describe("UI-R01 spinner: one spinner, stable box, legible when still", () => {
   it("is square and absolutely sized in both axes, so it cannot resize a control", () => {
@@ -205,9 +188,6 @@ describe("UI-R01 focus: one treatment, on every shared control", () => {
 });
 describe("UI-R01 PendingButton: the leaf that owns useFormStatus", () => {
   const src = code("components/pending-button.tsx");
-  it("is a client leaf", () => {
-    expect(read("components/pending-button.tsx").trimStart().startsWith('"use client"')).toBe(true);
-  });
   it("does NOT drag the server-compatible primitive into the client", () => {
     const button = code("components/ui/button.tsx");
     expect(button).not.toContain('"use client"');

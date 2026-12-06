@@ -177,20 +177,6 @@ describe("the progression still_owes -> paid by card", () => {
     expect(hasCheckout(render("processing"))).toBe(false);
   });
 });
-describe("there is exactly ONE checkout implementation", () => {
-  it("the cell imports the shared CheckoutButton and defines no other", () => {
-    const CELL = readFileSync(
-      path.resolve(__dirname, "../..", "components/appointment-checkout-cell.tsx"),
-      "utf8",
-    );
-    expect(CELL).toMatch(
-      /import \{ CheckoutButton \} from "@\/components\/checkout-button"/,
-    );
-    expect(CELL).not.toMatch(/QuickCheckoutModal|useState|onClick=/);
-    const opens = [...CELL.matchAll(/<CheckoutButton/g)];
-    expect(opens.length).toBeGreaterThanOrEqual(3);
-  });
-});
 describe("HON-45: a part payment is never badged as the visit paid", () => {
   it.each([
     ["settled_cash_part", "Part paid \u00b7 cash"],

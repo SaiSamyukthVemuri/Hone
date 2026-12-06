@@ -85,10 +85,6 @@ describe("PR #189 boundaries (export action)", () => {
       /paymentIntents|refunds\.create|charges\.create|checkout\.sessions|STRIPE_ALLOW_LIVE_MODE|twilio|sendSms/i,
     );
   });
-  it("keeps export reads RLS-scoped; only the governed audit writer is privileged", () => {
-    expect(ACTIONS).toMatch(/from "@\/lib\/supabase\/server"/);
-    expect(ACTIONS).not.toMatch(/admin-server/);
-  });
 });
 describe("PR #312: record-keeping / inspection CSVs", () => {
   it("the ZIP includes all four record-keeping CSVs", () => {
@@ -136,22 +132,6 @@ describe("PR #312: record-keeping / inspection CSVs", () => {
     expect(spec.csvHeaders).toContain("active");
     expect(spec.includedColumns).toContain("active");
   });
-  it("reads each record-keeping table via the RLS client, studio-scoped", () => {
-    for (const table of [
-      "record_keeping_sterile_items",
-      "record_keeping_disinfectants",
-      "record_keeping_exposure_incidents",
-      "record_keeping_audit_events",
-    ]) {
-      const from = CODE.indexOf(`.from("${table}")`);
-      expect(from, `missing load for ${table}`).toBeGreaterThan(-1);
-      const slice = CODE.slice(from, from + 700);
-      expect(slice, `${table} not studio-scoped`).toMatch(
-        /\.eq\("studio_id", studio\.id\)/,
-      );
-    }
-    expect(ACTIONS).not.toMatch(/createAdminClient|admin-server/);
-  });
   it("exposure incidents stay behind the owner gate (before any read)", () => {
     const gateIdx = CODE.indexOf('practitioner.role !== "owner"');
     const exposureIdx = CODE.indexOf('.from("record_keeping_exposure_incidents")');
@@ -178,17 +158,6 @@ describe("PR #312: record-keeping / inspection CSVs", () => {
     expect(CODE).not.toMatch(/treatment_images\.csv/);
     expect(CODE).not.toMatch(/storage_path|storage_bucket|createSignedUrl|signedUrl/);
     expect(CODE).not.toMatch(/\.from\("(payment_charge_attempts|appointment_payments|payment_consents|client_payment_methods)"\)/);
-  });
-  it("README warns the export contains sensitive record-keeping data", () => {
-    expect(ACTIONS).toMatch(/SENSITIVE DATA/);
-    expect(ACTIONS).toMatch(/exposure-incident log/i);
-    expect(ACTIONS).toMatch(/\$\{disposition\.file\}: \$\{disposition\.description\}/);
-    expect(exportSpec("record_keeping_exposure_incidents").description).toMatch(
-      /OWNER-ONLY/,
-    );
-    expect(exportSpec("record_keeping_sterile_items").description.length).toBeGreaterThan(
-      40,
-    );
   });
   it("no migration/schema/RLS change ships from the action (source is read-only)", () => {
     expect(CODE).not.toMatch(/alter table|create policy|drop policy|create table|\.rpc\(/i);

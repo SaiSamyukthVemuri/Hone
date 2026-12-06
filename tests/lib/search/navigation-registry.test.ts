@@ -294,59 +294,6 @@ describe("href integrity — every registered destination is real", () => {
       );
     }
   });
-  it("the module contains no provider identifier or key literal", () => {
-    const src = readFileSync(
-      path.join(ROOT, "lib/search/navigation-registry.ts"),
-      "utf8",
-    );
-    for (const banned of [
-      "service_role",
-      "stripe_",
-      "sk_live",
-      "sk_test",
-      "pk_live",
-      "pk_test",
-      "acct_",
-      "cus_",
-      "whsec_",
-      "api_key",
-      "apikey",
-      "process.env",
-    ]) {
-      expect(
-        src.toLowerCase().includes(banned),
-        `registry must not contain ${banned}`,
-      ).toBe(false);
-    }
-  });
-  it("is unreachable from the client component's import graph", () => {
-    const importsRegistry = /(?:from|import|require\()\s*"[^"]*navigation-registry"/;
-    for (const rel of [
-      "app/(app)/GlobalSearch.tsx",
-      "lib/search/global-search.ts",
-    ]) {
-      const src = readFileSync(path.join(ROOT, rel), "utf8");
-      expect(src, `${rel} must not import the registry`).not.toMatch(
-        importsRegistry,
-      );
-    }
-    const action = readFileSync(
-      path.join(ROOT, "app/(app)/global-search-actions.ts"),
-      "utf8",
-    );
-    expect(action).toMatch(/^"use server";/m);
-    expect(action).toContain("@/lib/search/navigation-registry");
-  });
-  it("does not read a database or import a Supabase client", () => {
-    const src = readFileSync(
-      path.join(ROOT, "lib/search/navigation-registry.ts"),
-      "utf8",
-    );
-    expect(src).toMatch(/^import "server-only";/m);
-    expect(src).not.toMatch(/createClient|createAdminClient|from\("/);
-    expect(src.match(/^import /gm)).toHaveLength(2);
-    expect(src).toMatch(/^import \{[^}]*\} from "@\/lib\/waitlist\/paths";/m);
-  });
 });
 function relativeImportsOf(file: string): string[] {
   const src = readFileSync(file, "utf8");

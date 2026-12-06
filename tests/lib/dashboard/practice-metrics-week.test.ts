@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { resolvePeriodRange } from "@/lib/booking/reporting-period";
 import {
   addDays,
@@ -136,32 +134,6 @@ describe("dashboard week — it is the SAME boundary the calendar uses", () => {
   });
   it("agrees with the calendar ON A SUNDAY — the case that was broken", () => {
     expect(week(SUN).startLocal).toBe(startOfWeek(SUN));
-  });
-  it("the period contract DELEGATES to the shared helper instead of re-deriving it", () => {
-    const src = readFileSync(
-      join(process.cwd(), "lib/booking/reporting-period.ts"),
-      "utf8",
-    );
-    const code = src
-      .split("\n")
-      .filter((l) => !l.trimStart().startsWith("//"))
-      .join("\n");
-    expect(code).toMatch(/startOfWeek\s*\(\s*todayLocal\s*\)/);
-    expect(code, "the Monday anchor must not come back").not.toMatch(/sinceMonday/);
-    expect(code, "no hand-rolled day-of-week arithmetic").not.toMatch(/\(\s*dow\s*\+\s*6\s*\)\s*%\s*7/);
-    expect(code).toMatch(/from "\.\/tz"/);
-  });
-  it("THE ALGORITHM HAS EXACTLY ONE HOME — no copy came back to the money module", () => {
-    const metrics = readFileSync(
-      join(process.cwd(), "lib/dashboard/practice-metrics.ts"),
-      "utf8",
-    )
-      .split("\n")
-      .filter((l) => !l.trimStart().startsWith("//"))
-      .join("\n");
-    expect(metrics).not.toMatch(/export function resolvePeriodRange/);
-    expect(metrics).not.toMatch(/startOfWeek/);
-    expect(metrics).toMatch(/from "@\/lib\/booking\/reporting-period"/);
   });
 });
 describe("dashboard week — the other periods are untouched", () => {

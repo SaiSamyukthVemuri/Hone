@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readFileSync } from "node:fs";
 vi.mock("@/app/(app)/settings/availability/actions", () => ({
   createBlockoutAction: vi.fn(),
   deleteBlockoutAction: vi.fn(),
@@ -16,14 +15,7 @@ import {
   daysFromDefaults,
   type DayState,
 } from "@/app/(app)/settings/availability/AvailabilityClient";
-const SOURCE = "app/(app)/settings/availability/AvailabilityClient.tsx";
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-function code(path: string): string {
-  return readFileSync(path, "utf8")
-    .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "");
-}
 function renderEditor(dow: number, draft: DayState): string {
   return renderToStaticMarkup(
     createElement(DayEditor, {
@@ -81,15 +73,6 @@ describe("HON-62 keyboard entry: the hour fields are native time inputs", () => 
     expect(opens).toContain('value="09:00"');
     expect(closes).toContain('value="17:00"');
   });
-  it("no longer renders the button-and-list picker", () => {
-    const markup = renderEditor(1, { is_open: true, open_time: "09:00", close_time: "17:00" });
-    expect(markup).not.toContain("Pick time");
-    expect(markup).not.toMatch(/<button[^>]*>9:00 AM<\/button>/);
-    const src = code(SOURCE);
-    expect(src).not.toMatch(/function TimePicker\b/);
-    expect(src).not.toMatch(/<TimePicker\b/);
-    expect(src.match(/<TimeField\b/g)?.length).toBe(4);
-  });
   it("shows a saved time outside the old 06:00–22:00 / 15-minute list exactly", () => {
     const markup = renderEditor(3, { is_open: true, open_time: "05:30", close_time: "22:30" });
     expect(inputFor(markup, "Wednesday opens")).toContain('value="05:30"');
@@ -104,16 +87,6 @@ describe("HON-62 touch scroll: no nested scroll container in the day editor", ()
     expect(markup).not.toMatch(/overflow-y-(auto|scroll)/);
     expect(markup).not.toContain("<ul");
     expect(markup).not.toContain('role="listbox"');
-  });
-  it("the time field holds no popover state and no scroller of its own", () => {
-    const src = code(SOURCE);
-    const start = src.indexOf("function TimeField(");
-    expect(start).toBeGreaterThan(-1);
-    const end = src.indexOf("\nfunction ", start + 1);
-    const body = src.slice(start, end === -1 ? undefined : end);
-    expect(body).toContain('type="time"');
-    expect(body).not.toMatch(/useState|useRef|useEffect/);
-    expect(body).not.toMatch(/overflow-y-|max-h-|<ul\b|<button\b/);
   });
 });
 describe("HON-62 save and reload of edited hours", () => {

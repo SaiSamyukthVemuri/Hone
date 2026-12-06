@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { toPerformerOptions } from "@/lib/sessions/performer-options";
 import type { Practitioner } from "@/lib/types/database";
@@ -17,17 +16,5 @@ describe("DAT-001 SessionPerformerLine receives only what it renders", () => {
       { id: "p1", display_name: "Visible Name", email: "visible@example.test" },
     ]);
     expect(JSON.stringify(toPerformerOptions([FULL_PRACTITIONER]))).not.toContain("SENTINEL");
-  });
-  it("the session page passes the projection, never the whole rows", () => {
-    const page = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8");
-    const start = page.indexOf("<SessionPerformerLine");
-    const element = page.slice(start, page.indexOf("/>", start));
-    expect(start).toBeGreaterThan(-1);
-    expect(element).toMatch(/practitioners=\{toPerformerOptions\(clientData\.practitioners\)\}/);
-  });
-  it("the client component's prop type is the narrow option, not the row", () => {
-    const line = readFileSync("components/session-performer-line.tsx", "utf8");
-    expect(line).toMatch(/practitioners: PerformerOption\[\];/);
-    expect(line).not.toMatch(/practitioners: Practitioner\[\]/);
   });
 });

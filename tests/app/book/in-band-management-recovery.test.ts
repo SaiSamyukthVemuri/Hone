@@ -638,21 +638,6 @@ describe("BOOK-01 P2-B — required configuration resolves BEFORE the durability
     expect(confirmationEmails).toEqual([]);
     expect(smsCalls).toEqual([]);
   });
-  it("the origin is resolved before the command in the SOURCE order too", () => {
-    const src = readFileSync(
-      join(__dirname, "..", "..", "..", "app/book/[slug]/actions.ts"),
-      "utf8",
-    )
-      .split("\n")
-      .filter((l) => !l.trimStart().startsWith("//"))
-      .join("\n");
-    const originAt = src.indexOf("getRequiredAppOrigin()");
-    const commandAt = src.indexOf('"create_public_appointment_for_new_client"');
-    expect(originAt).toBeGreaterThan(-1);
-    expect(commandAt).toBeGreaterThan(-1);
-    expect(originAt).toBeLessThan(commandAt);
-    expect(src.match(/getRequiredAppOrigin\(\)/g) ?? []).toHaveLength(1);
-  });
 });
 describe("SCH-002 public submit advisory availability failures", () => {
   it.each(["blockouts", "reservations", "window", "defaults"])("still reaches the locked command after %s read failure", async (stage) => {

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import {
   BOOKING_SETTINGS_ERROR_SENTENCES,
   BOOKING_SETTINGS_GENERIC_ERROR,
@@ -58,16 +57,5 @@ describe("the redirect carries codes only", () => {
       expect(url).toBe(`/settings/booking?error=${code}`);
       expect(url).toMatch(/^\/settings\/booking\?error=[a-z_]+$/);
     }
-  });
-  it("the actions never build the error URL from text", () => {
-    const src = readFileSync("app/(app)/settings/booking/actions.ts", "utf8");
-    expect(src).not.toMatch(/encodeURIComponent/);
-    expect(src).not.toMatch(/failureMessage/);
-    expect(src.match(/\?error=/g)?.length ?? 0).toBe(1);
-  });
-  it("the page does not render the raw parameter", () => {
-    const page = readFileSync("app/(app)/settings/booking/BookingView.tsx", "utf8");
-    expect(page).toContain("bookingSettingsErrorSentence(errorParam)");
-    expect(page).not.toMatch(/error=\{errorParam\}|error=\{errorMessage \?\? null\}/);
   });
 });

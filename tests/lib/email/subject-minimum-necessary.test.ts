@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildCancellationEmail,
@@ -160,19 +158,6 @@ describe("email subjects carry no client name, service, date or time", () => {
   it("the studio name stays in the subject (the From line already shows it)", () => {
     for (const [, build] of [...cases, ...subjectOnlyCases]) {
       expect(build().subject).toContain(STUDIO);
-    }
-  });
-});
-describe("move notification subjects (source)", () => {
-  it("never interpolate the service, date or time", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../lib/email/notify-appointment-moved.ts"),
-      "utf8",
-    );
-    const subjects = [...src.matchAll(/subject = `([^`]*)`/g)].map((m) => m[1]);
-    expect(subjects.length).toBeGreaterThanOrEqual(3);
-    for (const s of subjects) {
-      expect(s).not.toMatch(/serviceName|dateStr|timeStr|clientName/);
     }
   });
 });

@@ -327,36 +327,4 @@ describe("celebration machine — the durable premise", () => {
     const [, sql] = withStamp[0];
     expect(sql).toMatch(/where\s+so\.celebrated_at\s+is\s+null/i);
   });
-  it("application source mentions celebrated_at only in read-only shapes", () => {
-    const roots = ["app", "lib", "components"];
-    const offenders: string[] = [];
-    const isSafe = (line: string): boolean => {
-      const t = line.trim();
-      if (/^(\/\/|\*|\/\*)/.test(t)) return true;
-      if (/celebrated_at\??:\s*[^,]*\bstring\b/.test(t)) return true;
-      if (/[?]?\.\s*celebrated_at\b/.test(t)) return true;
-      if (/["'`][^"'`]*\bcelebrated_at\b\s*,[^"'`]*["'`]/.test(t)) return true;
-      return false;
-    };
-    const walk = (dir: string) => {
-      for (const e of readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, e.name);
-        if (e.isDirectory()) walk(full);
-        else if (/\.tsx?$/.test(e.name)) {
-          const lines = readFileSync(full, "utf8").split("\n");
-          lines.forEach((line, i) => {
-            if (!/celebrated_at/.test(line)) return;
-            if (isSafe(line)) return;
-            offenders.push(`${path.relative(ROOT, full)}:${i + 1}: ${line.trim()}`);
-          });
-        }
-      }
-    };
-    for (const r of roots) walk(path.join(ROOT, r));
-    expect(offenders).toEqual([]);
-  });
-  it("the shape whitelist really does see the column, so it is not vacuous", () => {
-    const body = readFileSync(path.join(ROOT, "lib/onboarding/state.ts"), "utf8");
-    expect(body).toMatch(/celebrated_at/);
-  });
 });

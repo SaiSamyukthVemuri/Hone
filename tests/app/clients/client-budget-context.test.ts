@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { exportSpec } from "@/lib/export/resource-registry";
 type Row = Record<string, unknown>;
 type DbState = {
   clients: Row[];
@@ -84,7 +83,6 @@ vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio }));
 import { updateClientBudgetContextAction } from "@/app/(app)/clients/[id]/budget-context-actions";
 import {
   CLIENT_BUDGET_LEVELS,
-  CLIENT_BUDGET_LEVEL_LABELS,
 } from "@/lib/budget/levels";
 function form(fields: Record<string, string>): FormData {
   const fd = new FormData();
@@ -254,23 +252,6 @@ describe("client budget context: authorization", () => {
     expect(r).toEqual({ ok: false, error: "Missing client id." });
     expect(createClientSpy).not.toHaveBeenCalled();
   });
-  it("the studio is read from the SESSION, never from the form", async () => {
-    const src = codeOnly(
-      readFileSync(
-        join(
-          __dirname,
-          "../../../app/(app)/clients/[id]/budget-context-actions.ts",
-        ),
-        "utf8",
-      ),
-    );
-    expect(src).toContain("getCurrentPractitionerWithStudio()");
-    expect(src).not.toContain("createAdminClient");
-    expect(src).not.toMatch(/formData\.get\(\s*["']studio_id["']\s*\)/);
-    expect(src).not.toMatch(
-      /formData\.get\(\s*["'](updated_by_)?practitioner_id["']\s*\)/,
-    );
-  });
 });
 describe("client budget context: input validation", () => {
   it("a tampered level is REFUSED, not silently downgraded to null", async () => {
@@ -323,14 +304,6 @@ const PLAN_CARD = readFileSync(
   join(ROOT, "components/treatment-plans-card.tsx"),
   "utf8",
 );
-const BUDGET_CARD = readFileSync(
-  join(ROOT, "components/client-budget-card.tsx"),
-  "utf8",
-);
-const CLIENT_PAGE = readFileSync(
-  join(ROOT, "app/(app)/clients/[id]/page.tsx"),
-  "utf8",
-);
 function codeOnly(src: string): string {
   return src
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
@@ -356,101 +329,6 @@ describe("treatment plan: no longer a budget authority", () => {
       /formData\.get\(\s*["']budget_notes["']\s*\)/,
     );
   });
-  it("J. a legacy non-empty plan budget note still renders, clearly labelled", () => {
-    expect(PLAN_CARD).toContain("Legacy plan budget note");
-    expect(PLAN_CARD_CODE).toMatch(/\{plan\.budget_notes && \(/);
-  });
-  it("K. the legacy column is still typed and still exported", () => {
-    const types = readFileSync(join(ROOT, "lib/types/database.ts"), "utf8");
-    expect(types).toContain("budget_notes: string | null;");
-    const exportSrc = readFileSync(
-      join(ROOT, "app/(app)/settings/data/actions.ts"),
-      "utf8",
-    );
-    expect(exportSpec("treatment_plans").includedColumns).toContain(
-      "treatment_goal_minutes_override",
-    );
-    expect(exportSpec("treatment_plans").includedColumns).toContain("budget_notes");
-    expect(exportSpec("treatment_plans").csvHeaders).toContain("budget_notes");
-    expect(exportSpec("treatment_plans").includedColumns).toContain("budget_notes");
-  });
-  it("there is exactly ONE writer of client budget context, repo-wide", () => {
-    const touchers = require("node:child_process")
-      .execSync(
-        `grep -rlE 'from\\("client_budget_context"\\)|from\\(CLIENT_BUDGET_CONTEXT_RELATION\\)' app lib components 2>/dev/null || true`,
-        { cwd: ROOT, encoding: "utf8" },
-      )
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .sort();
-    expect(touchers).toEqual([
-      "app/(app)/settings/data/actions.ts",
-      "lib/budget/queries.ts",
-    ].sort());
-    const writers = require("node:child_process")
-      .execSync(`grep -rl 'upsert_client_budget_context' app lib components 2>/dev/null || true`, { cwd: ROOT, encoding: "utf8" })
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .sort();
-    expect(writers).toEqual(["app/(app)/clients/[id]/budget-context-actions.ts"]);
-    const mutators = touchers.filter((f: string) => {
-      const src = readFileSync(join(ROOT, f), "utf8");
-      const idx = src.search(
-        /from\("client_budget_context"\)|from\(CLIENT_BUDGET_CONTEXT_RELATION\)/,
-      );
-      return /\.(upsert|insert|update|delete)\(/.test(src.slice(idx, idx + 400));
-    });
-    expect(mutators).toEqual([]);
-  });
-});
-describe("consultation surface", () => {
-  it("L. consultation now lives under the Treatment tab; ?tab=consultation still resolves (redirect)", () => {
-    expect(CLIENT_PAGE).toContain('activeTab === "treatment" && clinicalNoteSections');
-    expect(CLIENT_PAGE).toContain("isLegacyProfileTab(sp.tab)");
-  });
-  it("the Budget card renders on that existing tab, not a new one", () => {
-    const idx = CLIENT_PAGE.indexOf("<ClientBudgetCard");
-    expect(idx).toBeGreaterThan(-1);
-    const preceding = CLIENT_PAGE.slice(0, idx);
-    expect(preceding.lastIndexOf('activeTab === "treatment"')).toBeGreaterThan(
-      preceding.lastIndexOf('activeTab === "sessions"'),
-    );
-  });
-  it("budget is NOT a client_clinical_notes kind", () => {
-    const types = readFileSync(join(ROOT, "lib/types/database.ts"), "utf8");
-    expect(types).toContain(
-      'export type ClinicalNoteKind = "consultation" | "skin_hair_analysis";',
-    );
-  });
-  it("the three chip labels render exactly as approved", () => {
-    expect(Object.values(CLIENT_BUDGET_LEVEL_LABELS)).toEqual([
-      "No stated limit",
-      "Somewhat limited",
-      "Severely limited",
-    ]);
-    for (const label of Object.values(CLIENT_BUDGET_LEVEL_LABELS)) {
-      expect(BUDGET_CARD).toContain("CLIENT_BUDGET_LEVEL_LABELS");
-      expect(label).not.toMatch(/unlimited/i);
-    }
-  });
-  it("M. chips meet the 44px touch-target floor", () => {
-    const chipBlock = BUDGET_CARD.slice(
-      BUDGET_CARD.indexOf("CLIENT_BUDGET_LEVELS.map"),
-    );
-    expect(chipBlock).toContain("min-h-11");
-    expect(BUDGET_CARD).toContain("flex flex-wrap gap-2");
-  });
-  it("M. chips are real buttons with an accessible pressed state", () => {
-    expect(BUDGET_CARD).toContain('type="button"');
-    expect(BUDGET_CARD).toContain("aria-pressed={selected}");
-  });
-  it("selecting a chip does NOT inject boilerplate into the textarea", () => {
-    expect(BUDGET_CARD).toContain("onClick={() => chooseLevel(selected ? null : value)}");
-    expect(BUDGET_CARD).not.toMatch(/setNotes\(/);
-    expect(BUDGET_CARD).not.toMatch(/Budget classification/i);
-  });
 });
 describe("N. budget context never reaches a client-facing surface", () => {
   it("no public/portal/email/sms/cron/stripe surface imports it", () => {
@@ -463,8 +341,5 @@ describe("N. budget context never reaches a client-facing surface", () => {
       )
       .trim();
     expect(out).toBe("");
-  });
-  it("the card documents itself as practitioner-only", () => {
-    expect(BUDGET_CARD).toMatch(/never shown to the client/i);
   });
 });

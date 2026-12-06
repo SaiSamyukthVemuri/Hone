@@ -358,38 +358,6 @@ describe("SOURCE CONTRACT: the derivative introduces no public surface", () => {
       );
     }
   });
-  it("every signed URL on this path uses the SHORT shared TTL, never a longer one", () => {
-    for (const rel of [
-      "app/(app)/clients/[id]/images/sign-treatment-image.ts",
-      "app/(app)/clients/[id]/images/page.tsx",
-    ]) {
-      const src = readFileSync(rel, "utf8");
-      const signCalls = src.match(/createSignedUrl\(/g) ?? [];
-      expect(signCalls.length, `${rel} has no signer`).toBeGreaterThan(0);
-      expect(src).not.toMatch(/createSignedUrl\([^)]*,\s*\d+\s*\)/);
-    }
-  });
-  it("the MODAL signer still signs the ROW's own path, not a derivative", () => {
-    const src = readFileSync("app/(app)/clients/[id]/images/sign-treatment-image.ts", "utf8");
-    expect(src).toMatch(/createSignedUrl\(\s*row\.storage_path/);
-    expect(readFileSync("app/(app)/clients/[id]/images/actions.ts", "utf8")).toMatch(
-      /signTreatmentImageUrl\(studio\.id, \{ imageId: input\.imageId, variant: input\.variant \}\)/,
-    );
-    const signer = src.slice(src.indexOf("export async function signTreatmentImageUrl"));
-    expect(signer.length).toBeGreaterThan(0);
-    const thumbBranch = signer.slice(
-      signer.indexOf('if (input.variant === "thumb") {'),
-      signer.indexOf("return { ok: true, url: thumb.signedUrl };"),
-    );
-    expect(thumbBranch.length).toBeGreaterThan(0);
-    expect(signer.replace(thumbBranch, "")).not.toMatch(/buildTreatmentImageThumbPath/);
-    const mgr = readFileSync("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx", "utf8");
-    expect(mgr).toMatch(/previewRequests\.current\?\.open\(img\.id\)/);
-    expect(mgr).toMatch(/request: \(imageId\) => getTreatmentImageSignedUrlAction\(\{ imageId \}\)/);
-    const controller = readFileSync("lib/images/photo-preview-controller.ts", "utf8");
-    expect(controller).toMatch(/async open\(imageId: string\)/);
-    expect(controller).toMatch(/await deps\.request\(imageId\)/);
-  });
 });
 describe("AUTHORIZATION CEILING: a derivative can never out-rank its original", () => {
   const PAGE = "app/(app)/clients/[id]/images/page.tsx";

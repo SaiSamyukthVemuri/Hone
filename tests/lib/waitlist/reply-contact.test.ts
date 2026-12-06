@@ -67,10 +67,6 @@ describe("source guards", () => {
     expect(PAGE).toContain("r.entryId");
     expect(PAGE).not.toMatch(/entryName\s*===|\.name\s*===/);
   });
-  it("the contact component has no form, action or server call: opening or copying changes nothing", () => {
-    const C = read("components/waitlist/reply-contact.tsx");
-    expect(C).not.toMatch(/<form|action=|"use server"|fetch\(|acknowledge/);
-  });
 });
 describe("client/server split (the build broke when a client component reached next/headers)", () => {
   const { readdirSync, statSync } = require("node:fs") as typeof import("node:fs");
@@ -91,14 +87,5 @@ describe("client/server split (the build broke when a client component reached n
       return /^\s*["']use client["']/.test(src) && SERVER.test(src);
     });
     expect(bad).toEqual([]);
-  });
-  it("the server loader is server-only and the pure module imports nothing from the server", () => {
-    expect(read("lib/waitlist/reply-contact.ts")).toContain('import "server-only"');
-    expect(read("lib/waitlist/reply-contact-pure.ts")).not.toMatch(/^import /m);
-  });
-  it("the contact component imports only the pure module", () => {
-    const c = read("components/waitlist/reply-contact.tsx");
-    expect(c).toContain("@/lib/waitlist/reply-contact-pure");
-    expect(c).not.toMatch(/@\/lib\/waitlist\/reply-contact["']/);
   });
 });

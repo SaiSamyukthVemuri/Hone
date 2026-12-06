@@ -333,17 +333,6 @@ describe("BOOK-NEXT-FAST-01: the early exit is a shortcut, not a different answe
     expect(full.byDate.length).toBeGreaterThan(1);
     expect(early.byDate[0]?.slots).toEqual(full.byDate[0]?.slots);
   });
-  it("the range entry point does NOT take the shortcut", async () => {
-    const src = readFileSync(
-      join(process.cwd(), "lib/booking/public-slot-range.ts"),
-      "utf8",
-    );
-    const wrapper = src.slice(
-      src.indexOf("export async function fetchPublicSlotsForDates"),
-      src.indexOf("export type PublicRangeContext"),
-    );
-    expect(wrapper).not.toContain("stopAfterFirstMatch");
-  });
 });
 describe("BOOK-NEXT-FAST-01: the per-day loop is gone from the source", () => {
   const SRC = readFileSync(

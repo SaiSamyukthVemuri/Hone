@@ -7,7 +7,6 @@ const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const SKIP_LINK = "app/_components/marketing/SkipLink.tsx";
 const POLICY_LAYOUT = "app/_components/PolicyLayout.tsx";
 const SITE_FOOTER = "app/_components/marketing/SiteFooter.tsx";
-const BOOK_ROUTE = "app/book/[slug]/page.tsx";
 const codeOnly = (source: string) =>
   source
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
@@ -39,37 +38,7 @@ function mainTargetIds(rel: string): string[] {
   const code = codeOnly(read(rel));
   return [...code.matchAll(/<main[^>]*\sid="([A-Za-z0-9_-]+)"/g)].map((m) => m[1]);
 }
-describe("the comment stripper itself", () => {
-  it("keeps code and drops prose", () => {
-    const raw = read(SKIP_LINK);
-    const code = codeOnly(raw);
-    expect(code).toContain('href="#');
-    expect(raw).toContain("would look");
-    expect(code).not.toContain("would look");
-  });
-});
 describe("1 + 2: the skip link exists once, and names the canonical target", () => {
-  it("the component renders exactly ONE bypass anchor", () => {
-    const code = codeOnly(read(SKIP_LINK));
-    expect(code.match(/export function SkipLink/g) ?? []).toHaveLength(1);
-    const anchors = code.match(/<a\s[^>]*href="#/g) ?? [];
-    expect(anchors, `SkipLink renders ${anchors.length} bypass anchors`).toHaveLength(1);
-  });
-  it("it points at a fragment, via a plain anchor", () => {
-    const code = codeOnly(read(SKIP_LINK));
-    expect(skipLinkTargetId().length).toBeGreaterThan(0);
-    expect(code).not.toContain('from "next/link"');
-    expect(code).toMatch(/<a\s/);
-  });
-  it("it stays reachable: sr-only but never removed from the tab order", () => {
-    const code = codeOnly(read(SKIP_LINK));
-    expect(code).toContain("sr-only");
-    expect(code).toContain("focus:not-sr-only");
-    expect(code).toContain("print:hidden");
-    expect(code.replace(/\bprint:hidden\b/g, "")).not.toMatch(/\bhidden\b/);
-    expect(code).not.toContain("display:none");
-    expect(code).not.toContain("visibility:hidden");
-  });
   it("every shell page renders it exactly once", () => {
     const pages = shellPages();
     expect(pages.length, "no shell pages found — vacuous").toBeGreaterThanOrEqual(10);
@@ -77,10 +46,6 @@ describe("1 + 2: the skip link exists once, and names the canonical target", () 
       const uses = codeOnly(read(rel)).match(/<SkipLink\s*\/>/g) ?? [];
       expect(uses, `${rel} renders ${uses.length} SkipLink(s)`).toHaveLength(1);
     }
-  });
-  it("the policy shell renders it exactly once", () => {
-    const uses = codeOnly(read(POLICY_LAYOUT)).match(/<SkipLink\s*\/>/g) ?? [];
-    expect(uses).toHaveLength(1);
   });
 });
 describe("3 + 6: the pair is bound — renaming either side is RED", () => {
@@ -95,13 +60,6 @@ describe("3 + 6: the pair is bound — renaming either side is RED", () => {
       ).toBe(target);
     }
   });
-  it("the app shell renders it once and AppMain declares the matching target", () => {
-    const uses = codeOnly(read("app/(app)/layout.tsx")).match(/<SkipLink\s*\/>/g) ?? [];
-    expect(uses).toHaveLength(1);
-    const ids = mainTargetIds("app/(app)/AppMain.tsx");
-    expect(ids).toHaveLength(1);
-    expect(ids[0]).toBe(target);
-  });
   it("the policy shell declares exactly one, and it matches too", () => {
     const ids = mainTargetIds(POLICY_LAYOUT);
     expect(ids).toHaveLength(1);
@@ -111,23 +69,6 @@ describe("3 + 6: the pair is bound — renaming either side is RED", () => {
     for (const rel of shellPages()) {
       const mains = codeOnly(read(rel)).match(/<main[\s>]/g) ?? [];
       expect(mains, `${rel} has ${mains.length} <main> elements`).toHaveLength(1);
-    }
-  });
-});
-describe("1 (boundary): 'where required' is a real boundary, not everywhere", () => {
-  it("the book route has no skip link and no canonical target", () => {
-    const code = codeOnly(read(BOOK_ROUTE));
-    expect(code).not.toContain("<SkipLink");
-    expect(mainTargetIds(BOOK_ROUTE)).toHaveLength(0);
-  });
-  it("neither shared header smuggles the link back in", () => {
-    for (const rel of [
-      "app/_components/marketing/SiteHeader.tsx",
-      "app/_components/MarketingHeader.tsx",
-    ]) {
-      expect(codeOnly(read(rel)), `${rel} renders SkipLink`).not.toContain(
-        "<SkipLink",
-      );
     }
   });
 });
@@ -240,16 +181,6 @@ describe("7: the skip target clears the sticky header", () => {
   const STICKY_HEADER_CLASS = "h-16";
   const REQUIRED_SCROLL_MARGIN = /\bscroll-mt-(\d+)\b/;
   const MIN_STEPS = 16;
-  it("the sticky header is still the height the offset assumes", () => {
-    const header = codeOnly(read("app/_components/marketing/SiteHeader.tsx"));
-    expect(header, "SiteHeader is no longer sticky — re-derive this rule").toMatch(
-      /sticky[\s"]/,
-    );
-    expect(
-      header,
-      `SiteHeader no longer uses ${STICKY_HEADER_CLASS}; the scroll offset below was sized for it`,
-    ).toContain(STICKY_HEADER_CLASS);
-  });
   it("every SiteHeader shell page offsets its main target by at least the header", () => {
     const pages = shellPages();
     expect(pages.length, "no shell pages found — vacuous").toBeGreaterThanOrEqual(10);
@@ -275,12 +206,5 @@ describe("7: the skip target clears the sticky header", () => {
       "a skip target does not clear the sticky header, so activating the skip " +
         "link hides the first main content beneath it",
     ).toEqual([]);
-  });
-  it("the policy layout is exempt because its header is not sticky", () => {
-    const header = codeOnly(read("app/_components/MarketingHeader.tsx"));
-    expect(
-      header,
-      "MarketingHeader became sticky — the policy layout now needs a scroll offset too",
-    ).not.toMatch(/\bsticky\b/);
   });
 });

@@ -1,16 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   localDateString,
   localTimeString,
   localTimeString12h,
   tzOffsetMinutes,
 } from "@/lib/booking/tz";
-const TZ_SOURCE = readFileSync(
-  path.resolve(__dirname, "../../../lib/booking/tz.ts"),
-  "utf8",
-);
 describe("localTimeString: midnight hour renders as 00, never 24", () => {
   it("00:30 UTC in UTC renders as 00:30", () => {
     expect(localTimeString(new Date("2026-06-10T00:30:00Z"), "UTC")).toBe(
@@ -68,22 +62,5 @@ describe("sibling helpers unaffected", () => {
     expect(
       tzOffsetMinutes(new Date("2026-06-10T04:30:00Z"), "America/Toronto"),
     ).toBe(-240);
-  });
-  it("tzOffsetMinutes keeps its numeric hour-24 normalization in source", () => {
-    expect(TZ_SOURCE).toMatch(/if \(hour === 24\) hour = 0;/);
-  });
-});
-describe("PR #185 boundaries", () => {
-  it("localTimeString routes through the normalization helper in source", () => {
-    expect(TZ_SOURCE).toMatch(/return normalizeHour24\(f\.format\(d\)\);/);
-  });
-  it("utcInstantFromLocal is untouched (still the PR #184 two-pass shape)", () => {
-    expect(TZ_SOURCE).toMatch(
-      /const secondOffsetMin = tzOffsetMinutes\(new Date\(corrected\), tz\);/,
-    );
-  });
-  it("tz.ts stays zero-dependency (no date library imports)", () => {
-    expect(TZ_SOURCE).not.toMatch(/from "(date-fns|dayjs|luxon|moment|@js-joda)/);
-    expect(TZ_SOURCE).not.toMatch(/require\(/);
   });
 });

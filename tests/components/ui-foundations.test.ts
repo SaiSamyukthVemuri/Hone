@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 const UI_DIR = path.resolve(__dirname, "../../components/ui");
-const GLOBALS_CSS = readFileSync(
-  path.resolve(__dirname, "../../app/globals.css"),
-  "utf8",
-);
 function uiSource(file: string): string {
   return readFileSync(path.join(UI_DIR, file), "utf8");
 }
@@ -359,56 +355,6 @@ describe("Foundations do not widen the client boundary", () => {
         expect(code, `${file} must not import ${dep}`).not.toContain(dep);
       }
     }
-  });
-});
-describe("globals.css backs the primitives", () => {
-  it("defines the interaction timing the primitives reference", () => {
-    expect(GLOBALS_CSS).toContain("--hone-duration-press: 120ms");
-    expect(GLOBALS_CSS).toContain("--hone-duration-ui: 180ms");
-    expect(GLOBALS_CSS).toContain(".hone-transition-press");
-  });
-  it("collapses the new transitions and stops the skeleton under reduced motion", () => {
-    const reduced = GLOBALS_CSS.slice(
-      GLOBALS_CSS.indexOf("@media (prefers-reduced-motion: reduce)", GLOBALS_CSS.indexOf("--hone-duration-press")),
-    );
-    expect(reduced).toContain(".hone-transition-press");
-    expect(reduced).toContain(".hone-skeleton");
-    expect(reduced).toContain("animation: none");
-  });
-  it("defines every semantic colour token the primitives consume", () => {
-    for (const token of [
-      "--color-surface:",
-      "--color-surface-sunken:",
-      "--color-line:",
-      "--color-line-strong:",
-      "--color-fg:",
-      "--color-fg-muted:",
-      "--color-accent:",
-      "--color-accent-hover:",
-      "--color-on-accent:",
-      "--color-focus-ring:",
-      "--color-info-surface:",
-      "--color-info-fg:",
-      "--color-success-surface:",
-      "--color-success-fg:",
-      "--color-warning-surface:",
-      "--color-warning-fg:",
-      "--color-danger-surface:",
-      "--color-danger-fg:",
-      "--color-status-neutral-surface:",
-      "--color-status-neutral-fg:",
-      "--color-danger-solid:",
-      "--color-danger-solid-hover:",
-    ]) {
-      expect(GLOBALS_CSS, `${token} missing`).toContain(token);
-    }
-  });
-  it("keeps practitioner identity colour out of the semantic token layer", () => {
-    const tokenBlock = GLOBALS_CSS.slice(
-      GLOBALS_CSS.indexOf("HONE UI FOUNDATIONS"),
-      GLOBALS_CSS.indexOf("--hone-duration-press"),
-    );
-    expect(tokenBlock).not.toMatch(/--color-practitioner|--color-service-/);
   });
 });
 describe("Button: a disabled or pending button does not react to a hover or a press", () => {

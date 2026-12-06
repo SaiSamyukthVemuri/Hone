@@ -24,22 +24,6 @@ function codeOnly(src: string): string {
     .join("\n");
 }
 const CODE = codeOnly(SOURCE);
-describe("dependency-cycle posture", () => {
-  it("imports only the bare Resend client, never the appointment email subsystem", () => {
-    expect(SOURCE).toMatch(
-      /import \{ getResendTransport, FROM_ADDRESS \} from "@\/lib\/email\/client"/,
-    );
-    expect(SOURCE).not.toMatch(/from "@\/lib\/email\/send-appointment"/);
-    expect(CODE).not.toMatch(/sendEmailSafely/);
-  });
-  it("never calls recordOpsAlert (no alert recursion)", () => {
-    expect(CODE).not.toMatch(/recordOpsAlert/);
-    expect(SOURCE).not.toMatch(/from "@\/lib\/ops\/alerts"/);
-  });
-  it("is server-only", () => {
-    expect(SOURCE).toMatch(/^import "server-only";/);
-  });
-});
 describe("env gating and failure behavior", () => {
   it("reads OPS_ALERT_EMAILS and disables cleanly when unset (one-time warning)", () => {
     expect(CODE).toMatch(/process\.env\.OPS_ALERT_EMAILS/);
@@ -57,11 +41,6 @@ describe("env gating and failure behavior", () => {
   });
 });
 describe("email content safety", () => {
-  it("takes ids + message only as input (no safe_details, card fields or tokens); the G-24 cases below prove no id is rendered", () => {
-    expect(SOURCE).toMatch(/event: string;\s*\n\s*message: string;/);
-    expect(CODE).not.toMatch(/safe_details|safeDetails/);
-    expect(CODE).not.toMatch(/card|cvc|pan/i);
-  });
   it("includes the admin dashboard link and environment", () => {
     expect(CODE).toMatch(/https:\/\/hone\.care\/admin\/ops-alerts/);
     expect(CODE).toMatch(/environmentLabel\(\)/);

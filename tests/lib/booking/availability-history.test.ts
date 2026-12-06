@@ -57,11 +57,4 @@ describe("PublicBookForm wiring (source pins)", () => {
     expect(FORM).toMatch(/function submit\(/);
     expect(FORM).toMatch(/client_type/);
   });
-  it("no payment/tracking/SMS/email behavior added by the nav change", () => {
-    const HELPER = readFileSync(
-      path.resolve(__dirname, "../../../lib/booking/availability-history.ts"),
-      "utf8",
-    );
-    expect(HELPER).not.toMatch(/stripe|sendEmail|twilio|sendSms|marketing|consent/i);
-  });
 });

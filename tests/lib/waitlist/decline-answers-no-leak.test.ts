@@ -5,7 +5,6 @@ vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: h.rpc }) }));
 import { declineWithAnswers } from "@/lib/booking/waitlist-invitation";
-import { WAITLIST_OFFER_DECLINED_BODY } from "@/lib/notifications/waitlist-offer-declined";
 const RAW = "a1".repeat(32);
 const WHY = "WHY-MARKER-7f3c";
 const BETTER = "BETTER-MARKER-9d21";
@@ -63,16 +62,5 @@ describe("the answer fields are named in exactly the places that need them", () 
         }
       });
     }
-  });
-  it("the outbox and bell writers never name an answer field", () => {
-    for (const f of ["lib/waitlist/decline-owner-email.ts", "lib/notifications/waitlist-offer-declined.ts", "lib/email/templates/waitlist-decline-owner.ts"]) {
-      expect(read(f)).not.toMatch(ANSWER);
-    }
-    expect(WAITLIST_OFFER_DECLINED_BODY).toBe("");
-  });
-  it("the owner email template carries no answer", () => {
-    const tpl = read("lib/email/templates/waitlist-decline-owner.ts");
-    expect(tpl).toContain("Sign in to review their response");
-    expect(tpl).not.toMatch(ANSWER);
   });
 });

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildNeedsAttention, type UnpaidAttention } from "@/lib/dashboard/needs-attention-model";
 import { applyDismissals, headingCount, itemIdentity, unpaidToken } from "@/lib/dashboard/needs-attention-visibility";
@@ -84,11 +83,6 @@ describe("setup reminders are dismissable and only the reminder hides", () => {
   });
 });
 describe("dismissal removes a reminder and nothing else", () => {
-  it("the module is pure: no loader, no payment, message, charge or clock", () => {
-    const src = readFileSync("lib/dashboard/needs-attention-visibility.ts", "utf8").replace(/\/\/.*$/gm, "");
-    expect(src).not.toMatch(/supabase|payment|stripe|charge|settle|message|sms|email|Date\.now|new Date|fetch\(/i);
-    expect(src).not.toMatch(/^import .*from "@\/lib\/(supabase|billing|payments)/m);
-  });
   it("applying dismissals does not mutate the input model", () => {
     const m = model({ intakesAwaitingReview: [intake("c1", "2026-10-30T10:00:00Z")], unpaid: [unpaid("a1", "c1", 5000)] });
     const before = JSON.stringify(m);

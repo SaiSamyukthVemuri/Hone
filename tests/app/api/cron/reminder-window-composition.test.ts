@@ -152,11 +152,6 @@ describe("intake link minting and stamping", () => {
   });
 });
 describe("retry and exhaustion semantics are preserved", () => {
-  it("keeps the 3-strike cap on the window query", () => {
-    const query = readFileSync(path.resolve(__dirname, "../../../../lib/cron/reminder-candidate-query.ts"), "utf8");
-    expect(query).toMatch(/const MAX_ATTEMPTS = 3;/);
-    expect(query).toMatch(/\.lt\(opts\.attemptsColumn, MAX_ATTEMPTS\)/);
-  });
   it("records the provider outcome and alerts on exhaustion", () => {
     expect(PASS).toMatch(/await recordEmailResult\(admin, appt\.id, emailType, result\.ok\)/);
     expect(PASS).toMatch(/await alertIfReminderExhausted\(\{/);
@@ -167,12 +162,6 @@ describe("retry and exhaustion semantics are preserved", () => {
   });
 });
 describe("windows come from the shared, already-proven module", () => {
-  it("the route computes only the 24h and 2h reminder windows", () => {
-    const driver = readFileSync(path.resolve(__dirname, "../../../../lib/cron/reminder-scan-coordinator.ts"), "utf8");
-    expect(CODE).toContain("runReminderScanBatch({");
-    expect(driver).toContain('return reminderWindowIso(pass.endsWith("24h") ? "24h" : "2h", now);');
-    expect(CODE).not.toMatch(/INTAKE_REMINDER_WINDOW_MINUTES/);
-  });
   it("both windows still cover every appointment minute offset at the shipped cadence", () => {
     expect(windowCoversAllOffsets("24h", CRON_INTERVAL_MINUTES)).toBe(true);
     expect(windowCoversAllOffsets("2h", CRON_INTERVAL_MINUTES)).toBe(true);

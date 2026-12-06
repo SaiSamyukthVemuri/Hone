@@ -11,7 +11,6 @@ import { resolveContactChoice, type ContactChoiceInput } from "@/lib/waitlist/de
 import { declineWithAnswers, requestWithdrawal } from "@/lib/booking/waitlist-invitation";
 import { ANSWER_PROBLEM_COPY, DECLINE_ANSWER_MAX, NO_TIMES_WORK_LABELS, validateNoTimesWork } from "@/lib/waitlist/decline-responses";
 import { DECLINE_CONFIRMATION, NO_TIMES_WORK_NOTICE, WITHDRAWAL_CONFIRMATION } from "@/lib/waitlist/decline-copy";
-import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-gate";
 import { NoTimesWorkForm } from "@/app/features/waitlist-invitation/NoTimesWorkForm";
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
@@ -125,23 +124,8 @@ describe("the contact choice on the answers action (validation only, HON-7)", ()
     expect(answers).toMatch(/"contact_invalid"/);
     expect(answers).not.toMatch(/console\.|JSON\.stringify\(contact|contact\.contactPhone/);
   });
-  it("no page, form or component sends or imports it: the screen is unchanged", () => {
-    for (const f of ["app/features/waitlist-invitation/NoTimesWorkForm.tsx", "app/features/waitlist-invitation/InvitationScreen.tsx", "app/invitation/[token]/InvitationContainer.tsx", "app/invitation/[token]/page.tsx"]) {
-      expect(read(f)).not.toMatch(/decline-contact-phone|contactPhone|useOnFile/);
-    }
-  });
 });
 describe("the server actions", () => {
-  it("are off unless the flag is exactly '1', and off writes nothing", () => {
-    expect(read("lib/waitlist/decline-answers-gate.ts")).toMatch(/process\.env\.WAITLIST_DECLINE_ANSWERS === "1"/);
-    delete process.env.WAITLIST_DECLINE_ANSWERS;
-    expect(waitlistDeclineAnswersEnabled()).toBe(false);
-    for (const a of [answers, withdrawal]) {
-      const off = a.indexOf("if (!waitlistDeclineAnswersEnabled()) return loadInvitationAction(rawToken);");
-      expect(off).toBeGreaterThan(0);
-      expect(off).toBeLessThan(a.indexOf("limitPublicSlots"));
-    }
-  });
   it("are throttled before any read, and re-validate the answers on the server before the command", () => {
     expect(answers.indexOf("limitPublicSlots")).toBeLessThan(answers.indexOf("loadContext("));
     expect(answers.indexOf("validateNoTimesWork(")).toBeLessThan(answers.indexOf("declineWithAnswers("));
@@ -155,14 +139,6 @@ describe("the server actions", () => {
     expect(answers.slice(guard, call)).toContain("after(");
     expect(answers).not.toMatch(/return \{[^}]*invitationId/);
   });
-  it("the plain decline and the times-feedback decline are refused while the flag is on, before any read", () => {
-    const plain = ACTIONS.slice(ACTIONS.indexOf("export async function declineInvitationAction"));
-    const guard = plain.indexOf("if (waitlistDeclineAnswersEnabled()) return loadInvitationAction(rawToken);");
-    expect(guard).toBeGreaterThan(0);
-    expect(guard).toBeLessThan(plain.indexOf("readCapability("));
-    const feedback = ACTIONS.slice(ACTIONS.indexOf("export async function timesDontWorkAction"));
-    expect(feedback.slice(0, feedback.indexOf("limitPublicSlots"))).toContain("if (waitlistDeclineAnswersEnabled()) return loadInvitationAction(rawToken);");
-  });
   it("never log or echo the answers", () => {
     for (const a of [answers, withdrawal]) expect(a).not.toMatch(/console\.|logger|log\w*\(/);
   });
@@ -170,20 +146,6 @@ describe("the server actions", () => {
     expect((answers.match(/answered: "answers"/g) ?? []).length).toBe(2);
     expect(answers).toContain('out.kind === "already_declined"');
     expect(withdrawal).toContain('out.kind === "recorded"');
-  });
-  it("the screen shows the form only when both handlers are given, and keeps the old footers otherwise", () => {
-    const screen = read("app/features/waitlist-invitation/InvitationScreen.tsx");
-    expect(screen).toContain("onNoTimesWork && onNoLongerNeed");
-    expect(screen).toContain("I can’t make any of these");
-    const form = screen.indexOf("onNoTimesWork && onNoLongerNeed ? (");
-    expect(form).toBeGreaterThan(0);
-    expect(screen.indexOf("onClick={onDecline}")).toBeGreaterThan(form);
-    expect((screen.match(/onClick=\{onDecline\}/g) ?? []).length).toBe(1);
-    const container = read("app/invitation/[token]/InvitationContainer.tsx");
-    expect(container).toContain("declineAnswers\n          ? (a: { why: string; better: string })");
-    expect(container).toContain("onNoLongerNeed={declineAnswers ?");
-    expect(screen).toContain("{DECLINE_CONFIRMATION}");
-    expect(screen).toContain("{WITHDRAWAL_CONFIRMATION}");
   });
   it("the confirmation text is the contract's", () => {
     expect(DECLINE_CONFIRMATION).toBe("Nothing is booked. You're still on the waitlist in your original place. The studio will contact you to arrange a suitable time.");

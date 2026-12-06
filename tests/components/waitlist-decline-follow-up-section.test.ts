@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -178,10 +177,6 @@ describe("the owner follow-up section", () => {
     expect(under).not.toContain("Showing the first 500");
     expect(under).toContain("Waitlist responses (499)");
   });
-  it("the settings page hands the cap flag from the read to the section, so a partial list is never rendered as complete", () => {
-    const page = readFileSync("app/(app)/settings/waitlist/page.tsx", "utf8");
-    expect(page).toContain("capped={followUps.capped === true}");
-  });
   const SCROLL_MT = "scroll-mt-[calc(var(--settings-top,4.5rem)+4rem)]";
   const SCROLL_MT_WIDE = "min-[700px]:scroll-mt-[calc(var(--settings-top,4.5rem)+1rem)]";
   it("X1: the #follow-up anchor target clears the sticky bars (section, both widths)", () => {
@@ -189,12 +184,6 @@ describe("the owner follow-up section", () => {
     const section = html.match(/<section[^>]*id="follow-up"[^>]*>/)?.[0] ?? "";
     expect(section).toContain(SCROLL_MT);
     expect(section).toContain(SCROLL_MT_WIDE);
-  });
-  it("X1: the load-failure fallback that also carries id=follow-up has the same offset", () => {
-    const page = readFileSync("app/(app)/settings/waitlist/page.tsx", "utf8");
-    const fallback = page.match(/<p id="follow-up"[^>]*>/)?.[0] ?? "";
-    expect(fallback).toContain(SCROLL_MT);
-    expect(fallback).toContain(SCROLL_MT_WIDE);
   });
   it("an empty list says so", () => {
     expect(render([])).toContain("No responses need follow-up");

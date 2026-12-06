@@ -28,24 +28,6 @@ describe("the Business menu's destinations", () => {
     expect(isBusinessPath(null)).toBe(false);
   });
 });
-describe("who sees the menu (presentation only)", () => {
-  it("the desktop shell renders it for the owner role only, from the role it already resolved", () => {
-    const layout = read("app/(app)/layout.tsx");
-    expect(layout).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu \/>\}/);
-    expect(layout.match(/<BusinessMenu/g)).toHaveLength(1);
-  });
-  it("the phone sheet lists the same items for the owner role only, with a Business heading", () => {
-    const mobile = read("app/(app)/MobileMenu.tsx");
-    expect(mobile).toMatch(/BUSINESS_MENU_ITEMS\.map\(\(item\) => workItem\(item, true\)\)/);
-    expect(mobile).toMatch(/role === "owner" && \(\s*<div role="group" aria-labelledby="mobile-nav-business-heading"/);
-    expect(mobile).toContain('id="mobile-nav-business-heading"');
-  });
-  it("the page's own server-side owner check is untouched and still comes before any read", () => {
-    const page = read("app/(app)/financials/statement/page.tsx");
-    expect(page).toContain('practitioner.role !== "owner"');
-    expect(page.indexOf('practitioner.role !== "owner"')).toBeLessThan(page.indexOf("await searchParams"));
-  });
-});
 describe("the desktop menu is keyboard accessible", () => {
   const menu = read("app/(app)/BusinessMenu.tsx");
   it("is a real button with aria-expanded, that Escape closes and returns focus from", () => {

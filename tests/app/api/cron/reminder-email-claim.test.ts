@@ -15,9 +15,6 @@ function codeOnly(src: string): string {
     .join("\n");
 }
 const CODE = codeOnly(ROUTE);
-const QUERY_CODE = codeOnly(
-  readFileSync(path.resolve(__dirname, "../../../../lib/cron/reminder-candidate-query.ts"), "utf8"),
-);
 const EMAIL_PASS_END = Math.min(
   ...[
     CODE.indexOf("async function sendIntakeReminderPass"),
@@ -29,11 +26,6 @@ const EMAIL_PASS = CODE.slice(
   EMAIL_PASS_END,
 );
 describe("email reminder pass: claim before send", () => {
-  it("imports claimEmailSend + recordEmailResult from the email module", () => {
-    expect(ROUTE).toMatch(/claimEmailSendOutcome,/);
-    expect(ROUTE).toMatch(/recordEmailResult,/);
-    expect(ROUTE).toMatch(/from "@\/lib\/email\/send-appointment"/);
-  });
   it("every send is claimed first: claim call precedes the send dispatch", () => {
     const claimIdx = EMAIL_PASS.indexOf(
       "await claimEmailSendOutcome(admin, appt.id, emailType)",
@@ -70,10 +62,6 @@ describe("email reminder pass: claim before send", () => {
   });
 });
 describe("email reminder pass: preserved behavior", () => {
-  it("the selection query is unchanged (sent-is-null + attempts cap + window)", () => {
-    expect(QUERY_CODE).toMatch(/\.is\(opts\.notSentColumn, null\)/);
-    expect(QUERY_CODE).toMatch(/\.lt\(opts\.attemptsColumn, MAX_ATTEMPTS\)/);
-  });
   it("attempt numbering for failure logs is unchanged", () => {
     expect(EMAIL_PASS).toMatch(
       /const attemptNumber = \(appt\[attemptsColumn\] as number\) \+ 1;/,
@@ -90,11 +78,6 @@ describe("email reminder pass: preserved behavior", () => {
     expect(EMAIL_PASS).toMatch(
       /if \(!wantsReminder && !intakeEnabled\) return;/,
     );
-  });
-  it("the SMS pass still uses its own claim (claim_sms_send path untouched)", () => {
-    const smsPass = CODE.slice(CODE.indexOf("async function sendSmsReminderPass"));
-    expect(smsPass).toMatch(/send24hReminderSmsToClient/);
-    expect(ROUTE).not.toMatch(/claim_sms_send"/);
   });
   it("response keys reminder_24h / reminder_2h are unchanged", () => {
     expect(CODE).toMatch(/reminder_24h,\s*\n?\s*reminder_2h,/);

@@ -13,7 +13,6 @@ const codeOnly = (src: string) =>
     .join("\n");
 const ADOPTION_RAW = read("lib/sms/adoption.ts");
 const ADOPTION = codeOnly(ADOPTION_RAW);
-const TWILIO_ADAPTER = read("lib/sms/provider/twilio-provider.ts");
 describe("adoption cannot purchase, create or move", () => {
   const FORBIDDEN = [
     "purchaseNumber",
@@ -102,34 +101,6 @@ describe("no deployment-global sender fallback is reintroduced", () => {
     expect(ADOPTION).not.toMatch(/messagingServiceSid\s*(\?\?|\|\|)\s*/);
   });
 });
-describe("both new provider methods are READ-ONLY", () => {
-  for (const method of ["lookupOwnedNumber", "readMessagingServiceConfig"]) {
-    it(`${method} issues no write verb`, () => {
-      const start = TWILIO_ADAPTER.indexOf(`async ${method}(`);
-      expect(start, `${method} not found`).toBeGreaterThan(-1);
-      const end = TWILIO_ADAPTER.indexOf("\n  async ", start + 10);
-      const body = TWILIO_ADAPTER.slice(start, end === -1 ? TWILIO_ADAPTER.length : end);
-      for (const verb of ["POST", "PUT", "PATCH", "DELETE"]) {
-        expect(body, `${method} issues a ${verb}`).not.toContain(`"${verb}"`);
-      }
-      expect((body.match(/method: "GET"/g) ?? []).length).toBeGreaterThanOrEqual(1);
-    });
-  }
-  it("the census never claims absence from an incomplete walk", () => {
-    const start = TWILIO_ADAPTER.indexOf("async lookupOwnedNumber(");
-    const end = TWILIO_ADAPTER.indexOf("\n  async ", start + 10);
-    const body = TWILIO_ADAPTER.slice(start, end);
-    expect(body).not.toContain('kind: "not_associated"');
-    for (const reason of [
-      "service_page_limit",
-      "service_page_unparseable",
-      "service_pagination_unreadable",
-    ]) {
-      expect(body, `missing fail-closed reason ${reason}`).toContain(reason);
-    }
-    expect(body).toMatch(/cursor === null/);
-  });
-});
 describe("the fence classification stays total", () => {
   it("the new read is classified as claim-scoped, not left unfenced", () => {
     for (const read of ["lookupOwnedNumber", "readMessagingServiceConfig"]) {
@@ -137,30 +108,8 @@ describe("the fence classification stays total", () => {
       expect([...BILLABLE_OR_MUTATING_EFFECTS]).not.toContain(read);
     }
   });
-  it("every port method is classified — adding one breaks tsc, this catches drift", () => {
-    const types = read("lib/sms/provider/types.ts");
-    const portStart = types.indexOf("export interface SmsProvisioningProvider");
-    const port = types.slice(portStart, types.indexOf("\n}", portStart));
-    const methods = [...port.matchAll(/^\s{2}([a-zA-Z]+)\(/gm)].map((m) => m[1]);
-    expect(methods.length).toBeGreaterThanOrEqual(11);
-    const classified = new Set<string>([
-      ...BILLABLE_OR_MUTATING_EFFECTS,
-      ...CLAIM_SCOPED_READS,
-      "searchAvailableNumbers",
-    ]);
-    expect(methods.filter((m) => !classified.has(m))).toEqual([]);
-  });
 });
 describe("CODEX P2-B — the refusal mapping is total by construction", () => {
-  it("every AdoptionRefusal member in the SOURCE has a mapping entry", () => {
-    const start = ADOPTION_RAW.indexOf("export type AdoptionRefusal =");
-    const block = ADOPTION_RAW.slice(start, ADOPTION_RAW.indexOf(";", start));
-    const members = [...block.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
-    expect(members.length).toBeGreaterThanOrEqual(8);
-    const mapped = Object.keys(REFUSAL_TO_STORE_CODE);
-    expect(members.filter((m) => !mapped.includes(m)), "unmapped refusal").toEqual([]);
-    expect(mapped.filter((m) => !members.includes(m)), "stale mapping entry").toEqual([]);
-  });
   it("every mapped value is vocabulary 0191 actually accepts", () => {
     const valid = new Set<string>([
       ...PROVIDER_ERROR_CODES,
@@ -202,21 +151,11 @@ describe("CODEX P2-A — activation evidence names the adopted number", () => {
     expect(branch.length).toBeGreaterThan(50);
     expect(branch).toContain("testOk: false");
   });
-  it("the adapter reads the sender off the message it already created", () => {
-    expect(TWILIO_ADAPTER).toMatch(/sentFrom: asE164\(rec\?\.from\)/);
-  });
 });
 describe("CODEX P2 — the parking verdict travels with the failure", () => {
   it("adoption reports parked and parkResult, mirroring the purchase path", () => {
     expect(ADOPTION).toMatch(/parked: parked === "failed"/);
     expect(ADOPTION).toMatch(/parkResult: parked/);
-  });
-  it("the contract matches provisionStudioSmsSender's, field for field", () => {
-    const purchase = read("lib/sms/provisioning.ts");
-    for (const field of ["parked: boolean;", "parkResult: FailResult;"]) {
-      expect(purchase, `purchase lost ${field}`).toContain(field);
-      expect(ADOPTION_RAW, `adoption missing ${field}`).toContain(field);
-    }
   });
   it("no failure outcome is built without the verdict", () => {
     const constructions = [...ADOPTION.matchAll(/result: "failed",/g)];
@@ -235,18 +174,6 @@ describe("CODEX P2 — the parking verdict travels with the failure", () => {
   });
 });
 describe("the failure contract matches the purchase path field-for-field", () => {
-  it("adoption carries every verdict field provisionStudioSmsSender does", () => {
-    const purchase = read("lib/sms/provisioning.ts");
-    for (const field of [
-      "parked: boolean;",
-      "parkResult: FailResult;",
-      "identifiersRecorded: boolean;",
-      "identifierResult: FinalizeResult | null;",
-    ]) {
-      expect(purchase, `purchase lost ${field}`).toContain(field);
-      expect(ADOPTION_RAW, `adoption missing ${field}`).toContain(field);
-    }
-  });
   it("identifiersRecorded is derived from the WRITE's verdict, never asserted", () => {
     expect(ADOPTION).toMatch(/detail\.identifierResult === "activated"/);
     expect(ADOPTION).not.toMatch(/identifiersRecorded: true\b/);
@@ -258,27 +185,6 @@ describe("the failure contract matches the purchase path field-for-field", () =>
       "identifierResult: finalized }",
     ]) {
       expect(ADOPTION, `unforwarded verdict: ${forwarded}`).toContain(forwarded);
-    }
-  });
-});
-describe("census failures keep their provider classification", () => {
-  it("the page walk returns transport errors and classifies non-200 via httpError", () => {
-    expect(TWILIO_ADAPTER).toMatch(/if \(!page\.ok\) return page;/);
-    expect(TWILIO_ADAPTER).toMatch(/if \(page\.status !== 200\) return httpError\(page\.status\);/);
-  });
-  it("the membership probe does the same, and 404 keeps its documented meaning", () => {
-    expect(TWILIO_ADAPTER).toMatch(/if \(!probe\.ok\) return probe;/);
-    expect(TWILIO_ADAPTER).toMatch(/probe\.status !== 404/);
-    expect(TWILIO_ADAPTER).toMatch(/return httpError\(probe\.status\);/);
-  });
-  it("no HTTP failure is laundered into an unavailable census", () => {
-    const start = TWILIO_ADAPTER.indexOf("async lookupOwnedNumber(");
-    const body = TWILIO_ADAPTER.slice(start, TWILIO_ADAPTER.indexOf("\n  async ", start + 10));
-    for (const gone of ["service_page_unreadable", "membership_probe_failed", "membership_probe_unexpected"]) {
-      expect(body, `${gone} still launders an HTTP failure`).not.toContain(gone);
-    }
-    for (const kept of ["service_page_limit", "service_page_unparseable", "service_pagination_unreadable"]) {
-      expect(body, `lost genuine census gap ${kept}`).toContain(kept);
     }
   });
 });

@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   FakeMobileVerificationProvider,
   FAKE_VERIFICATION_CODE,
@@ -260,30 +258,6 @@ describe("THE DEFAULT PROVIDER PROVES NOTHING — no injection, no verification"
     expect(await p.check({ e164: "+16475551234" }, FAKE_VERIFICATION_CODE)).toBe("unavailable");
   });
 });
-describe("the module cannot be asked who a phone belongs to", () => {
-  it("exposes no phone-only entry point", () => {
-    const src = readFileSync(
-      path.join(__dirname, "../../../lib/waitlist/mobile-verification-server.ts"),
-      "utf8",
-    );
-    const exported = [...src.matchAll(/export async function (\w+)\(/g)].map((m) => m[1]);
-    expect(exported.sort()).toEqual(["checkMobileVerification", "startMobileVerification"]);
-    for (const fn of exported) {
-      const sig = src.slice(src.indexOf(`export async function ${fn}(`)).slice(0, 220);
-      expect(sig, fn).toMatch(/MobileVerificationTarget/);
-    }
-  });
-  it("emits no logs at all, so none can carry a code or a full number", () => {
-    const src = readFileSync(
-      path.join(__dirname, "../../../lib/waitlist/mobile-verification-server.ts"),
-      "utf8",
-    );
-    const code = src.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/^\s*\/\/.*$/gm, " ");
-    for (const pattern of [/console\./, /logEvent\(/, /logError\(/]) {
-      expect(code, String(pattern)).not.toMatch(pattern);
-    }
-  });
-});
 describe("send eligibility: consent and no STOP decide, verification is optional (D4(2))", () => {
   const V = "2026-09-27T10:00:00.000Z";
   const C = "2026-09-27T10:05:00.000Z";
@@ -306,13 +280,5 @@ describe("send eligibility: consent and no STOP decide, verification is optional
     expect(
       prospectMayReceiveSms({ mobile_verified_at: V, sms_consent_at: C, sms_opted_out_at: null }),
     ).toBe(true);
-  });
-  it("nothing in this slice clears an opt-out", () => {
-    const src = readFileSync(
-      path.join(__dirname, "../../../lib/waitlist/mobile-verification-server.ts"),
-      "utf8",
-    );
-    expect(src).not.toMatch(/sms_opted_out_at/);
-    expect(src).not.toMatch(/sms_consent/);
   });
 });

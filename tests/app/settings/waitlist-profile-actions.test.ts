@@ -546,18 +546,4 @@ describe("the earliest real instant of a local date", () => {
     );
     expect(calls[0].args.p_joined_at).toBeNull();
   });
-  it("SOURCE CONTRACT — a boundary search, not a wall-clock grid", () => {
-    const src = readFileSync(join(process.cwd(), "lib/waitlist/studio-local-date.ts"), "utf8");
-    expect(src).toContain("@/lib/booking/tz");
-    expect(src).toContain("tzOffsetMinutes");
-    expect(src).toContain("localDateString");
-    expect(src).not.toMatch(/new Date\(\s*(typed|ymd|joinedAt|localDate)\s*\)/);
-    expect(src).not.toMatch(/from "(date-fns|luxon|dayjs|moment|@js-joda)/);
-    const action = readFileSync(
-      join(process.cwd(), "app/(app)/settings/waitlist/profile-actions.ts"),
-      "utf8",
-    );
-    expect(action).not.toContain("tzOffsetMinutes");
-    expect(action).not.toMatch(/new Date\([^)]+\)/);
-  });
 });

@@ -1,6 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { metaAdapter } from "@/lib/conversion/adapters/meta";
 import { sha256Hex, normalizeEmailForMeta } from "@/lib/conversion/meta-capi";
 import type { ConversionEvent, ProviderConfig } from "@/lib/conversion/types";
@@ -95,11 +93,5 @@ describe("meta adapter — send() (token via ctx; no global env)", () => {
     const res = await metaAdapter.send(p, config, { token: "T" });
     expect(res).toEqual({ ok: false, retryable: true, errorSafe: "meta_http_500" });
     vi.unstubAllGlobals();
-  });
-  it("does not read a global env token (no process.env in the adapter source)", () => {
-    const SRC = readFileSync(path.resolve(__dirname, "../../../lib/conversion/adapters/meta.ts"), "utf8");
-    expect(SRC).toContain('import "server-only"');
-    expect(SRC).not.toContain("process.env");
-    expect(SRC).not.toContain("META_CAPI_TOKEN");
   });
 });

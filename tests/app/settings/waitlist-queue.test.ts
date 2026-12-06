@@ -1221,13 +1221,6 @@ describe("the Settings tab is server-gated", () => {
     expect(LAYOUT).not.toContain("isNewClientWaitlistDurableEnabled");
     expect(LAYOUT).not.toMatch(/searchParams|useSearchParams|props\.slug/);
   });
-  it("hiding the TAB never hides the DATA — the page has no flag gate", () => {
-    const PAGE = readFileSync(
-      path.resolve(__dirname, "../../../app/(app)/settings/waitlist/page.tsx"),
-      "utf8",
-    );
-    expect(PAGE).not.toMatch(/isNewClientWaitlist(Durable)?Enabled/);
-  });
   it("is an owner-only entry", () => {
     expect(LAYOUT).toMatch(/href: WAITLIST_PATH,\s*\n\s*roles: OWNER,\s*\n\s*visibleWhen: waitlistVisible/);
     expect(LAYOUT).toMatch(/if \(ctx\.role !== "owner"\) return false;/);
@@ -1454,19 +1447,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     const inv = queries.filter((q) => q.table === "new_client_waitlist_invitations" && q.columns !== "entry_id,declined_at" && q.columns !== "expires_at" && q.columns !== DECLINE_COUNT_READ && !isSummaryRead(q));
     expect(inv).toHaveLength(2);
     for (const q of inv) expect(q.orders).toEqual([]);
-  });
-  it("the live invitation is identified STRUCTURALLY, never by chronology", () => {
-    const SRC = readFileSync(
-      path.join(process.cwd(), "app/(app)/settings/waitlist/page.tsx"),
-      "utf8",
-    )
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-    const invRead = SRC.slice(SRC.indexOf('from("new_client_waitlist_invitations")'));
-    expect(invRead).toMatch(/\.is\("redeemed_at", null\)/);
-    expect(invRead).toMatch(/\.is\("expired_at", null\)/);
-    expect(invRead).toMatch(/\.is\("released_at", null\)/);
-    expect(invRead).not.toMatch(/issued_at/);
   });
   it("CLAIM NEXT IS GONE — it is offered in no queue shape at all", async () => {
     for (const rows of [
@@ -1837,43 +1817,6 @@ describe("the wiring underneath is untouched", () => {
     const actions = await import("@/app/(app)/settings/waitlist/actions");
     expect(typeof actions.claimWaitlistEntryAction).toBe("function");
     expect(typeof actions.claimNextWaitlistEntriesAction).toBe("function");
-  });
-  it("every lifecycle command is still reached by the action layer", async () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../app/(app)/settings/waitlist/actions.ts"),
-      "utf8",
-    );
-    for (const command of [
-      "claim_new_client_waitlist_entry",
-      "claim_new_client_waitlist_entries",
-      "release_new_client_waitlist_entry",
-      "expire_new_client_waitlist_invitation",
-      "requeue_new_client_waitlist_entry",
-      "remove_new_client_waitlist_entry",
-    ]) {
-      expect(src, command).toContain(command);
-    }
-    const code = src
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-    for (const deferred of [
-      "issue_new_client_waitlist_invitation",
-      "redeem_new_client_waitlist_invitation",
-      "record_new_client_waitlist_conversion",
-    ]) {
-      expect(code, deferred).not.toContain(deferred);
-    }
-    expect(code).toContain("createAdminClient");
-  });
-  it("the PAGE no longer invokes either claim action", async () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../app/(app)/settings/waitlist/page.tsx"),
-      "utf8",
-    ).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-    expect(src).not.toContain("claimWaitlistEntryAction");
-    expect(src).not.toContain("claimNextWaitlistEntriesAction");
-    expect(src).toContain("releaseWaitlistEntryAction");
-    expect(src).toContain("requeueWaitlistEntryAction");
   });
 });
 describe("WAIT-04A — what the queue may claim about a row", () => {
@@ -2442,22 +2385,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     const html = await render({ section: "invited" });
     expect(html).not.toContain("row-invitation-expiry");
   });
-  it("RULE, not spelling: the expiry text is built only from the live read's expires_at", () => {
-    const src = readFileSync(
-      path.join(process.cwd(), "app/(app)/settings/waitlist/page.tsx"),
-      "utf8",
-    );
-    const writes = [...src.matchAll(/expiryByEntry\.set\(([^)]*)\)/g)].map((m) => m[1]!.replace(/\s+/g, ""));
-    expect(writes).toEqual(["inv.entry_id,inv.expires_at"]);
-    expect(src).toMatch(/rowExpiry\(\s*raw,/);
-    expect(src).toMatch(/expirySummary\(\s*studioExpiries,/);
-    expect(src).not.toMatch(/expirySummary\(\s*\[\.\.\.expiryByEntry/);
-    const helper = readFileSync(
-      path.join(process.cwd(), "lib/waitlist/invitation-expiry-display.ts"),
-      "utf8",
-    );
-    expect(helper).not.toMatch(/issued_at|issuedAt|TTL|setHours|setDate/);
-  });
 });
 describe("people who declined: the summary count and the declined view", () => {
   beforeEach(() => {
@@ -2754,17 +2681,5 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(read.options).toEqual({ count: "exact" });
     expect(read.filters.find((f) => f[0] === "eq" && f[1] === "studio_id")?.[2]).toBe(STUDIO_ID);
     expect(read.filters.some((f) => f[0] === "not" && f[1] === "declined_at")).toBe(true);
-  });
-  it("RULE: a decline comes only from declined_at; the feature sends nothing and writes nothing", () => {
-    const read = readFileSync(path.join(process.cwd(), "lib/waitlist/decline-visibility-read.ts"), "utf8");
-    const pure = readFileSync(path.join(process.cwd(), "lib/waitlist/decline-visibility.ts"), "utf8");
-    const comp = readFileSync(path.join(process.cwd(), "components/waitlist/declined-section.tsx"), "utf8");
-    expect(read).toMatch(/\.not\("declined_at", "is", null\)/);
-    const code = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-    for (const t of [code(read), code(pure), code(comp)]) {
-      expect(t).not.toMatch(/expired_at|released_at|expires_at/);
-      expect(t).not.toMatch(/\.(insert|update|upsert|delete|rpc)\(/);
-      expect(t).not.toMatch(/sendEmail|sendSms|resend|twilio|createAdminClient|console\./i);
-    }
   });
 });

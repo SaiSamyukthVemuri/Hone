@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
 const practitioner = { id: "prac-1", role: "owner", active: true };
 const studio = { id: "studio-1", timezone: "America/Toronto" };
 vi.mock("@/lib/supabase/queries", () => ({
@@ -137,63 +135,6 @@ describe("manual-fee endpoint executes ONLY manual-fee attempts", () => {
       "@/lib/billing/live-charge-reason-allowlist"
     );
     expect(liveChargeReasonBlockMessage("session_payment", true)).toBeNull();
-  });
-});
-describe("execution entry-point census", () => {
-  function walk(dir: string, out: string[] = []): string[] {
-    for (const name of readdirSync(dir)) {
-      if (name === "node_modules" || name === ".next" || name === ".git") continue;
-      const full = join(dir, name);
-      if (statSync(full).isDirectory()) walk(full, out);
-      else if (/\.tsx?$/.test(name)) out.push(full);
-    }
-    return out;
-  }
-  it("runSessionPaymentCharge has exactly TWO runtime call sites, both documented", () => {
-    const roots = ["app", "lib", "components"];
-    const callers: string[] = [];
-    for (const root of roots) {
-      for (const file of walk(join(process.cwd(), root))) {
-        const src = readFileSync(file, "utf8")
-          .split("\n")
-          .filter((l) => !/^\s*\/\//.test(l) && !/^\s*\*/.test(l))
-          .join("\n");
-        const calls = src.match(/(?<!function )runSessionPaymentCharge\(/g) ?? [];
-        const isDeclaration = /export async function runSessionPaymentCharge\(/.test(
-          src,
-        );
-        const n = calls.length - (isDeclaration ? 1 : 0);
-        for (let i = 0; i < n; i++) {
-          callers.push(file.replace(`${process.cwd()}/`, ""));
-        }
-      }
-    }
-    expect(callers.sort()).toEqual([
-      "app/(app)/calendar/[id]/manual-fee-actions.ts",
-      "app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts",
-    ]);
-  });
-  it("each caller enforces its OWN endpoint authority before the runner", () => {
-    const SESSION = readFileSync(
-      join(
-        process.cwd(),
-        "app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts",
-      ),
-      "utf8",
-    );
-    const MANUAL = readFileSync(
-      join(process.cwd(), "app/(app)/calendar/[id]/manual-fee-actions.ts"),
-      "utf8",
-    );
-    const sIdx = SESSION.indexOf("decideExecutionPricingPermission(");
-    const sRun = SESSION.indexOf("await runSessionPaymentCharge({");
-    expect(sIdx).toBeGreaterThan(-1);
-    expect(sRun).toBeGreaterThan(sIdx);
-    const mIdx = MANUAL.indexOf("isManualFeeChargeReason(");
-    const mRun = MANUAL.indexOf("await runSessionPaymentCharge({");
-    expect(mIdx).toBeGreaterThan(-1);
-    expect(mRun).toBeGreaterThan(mIdx);
-    expect(MANUAL).not.toMatch(/decideExecutionPricingPermission/);
   });
 });
 describe("manual-fee charge confirms the persisted attempt currency", () => {

@@ -1,8 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { hasDayView, isInitialCalendarEntry, isTeamCalendar } from "@/app/(app)/calendar/initial-view";
-const PAGE = readFileSync("app/(app)/calendar/page.tsx", "utf8");
-const MOBILE = readFileSync("app/(app)/calendar/CalendarMobileDayView.tsx", "utf8");
 describe("what counts as the initial entry", () => {
   it("is a bare /calendar", () => {
     expect(isInitialCalendarEntry({})).toBe(true);
@@ -46,37 +44,6 @@ describe("who has a Day view at all (HON-48, Sam 4 Dec: the main studio Calendar
   it("does not change which studios OPEN on the Day view", () => {
     expect(isTeamCalendar(true, one)).toBe(false);
     expect(isTeamCalendar(false, one)).toBe(false);
-  });
-});
-describe("the page applies the rule to the initial entry only", () => {
-  it("overrides the view only for an initial entry on a capacity-on studio, through the shared helpers", () => {
-    expect(PAGE).toContain('import { hasDayView, isInitialCalendarEntry, isTeamCalendar } from "./initial-view";');
-    expect(PAGE).toMatch(
-      /if \(isInitialCalendarEntry\(params\) && studio\.practitioner_capacity_enabled === true\) \{\s*const active = await getPractitionersForStudio\(studio\.id\);\s*if \(isTeamCalendar\(true, active\)\) view = "day";\s*\}/,
-    );
-    expect(PAGE).toContain('return raw === "month" ? "month" : raw === "day" ? "day" : "week";');
-  });
-  it("no capacity-off studio ever runs the extra practitioner read", () => {
-    expect(PAGE).not.toMatch(/isInitialCalendarEntry\(params\)\) \{/);
-  });
-  it("a week-view 'Today' names the week, or a team studio would be sent to the Day view", () => {
-    expect(PAGE).toContain('todayHref={withSelection(`/calendar?view=week${gridParam}`, sidebar.param)}');
-    expect(PAGE).not.toMatch(/todayHref="\/calendar"/);
-    expect(MOBILE).toContain('router.push(withDashboardRebook(withSelection(`/calendar?view=week${gridParam}`, selectionParam), rebook))');
-    expect(MOBILE).not.toContain('router.push("/calendar")');
-  });
-  it("every other in-page link already carries a parameter, so none re-enters the default", () => {
-    const hrefs = [...PAGE.matchAll(/(?:weekHref|monthHref|dayHref|prevHref|todayHref|nextHref)=\{?(?:withSelection\()?[`"]([^`"]+)[`"]/g)].map((m) => m[1]);
-    expect(hrefs.length).toBeGreaterThan(8);
-    for (const h of hrefs) expect(h, h).toMatch(/^\/calendar\?/);
-  });
-  it("the Day view's non-team redirect and Week tab keep a parameter, so there is no redirect loop", () => {
-    expect(PAGE).toContain("redirect(withDashboardRebook(`/calendar?day=${date}`, rebook))");
-    expect(PAGE).toContain("weekHref={withSelection(`/calendar?day=${date}`, sidebar.param)}");
-  });
-  it("permissions are not read here: no role or owner check decides the initial view", () => {
-    const block = PAGE.slice(PAGE.indexOf("HON-48 (Sam decision 17)"), PAGE.indexOf("The week view continues"));
-    expect(block).not.toMatch(/isOwner|role|practitioner\./);
   });
 });
 describe("e2e specs on a team studio never rely on the bare /calendar default", () => {

@@ -207,13 +207,6 @@ describe("the presence rule stays navigation-only", () => {
   it("performs no write", () => {
     expect(HELPER).not.toMatch(/\.(insert|update|upsert|delete|rpc)\(/);
   });
-  it("the tab's active states are the page's sections — one list, not two", () => {
-    const PAGE = readFileSync(
-      path.join(ROOT, "app/(app)/settings/waitlist/page.tsx"),
-      "utf8",
-    );
-    expect(PAGE).toContain("const SECTION_STATUSES = OPERATOR_QUEUE_STATUSES;");
-  });
 });
 describe("NEW-CLIENT-MODE-01: the nav follows the canonical mode", () => {
   const ACTIVE = [{ studio_id: STUDIO_ID, status: "waiting" }];

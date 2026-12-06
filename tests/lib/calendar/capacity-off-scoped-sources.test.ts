@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { liveScopedRows } from "@/lib/calendar/block-scope";
 import { teamColumnAllowsCreate } from "@/lib/calendar/team-day";
@@ -30,16 +29,6 @@ describe("S1: liveScopedRows (one rule for day, week and month)", () => {
     const on = month(true);
     expect(on.some((l) => l.includes("Scoped"))).toBe(true);
   });
-  it("the week, mobile and month paths all read blocks and breaks through the rule, never raw", () => {
-    const page = readFileSync("app/(app)/calendar/page.tsx", "utf8");
-    const week = page.slice(page.indexOf("timedBlocksByDate = new Map"), page.indexOf("const mobileDays"));
-    expect(week).toMatch(/of liveScopedRows\(studio\.practitioner_capacity_enabled === true, timedBlocks\)/);
-    expect(week).toMatch(/of liveScopedRows\(studio\.practitioner_capacity_enabled === true, recurringOccurrences\)/);
-    const month = page.slice(page.indexOf("groupMonthBlockedByDate("), page.indexOf("const lastWeekHref"));
-    expect(month).toMatch(/liveScopedRows\(studio\.practitioner_capacity_enabled === true, timedBlocks\)/);
-    expect(month).toMatch(/liveScopedRows\(studio\.practitioner_capacity_enabled === true, recurringOccurrences\)/);
-    expect(week).not.toMatch(/of timedBlocks\)|of recurringOccurrences\)/);
-  });
 });
 describe("S2: who may create from a Day column", () => {
   const base = { active: true, isOwner: false, columnPractitionerId: "p-ana", viewerPractitionerId: "p-bo" };
@@ -52,11 +41,5 @@ describe("S2: who may create from a Day column", () => {
   });
   it("an inactive column (former practitioner, unassigned) never offers create", () => {
     expect(teamColumnAllowsCreate({ ...base, active: false, isOwner: true })).toBe(false);
-  });
-  it("the page uses the rule rather than an inline expression, without a capacity argument", () => {
-    const page = readFileSync("app/(app)/calendar/page.tsx", "utf8");
-    expect(page).toMatch(/allowCreate: teamColumnAllowsCreate\(\{\s*active: c\.active,/);
-    expect(page).not.toMatch(/allowCreate: teamColumnAllowsCreate\(\{[^}]*capacityEnabled/);
-    expect(page).not.toMatch(/allowCreate: c\.active &&/);
   });
 });

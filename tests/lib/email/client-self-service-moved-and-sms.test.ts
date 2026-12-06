@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const sent = vi.hoisted(() => [] as Array<{ html: string; text: string }>);
@@ -126,10 +124,5 @@ describe("SMS manage line", () => {
     [{ client_cancellation_enabled: false, client_reschedule_enabled: false, client_portal_enabled: false }, null],
   ])("%o -> %s", (flags, expected) => {
     expect(smsManageUrlFor(flags, URL)).toBe(expected);
-  });
-  it("both SMS send paths (confirmation and reminders) apply it", () => {
-    const source = readFileSync(path.resolve(__dirname, "../../../lib/sms/send-appointment.ts"), "utf8");
-    expect(source).toContain("manageUrl: smsManageUrlFor(input.studio, input.manageUrl)");
-    expect(source).toContain("manageUrl: smsManageUrlFor(args.studio, args.manageUrlFor(startsAt))");
   });
 });

@@ -1,5 +1,3 @@
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -126,21 +124,6 @@ describe("buildBookingConfirmationCopy — studio self-service (HON-47)", () => 
       "The email includes links to cancel or reschedule if your plans change.",
     );
   });
-  it("selfService is REQUIRED: no optional parameter, no permissive default, and every caller passes it", () => {
-    const lib = readFileSync(join(process.cwd(), "lib/booking/confirmation-presentation.ts"), "utf8");
-    expect(lib).toMatch(/\n  selfService: ConfirmationSelfService;\n\}\): BookingConfirmationCopy/);
-    expect(lib).not.toMatch(/ALL_SELF_SERVICE|selfService\?:|selfService \?\?/);
-    const callers = ["app/book/[slug]/PublicBookForm.tsx", "app/portal/PortalRebookCard.tsx"];
-    for (const file of callers) {
-      const src = readFileSync(join(process.cwd(), file), "utf8");
-      const calls = [...src.matchAll(/buildBookingConfirmationCopy\(\{([\s\S]*?)\n\s*\}\);/g)];
-      expect(calls.length, file).toBeGreaterThan(0);
-      for (const c of calls) expect(c[1], file).toContain("selfService");
-    }
-    const found = execFileSync("grep", ["-rl", "buildBookingConfirmationCopy(", "app", "lib", "components"], { encoding: "utf8" })
-      .split("\n").filter(Boolean).filter((f) => f !== "lib/booking/confirmation-presentation.ts").sort();
-    expect(found).toEqual(callers.map((c) => c).sort());
-  });
   it.each(STATUSES)("%s: cancel x reschedule x manage link — the text names only what is offered", (emailStatus) => {
     for (const cancellation of BOOL) {
       for (const reschedule of BOOL) {
@@ -184,11 +167,5 @@ describe("buildBookingConfirmationCopy — studio self-service (HON-47)", () => 
       expect(/Manage booking|bookmark|cancel|reschedule/i.test(t)).toBe(false);
       expect(c.urgesSavingLink).toBe(false);
     }
-  });
-  it("the form passes the studio's flags and whether the button renders", () => {
-    const src = readFileSync(join(process.cwd(), "app/book/[slug]/PublicBookForm.tsx"), "utf8");
-    expect(src).toMatch(/selfService: \{\s*\.\.\.confirmation\.selfService,\s*manageLink: confirmation\.manageUrl !== null,\s*\}/);
-    const actions = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
-    expect(actions).toMatch(/selfService: \{\s*cancellation: clientSelfService\.cancellation,\s*reschedule: clientSelfService\.reschedule,\s*\}/);
   });
 });

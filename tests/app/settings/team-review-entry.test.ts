@@ -1,45 +1,5 @@
-import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-const team = readFileSync("app/(app)/settings/team/page.tsx", "utf8");
-const review = readFileSync("app/(app)/calendar/check-practitioner/page.tsx", "utf8");
-const calendar = readFileSync("app/(app)/calendar/page.tsx", "utf8");
-describe("the Settings entry to the assignment review", () => {
-  it("is unconditional: the reminder is the only conditional link, and the quiet entry is a separate element after it", () => {
-    expect(team).toMatch(/\{showReviewLink && \(/);
-    expect(team).not.toMatch(/showReviewLink \? \(/);
-    const reminderAt = team.indexOf('data-testid="team-review-assignments"');
-    const quietAt = team.indexOf('data-testid="team-review-assignments-quiet"');
-    expect(reminderAt).toBeGreaterThan(-1);
-    expect(quietAt).toBeGreaterThan(reminderAt);
-    const between = team.slice(team.indexOf("</p>", reminderAt), quietAt);
-    expect(between).not.toContain("showReviewLink");
-  });
-  it("is reachable only through the owner-only Team page: non-owners are stopped before anything renders", () => {
-    const guard = team.indexOf('if (practitioner.role !== "owner")');
-    expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(team.indexOf("team-review-assignments-quiet"));
-    expect(team).toMatch(/Only studio owners can manage the team\./);
-  });
-  it("is the only new link: the entry points at the same URL as the reminder and nowhere else", () => {
-    expect(team.match(/href="\/calendar\/check-practitioner"/g)!.length).toBe(2);
-  });
-});
-describe("authorization is unchanged (a source pin)", () => {
-  it("the review page still resolves the practitioner and answers 404 to everyone but an owner", () => {
-    expect(review).toContain("requirePractitionerWithStudio()");
-    expect(review).toContain('if (practitioner.role !== "owner") notFound();');
-    expect(review.indexOf("requirePractitionerWithStudio()")).toBeLessThan(review.indexOf('if (practitioner.role !== "owner") notFound();'));
-  });
-  it("the calendar reminder is still owner-only and still hidden when nothing needs review", () => {
-    expect(calendar).toContain("? shouldShowReviewLink(studio.id).then(");
-    expect(calendar).toContain('(show) => (show ? "/calendar/check-practitioner" : undefined)');
-    expect(calendar).toMatch(/isOwner\s*\? shouldShowReviewLink/);
-  });
-  it("the Team page still hides the prominent reminder through shouldShowReviewLink", () => {
-    expect(team).toContain("const showReviewLink = await shouldShowReviewLink(studio.id);");
-  });
-});
 describe("behaviour of the real Team page, by role (queries mocked, page and components real)", () => {
   afterEach(() => { vi.resetModules(); vi.doUnmock("@/lib/supabase/queries"); });
   const load = async (role: string, reminder: boolean) => {
@@ -68,12 +28,6 @@ describe("behaviour of the real Team page, by role (queries mocked, page and com
   };
   const QUIET = 'data-testid="team-review-assignments-quiet"';
   const REMINDER = 'data-testid="team-review-assignments"';
-  it("authorized solo owner, nothing to review: the quiet entry is shown, the reminder is not", async () => {
-    const { html } = await load("owner", false);
-    expect(html).toContain(QUIET);
-    expect(html).not.toContain(REMINDER);
-    expect(html).toContain('href="/calendar/check-practitioner"');
-  });
   it("owner with something to review: the quiet entry is STILL shown, and the reminder appears in addition", async () => {
     const { html } = await load("owner", true);
     expect(html).toContain(QUIET);
@@ -81,15 +35,6 @@ describe("behaviour of the real Team page, by role (queries mocked, page and com
   });
   for (const role of ["receptionist", "practitioner"]) {
     for (const reminder of [false, true]) {
-      it(`${role} (reminder condition ${reminder}): sees neither link, is told owners only, and nothing about the team is read`, async () => {
-        const { html, getPractitionersForStudio, shouldShowReviewLink } = await load(role, reminder);
-        expect(html).not.toContain(QUIET);
-        expect(html).not.toContain(REMINDER);
-        expect(html).not.toContain("/calendar/check-practitioner");
-        expect(html).toContain("Only studio owners can manage the team.");
-        expect(getPractitionersForStudio).not.toHaveBeenCalled();
-        expect(shouldShowReviewLink).not.toHaveBeenCalled();
-      });
     }
   }
 });

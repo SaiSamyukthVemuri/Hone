@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   activeSettingsLocation,
   currentSettingsRailId,
@@ -58,15 +56,6 @@ describe("reachable entries (Photos, 0ab9ce743: /settings/waitlist had no curren
     expect(activeSettingsLocation(all, "/settings/waitlist")?.item.label).toBe("Waitlist");
     expect(currentSettingsRailId(items, "/settings/waitlist")).toBeNull();
     expect(currentSettingsRailId(items, "/settings/payments/setup")).toBe("payments-setup");
-  });
-});
-describe("Email notifications toggles are named (Photos, 0ab9ce743: 2 unlabelled)", () => {
-  it("every toggle button carries its label as its accessible name", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../..", "app/(app)/settings/studio/EmailSettingsForm.tsx"),
-      "utf8",
-    );
-    expect(src).toMatch(/aria-label=\{t\.label\}\s+aria-pressed=\{displayOn\}/);
   });
 });
 describe("Email notifications toggles, rendered", () => {

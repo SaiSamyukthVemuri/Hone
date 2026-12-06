@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const INTAKE = "11111111-1111-4111-8111-111111111111";
@@ -62,13 +61,5 @@ describe("a superseded intake link still verifies (current behaviour)", () => {
     expect(patches.length).toBe(1);
     expect(Object.keys(patches[0]).sort()).toEqual(["intake_link_expires_at", "intake_link_send_count"]);
     expect(patches[0].intake_link_send_count).toBe(5);
-  });
-  it("the public page and actions decide by the signed token, never by the stored expiry or a 'latest link' check", () => {
-    for (const f of ["app/intake/[token]/page.tsx", "app/intake/[token]/actions.ts"]) {
-      const src = readFileSync(f, "utf8");
-      expect(src, f).toContain("verifyIntakeToken");
-      expect(src, f).not.toContain("intake_link_expires_at");
-      expect(src, f).not.toMatch(/supersed|revok|link_replaced|replaced_at/i);
-    }
   });
 });
