@@ -261,12 +261,13 @@ export default function PrivacyPolicyPage() {
 
       <H3 id="appointment-text-messages">Appointment text messages</H3>
       <P>
-        If you tick the text-message box when you book online,{" "}
+        If you tick the text-message box when you book online, or on a consent
+        page the studio sent you by email,{" "}
         <strong>the studio you booked with sends you text messages, using Hone</strong>:
         appointment confirmations and reminders only. Nothing else is sent
         under this consent, and no marketing or promotional texts are sent.
-        Appointment texts go to clients who opted in on that studio&rsquo;s
-        booking form; they then cover that client&rsquo;s appointments at that
+        Appointment texts go to clients who agreed on that studio&rsquo;s
+        booking form, or on a consent page the studio sent them by email; they then cover that client&rsquo;s appointments at that
         studio, including ones the studio books for them.
       </P>
       <P>
@@ -295,8 +296,9 @@ export default function PrivacyPolicyPage() {
           by your mobile carrier.
         </li>
         <li>
-          <strong>Help and opting out:</strong> reply <strong>HELP</strong> for
-          help, or email support@hone.care. Reply <strong>STOP</strong> at any
+          <strong>Help and opting out:</strong> reply <strong>HELP</strong> and
+          the studio&rsquo;s number answers with the studio&rsquo;s name and where
+          to get help, or email Hone support at support@hone.care. Reply <strong>STOP</strong> at any
           time to opt out. {PUBLIC_SMS_STOP_SCOPE} Email may still be used for
           appointment messages. See section 9 for what we keep so that we can
           honour it.
@@ -609,7 +611,8 @@ export default function PrivacyPolicyPage() {
         studio number lifts the block for appointment texts from that number
         you have already agreed to receive; it does not turn waitlist texts
         back on, it does not delete the record, and it does not give consent
-        you did not give.
+        you did not give. Waitlist invitations then come by email only; contact
+        the studio to ask for texts.
       </P>
       <P>
         We keep this record for as long as Hone sends text messages and do not
@@ -620,7 +623,7 @@ export default function PrivacyPolicyPage() {
         Twilio and The Campaign Registry keep the registration details of a
         studio&rsquo;s texting program, such as the studio&rsquo;s business
         details and sample messages, under their own privacy policies, and
-        Hone cannot delete them there. See{" "}
+        Hone cannot promise to delete them there. See{" "}
         <a className="underline" href="https://www.twilio.com/en-us/legal/privacy">
           Twilio&rsquo;s privacy policy
         </a>{" "}
@@ -641,7 +644,8 @@ export default function PrivacyPolicyPage() {
       </P>
       <P>
         <strong>Text-message consent.</strong> If you agree to appointment
-        texts on a booking form, we keep a record of your agreement for that
+        texts on a booking form, or on a consent page the studio sent you by
+        email, we keep a record of your agreement for that
         studio: your phone number, which texts you agreed to, the exact wording
         you saw and its version, and the time. It is kept with the client
         record, so it is archived with it and removed if that record is

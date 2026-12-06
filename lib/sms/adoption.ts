@@ -3,6 +3,7 @@ import { fenceProviderMutations } from "./provider/fenced";
 import type { SmsProvisioningProvider } from "./provider/types";
 import { canonicalClaimPhoneNumber } from "./claim-phone-number";
 import { STUDIO_NOT_ALLOWLISTED, studioMaySendSms } from "./studio-allowlist";
+import { STUDIO_SMS_PAUSED, studioSmsPaused } from "./studio-pause";
 import { safeResourceId } from "./provider/association";
 import type { NumberAssociation } from "./provider/types";
 import type {
@@ -163,6 +164,10 @@ export async function adoptExistingStudioSmsSender(
   // HONE_SMS_STUDIO_ALLOWLIST (lib/sms/studio-allowlist.ts). Checked BEFORE the claim, so a refused studio opens no attempt.
   if (!studioMaySendSms(input.studioId)) {
     return { ok: false, result: "refused", reason: STUDIO_NOT_ALLOWLISTED };
+  }
+  // HON-93 / 0427: an operator-paused studio sends no test text, so it opens no claim (a failed read counts as paused).
+  if (await studioSmsPaused(input.studioId)) {
+    return { ok: false, result: "refused", reason: STUDIO_SMS_PAUSED };
   }
 
   // --- 1. The SAME claim the purchase path takes ---------------------------

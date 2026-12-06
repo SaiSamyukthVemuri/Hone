@@ -47,7 +47,8 @@ export const CANONICAL_STATE_FILE = join(
 export const RESERVED_DIR = join(REPO_ROOT, "docs", "production", "reserved-migrations");
 
 /** Migration numbers deliberately never used. Documented, not guessed. */
-export const PERMANENTLY_SKIPPED = Object.freeze([158]);
+// 0158: see the migration ledger. 0425: claimed by #2012 and vacated before any apply anywhere (#2012 renumbered to 0429, HON-93).
+export const PERMANENTLY_SKIPPED = Object.freeze([158, 425]);
 
 const FILENAME_RE = /^(\d{4})_([a-z0-9_]+)\.sql$/;
 

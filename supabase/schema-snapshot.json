@@ -3,7 +3,7 @@
   "migrations": {
     "count": 308,
     "last": "0427_studio_sms_pause_and_shared_sender_stops.sql",
-    "sha256": "1c285c1b687361adfdad63348dcc867a586714b818d8e9b6d6edaedd9f23b8de"
+    "sha256": "79b4e74e309108d86f5e3ef980277663da7b9b2bd09872220aec75bfbce105e0"
   },
   "public": {
     "tables": [
@@ -666,6 +666,7 @@
       "setup_readings_for_block",
       "show_studio_service",
       "sms_consent_events_guard",
+      "sms_help_studio_for_number",
       "sms_keyword_backfill_counts",
       "sms_keyword_backfill_hashes",
       "sms_keyword_backfill_runs_guard",

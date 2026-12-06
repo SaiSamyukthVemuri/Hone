@@ -52,12 +52,14 @@ const resolve = async (s: SeededStudio) =>
 
 const setPause = async (s: SeededStudio | { studioId: string }, pause: boolean, actor = "ops-handle", reason = "carrier complaint") =>
   String(
-    (await asRole("service_role", (q) => q(`select public.set_studio_sms_pause($1, $2, $3, $4) as r`, [s.studioId, pause, actor, reason])))
+    // A PERSISTING connection: asRole() rolls back at the end of each call, so a pause made through it would never be seen by the next
+    // call. service_role's EXECUTE (and nobody else's) is asserted on its own below.
+    (await adminQuery(`select public.set_studio_sms_pause($1, $2, $3, $4) as r`, [s.studioId, pause, actor, reason]))
       .rows[0]!.r,
   );
 
 const pauseState = async (s: SeededStudio) =>
-  (await asRole("service_role", (q) => q(`select public.studio_sms_pause_state($1) as s`, [s.studioId]))).rows[0]!.s as {
+  (await adminQuery(`select public.studio_sms_pause_state($1) as s`, [s.studioId])).rows[0]!.s as {
     paused: boolean;
     actor: string | null;
     reason: string | null;
@@ -138,6 +140,13 @@ describe("studio SMS pause: privileges", () => {
       });
       await expect(asRole(role, (q) => q(`select public.studio_sms_pause_state($1)`, [A.studioId]))).rejects.toMatchObject({ code: "42501" });
     }
+    // service_role CAN run both (inside asRole's rolled-back transaction, so nothing persists here).
+    const ran = await asRole("service_role", async (q) => [
+      (await q(`select public.studio_sms_pause_state($1) as s`, [A.studioId])).rows[0]!.s.paused,
+      (await q(`select public.set_studio_sms_pause($1, true, 'ops-handle', 'privilege check') as r`, [A.studioId])).rows[0]!.r,
+    ]);
+    expect(typeof ran[0]).toBe("boolean");
+    expect(typeof ran[1]).toBe("string");
   });
 
   it("no API role reads or writes the table or calls the helper", async () => {
@@ -197,11 +206,13 @@ describe("a STOP on Hone's shared number blocks the studio's own number", () => 
 });
 
 describe("Hone's own sending identity can never become a studio sender (Privacy D.1 finding 1)", () => {
-  const PLATFORM = "+15555550498";
-  const PLATFORM_MG = "MG" + "7".repeat(32);
+  // The list is append-only and these calls persist, so every run uses fresh synthetic identities (a re-run must not meet its own rows).
+  const fresh = () => `+1555${String(Math.floor(Math.random() * 9_000_000) + 1_000_000)}`;
+  const PLATFORM = fresh();
+  const PLATFORM_MG = "MG" + randomUUID().replace(/-/g, "");
   const register = async (phone: string | null, mg: string | null) =>
     String(
-      (await asRole("service_role", (q) => q(`select public.register_sms_platform_number($1, $2, 'ops-handle') as r`, [phone, mg]))).rows[0]!.r,
+      (await adminQuery(`select public.register_sms_platform_number($1, $2, 'ops-handle') as r`, [phone, mg])).rows[0]!.r,
     );
   const facts = async (studio: SeededStudio, phone: string) =>
     (await adminQuery(`select public.sms_send_permission_facts($1, $2) as f`, [studio.studioId, phone])).rows[0]!.f;
@@ -219,14 +230,14 @@ describe("Hone's own sending identity can never become a studio sender (Privacy 
     const s = await seedStudio("hon93-platform-taker");
     studios.push(s);
     await expect(seedSender(s, { ...ev(PLATFORM) })).rejects.toMatchObject({ code: "23514" });
-    await expect(seedSender(s, { ...ev("+15555550497"), msgSid: PLATFORM_MG })).rejects.toMatchObject({ code: "23514" });
+    await expect(seedSender(s, { ...ev(fresh()), msgSid: PLATFORM_MG })).rejects.toMatchObject({ code: "23514" });
     const raw = await facts(A, phone);
     expect(raw.keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
   });
 
   it("a number registered while a studio already holds it is treated as non-studio (the STOP only widens)", async () => {
     const phone = "+15555550486";
-    const held = ev("+15555550496");
+    const held = ev(fresh());
     const s = await seedStudio("hon93-platform-held");
     studios.push(s);
     await seedSender(s, held);
@@ -237,13 +248,16 @@ describe("Hone's own sending identity can never become a studio sender (Privacy 
   });
 
   it("the list is append-only, private, and its writer is service_role only", async () => {
+    expect(
+      (await asRole("service_role", (q) => q(`select public.register_sms_platform_number($1, null, 'ops-handle') as r`, [fresh()]))).rows[0]!.r,
+    ).toBe("registered");
     await expect(adminQuery(`delete from public.sms_platform_numbers`)).rejects.toMatchObject({ code: "23514" });
     await expect(adminQuery(`update public.sms_platform_numbers set actor = 'x'`)).rejects.toMatchObject({ code: "23514" });
     for (const role of ["anon", "authenticated", "service_role"] as const) {
       await expect(asRole(role, (q) => q(`select * from public.sms_platform_numbers limit 1`))).rejects.toMatchObject({ code: "42501" });
     }
     for (const role of ["anon", "authenticated"] as const) {
-      await expect(asRole(role, (q) => q(`select public.register_sms_platform_number('+15555550495', null, 'x')`))).rejects.toMatchObject({
+      await expect(asRole(role, (q) => q(`select public.register_sms_platform_number($1, null, 'x')`, [fresh()]))).rejects.toMatchObject({
         code: "42501",
       });
     }

@@ -797,8 +797,10 @@ export const RPC_NAMES: readonly string[] = [
   "settle_sms_message",
   "settle_waitlist_batch_item",
   "setup_readings_for_block",
+  "studio_sms_pause_state",
   "show_studio_service",
   "sms_send_permission_facts",
+  "sms_help_studio_for_number",
   "sms_stop_event_state",
   "soft_delete_session",
   "soft_delete_session_area",
@@ -960,6 +962,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_setup_submission_with_identity: "-u-D",
   // 0409 / 0410: service_role only, security definer. The public booking action and the signed inbound webhook call them.
   record_sms_consent: "--sD",
+  // 0426: service_role only, security definer. The signed inbound webhook's HELP reply reads the studio's name for the number texted.
+  sms_help_studio_for_number: "--sD",
   record_sms_delivery_status: "--sD",
   record_sms_keyword: "--sD",
   record_sms_provider_stop: "--sD",
@@ -1027,6 +1031,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   settle_sms_message: "--sD",
   sms_send_permission_facts: "--sD",
   sms_stop_event_state: "--sD",
+  // 0427: service_role only, security definer. lib/sms/studio-pause.ts reads it before a Verify code or a provisioning test text.
+  studio_sms_pause_state: "--sD",
   settle_waitlist_batch_item: "--sD",
   setup_readings_for_block: "-u-I",
   show_studio_service: "-usD",
