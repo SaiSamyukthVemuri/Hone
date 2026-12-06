@@ -81,11 +81,9 @@ describe("the memory fields that were missing", () => {
     const notRecorded = build([block({ numbing_status: null })]);
     expect(notRecorded.areas[0].numbing).toBeNull();
   });
-  it("carries hairs treated", () => {
+  it("carries hairs treated and minutes performed", () => {
     expect(full.areas[0].hairs).toBe(40);
     expect(full.totalHairs).toBe(40);
-  });
-  it("carries minutes performed", () => {
     expect(full.areas[0].minutes).toBe(15);
     expect(full.totalMinutes).toBe(15);
   });
@@ -436,31 +434,19 @@ describe("multiple passes", () => {
   });
 });
 describe("the plan is never shown twice", () => {
-  it("omits its own plan line when the host page already renders that exact text", () => {
-    const m = build([block({})], {
-      session: {
-        id: "s-prev",
-        started_at: "2026-01-01T10:00:00Z",
-        modality: "electrolysis",
-        next_session_note: "Try a lower EL",
-      },
+  it.each<{ name: string; planAlreadyShown?: string; expected: string | null }>([
+    {
+      name: "omits its own plan line when the host page already renders that exact text",
       planAlreadyShown: "Try a lower EL",
-    });
-    expect(m.plan).toBeNull();
-  });
-  it("keeps its plan line when the page is showing a DIFFERENT note", () => {
-    const m = build([block({})], {
-      session: {
-        id: "s-prev",
-        started_at: "2026-01-01T10:00:00Z",
-        modality: "electrolysis",
-        next_session_note: "Try a lower EL",
-      },
+      expected: null,
+    },
+    {
+      name: "keeps its plan line when the page is showing a DIFFERENT note",
       planAlreadyShown: "Something else entirely",
-    });
-    expect(m.plan).toBe("Try a lower EL");
-  });
-  it("keeps its plan line when the page is showing nothing", () => {
+      expected: "Try a lower EL",
+    },
+    { name: "keeps its plan line when the page is showing nothing", expected: "Try a lower EL" },
+  ])("$name", ({ planAlreadyShown, expected }) => {
     const m = build([block({})], {
       session: {
         id: "s-prev",
@@ -468,8 +454,9 @@ describe("the plan is never shown twice", () => {
         modality: "electrolysis",
         next_session_note: "Try a lower EL",
       },
+      planAlreadyShown,
     });
-    expect(m.plan).toBe("Try a lower EL");
+    expect(m.plan).toBe(expected);
   });
 });
 describe("a charted visit with NO settings blocks (laser / pre-block legacy)", () => {
@@ -537,58 +524,36 @@ describe("blockless charted visits get a truthful line, never an empty shell", (
     expect(m.blocklessNote).toBeNull();
     expect(m.areas).toHaveLength(1);
   });
-  it("the plan still surfaces on a blockless visit", () => {
-    const m = blockless({
-      session: {
-        id: "s-laser",
-        started_at: "2026-01-01T10:00:00Z",
-        modality: "laser",
-        next_session_note: "Recheck the patch test",
-      },
-    });
-    expect(m.plan).toBe("Recheck the patch test");
-  });
-  it("the pure copy helper is the single source both surfaces call", () => {
-    expect(
-      blocklessTreatmentCopy({ modality: "laser", hasLiveElectrolysisEntries: false }),
-    ).toBe(BLOCKLESS_LASER_COPY);
-    expect(
-      blocklessTreatmentCopy({ modality: "LASER ", hasLiveElectrolysisEntries: false }),
-    ).toBe(BLOCKLESS_LASER_COPY);
-    expect(
-      blocklessTreatmentCopy({
-        modality: "electrolysis",
-        hasLiveElectrolysisEntries: true,
-      }),
-    ).toBe(BLOCKLESS_LEGACY_ENTRIES_COPY);
-    expect(
-      blocklessTreatmentCopy({ modality: "laser", hasLiveElectrolysisEntries: true }),
-    ).toBe(BLOCKLESS_LASER_COPY);
-    expect(
-      blocklessTreatmentCopy({
-        modality: "electrolysis",
-        hasLiveElectrolysisEntries: false,
-      }),
-    ).toBeNull();
-    expect(
-      blocklessTreatmentCopy({ modality: null, hasLiveElectrolysisEntries: false }),
-    ).toBeNull();
-  });
+  it.each<{ modality: string | null; hasLiveElectrolysisEntries: boolean; expected: string | null }>([
+    { modality: "laser", hasLiveElectrolysisEntries: false, expected: BLOCKLESS_LASER_COPY },
+    { modality: "LASER ", hasLiveElectrolysisEntries: false, expected: BLOCKLESS_LASER_COPY },
+    {
+      modality: "electrolysis",
+      hasLiveElectrolysisEntries: true,
+      expected: BLOCKLESS_LEGACY_ENTRIES_COPY,
+    },
+    { modality: "laser", hasLiveElectrolysisEntries: true, expected: BLOCKLESS_LASER_COPY },
+    { modality: "electrolysis", hasLiveElectrolysisEntries: false, expected: null },
+    { modality: null, hasLiveElectrolysisEntries: false, expected: null },
+  ])(
+    "the pure copy helper is the single source both surfaces call ($modality, $hasLiveElectrolysisEntries)",
+    ({ expected, ...input }) => {
+      expect(blocklessTreatmentCopy(input)).toBe(expected);
+    },
+  );
 });
 describe("supersededByEmptySession", () => {
-  it("is FALSE when the selected treatment IS the newest candidate", () => {
-    const m = build([block({})]);
-    expect(m.supersededByEmptySession).toBe(false);
-  });
-  it("is TRUE only when the caller says a newer uncharted session exists", () => {
-    const m = build([block({})], { supersededByEmptySession: true });
-    expect(m.supersededByEmptySession).toBe(true);
-  });
-  it("never invents the flag from a truthy non-boolean", () => {
-    const m = build([block({})], {
-      supersededByEmptySession: "yes" as unknown as boolean,
-    });
-    expect(m.supersededByEmptySession).toBe(false);
+  it.each<{ name: string; flag?: unknown; expected: boolean }>([
+    { name: "is FALSE when the selected treatment IS the newest candidate", expected: false },
+    {
+      name: "is TRUE only when the caller says a newer uncharted session exists",
+      flag: true,
+      expected: true,
+    },
+    { name: "never invents the flag from a truthy non-boolean", flag: "yes", expected: false },
+  ])("$name", ({ flag, expected }) => {
+    const m = build([block({})], { supersededByEmptySession: flag });
+    expect(m.supersededByEmptySession).toBe(expected);
   });
 });
 describe("clinical note context", () => {

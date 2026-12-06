@@ -98,6 +98,47 @@ function reading(o: {
         : { kind: "value", value: o.value ?? 120 },
   } as RecordedReading;
 }
+const renderPrior = (props: {
+  readings: RecordedReading[];
+  catalogue?: readonly MachineProfile[];
+  unavailable?: boolean;
+  unitNames?: Record<string, string>;
+}) =>
+  renderToStaticMarkup(
+    createElement(MachinePriorSetup, { catalogue: CAT, ...props }),
+  );
+const unsourced = (recordedAt = "2026-10-16T10:00:00Z"): RecordedReading[] => [
+  { ...reading({ recordedAt }), observationSource: null } as RecordedReading,
+];
+const staged = (
+  stageKey: string,
+  value: number,
+  revision?: number,
+  recordedAt = "2026-10-16T10:00:00Z",
+): RecordedReading =>
+  ({
+    ...reading({
+      recordedAt,
+      revision,
+      captureId: revision === undefined ? "cap-1" : `cap-${stageKey}-${revision}`,
+    }),
+    profileId: "fixture:staged",
+    profileVersion: 1,
+    modeKey: "galvanic",
+    stageKey,
+    fieldKey: "duration",
+    observationSource: null,
+    value: { kind: "value", value },
+  }) as RecordedReading;
+const rowText = (out: string, id: string) => {
+  const from = out.indexOf(`data-testid="${id}"`);
+  expect(from, `${id} did not render`).toBeGreaterThan(-1);
+  return out
+    .slice(out.indexOf(">", from) + 1, out.indexOf("</li>", from))
+    .replace(/<[^>]*>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+};
 const render = (props: {
   readings: RecordedReading[];
   catalogue?: readonly MachineProfile[];
@@ -352,13 +393,10 @@ describe("the unit sentinels are never printed as if they were units", () => {
   });
 });
 describe("a failed read is not the same as nothing recorded", () => {
-  it("says the record could not be read, instead of rendering nothing", () => {
+  it("says the record could not be read, and warns against re-entering", () => {
     const html = render({ readings: [], unavailable: true });
     expect(html).toContain('data-testid="machine-recorded-setups-unavailable"');
     expect(html).toMatch(/could not be read/i);
-  });
-  it("warns against re-entering, which is the decision at stake", () => {
-    const html = render({ readings: [], unavailable: true });
     expect(html).toMatch(/NOT the same as nothing being recorded/i);
     expect(html).toMatch(/appends/i);
   });
@@ -378,29 +416,18 @@ describe("a failed read is not the same as nothing recorded", () => {
   });
 });
 describe("MachinePriorSetup · the guidance read failed", () => {
-  const priorRender = (props: {
-    readings: RecordedReading[];
-    unavailable?: boolean;
-    unitNames?: Record<string, string>;
-  }) =>
-    renderToStaticMarkup(
-      createElement(MachinePriorSetup, { catalogue: CAT, ...props }),
-    );
-  it("says it could not load, instead of rendering nothing", () => {
-    const html = priorRender({ readings: [], unavailable: true });
+  it("says it could not load, and that this does NOT mean there are none", () => {
+    const html = renderPrior({ readings: [], unavailable: true });
     expect(html).toContain('data-testid="machine-prior-setup-unavailable"');
     expect(html).toMatch(/could not be loaded/i);
-  });
-  it("says outright that this does NOT mean there are none", () => {
-    const html = priorRender({ readings: [], unavailable: true });
     expect(html).toMatch(/does NOT mean there are none/i);
   });
   it("is DISTINGUISHABLE from the empty case, in both directions", () => {
-    expect(priorRender({ readings: [] })).toBe("");
-    expect(priorRender({ readings: [], unavailable: true })).not.toBe("");
+    expect(renderPrior({ readings: [] })).toBe("");
+    expect(renderPrior({ readings: [], unavailable: true })).not.toBe("");
   });
   it("CONTROL: a successful read with readings is unaffected", () => {
-    const html = priorRender({ readings: [reading({ recordedAt: "2026-10-14T14:00:00Z", value: 120 })] });
+    const html = renderPrior({ readings: [reading({ recordedAt: "2026-10-14T14:00:00Z", value: 120 })] });
     expect(html).toContain('data-testid="machine-prior-setup"');
     expect(html).not.toContain("machine-prior-setup-unavailable");
   });
@@ -423,38 +450,21 @@ describe("the recorded source is shown, not inferred", () => {
     expect(estimated).not.toBe(displayed);
     expect(displayed).toMatch(/from the machine display/i);
   });
-  it("a row from before the column existed invents nothing", () => {
-    expect(render({ readings: sourced(null) })).not.toContain(
-      "recorded-source-current",
-    );
-  });
-  it("an UNKNOWN source renders nothing rather than something wrong", () => {
-    expect(render({ readings: sourced("telepathy") })).not.toContain(
-      "recorded-source-current",
-    );
+  it.each([
+    ["a row from before the column existed invents nothing", null],
+    ["an UNKNOWN source renders nothing rather than something wrong", "telepathy"],
+  ])("%s", (_name, source) => {
+    expect(render({ readings: sourced(source) })).not.toContain("recorded-source-current");
   });
   it("PREVIOUS TREATMENT carries the same rule", () => {
-    const html = renderToStaticMarkup(
-      createElement(MachinePriorSetup, {
-        catalogue: CAT,
-        readings: sourced("estimated"),
-      }),
-    );
+    const html = renderPrior({ readings: sourced("estimated") });
     expect(html).toContain('data-testid="prior-source-current"');
     expect(html).toMatch(/estimated/i);
   });
 });
 describe("the prior-setup date agrees with itself", () => {
   const nearMidnightUtc = "2026-10-17T02:30:00Z";
-  const renderAt = (recordedAt: string) =>
-    renderToStaticMarkup(
-      createElement(MachinePriorSetup, {
-        catalogue: CAT,
-        readings: [
-          { ...reading({ recordedAt }), observationSource: null } as RecordedReading,
-        ],
-      }),
-    );
+  const renderAt = (recordedAt: string) => renderPrior({ readings: unsourced(recordedAt) });
   it("renders NO day on the server, so there is none to disagree with", () => {
     const html = renderAt(nearMidnightUtc);
     expect(html, "the date slot was dropped entirely").toContain(
@@ -474,24 +484,8 @@ describe("the prior-setup date agrees with itself", () => {
   });
 });
 describe("previous treatment keeps the machine's own stages", () => {
-  const stagedReading = (stageKey: string, value: number): RecordedReading =>
-    ({
-      ...reading({ recordedAt: "2026-10-16T10:00:00Z" }),
-      profileId: "fixture:staged",
-      profileVersion: 1,
-      modeKey: "galvanic",
-      stageKey,
-      fieldKey: "duration",
-      observationSource: null,
-      value: { kind: "value", value },
-    }) as RecordedReading;
   const html = () =>
-    renderToStaticMarkup(
-      createElement(MachinePriorSetup, {
-        catalogue: [STAGED],
-        readings: [stagedReading("slow", 3), stagedReading("snap", 40)],
-      }),
-    );
+    renderPrior({ catalogue: [STAGED], readings: [staged("slow", 3), staged("snap", 40)] });
   it("names each stage the way the machine does", () => {
     const out = html();
     expect(out).toContain('data-testid="prior-setup-stage-slow"');
@@ -505,14 +499,7 @@ describe("previous treatment keeps the machine's own stages", () => {
     expect(out).toContain('data-testid="prior-setup-g1-snap-duration"');
   });
   it("CONTROL: an UNSTAGED profile renders exactly as before", () => {
-    const out = renderToStaticMarkup(
-      createElement(MachinePriorSetup, {
-        catalogue: CAT,
-        readings: [
-          { ...reading({ recordedAt: "2026-10-16T10:00:00Z" }), observationSource: null } as RecordedReading,
-        ],
-      }),
-    );
+    const out = renderPrior({ readings: unsourced() });
     expect(out).toContain('data-testid="prior-setup-g1-current"');
     expect(out).not.toMatch(/prior-setup-stage-/);
   });
@@ -586,99 +573,46 @@ const STAGED: MachineProfile = {
   ],
 } as MachineProfile;
 describe("recorded history keeps the machine's stages", () => {
-  const stagedRecorded = (stageKey: string, value: number): RecordedReading =>
-    ({
-      ...reading({ recordedAt: "2026-10-16T10:00:00Z" }),
-      profileId: "fixture:staged",
-      profileVersion: 1,
-      modeKey: "galvanic",
-      stageKey,
-      fieldKey: "duration",
-      observationSource: null,
-      value: { kind: "value", value },
-    }) as RecordedReading;
   it("names each stage the way the machine does", () => {
-    const html = renderToStaticMarkup(
-      createElement(MachineRecordedSetups, {
-        catalogue: [STAGED],
-        readings: [stagedRecorded("slow", 3), stagedRecorded("snap", 40)],
-      }),
-    );
+    const html = render({ catalogue: [STAGED], readings: [staged("slow", 3), staged("snap", 40)] });
     expect(html).toContain('data-testid="recorded-stage-g1-slow"');
     expect(html).toContain('data-testid="recorded-stage-g1-snap"');
     expect(html).toMatch(/Slow thermolysis/);
     expect(html).toMatch(/Snap/);
   });
   it("CONTROL: an UNSTAGED capture renders exactly as it did before", () => {
-    const html = renderToStaticMarkup(
-      createElement(MachineRecordedSetups, {
-        catalogue: CAT,
-        readings: [
-          { ...reading({ recordedAt: "2026-10-16T10:00:00Z" }), observationSource: null } as RecordedReading,
-        ],
-      }),
-    );
+    const html = render({ readings: unsourced() });
     expect(html).toContain('data-testid="recorded-capture-g1-1"');
     expect(html).not.toMatch(/recorded-stage-/);
     expect(html).not.toMatch(/recorded-source-[a-z]+-/);
   });
 });
 describe("the change summary names which stage moved", () => {
-  const stagedChange = (
-    stageKey: string,
-    revision: number,
-    recordedAt: string,
-    value: number,
-  ): RecordedReading =>
-    ({
-      ...reading({ recordedAt, revision, captureId: `cap-${stageKey}-${revision}` }),
-      profileId: "fixture:staged",
-      profileVersion: 1,
-      modeKey: "galvanic",
-      stageKey,
-      fieldKey: "duration",
-      observationSource: null,
-      value: { kind: "value", value },
-    }) as RecordedReading;
-  const html = () =>
-    renderToStaticMarkup(
-      createElement(MachineRecordedSetups, {
-        catalogue: [STAGED],
-        readings: [
-          stagedChange("slow", 1, "2026-10-16T10:00:00Z", 3),
-          stagedChange("snap", 1, "2026-10-16T10:00:00Z", 40),
-          stagedChange("slow", 2, "2026-10-16T10:20:00Z", 5),
-          stagedChange("snap", 2, "2026-10-16T10:20:00Z", 55),
-        ],
-      }),
-    );
+  const LATER = "2026-10-16T10:20:00Z";
+  const changes = (profileVersion?: number) =>
+    render({
+      catalogue: [STAGED],
+      readings: [
+        staged("slow", 3, 1),
+        staged("snap", 40, 1),
+        staged("slow", 5, 2, LATER),
+        staged("snap", 55, 2, LATER),
+      ].map((r) => (profileVersion === undefined ? r : { ...r, profileVersion })),
+    });
   it("renders BOTH changes, with distinct ids", () => {
-    const out = html();
+    const out = changes();
     expect(out).toContain('data-testid="recorded-change-g1-slow-duration"');
     expect(out).toContain('data-testid="recorded-change-g1-snap-duration"');
   });
   it("and each row carries the machine's own name for its stage", () => {
-    const out = html();
-    const row = (id: string) => {
-      const from = out.indexOf(`data-testid="${id}"`);
-      expect(from, `${id} did not render`).toBeGreaterThan(-1);
-      return out.slice(from, out.indexOf("</li>", from));
-    };
-    expect(row("recorded-change-g1-slow-duration")).toMatch(/Slow thermolysis/);
-    expect(row("recorded-change-g1-snap-duration")).toMatch(/Snap/);
+    const out = changes();
+    expect(rowText(out, "recorded-change-g1-slow-duration")).toMatch(/Slow thermolysis/);
+    expect(rowText(out, "recorded-change-g1-snap-duration")).toMatch(/Snap/);
   });
   it("so the two rows are not byte-identical, which is the whole defect", () => {
-    const out = html();
-    const text = (id: string) => {
-      const from = out.indexOf(`data-testid="${id}"`);
-      return out
-        .slice(out.indexOf(">", from) + 1, out.indexOf("</li>", from))
-        .replace(/<[^>]*>/g, "")
-        .replace(/\s+/g, " ")
-        .trim();
-    };
-    const a = text("recorded-change-g1-slow-duration");
-    const b = text("recorded-change-g1-snap-duration");
+    const out = changes();
+    const a = rowText(out, "recorded-change-g1-slow-duration");
+    const b = rowText(out, "recorded-change-g1-snap-duration");
     expect(a.length, "the row rendered empty, so this comparison is vacuous")
       .toBeGreaterThan(5);
     expect(
@@ -687,41 +621,19 @@ describe("the change summary names which stage moved", () => {
     ).not.toBe(b);
   });
   it("falls back to the stage KEY when the version is historical", () => {
-    const out = renderToStaticMarkup(
-      createElement(MachineRecordedSetups, {
-        catalogue: [STAGED],
-        readings: [
-          { ...stagedChange("slow", 1, "2026-10-16T10:00:00Z", 3), profileVersion: 0 } as RecordedReading,
-          { ...stagedChange("slow", 2, "2026-10-16T10:20:00Z", 5), profileVersion: 0 } as RecordedReading,
-          { ...stagedChange("snap", 1, "2026-10-16T10:00:00Z", 40), profileVersion: 0 } as RecordedReading,
-          { ...stagedChange("snap", 2, "2026-10-16T10:20:00Z", 55), profileVersion: 0 } as RecordedReading,
-        ],
-      }),
-    );
+    const out = changes(0);
     expect(out).toContain('data-testid="recorded-change-g1-slow-duration"');
     expect(out).toContain('data-testid="recorded-change-g1-snap-duration"');
-    const rowText = (id: string) => {
-      const from = out.indexOf(`data-testid="${id}"`);
-      expect(from, `${id} did not render`).toBeGreaterThan(-1);
-      return out
-        .slice(out.indexOf(">", from) + 1, out.indexOf("</li>", from))
-        .replace(/<[^>]*>/g, "")
-        .replace(/\s+/g, " ")
-        .trim();
-    };
-    expect(rowText("recorded-change-g1-slow-duration")).toMatch(/\bslow\b/);
-    expect(rowText("recorded-change-g1-snap-duration")).toMatch(/\bsnap\b/);
+    expect(rowText(out, "recorded-change-g1-slow-duration")).toMatch(/\bslow\b/);
+    expect(rowText(out, "recorded-change-g1-snap-duration")).toMatch(/\bsnap\b/);
   });
   it("CONTROL: an UNSTAGED change keeps the id and shows no stage at all", () => {
-    const out = renderToStaticMarkup(
-      createElement(MachineRecordedSetups, {
-        catalogue: CAT,
-        readings: [
-          reading({ captureId: "c1", revision: 1, recordedAt: "2026-10-14T14:00:00Z", value: 120 }),
-          reading({ captureId: "c2", revision: 2, recordedAt: "2026-10-14T14:30:00Z", value: 150 }),
-        ],
-      }),
-    );
+    const out = render({
+      readings: [
+        reading({ captureId: "c1", revision: 1, recordedAt: "2026-10-14T14:00:00Z", value: 120 }),
+        reading({ captureId: "c2", revision: 2, recordedAt: "2026-10-14T14:30:00Z", value: 150 }),
+      ],
+    });
     expect(out).toContain('data-testid="recorded-change-g1-current"');
     expect(out).not.toMatch(/recorded-change-g1-[a-z]+-current/);
     expect(out).not.toContain('data-testid="recorded-change-stage"');
