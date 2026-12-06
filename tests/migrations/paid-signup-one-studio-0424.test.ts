@@ -46,6 +46,14 @@ describe("0424 paid signup one-studio rules", () => {
     expect(N).toContain("held_at is null or(state = 'open' and held_reason is not null and held_invoice is not null and customer_id is not null and subscription_id is not null)");
   });
 
+  it("a held purchase answers 'held' BEFORE any candidate is chosen, so no later first-invoice event re-decides it (Codex P2)", () => {
+    const apply = N.slice(N.indexOf("create or replace function public.apply_hone_billing_invoice"));
+    const guard = apply.indexOf("if a.held_at is not null then return 'held';end if;");
+    expect(guard).toBeGreaterThan(apply.indexOf("if a.state='paid' then return 'already_provisioned';end if;"));
+    expect(guard).toBeLessThan(apply.indexOf("candidates := public.hone_paid_attempt_candidates"));
+    expect(guard).toBeLessThan(apply.indexOf("public.hone_finish_paid_attempt"));
+  });
+
   it("the rollback refuses while any purchase is held, and restores grants on the apply command", () => {
     expect(ND).toContain("where held_at is not null");
     expect(ND).toContain("raise exception");

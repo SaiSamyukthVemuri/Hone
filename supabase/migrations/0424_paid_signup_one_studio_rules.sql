@@ -13,6 +13,7 @@
 --          no studio is created, the customer, subscription and invoice are recorded on the attempt (kept, not
 --          bound, not lost), and a replay stays held;
 --        * otherwise -> provision ONE new studio, as before.
+--      Once held, every later first-invoice event for the attempt answers 'held' until the operator resolves it.
 --   R4 The operator resolves a held purchase explicitly (resolve_held_hone_signup): bind it to a named candidate
 --      studio, provision a SECOND studio on purpose, or release it after cancelling and refunding at Stripe.
 --   R5 A paid self-serve studio, and a bound studio with no currency yet, is recorded as US/usd through the audited
@@ -123,6 +124,9 @@ begin
   if not found then return 'duplicate'; end if;
   if p_kind='initial_paid' then
     if a.state='paid' then return 'already_provisioned'; end if;
+    -- Held stays held: a later first-invoice event never re-decides, even when the hold reason has gone away. Only
+    -- resolve_held_hone_signup moves a held purchase on (Codex P2 on aa756c0dc).
+    if a.held_at is not null then return 'held'; end if;
     select email into strict verified_email from auth.users where id=a.user_id and email_confirmed_at is not null;
     candidates := public.hone_paid_attempt_candidates(a.user_id, verified_email);
     if cardinality(candidates) = 1 then

@@ -133,6 +133,28 @@ describe("0424: one paid purchase, one studio, no orphaned subscription", () => 
     expect((await adminQuery(resolveSql, [o.attempt.id, "new_studio", null])).rows[0].result).toBe("refused");
   });
 
+  // Codex P2 on aa756c0dc: once held, a purchase stays held until the operator resolves it, even when the reason for
+  // holding it goes away (an invitation revoked, a currency cleared) and a later initial-invoice event arrives, such as a
+  // delayed invoice.payment_failed that acceptBillingInvoice classifies as initial_paid once the refetched invoice is paid.
+  it("R3: a HELD purchase stays held for every later first-invoice event, even after the hold reason is gone", async () => {
+    const o = await owner("solo");
+    const elsewhere = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Other studio',$1,$2) returning id", ["other-" + randomUUID() + "@example.test", "s-" + randomUUID()])).rows[0].id;
+    await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,$2,'practitioner')", [elsewhere, o.email]);
+    expect(await o.pay()).toBe("held");
+    expect((await o.row()).held_reason).toBe("owner_works_elsewhere");
+    await adminQuery("update public.pending_invitations set status='revoked' where studio_id=$1 and lower(email)=lower($2)", [elsewhere, o.email]);
+    expect(await o.pay("evt_" + randomUUID())).toBe("held");
+    expect(await o.pay("evt_" + randomUUID())).toBe("held");
+    const a = await o.row();
+    expect(a).toMatchObject({ state: "open", studio_id: null, held_reason: "owner_works_elsewhere" });
+    expect(a.held_at).not.toBeNull();
+    expect((await adminQuery("select count(*)::int as n from public.practitioners where user_id=$1", [o.user])).rows[0].n).toBe(0);
+    expect(await o.receipts()).toBe(0);
+    // Only the operator's explicit action moves it on.
+    expect((await adminQuery(resolveSql, [o.attempt.id, "new_studio", null])).rows[0].result).toBe("provisioned");
+    expect(await o.pay("evt_" + randomUUID())).toBe("already_provisioned");
+  });
+
   it("R4: release ends a held purchase with no studio; only a held attempt can be resolved", async () => {
     const o = await owner("solo");
     await o.adminStudio({ country: "CA" });
