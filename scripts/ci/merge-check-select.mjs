@@ -21,11 +21,21 @@ import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import path from "node:path";
 import { buildPlan } from "../ci-plan.mjs";
 
+// Repo-wide guard directories that run on every code diff.
 export const GUARD_DIRS = [
-  "tests/ci", "tests/docs", "tests/source-guards", "tests/security",
-  "tests/migrations", "tests/openwiki", "tests/dependencies", "tests/audits",
+  "tests/docs", "tests/source-guards", "tests/security", "tests/dependencies", "tests/audits",
 ];
-const DOCS_ALWAYS = ["tests/docs", "tests/ci/pr-release-receipt.test.ts", "tests/ci/records-preflight.test.ts"];
+// Guard directories that only watch one area: they run when the diff touches it.
+// (Replayed over 28 days of real unit failures: outside these triggers they
+// caught nothing the import graph, the names rule or the records suites missed.)
+export const AREA_GUARDS = [
+  { dir: "tests/ci", when: /^(\.github\/|scripts\/|e2e[^/]*\/|playwright[^/]*\.ts$|vitest[^/]*\.ts$|tests\/ci\/)/ },
+  { dir: "tests/migrations", when: /^(supabase\/|tests\/migrations\/)/ },
+  { dir: "tests/openwiki", when: /^(openwiki\/|AGENTS\.md$|\.openwikiignore$|tests\/openwiki\/)/ },
+];
+// The release-record suites: they caught the most real failures, on every kind of diff.
+const RECORDS = ["tests/ci/pr-release-receipt.test.ts", "tests/ci/records-preflight.test.ts"];
+const DOCS_ALWAYS = ["tests/docs", ...RECORDS];
 const FULL_UNIT = /^(package\.json|package-lock\.json|tsconfig[^/]*\.json|vitest\.config\.ts)$/;
 const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const SKIP_ANYWHERE = new Set(["node_modules", ".next", ".git"]);
@@ -96,8 +106,11 @@ export function selectTests(changed, { root = process.cwd() } = {}) {
     names();
     return { mode: "docs", plan, tests: Object.keys(why).sort(), why };
   }
-  for (const t of unit) if (GUARD_DIRS.some((d) => t.startsWith(d + "/"))) add(t, "guard");
-  for (const [t, text] of texts) if (SCANNER.test(text)) add(t, "scanner");
+  for (const t of unit) if (GUARD_DIRS.some((d) => t.startsWith(d + "/")) || RECORDS.includes(t)) add(t, "guard");
+  for (const { dir, when } of AREA_GUARDS) {
+    if (changed.some((f) => when.test(f))) for (const t of unit) if (t.startsWith(dir + "/")) add(t, "guard");
+  }
+  for (const [t, text] of texts) if (SCANNER.test(text) && !AREA_GUARDS.some(({ dir }) => t.startsWith(dir + "/"))) add(t, "scanner");
 
   // imports: walk the reverse graph from every changed file
   const rev = importers(root, files);

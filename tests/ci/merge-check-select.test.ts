@@ -16,7 +16,10 @@ const FILES: Record<string, string> = {
   "tests/app/reads-a.test.ts": 'const src = readFileSync("lib/a.ts", "utf8");\n',
   "tests/app/unrelated.test.ts": 'import { c } from "@/lib/c";\n',
   "tests/lib/scans-tree.test.ts": 'for (const f of readdirSync("app")) {}\n',
-  "tests/ci/guard.test.ts": "// a repo-wide guard\n",
+  "tests/security/guard.test.ts": "// a repo-wide guard\n",
+  "tests/ci/workflow-guard.test.ts": "// watches CI files only\n",
+  "tests/ci/pr-release-receipt.test.ts": "// the release-record suite\n",
+  ".github/workflows/x.yml": "name: x\n",
   "tests/docs/doc-guard.test.ts": "// a docs guard\n",
   "tests/db/a.db.test.ts": 'import { a } from "@/lib/a";\n',
   "docs/notes.md": "# notes\n",
@@ -42,11 +45,17 @@ describe("merge check test selection", () => {
     expect(r.why["tests/app/reads-a.test.ts"]).toBe("names");
   });
 
-  it("always runs the repo-wide guards and directory scanners, and nothing unrelated", () => {
+  it("always runs the repo-wide guards, the release-record suite and directory scanners, and nothing unrelated", () => {
     const r = pick(["lib/a.ts"]);
-    expect(r.why["tests/ci/guard.test.ts"]).toBe("guard");
+    expect(r.why["tests/security/guard.test.ts"]).toBe("guard");
+    expect(r.why["tests/ci/pr-release-receipt.test.ts"]).toBe("guard");
     expect(r.why["tests/lib/scans-tree.test.ts"]).toBe("scanner");
     expect(r.tests).not.toContain("tests/app/unrelated.test.ts");
+  });
+
+  it("runs an area guard only when the diff touches its area", () => {
+    expect(pick(["lib/a.ts"]).tests).not.toContain("tests/ci/workflow-guard.test.ts");
+    expect(pick([".github/workflows/x.yml"]).why["tests/ci/workflow-guard.test.ts"]).toBe("guard");
   });
 
   it("never selects DB tests: they run in the release train, not the unit lane", () => {
