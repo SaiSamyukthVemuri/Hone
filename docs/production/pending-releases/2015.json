@@ -1,0 +1,8 @@
+{
+  "pr": 2015,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0428_waitlist_sms_reconsent.sql"
+  ],
+  "release_receipt": "01-ops/2015-release-receipt.json"
+}

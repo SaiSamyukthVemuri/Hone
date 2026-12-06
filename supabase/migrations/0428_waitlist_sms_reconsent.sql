@@ -262,6 +262,7 @@ declare
   a       jsonb;
   v_hash  bytea;
   v_mark  bigint;
+  v_lock  bigint;
 begin
   if p_studio_id is null or p_entry_id is null or p_nonce_hash is null or octet_length(p_nonce_hash) <> 32 or p_key_ids is null then
     return 'invalid_input';
@@ -291,6 +292,18 @@ begin
   if coalesce((a ->> 'lifted')::boolean, false) then
     return 'already_on';
   end if;
+
+  -- The studio and number limits are shared across entries, so the entry lock above does not serialise them (Codex P2 4818889047: two
+  -- requests for different entries both counted 29 and both inserted). Transaction-scoped advisory locks serialise count-and-insert,
+  -- always studio first, then every held key's hash of the number in key order, so two requests can never wait on each other in a cycle.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('waitlist_sms_reconsent:studio:' || p_studio_id::text, 0));
+  for v_lock in
+    select distinct pg_catalog.hashtextextended('waitlist_sms_reconsent:phone:' || x.h_key_id || ':' || pg_catalog.encode(x.h_hash, 'hex'), 0)
+      from public.sms_phone_hash_set(p_phone_hashes) x
+     order by 1
+  loop
+    perform pg_catalog.pg_advisory_xact_lock(v_lock);
+  end loop;
 
   -- Limits: 3 codes per link a day, 5 per number a day (under any key held), 30 per studio an hour.
   if (select count(*) from public.waitlist_sms_reconsent_attempts t

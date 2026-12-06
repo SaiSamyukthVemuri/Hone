@@ -481,3 +481,93 @@ describe("CONCURRENCY: a STOP during the code request waits briefly, then commit
     }
   });
 });
+
+// Codex P2 4818889047: the studio and number limits are SHARED across entries, so two code requests for DIFFERENT entries (no common
+// entry lock) both counted 29 and both inserted. COMMITTED data on two connections: one request holds its transaction open while the
+// other starts, then the first commits; exactly one of the two may pass. Fresh studios and random numbers; entries deleted afterwards
+// (their attempt rows go with them).
+describe("CONCURRENCY: the shared limits hold under two concurrent code requests", () => {
+  const randomPhone = () => `+1604556${String(Math.floor(Math.random() * 10000)).padStart(4, "0")}`;
+  async function committedEntry(studio: SeededStudio, phone: string) {
+    return adminTx((q) => entry(q, studio, phone));
+  }
+  /** `count` committed attempts for this studio and entry, each under its own link, under `phone`'s hash (or a random one). */
+  async function seedAttempts(studio: SeededStudio, entryId: string, count: number, phone: string | null) {
+    for (let i = 0; i < count; i++) {
+      const hash = phone ? Buffer.from(hashArgs(K1, phone).p_phone_hashes[0].hash, "hex") : randomBytes(32);
+      await adminQuery(
+        `insert into public.waitlist_sms_reconsent_attempts (studio_id, entry_id, nonce_hash, phone_hash, hash_key_id, ledger_watermark)
+         values ($1, $2, $3, $4, 'k1', 0)`,
+        [studio.studioId, entryId, nonce(), hash],
+      );
+    }
+  }
+  /** Two begins on two connections: the first holds its transaction open while the second is issued, then commits. */
+  async function race(first: { studio: SeededStudio; entryId: string; phone: string }, second: { studio: SeededStudio; entryId: string; phone: string }) {
+    const c1 = new Client({ connectionString: resolveLocalDbUrl() });
+    const c2 = new Client({ connectionString: resolveLocalDbUrl() });
+    await c1.connect();
+    await c2.connect();
+    const call = (c: Client, s: { studio: SeededStudio; entryId: string; phone: string }) => {
+      const a = hashArgs(K1, s.phone);
+      return c.query(`select public.begin_waitlist_sms_reconsent($1, $2, $3::jsonb, $4::text[], $5, $6::bytea) as r`, [
+        s.studio.studioId, s.entryId, JSON.stringify(a.p_phone_hashes), a.p_key_ids, a.p_active_key_id, nonce(),
+      ]);
+    };
+    try {
+      await c1.query("begin");
+      const r1 = String((await call(c1, first)).rows[0].r);
+      await c2.query("begin");
+      const p2 = call(c2, second);
+      await new Promise((r) => setTimeout(r, 300)); // the second request is in flight while the first is still open
+      await c1.query("commit");
+      const r2 = String((await p2).rows[0].r);
+      await c2.query("commit");
+      return [r1, r2];
+    } finally {
+      await c1.query("rollback").catch(() => undefined);
+      await c2.query("rollback").catch(() => undefined);
+      await c1.end();
+      await c2.end();
+    }
+  }
+
+  it("per studio: at 29 codes this hour, two requests for different entries and numbers let exactly one through", async () => {
+    const C = await seedStudio("hon93-reconsent-race-studio");
+    const p1 = randomPhone();
+    const p2 = randomPhone();
+    const seed = await committedEntry(C, randomPhone());
+    const e1 = await committedEntry(C, p1);
+    const e2 = await committedEntry(C, p2);
+    try {
+      await adminTx(async (q) => {
+        await keyword(q, K1, STUDIO_SENDER, p1, "stop");
+        await keyword(q, K1, STUDIO_SENDER, p2, "stop");
+      });
+      await seedAttempts(C, seed, 29, null);
+      const results = await race({ studio: C, entryId: e1, phone: p1 }, { studio: C, entryId: e2, phone: p2 });
+      expect(results.sort()).toEqual(["ok", "rate_limited"]);
+      const n = await adminQuery(`select count(*)::int as n from public.waitlist_sms_reconsent_attempts where studio_id = $1`, [C.studioId]);
+      expect(n.rows[0].n).toBe(30);
+    } finally {
+      await adminQuery(`delete from public.new_client_waitlist_entries where id = any($1::uuid[])`, [[seed, e1, e2]]);
+    }
+  });
+
+  it("per number: at 4 codes today, two requests from DIFFERENT studios for the same number let exactly one through", async () => {
+    const D = await seedStudio("hon93-reconsent-race-d");
+    const E = await seedStudio("hon93-reconsent-race-e");
+    const p = randomPhone();
+    const seed = await committedEntry(D, p);
+    const eD = await committedEntry(D, p);
+    const eE = await committedEntry(E, p);
+    try {
+      await adminTx((q) => keyword(q, K1, STUDIO_SENDER, p, "stop"));
+      await seedAttempts(D, seed, 4, p);
+      const results = await race({ studio: D, entryId: eD, phone: p }, { studio: E, entryId: eE, phone: p });
+      expect(results.sort()).toEqual(["ok", "rate_limited"]);
+    } finally {
+      await adminQuery(`delete from public.new_client_waitlist_entries where id = any($1::uuid[])`, [[seed, eD, eE]]);
+    }
+  });
+});

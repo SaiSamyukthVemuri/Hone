@@ -93,6 +93,25 @@ describe("0428 up", () => {
     expect(begin).toContain("t.studio_id = p_studio_id and t.created_at > pg_catalog.clock_timestamp() - interval '1 hour') >= 30");
   });
 
+  // Codex P2 4818889047: two requests for DIFFERENT entries both counted 29 and both inserted. The count and the insert are serialised
+  // per studio, then per number (every held key's hash), always in that order, by transaction-scoped advisory locks.
+  it("serialises the limit count and the insert per studio, then per number, before counting", () => {
+    const begin = fnBody("begin_waitlist_sms_reconsent");
+    const studioLock = begin.indexOf(
+      "perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('waitlist_sms_reconsent:studio:' || p_studio_id::text, 0));",
+    );
+    const phoneLoop = begin.search(
+      /for v_lock in\s+select distinct pg_catalog\.hashtextextended\('waitlist_sms_reconsent:phone:' \|\| x\.h_key_id \|\| ':' \|\| pg_catalog\.encode\(x\.h_hash, 'hex'\), 0\)\s+from public\.sms_phone_hash_set\(p_phone_hashes\) x\s+order by 1\s+loop\s+perform pg_catalog\.pg_advisory_xact_lock\(v_lock\);\s+end loop;/,
+    );
+    const firstCount = begin.indexOf("select count(*) from public.waitlist_sms_reconsent_attempts");
+    expect(studioLock).toBeGreaterThan(-1);
+    expect(phoneLoop).toBeGreaterThan(studioLock);
+    expect(firstCount).toBeGreaterThan(phoneLoop);
+    expect(begin.indexOf("insert into public.waitlist_sms_reconsent_attempts")).toBeGreaterThan(firstCount);
+    // Transaction-scoped only: a session lock would outlive the call in a pooled connection.
+    expect(code(UP)).not.toMatch(/pg_advisory_lock\(|pg_try_advisory/);
+  });
+
   it("the writer: compare-and-set on the stored number, single use per link", () => {
     const rec = fnBody("record_waitlist_sms_reconsent");
     expect(rec).toMatch(/if v_phone is distinct from p_expected_phone then\s+return 'number_changed';/);
