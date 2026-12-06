@@ -56,4 +56,4 @@ Last confirmed that the model describes the SQL at commit `06c27c6d832e6e1a9e5db
 
 ## What it does not cover
 
-Four or more programs at once, a second studio or round, and these are not modelled: foreign-key KEY SHARE locks, the services row `for share` lock, the batch-item and follow-up tables, round rotation into a second round, wall-clock expiry and the proof capability check are not modelled. Postgres's re-check of a row after a lock wait (the requeue race fixed in 8ebd935c4) is not modelled either: an action reads the latest committed row.
+Four or more programs at once, a second studio or round, and these are not modelled: foreign-key KEY SHARE locks, the services row `for share` lock, the batch-item and follow-up tables, round rotation into a second round, wall-clock expiry and the proof capability check. Postgres's re-check of a row after a lock wait (the requeue race fixed in 8ebd935c4) is not modelled either: an action reads the latest committed row.
