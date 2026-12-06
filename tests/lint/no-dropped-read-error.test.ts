@@ -11,18 +11,20 @@ const BASELINE_PATH = path.join(ROOT, "scripts/eslint/no-dropped-read-error.base
 const baseline: Record<string, string[]> = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
 
 const BASELINE_REL = "scripts/eslint/no-dropped-read-error.baseline.json";
-// The record as reviewed on #2002. It is the target only for a branch whose
-// target has no record yet; once #2002 merges, every target carries one.
-const REVIEWED_RECORD_COMMIT = "3bc1875847b2a0a109323d30dbb31a5d780e32b3";
+// The first main commit that carries the record (#2002's squash merge). It is the target for a PR whose
+// base predates the record. The branch commit #2002 was reviewed at was squashed away and is not on main.
+const FIRST_MAIN_RECORD_COMMIT = "df64601d2940547d613a80cfe894c0f3964ebb0c";
+// A main commit from before the record existed.
+const PRE_RECORD_MAIN_COMMIT = "7d099e3d4";
 const RECORD_GROWTH_FIX =
   "the read-error record gained a site its target branch does not record: destructure `error` and handle it instead of recording the read";
 const git = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
 const recordAt = (sha: string): Record<string, string[]> => JSON.parse(git("show", `${sha}:${BASELINE_REL}`));
 
-function targetRecord(baseSha: string, headSha: string): Record<string, string[]> {
-  if (git("ls-tree", "--name-only", baseSha, "--", BASELINE_REL).trim()) return recordAt(baseSha);
-  git("merge-base", "--is-ancestor", REVIEWED_RECORD_COMMIT, headSha);
-  return recordAt(REVIEWED_RECORD_COMMIT);
+const hasRecord = (sha: string) => git("ls-tree", "--name-only", sha, "--", BASELINE_REL).trim() !== "";
+
+function targetRecord(baseSha: string): Record<string, string[]> {
+  return recordAt(hasRecord(baseSha) ? baseSha : FIRST_MAIN_RECORD_COMMIT);
 }
 
 RuleTester.describe = describe;
@@ -199,7 +201,25 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
     if (process.env.GITHUB_EVENT_NAME !== "pull_request" || !eventPath || !existsSync(eventPath)) return;
     const pr = (JSON.parse(readFileSync(eventPath, "utf8")) as { pull_request: { base: { sha: string }; head: { sha: string } } })
       .pull_request;
-    expect(recordGrowth(targetRecord(pr.base.sha, pr.head.sha), recordAt(pr.head.sha)), RECORD_GROWTH_FIX).toEqual([]);
+    // A head without the record has not merged #2002 yet; CI lints the merge with main, which applies the rule.
+    if (!hasRecord(pr.head.sha)) return;
+    expect(recordGrowth(targetRecord(pr.base.sha), recordAt(pr.head.sha)), RECORD_GROWTH_FIX).toEqual([]);
+  });
+
+  // Needs real history. CI checks out full history, so it always runs there and fails loudly if history goes
+  // missing; a shallow local checkout without these commits skips it.
+  const historyPresent = [PRE_RECORD_MAIN_COMMIT, FIRST_MAIN_RECORD_COMMIT].every((sha) => {
+    try {
+      git("cat-file", "-e", `${sha}^{commit}`);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  it.runIf(historyPresent || process.env.CI === "true")("a PR whose base predates the record is measured against the first record on main, which main contains", () => {
+    expect(hasRecord(PRE_RECORD_MAIN_COMMIT)).toBe(false);
+    git("merge-base", "--is-ancestor", FIRST_MAIN_RECORD_COMMIT, "HEAD");
+    expect(targetRecord(PRE_RECORD_MAIN_COMMIT)).toEqual(recordAt(FIRST_MAIN_RECORD_COMMIT));
   });
 
   it("a file outside the record gets the rule as an error with no recorded sites", async () => {
