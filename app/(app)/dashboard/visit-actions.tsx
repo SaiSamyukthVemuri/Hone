@@ -49,7 +49,7 @@ export function VisitActionRow({
           </PendingLink>
         )}
         {/* Consultation notes in ONE TAP from the Dashboard. It NAVIGATES to the canonical practitioner writer
-            (/clients/<id>?tab=treatment, client_clinical_notes) exactly as the appointment-side ConsultationNotesCard does.
+            (/clients/<id>?tab=notes, client_clinical_notes) exactly as the appointment-side ConsultationNotesCard does.
             No modal, no drawer, no second textarea, no second note action, no second clinical-note loader. */}
         <PendingLink href={consultation.href} data-testid="today-consultation-notes" pendingLabel="Opening client…" className={QUIET_ACTION_CLASS}>
           {consultation.label}
