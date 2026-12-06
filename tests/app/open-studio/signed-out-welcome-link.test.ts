@@ -74,6 +74,7 @@ const client = {
   from: () => query(() => S.owner.map((studio_id) => ({ studio_id }))),
 };
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => client }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@supabase/ssr", () => ({ createServerClient: () => client }));
 
 const { updateSession } = await import("@/lib/supabase/middleware");
@@ -81,6 +82,7 @@ const { GET: callback } = await import("@/app/(auth)/auth/callback/route");
 const { GET: openStudio } = await import("@/app/(auth)/open-studio/route");
 const { confirmOwnerCode, startOwnerSignIn } = await import("@/app/signup/actions");
 const { noticeBillingUrl, subscriptionEmail } = await import("@/lib/subscriptions/notice-email");
+const { verifyLoginCodeAction } = await import("@/app/(auth)/login/actions");
 
 beforeEach(() => {
   S.user = null;
@@ -286,5 +288,50 @@ describe("an owner of A and B, with A selected, follows B's cancellation email",
     expect(noticeBillingUrl(ORIGIN, null)).toBe(`${ORIGIN}/settings/subscription`);
     expect(noticeBillingUrl(ORIGIN, "not-a-uuid")).toBe(`${ORIGIN}/settings/subscription`);
     expect(noticeBillingUrl(ORIGIN, B.toUpperCase())).toBe(`${ORIGIN}/open-studio?studio=${B}&next=/settings/subscription`);
+  });
+});
+
+// #1989 added a sign-in code on /login (staging only: HONE_LOGIN_CODE_ENTRY_ENABLED). It routes through the same post-sign-in
+// module and the same return-to table, so both link shapes reach B with it on; with it off the code is refused, the remembered
+// link is kept, and the emailed link still lands on B.
+describe("the /login sign-in code (#1989), for both studio links", () => {
+  const links = [
+    [`/open-studio?studio=${B}`, "/dashboard"],
+    [`/open-studio?studio=${B}&next=/settings/subscription`, "/settings/subscription"],
+  ] as const;
+  const viaCode = async () => {
+    try {
+      return await verifyLoginCodeAction("owner@example.test", "123456");
+    } catch (e) {
+      return (e as Error).message.replace(/^REDIRECT:/, "");
+    }
+  };
+
+  it.each(links)("flag on: %j lands on B (%s)", async (link, page) => {
+    vi.stubEnv("HONE_LOGIN_CODE_ENTRY_ENABLED", "true");
+    await click(link);
+    const to = await viaCode();
+    expect(to).toBe(link);
+    expect(S.jar.has("hone_return_to")).toBe(false);
+    expect(await land(to as string)).toBe(page);
+    expect(S.selected.at(-1)).toBe(B);
+  });
+
+  it.each(links)("flag off: the code is refused, the link is kept, and the emailed link lands %j on B (%s)", async (link, page) => {
+    vi.stubEnv("HONE_LOGIN_CODE_ENTRY_ENABLED", "");
+    const key = await click(link);
+    expect(await viaCode()).toEqual({ ok: false, error: expect.any(String) });
+    expect(S.user).toBeNull();
+    expect(S.jar.get("hone_return_to")).toBe(key);
+    expect(await land(await viaCallback(key))).toBe(page);
+    expect(S.selected.at(-1)).toBe(B);
+  });
+
+  it("flag on: a non-owner lands on the default with the selection unchanged", async () => {
+    vi.stubEnv("HONE_LOGIN_CODE_ENTRY_ENABLED", "true");
+    S.owner = [A];
+    await click(`/open-studio?studio=${B}&next=/settings/subscription`);
+    expect(await land((await viaCode()) as string)).toBe("/dashboard");
+    expect(S.selected).toEqual([A]);
   });
 });

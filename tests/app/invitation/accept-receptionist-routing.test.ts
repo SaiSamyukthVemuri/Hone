@@ -90,11 +90,14 @@ describe("acceptInvitationAction routes by the accepted role", () => {
 });
 
 describe("the auth callback routes a reconciled receptionist the same way", () => {
-  const ROUTE = readFileSync(path.join(process.cwd(), "app/(auth)/auth/callback/route.ts"), "utf8");
+  // The callback (and the sign-in code action) take their routing from lib/auth/post-sign-in.ts.
+  const ROUTE = readFileSync(path.join(process.cwd(), "lib/auth/post-sign-in.ts"), "utf8");
 
   it("uses the shared resolver and clears stale studio selection", () => {
-    expect(ROUTE).toContain("await invitationDestination(supabase, next, data.user.id)");
-    expect(ROUTE).toContain("if (clearSelection)");
+    expect(ROUTE).toContain("await invitationDestination(supabase, next, userId)");
+    const CALLBACK = readFileSync(path.join(process.cwd(), "app/(auth)/auth/callback/route.ts"), "utf8");
+    expect(CALLBACK).toContain("await resolvePostSignInDestination(supabase, data.user.id,");
+    expect(CALLBACK).toContain("if (clearSelection)");
   });
 
   it.each([
@@ -111,6 +114,7 @@ describe("the auth callback routes a reconciled receptionist the same way", () =
     await expect(invitationDestination(supabase, "/dashboard", "00000000-0000-4000-8000-000000000001")).resolves.toEqual({
       dest,
       clearSelection: chooseStudio,
+      answered: true,
     });
   });
 });

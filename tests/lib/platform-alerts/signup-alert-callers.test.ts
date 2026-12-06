@@ -28,8 +28,12 @@ describe("every invitation-linking sign-in path schedules the signup alert", () 
   });
 
   it("the sign-in paths that link through the shared resolver pass it the signed-in account", () => {
-    for (const f of ["app/(auth)/auth/callback/route.ts", "app/signup/actions.ts"]) {
-      expect(readFileSync(f, "utf8"), f).toMatch(/await invitationDestination\(\w+, next, data\.user\.id\)/);
+    expect(readFileSync("app/signup/actions.ts", "utf8")).toMatch(/await invitationDestination\(\w+, next, data\.user\.id\)/);
+    // #1989 moved the link callback's routing into lib/auth/post-sign-in.ts, shared with the /login sign-in code; it links through
+    // the same resolver, so both of those paths start the alert too.
+    expect(readFileSync("lib/auth/post-sign-in.ts", "utf8")).toMatch(/await invitationDestination\(supabase, next, userId\)/);
+    for (const f of ["app/(auth)/auth/callback/route.ts", "app/(auth)/login/actions.ts"]) {
+      expect(readFileSync(f, "utf8"), f).toMatch(/await resolvePostSignInDestination\(\s*supabase,\s*data\.user\.id,/);
     }
   });
 

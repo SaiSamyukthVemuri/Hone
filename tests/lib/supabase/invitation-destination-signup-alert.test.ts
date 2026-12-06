@@ -34,19 +34,19 @@ describe("invitationDestination schedules the owner signup alert", () => {
 
   it("never blocks sign-in: a failing reconcile keeps the destination and schedules nothing", async () => {
     const broken = { rpc: vi.fn().mockRejectedValue(new Error("db")) } as unknown as Parameters<typeof invitationDestination>[0];
-    await expect(invitationDestination(broken, "/dashboard", USER)).resolves.toEqual({ dest: "/dashboard", clearSelection: false });
+    await expect(invitationDestination(broken, "/dashboard", USER)).resolves.toEqual({ dest: "/dashboard", clearSelection: false, answered: false });
     expect(h.schedule).not.toHaveBeenCalled();
   });
 
   it("a reconcile that returns an error is no status: data alongside it is ignored and sign-in continues", async () => {
     await expect(
       invitationDestination(client({ status: "acceptance_required" }, { message: "db" }), "/dashboard", USER),
-    ).resolves.toEqual({ dest: "/dashboard", clearSelection: false });
+    ).resolves.toEqual({ dest: "/dashboard", clearSelection: false, answered: false });
     expect(h.schedule).not.toHaveBeenCalled();
   });
 
   it("keeps routing a linked multi-studio account to the chooser", async () => {
-    await expect(invitationDestination(client({ status: "linked", choose_studio: true }), "/x", USER)).resolves.toEqual({ dest: "/dashboard", clearSelection: true });
+    await expect(invitationDestination(client({ status: "linked", choose_studio: true }), "/x", USER)).resolves.toEqual({ dest: "/dashboard", clearSelection: true, answered: true });
     expect(h.schedule).toHaveBeenCalledWith(USER);
   });
 });

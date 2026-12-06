@@ -1,4 +1,3 @@
-import { invitationDestination } from "@/lib/supabase/invitation-destination";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -7,8 +6,7 @@ import {
 } from "@/lib/analytics/server";
 import { isAnalyticsUuid } from "@/lib/analytics/ids";
 import { RETURN_TO_COOKIE, returnToDestination, returnToKeyFromCookieHeader } from "@/lib/auth/return-to";
-import { receptionistOnlyLandsOnDesk } from "@/lib/auth/receptionist-landing";
-import type { EntrySupabase } from "@/lib/desk/entry";
+import { resolvePostSignInDestination, sameOriginDestination } from "@/lib/auth/post-sign-in";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -35,38 +33,9 @@ export async function GET(request: Request) {
         });
       }
 
-      // Existing-account invitation reconciliation. handle_new_user() only
-      // provisions the membership when a NEW auth.users row is inserted, so an
-      // email that already has a Hone account, invited to a new studio, would
-      // otherwise sign in with the invite left 'pending' and land on /no-access.
-      // The self-scoped RPC links the membership (copying valid current-version
-      // acceptance evidence) or routes to explicit acceptance. It must NEVER
-      // block sign-in, so any failure falls through to the default destination.
-      const { dest: invitationDest, clearSelection } = await invitationDestination(supabase, next, data.user.id);
-      let dest = invitationDest;
-      try {
-        if (
-          dest === "/dashboard" && explicitNext === null && returnKey === null &&
-          (await receptionistOnlyLandsOnDesk(supabase as unknown as EntrySupabase, data.user.id))
-        ) {
-          dest = "/desk";
-        }
-      } catch {
-        // Never block sign-in if the receptionist lookup fails.
-      }
-
-      // Treat the caller's destination as a path, never an origin suffix.
-      // URL parsing also normalizes backslashes/control characters; compare
-      // origins after that normalization before emitting a redirect.
-      let destination = new URL("/dashboard", origin);
-      if (dest.startsWith("/")) {
-        try {
-          const candidate = new URL(dest, origin);
-          if (candidate.origin === origin) destination = candidate;
-        } catch {
-          // Malformed destinations keep the ordinary signed-in landing page.
-        }
-      }
+      // Reconciliation and the landing page live in lib/auth/post-sign-in.ts, shared with the sign-in code action.
+      const { dest, clearSelection } = await resolvePostSignInDestination(supabase, data.user.id, { next, explicitNext, returnKey });
+      const destination = sameOriginDestination(dest, origin);
       const response = NextResponse.redirect(destination);
       if (clearSelection) {
         response.cookies.delete("hone_selected_studio");

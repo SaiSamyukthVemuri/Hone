@@ -2,6 +2,7 @@ import { isDeskEnabled } from "@/lib/desk/flag";
 import { scheduleOwnerSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
 import type { createClient } from "./server";
 import { returnToStudio } from "@/lib/auth/return-to";
+import { dbErrorCode } from "@/lib/logging/error-class";
 
 export async function invitationDestination(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -11,6 +12,9 @@ export async function invitationDestination(
 ) {
   let dest = next;
   let clearSelection = false;
+  // Whether the reconciliation read ANSWERED. A failed read is not "no pending invitation" (#2017): the caller keeps the default
+  // destination and must not apply any "no invitation" landing of its own.
+  let answered = false;
   // #1878: a remembered Welcome to Hone link names its studio (lib/auth/return-to.ts). The outcomes below keep it, so the
   // owner still reaches that studio: acceptance carries it, and a joined owner opens it through /open-studio (which
   // re-checks ownership). Any other destination is unchanged.
@@ -18,10 +22,17 @@ export async function invitationDestination(
   // An /open-studio destination is kept whole, so a billing email's allowlisted page (#1878) survives the outcomes below.
   const open = studio ? (next.startsWith("/open-studio?") ? next : "/open-studio?studio=" + studio) : null;
   try {
-    // A read error is "no status": sign-in is never blocked on the reconcile.
     const { data: rec, error: recError } = await supabase.rpc("reconcile_my_pending_invitation");
+    if (recError) {
+      // One closed-code line, never the error text (which may carry an address). Sign-in is not blocked.
+      console.error(
+        JSON.stringify({ event: "invitation_reconcile_read_failed", code: dbErrorCode(recError), timestamp: new Date().toISOString() }),
+      );
+      return { dest, clearSelection, answered };
+    }
+    answered = true;
     const status =
-      !recError && rec && typeof rec === "object"
+      rec && typeof rec === "object"
         ? (rec as { status?: string; choose_studio?: boolean; role?: string })
         : null;
     if (status?.status === "linked" || status?.status === "already_linked") {
@@ -63,5 +74,5 @@ export async function invitationDestination(
     // Never block sign-in on reconciliation.
   }
 
-  return { dest, clearSelection };
+  return { dest, clearSelection, answered };
 }
