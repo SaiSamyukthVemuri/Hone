@@ -8,6 +8,12 @@ import { APPOINTMENT_SMS_TYPES, appointmentWholeGate, graceSendsAppointmentText 
 import { graceUntilFor, loadLegacyGraceRoster, readGraceSender } from "@/lib/sms/legacy-grace-roster";
 import { LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_UNTIL_ENV } from "@/lib/sms/legacy-consent-grace";
 import type { SmsType } from "@/lib/types/database";
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { issueSmsConsentRequest, loadSmsConsentRequest } from "@/lib/sms/consent-request";
+import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token";
+import { LegacyGraceBadge, LegacyGraceNotice } from "@/components/sms-legacy-grace";
+import { TextConsentRequestCard } from "@/app/(app)/clients/[id]/TextConsentRequestCard";
 
 // HON-93 release pack §1e problem 1: during the legacy-consent grace the chart card said "Texts paused" while reminders were in fact
 // being sent. The chart now runs the WHOLE send gate: passesConsentGate for each appointment text (allowlist, the studio's switch for
@@ -33,16 +39,20 @@ const UNTIL = iso(NOW + 86_400_000);
 
 type Kw = { sender: string | null; last_stop_at: string | null; last_start_at: string | null };
 /** A legacy-only client: a row consent, no worded consent for any purpose. */
-function admin(opts: { keywords?: Kw[]; senderOk?: boolean } = {}): SupabaseClient {
+function admin(opts: { keywords?: Kw[]; senderOk?: boolean; paused?: boolean } = {}): SupabaseClient {
   const facts = { phone: PHONE, purposes: [], consents: [], unworded_consent: true, keywords: opts.keywords ?? [] };
+  // An operator pause leaves the studio with no approved sender (0427 resolve_approved_studio_sms_sender), and says so when asked.
+  const senderOk = opts.senderOk !== false && opts.paused !== true;
   return {
     rpc: (fn: string) =>
       Promise.resolve(
         fn === "sms_send_permission_facts"
           ? { data: facts, error: null }
           : fn === "resolve_approved_studio_sms_sender"
-            ? { data: opts.senderOk === false ? [] : [{ messaging_service_sid: STUDIO_MG, phone_number: SENDER }], error: null }
-            : { data: null, error: { message: fn } },
+            ? { data: senderOk ? [{ messaging_service_sid: STUDIO_MG, phone_number: SENDER }] : [], error: null }
+            : fn === "studio_sms_pause_state"
+              ? { data: { paused: opts.paused === true }, error: null }
+              : { data: null, error: { message: fn } },
       ),
   } as unknown as SupabaseClient;
 }
@@ -293,4 +303,92 @@ describe("one grace decision (source pin)", () => {
       expect(src, f).not.toMatch(/legacyConsentGrace\(/);
     }
   });
+});
+
+describe("no promise of continued texts when anything blocks the send (Sam, 6 Dec 2026)", () => {
+  // Every client- or practitioner-facing "texts continue" claim, on all five surfaces, driven through the real readers: the renewal
+  // EMAIL (chosen per client at send time), the renewal PAGE (at open), the chart CARD, the chart header BADGE and the Clients NOTICE.
+  const CONTINUE = /continue/i;
+  type Case = { keywords?: Kw[]; paused?: boolean; listed?: boolean; env?: Record<string, string>; studio?: Partial<Studio>; client?: Partial<Client> };
+  const BLOCKED: Record<string, Case> = {
+    stop: { keywords: KEYWORDS.stop_on_sender },
+    stop_unknown_sender: { keywords: KEYWORDS.stop_unknown_sender },
+    switches_off: { studio: SWITCHES.all_off },
+    paused: { paused: true },
+    archived: { client: ROWS.archived },
+    off_allowlist: { listed: false },
+    window_expired: { env: GRACE_STATES.expired },
+    window_not_started: { env: GRACE_STATES.not_started },
+    window_over_cap: { env: GRACE_STATES.over_cap },
+    window_other_studio: { env: GRACE_STATES.other_studio },
+    window_absent: { env: GRACE_STATES.absent },
+  };
+
+  /** One fake database for the request and the page: the client and studio rows plus the send path's reads. */
+  const surfaceDb = (c: Case, studio: Studio, client: Client) => {
+    const rpcs = admin({ keywords: c.keywords, paused: c.paused });
+    const row = { ...client, studio_id: STUDIO, email: "client@example.test" };
+    return {
+      rpc: rpcs.rpc,
+      from(table: string) {
+        const filters: Record<string, unknown> = {};
+        const chain = {
+          select: () => chain,
+          eq: (k: string, v: unknown) => ((filters[k] = v), chain),
+          maybeSingle: async () =>
+            table === "clients"
+              ? { data: filters.id === row.id && filters.studio_id === STUDIO ? row : null, error: null }
+              : { data: { ...studio, name: "Glow Studio", timezone: "UTC" }, error: null },
+        };
+        return chain;
+      },
+    } as unknown as SupabaseClient;
+  };
+
+  const surfaces = async (c: Case) => {
+    clearGrace();
+    Object.assign(process.env, c.env ?? GRACE_STATES.active, { APPOINTMENT_SIGNING_SECRET: "x".repeat(48), NEXT_PUBLIC_APP_ORIGIN: "https://app.example.test" });
+    allow.listed = c.listed ?? true;
+    const studio = { ...STUDIO_ROW, ...c.studio };
+    const client = { ...CLIENT, ...c.client };
+    const db = surfaceDb(c, studio, client);
+    const now = new Date(NOW);
+
+    const sent: Array<{ text: string; html: string }> = [];
+    await issueSmsConsentRequest(db as never, { studio: { ...studio, name: "Glow Studio", timezone: "UTC" }, clientId: client.id, now, send: async (m) => (sent.push(m), { ok: true }) });
+    const email = sent.map((m) => `${m.text}\n${m.html}`).join("\n");
+
+    const token = generateSmsConsentRequestToken({ studioId: STUDIO, clientId: client.id, phoneE164: PHONE, issuedAt: now });
+    const page = await loadSmsConsentRequest(db as never, token, now);
+
+    const chart = await readClientTextConsent(db, studio, client);
+    const card = renderToStaticMarkup(
+      createElement(TextConsentRequestCard, { clientId: client.id, state: "needs_fresh_consent", clientHasEmail: true, graceUntilLabel: chart.graceUntil ? "the last day" : null }),
+    );
+
+    const roster = await loadLegacyGraceRoster({ admin: db, studioId: STUDIO, switches: studio, env: process.env, now, sender: await readGraceSender(db, STUDIO), clients: [client] });
+    const badge = renderToStaticMarkup(createElement(LegacyGraceBadge, { until: graceUntilFor(roster, client.id), timeZone: "UTC" }) as ReactNode);
+    const notice = renderToStaticMarkup(createElement(LegacyGraceNotice, { roster, timeZone: "UTC" }) as ReactNode);
+    return { email, page: page.ok ? page.graceLastDay : null, card, badge, notice };
+  };
+
+  it("control: on the grace, every surface says texts continue (so the checks below can fail)", async () => {
+    const s = await surfaces({});
+    expect(s.email).toMatch(/Your appointment texts continue for a limited time\./);
+    expect(s.page).not.toBeNull();
+    expect(s.card).toMatch(CONTINUE);
+    expect(s.badge).not.toBe("");
+    expect(s.notice).toMatch(CONTINUE);
+  });
+
+  for (const [name, c] of Object.entries(BLOCKED)) {
+    it(`${name}: no continuation wording in the email, the page, the card, the badge or the notice`, async () => {
+      const s = await surfaces(c);
+      expect(s.email, "email").not.toMatch(CONTINUE);
+      expect(s.page, "page").toBeNull();
+      expect(s.card, "card").not.toMatch(CONTINUE);
+      expect(s.badge, "badge").toBe("");
+      expect(s.notice, "notice").not.toMatch(CONTINUE);
+    });
+  }
 });

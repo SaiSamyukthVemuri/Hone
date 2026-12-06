@@ -65,14 +65,36 @@ export type SendEmail = (m: {
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+/**
+ * Which email a client gets, judged per client when it is sent (Sam, 6 Dec 2026; release pack §1e item 3):
+ *   - "renewal": agreed to an earlier RECORDED wording, texts paused. The shipped wording.
+ *   - "fresh": consent with no recorded wording, texts paused. Never says the wording "has changed": none was ever recorded.
+ *   - "grace": the ONE shared whole send gate (lib/sms/appointment-whole-gate.ts) sends one of this client's appointment texts as a
+ *     legacy-consent grace send right now. Privacy's lines 2 and 4 (addendum P.3): texts continue for a limited time, with NO date, since a
+ *     STOP, a pause or an early end can make a date untrue before the email is read. Only the page shows the date, checked when opened.
+ * A STOP, switches off, a pause, an archived client, the allowlist or a closed window never yields "grace", so none is promised texts.
+ */
+export type SmsConsentRequestEmailKind = "renewal" | "fresh" | "grace";
+
 /** The email the client receives. Names the studio as the one asking; Hone appears only as the booking software. */
-export function smsConsentRequestEmail(studioName: string, link: string): { subject: string; text: string; html: string } {
+export function smsConsentRequestEmail(
+  studioName: string,
+  link: string,
+  kind: SmsConsentRequestEmailKind = "renewal",
+): { subject: string; text: string; html: string } {
   const subject = `${studioName} asks: may they text you about your appointments?`;
+  const expires = `The link expires in ${SMS_CONSENT_REQUEST_TTL_DAYS} days.`;
   const lines = [
     `${studioName} would like to send you appointment confirmations and reminders by text message.`,
-    "The wording of their texting agreement has changed, so they are asking you to agree again before any more texts are sent.",
+    kind === "grace"
+      ? "They need your agreement to text you under their current wording."
+      : kind === "fresh"
+        ? "They need your agreement to text you under their current wording before any more texts are sent."
+        : "The wording of their texting agreement has changed, so they are asking you to agree again before any more texts are sent.",
     `Open this link to read the wording and agree: ${link}`,
-    `Nothing changes unless you agree. Until then, appointment messages come by email. The link expires in ${SMS_CONSENT_REQUEST_TTL_DAYS} days.`,
+    kind === "grace"
+      ? `Your appointment texts continue for a limited time. Nothing changes unless you agree. ${expires}`
+      : `Nothing changes unless you agree. Until then, appointment messages come by email. ${expires}`,
     `Sent by ${studioName} using Hone, their booking software.`,
   ];
   const html = lines
@@ -110,6 +132,8 @@ export async function issueSmsConsentRequest(
     requesterId?: string | null;
     /** The chart card's own check; injectable for tests only. */
     state?: (c: ClientRow) => Promise<ClientTextConsentState>;
+    /** Whether the shared whole send gate sends one of this client's appointment texts as a grace send now; injectable for tests only. */
+    grace?: (c: ClientRow) => Promise<boolean>;
   },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const refuse = (reason: SmsConsentRequestRefusal, error: string) => {
@@ -140,8 +164,18 @@ export async function issueSmsConsentRequest(
     issuedAt: args.now,
     requesterId: args.requesterId ?? null,
   });
+  // The wording is chosen per client at send time from the actual sending eligibility: the chart's whole-gate check, with the studio's
+  // own switches. A failed read promises nothing.
+  const grace = args.grace ?? (async (c: ClientRow) => (await readClientTextConsent(db as never, gateStudio(args.studio), c)).graceUntil !== null);
+  let onGrace = false;
+  try {
+    onGrace = await grace(c);
+  } catch {
+    onGrace = false;
+  }
+  const kind: SmsConsentRequestEmailKind = onGrace ? "grace" : s === "needs_fresh_consent" ? "fresh" : "renewal";
   const name = studioSmsDisplayName(args.studio);
-  const message = smsConsentRequestEmail(name, `${getRequiredAppOrigin()}/text-consent/${token}`);
+  const message = smsConsentRequestEmail(name, `${getRequiredAppOrigin()}/text-consent/${token}`, kind);
   const contact = (args.studio.postcare_contact_email ?? "").trim() || null;
   const sent = await args.send({ to: email, ...message, studioIdentity: { displayName: name, replyTo: contact } });
   if (!sent.ok) return refuse("send_failed", "The request email could not be sent. Please try again.");

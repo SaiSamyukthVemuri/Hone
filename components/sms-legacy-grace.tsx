@@ -17,6 +17,9 @@ export function LegacyGraceNotice({
   requestConsentHref?: (clientId: string) => string;
 }) {
   if (!roster) return null;
+  // Nobody's texts continue under the grace (a STOP, an archived client, a withdrawn or missing consent): say nothing rather than
+  // "Texts to 0 clients continue" (Sam, 6 Dec 2026: a blocked send never produces continuation wording).
+  if (!roster.notSending && !roster.listFailed && roster.onGrace.length === 0 && roster.uncheckedCount === 0) return null;
   if (roster.notSending) {
     return (
       <section
