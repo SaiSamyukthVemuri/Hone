@@ -94,6 +94,11 @@ describe("classifier — database / migration PRs", () => {
 });
 
 describe("classifier — lane-specific PRs", () => {
+  it("the dashboard visit actions run the payment lane: a payment spec checks the billed entry inside them", () => {
+    expect(c("app/(app)/dashboard/visit-actions.tsx").payment).toBe(true);
+    expect(c("app/(app)/dashboard/page.tsx").payment).toBe(false);
+  });
+
   it("a payment change runs the payment lane", () => {
     const r = c("app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts");
     expect(r.payment).toBe(true);
