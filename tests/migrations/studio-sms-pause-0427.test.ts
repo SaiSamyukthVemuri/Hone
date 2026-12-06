@@ -134,3 +134,29 @@ describe("register_sms_platform_number appends each missing identity", () => {
     expect(fn()).toContain("p_messaging_service_sid !~ '^MG[0-9a-fA-F]{32}$'");
   });
 });
+
+// Privacy addendum I.1: a Messaging Service id is hex in either case; the list stores ONE canonical spelling (MG + lowercase hex) and
+// every comparison is case-blind, so the same id in the other case cannot escape the refusal.
+describe("Messaging Service ids are compared case-blind", () => {
+  const fn = () => {
+    const at = UP.indexOf("create or replace function public.register_sms_platform_number(");
+    return UP.slice(at, UP.indexOf("$$;", at));
+  };
+  const trig = () => {
+    const at = UP.indexOf("create or replace function public.studio_sms_senders_refuse_platform_number(");
+    return UP.slice(at, UP.indexOf("$$;", at));
+  };
+  it("the list column accepts only the canonical lowercase spelling", () => {
+    expect(UP).toContain("messaging_service_sid text        unique check (messaging_service_sid is null or messaging_service_sid ~ '^MG[0-9a-f]{32}$')");
+  });
+  it("the writer stores MG + lowercase hex and checks for an existing entry by that spelling", () => {
+    expect(fn()).toContain("v_mg := case when p_messaging_service_sid is null then null else 'MG' || lower(substr(p_messaging_service_sid, 3)) end;");
+    expect(fn()).toContain("where x.messaging_service_sid = v_mg");
+    expect(fn()).toContain("case when v_service_new then v_mg end");
+    expect(fn()).toContain("lower(ss.messaging_service_sid) = lower(v_mg)");
+  });
+  it("the studio-sender refusal compares lower() on both sides", () => {
+    expect(trig()).toContain("lower(x.messaging_service_sid) = lower(new.messaging_service_sid)");
+    expect(trig()).not.toMatch(/x\.messaging_service_sid = new\.messaging_service_sid/);
+  });
+});

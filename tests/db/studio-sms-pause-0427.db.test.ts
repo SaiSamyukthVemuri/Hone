@@ -268,6 +268,21 @@ describe("Hone's own sending identity can never become a studio sender (Privacy 
       await registerFull(p2, m2);
       expect(await registerFull(p2, m2)).toEqual({ result: "already_registered", added: [] });
     });
+    it("Privacy I.1: a studio claiming a listed Messaging Service id in the OTHER case is refused; the list holds one spelling", async () => {
+      const hex = randomUUID().replace(/-/g, "");
+      const upper = "MG" + hex.toUpperCase();
+      expect(await registerFull(null, upper)).toEqual({ result: "registered", added: ["messaging_service"] });
+      expect(
+        (await adminQuery(`select messaging_service_sid from public.sms_platform_numbers where lower(messaging_service_sid) = lower($1)`, [upper])).rows,
+      ).toEqual([{ messaging_service_sid: "MG" + hex.toLowerCase() }]);
+      expect(await registerFull(null, "MG" + hex.toLowerCase())).toEqual({ result: "already_registered", added: [] });
+      const s = await seedStudio("hon93-platform-mg-case");
+      studios.push(s);
+      await expect(seedSender(s, { ...ev(fresh()), msgSid: upper })).rejects.toMatchObject({ code: "23514" });
+      await expect(seedSender(s, { ...ev(fresh()), msgSid: "MG" + hex.toLowerCase() })).rejects.toMatchObject({ code: "23514" });
+      await expect(adminQuery(`insert into public.sms_platform_numbers (messaging_service_sid, actor) values ($1, 'x')`, ["MG" + hex.toUpperCase().slice(0, 31) + "A"])).rejects.toMatchObject({ code: "23514" });
+    });
+
     it("a STOP to the newly added phone blocks every sender", async () => {
       const m = freshMg();
       await registerFull(null, m);

@@ -44,6 +44,11 @@ export async function runPlatform(client, req) {
   return { result: v.result, added: [...v.added] };
 }
 
+/** The command's exit code: 0 only when every identity is listed and none is held by a studio (the launch gate stops otherwise). */
+export function exitCodeFor(result) {
+  return result === "registered" || result === "already_registered" ? 0 : 1;
+}
+
 const isMain = import.meta.url === `file://${process.argv[1]}`;
 if (isMain) {
   const req = parsePlatformArgs(process.argv.slice(2));
@@ -63,7 +68,8 @@ if (isMain) {
     const out = await runPlatform(client, req);
     console.log(JSON.stringify(out));
     // e.g. {"result":"registered","added":["phone"]}: the number was new, the Messaging Service was already listed.
-    if (!out.result.startsWith("registered") && out.result !== "already_registered") process.exitCode = 1;
+    // registered_held_by_studio also fails: a studio already uses that identity, and the runbook says stop (Privacy addendum I.2).
+    process.exitCode = exitCodeFor(out.result);
   } finally {
     await client.end();
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error -- a plain .mjs operator script with no type declarations
-import { parsePlatformArgs, runPlatform } from "../../scripts/sms-platform-number.mjs";
+import { exitCodeFor, parsePlatformArgs, runPlatform } from "../../scripts/sms-platform-number.mjs";
 
 // HON-93 / 0427: the operator command that lists Hone's own sending identity. The database behaviour is in
 // tests/db/studio-sms-pause-0427.db.test.ts.
@@ -34,5 +34,14 @@ describe("runPlatform", () => {
     expect(await run({ result: "already_registered", added: [] })).toEqual({ result: "already_registered", added: [] });
     expect(await run("registered")).toEqual({ result: "error", added: [] });
     expect(await run({ result: "registered", added: ["phone", "nonsense"] })).toEqual({ result: "error", added: [] });
+  });
+});
+
+// Privacy addendum I.2: the launch gate stops on registered_held_by_studio, so the command fails on it too.
+describe("exitCodeFor", () => {
+  it("zero only for registered and already_registered; held by a studio, invalid input and error fail", () => {
+    expect(exitCodeFor("registered")).toBe(0);
+    expect(exitCodeFor("already_registered")).toBe(0);
+    for (const r of ["registered_held_by_studio", "invalid_input", "error"]) expect(exitCodeFor(r), r).toBe(1);
   });
 });
