@@ -41,6 +41,14 @@ describe("the chart card", () => {
     expect(html("needs_renewed_consent")).toContain("Request text consent");
     expect(html("needs_fresh_consent")).toContain("has no recorded wording");
     expect(html(null)).toBe("");
+    expect(html("needs_fresh_consent")).toContain('id="text-consent"');
+  });
+  it("the Clients page's grace notice links each listed client to that card", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("app/(app)/clients/page.tsx", "utf8")).toContain("requestConsentHref={(id) => `/clients/${id}#text-consent`}");
+  });
+  it("a client on the legacy grace still reads as needing fresh consent (the grace keeps texts going; it is not consent)", async () => {
+    expect(await state({ ...base, purposes: [], unwordedConsent: true })).toBe("needs_fresh_consent");
   });
   it("without an email it explains instead of offering a button that cannot work", () => {
     expect(html("needs_renewed_consent", false)).not.toContain("Request text consent</button>");

@@ -23,7 +23,7 @@ export function TextConsentRequestCard({
   const [pending, start] = useTransition();
   if (!state) return null;
   return (
-    <section data-testid="text-consent-request" className="rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
+    <section id="text-consent" data-testid="text-consent-request" className="rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
       <p className="font-medium">{STATE_TEXT[state]}</p>
       <p className="mt-1 text-neutral-600 dark:text-neutral-400">Appointment messages go by email until the client agrees.</p>
       {result?.ok ? (

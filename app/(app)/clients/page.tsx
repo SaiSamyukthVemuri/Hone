@@ -199,7 +199,8 @@ export default async function ClientsPage({
         </PendingLink>
       </div>
 
-      <LegacyGraceNotice roster={graceRoster} timeZone={studio.timezone} />
+      {/* HON-93: each listed client's chart carries the Request text consent card (a grace client reads as needing fresh consent). */}
+      <LegacyGraceNotice roster={graceRoster} timeZone={studio.timezone} requestConsentHref={(id) => `/clients/${id}#text-consent`} />
 
       <ViewTabs current={view} />
 
