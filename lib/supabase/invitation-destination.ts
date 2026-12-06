@@ -13,9 +13,10 @@ export async function invitationDestination(
   let dest = next;
   let clearSelection = false;
   try {
-    const { data: rec } = await supabase.rpc("reconcile_my_pending_invitation");
+    // A read error is "no status": sign-in is never blocked on the reconcile.
+    const { data: rec, error: recError } = await supabase.rpc("reconcile_my_pending_invitation");
     const status =
-      rec && typeof rec === "object"
+      !recError && rec && typeof rec === "object"
         ? (rec as { status?: string; choose_studio?: boolean; role?: string })
         : null;
     if (status?.status === "acceptance_required") {

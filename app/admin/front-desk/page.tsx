@@ -30,7 +30,8 @@ export default async function FrontDeskAdminPage({ searchParams }: { searchParam
   await requirePlatformAdmin();
   const sp = await searchParams;
   const admin = createAdminClient();
-  const { data: studios } = await admin.from("studios").select("id, name").order("name", { ascending: true }).limit(500);
+  const { data: studios, error: studiosError } = await admin.from("studios").select("id, name").order("name", { ascending: true }).limit(500);
+  if (studiosError) throw studiosError;
   const choices = (studios ?? []) as { id: string; name: string }[];
   const studioId = typeof sp.studio === "string" && UUID.test(sp.studio) ? sp.studio.toLowerCase() : null;
   const studio = studioId ? choices.find((s) => s.id === studioId) ?? null : null;
