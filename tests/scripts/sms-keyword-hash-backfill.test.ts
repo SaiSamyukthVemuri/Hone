@@ -33,6 +33,22 @@ describe("scripts/sms-keyword-hash-backfill.mjs", () => {
       expect(() => run(args, SMS_HASH_TEST_ENV)).toThrow();
     }
   });
+  it("evaluates its keyring AS production: a published test key is refused in dry-run, --apply and --verify, before any connection", () => {
+    for (const mode of [[], ["--apply"], ["--verify"]]) {
+      let message = "";
+      try {
+        // no VERCEL_ENV in the operator's shell; the database is unreachable on purpose, so only the key check can produce this message
+        run([...mode, "--ran-by", "x"], { ...SMS_HASH_TEST_ENV, HONE_BACKFILL_DB_URL: "postgres://u:p@127.0.0.1:1/db" });
+      } catch (e) {
+        message = String((e as { stderr?: string }).stderr ?? e);
+      }
+      expect(message).toContain("test_key_refused");
+      expect(message).not.toContain(SMS_HASH_TEST_ENV.SMS_PHONE_HASH_KEYS);
+    }
+  });
+  it("--self-check alone still accepts the synthetic keys (it only compares the module with the app's)", () => {
+    expect(() => run(["--self-check"], SMS_HASH_TEST_ENV)).not.toThrow();
+  });
   it("refuses a credential on the command line, in any spelling, before it reads anything, and never echoes it", () => {
     for (const args of [["--db-url", "postgres://u:secretpw@h/db", "--ran-by", "x"], ["--db-url=postgres://u:secretpw@h/db", "--ran-by", "x"], ["--ran-by", "x", "--db-url"]]) {
       let message = "";

@@ -64,7 +64,10 @@ const dbUrl = process.env.HONE_BACKFILL_DB_URL;
 const ranBy = value("--ran-by");
 if (!dbUrl) fail("HONE_BACKFILL_DB_URL is required");
 if (!ranBy || ranBy.length > 80) fail("--ran-by <name> is required (1 to 80 characters): it is recorded with the run");
-const keyring = core.loadPhoneHashKeyring(process.env);
+// An operator's shell never sets VERCEL_ENV, so the published-test-key refusal would never fire here. Every mode except --self-check runs against a
+// real database, so the keyring is evaluated AS production: a published synthetic key is refused (and --verify can never "pass" under one).
+const prodEnv = { ...process.env, VERCEL_ENV: "production" };
+const keyring = core.loadPhoneHashKeyring(prodEnv);
 if (!keyring.ok) fail(`no usable key: ${keyring.reason}`);
 
 const { default: pg } = await import("pg");
@@ -79,7 +82,7 @@ try {
            from public.sms_keyword_events where phone_e164 is not null order by id`,
       )
     ).rows;
-    const v = backfill.verifyBackfill(rows, process.env);
+    const v = backfill.verifyBackfill(rows, prodEnv);
     if (!v.ok) fail(`verification could not run: ${v.reason}`);
     const gate = backfill.contractGate(counts, v.counts);
     console.log(JSON.stringify({ database: counts, verification: v.counts, contract_allowed: gate.allowed, blockers: gate.blockers }));
@@ -98,7 +101,7 @@ try {
     ).rows;
     if (rows.length === 0) break;
     seen += rows.length;
-    const plan = backfill.planBackfill(rows, process.env);
+    const plan = backfill.planBackfill(rows, prodEnv);
     if (!plan.ok) fail(`could not plan: ${plan.reason}`);
     if (!flag("--apply")) break; // dry run: one batch is enough to prove the plan works; counts below
     if (plan.fills.length === 0) fail("a batch produced no hashes; stopping");
