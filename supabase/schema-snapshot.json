@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 310,
+    "count": 311,
     "last": "0422_receptionist_mask_appointment_contact.sql",
-    "sha256": "18d5ebc7ac4cc82e7e1e159e3a7b09043cd5bd4a0f9cab5bf3bbf59efd2842fc"
+    "sha256": "c9ff3cd05e26a09a8ebf5a62aea26b3e5523111b56651f24bbe7582743fcf514"
   },
   "public": {
     "tables": [
@@ -620,6 +620,7 @@
       "resolve_waitlist_invitation_recipient_identity",
       "restore_attention_item",
       "restore_attention_item_if_latest",
+      "retire_multiplex_legacy_area",
       "retire_practitioner_capacity",
       "retire_ready_card_attempts",
       "retire_studio_machine",

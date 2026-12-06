@@ -10,7 +10,6 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { assertSessionForClient } from "@/lib/sessions/session-lineage";
 import { SessionLineageError } from "@/lib/sessions/session-lineage";
 import { findProbeOptionByKey } from "@/lib/probes";
-import { normalizeChips } from "@/lib/observation-chips";
 import { INITIAL_SAVE_UNRESOLVED } from "@/lib/machines/pending-setup";
 import {
   isDefinitiveDatabaseAnswer,
@@ -33,20 +32,8 @@ import type {
 } from "@/lib/machines/machine-queries";
 import { resolveProbeInventorySelection } from "@/lib/record-keeping/probe-inventory-validation";
 import { validateTreatmentArea } from "@/lib/sessions/area-validation";
-import {
-  isLaterality,
-  deriveLegacyProjection,
-  type BlockArea,
-  type Laterality,
-} from "@/lib/sessions/block-areas";
-import {
-  isNumbingStatus,
-  isReactionType,
-  isToleranceRating,
-  normalizeNumbingNotes,
-  type NumbingStatus,
-  type ReactionType,
-} from "@/lib/sessions/clinical-response";
+import { normalizeClinicalResponse, normalizeAreaSet, normalizedComments, normalizedChips, type AreaSetInput } from "@/lib/sessions/area-normalize";
+import { deriveLegacyProjection } from "@/lib/sessions/block-areas";
 import {
   PULSE_COUNT_DEFAULT,
   PULSE_COUNT_MAX,
@@ -83,77 +70,6 @@ const SIDE_VALUES: ReadonlyArray<SessionBlockSide> = [
 ];
 function isSide(v: string): v is SessionBlockSide {
   return (SIDE_VALUES as ReadonlyArray<string>).includes(v);
-}
-
-// PR #190 (clinical memory, migration 0082). Structured client
-// response per block. All optional; the DB CHECKs are the backstop,
-// this validator surfaces clean errors. A caution note implies the
-// caution flag so a practitioner who types a note but misses the
-// checkbox still gets the flag on the next visit.
-type ClinicalResponseInput = {
-  toleranceRating?: number | null;
-  reactionType?: string | null;
-  reactionNotes?: string | null;
-  cautionForNextSession?: boolean;
-  cautionNote?: string | null;
-  // PR #279: whether the client used numbing (factual record). "" / null /
-  // undefined -> Not recorded (NULL).
-  numbingStatus?: string | null;
-  // 0156: optional free-text numbing note. Kept ONLY when numbingStatus ===
-  // 'used'; trimmed; blank -> NULL. Never used to infer the status.
-  numbingNotes?: string | null;
-};
-
-type ClinicalResponseColumns = {
-  tolerance_rating: number | null;
-  reaction_type: ReactionType | null;
-  reaction_notes: string | null;
-  caution_for_next_session: boolean;
-  caution_note: string | null;
-  numbing_status: NumbingStatus | null;
-  numbing_notes: string | null;
-};
-
-function normalizeClinicalResponse(
-  input: ClinicalResponseInput,
-):
-  | { ok: true; columns: ClinicalResponseColumns }
-  | { ok: false; error: string } {
-  const rating = input.toleranceRating ?? null;
-  if (rating !== null && !isToleranceRating(rating)) {
-    return {
-      ok: false,
-      error: "Tolerance rating must be a whole number from 1 to 5.",
-    };
-  }
-  const reaction = input.reactionType || null;
-  if (reaction !== null && !isReactionType(reaction)) {
-    return { ok: false, error: "Pick a skin response from the list." };
-  }
-  const reactionNotes = input.reactionNotes?.trim() || null;
-  const cautionNote = input.cautionNote?.trim() || null;
-  const cautionFlag = Boolean(input.cautionForNextSession) || cautionNote !== null;
-  const numbing = input.numbingStatus || null;
-  if (numbing !== null && !isNumbingStatus(numbing)) {
-    return { ok: false, error: "Pick a numbing option from the list." };
-  }
-  // 0156: the optional numbing note is preserved ONLY when numbing was actually
-  // used; trimmed, blank/whitespace -> NULL (shared pure helper). Status 'none'
-  // or NULL/not-recorded stores NULL: a note without "used" is discarded, never
-  // used to infer that numbing was used, and no placeholder is ever fabricated.
-  const numbingNotes = normalizeNumbingNotes(numbing, input.numbingNotes);
-  return {
-    ok: true,
-    columns: {
-      tolerance_rating: rating,
-      reaction_type: reaction,
-      reaction_notes: reactionNotes,
-      caution_for_next_session: cautionFlag,
-      caution_note: cautionNote,
-      numbing_status: numbing,
-      numbing_notes: numbingNotes,
-    },
-  };
 }
 
 type StructuredArea = {
@@ -200,42 +116,6 @@ function normalizeStructuredArea(input: {
   const custom_area_detail = rawDetail.length === 0 ? null : rawDetail;
 
   return { ok: true, value: { primary_area, side, custom_area_detail } };
-}
-
-// ---------------------------------------------------------------------------
-// Multi-area + per-area laterality (migration 0128, session_block_areas).
-// ---------------------------------------------------------------------------
-const AREA_MAX = 60;
-
-export type AreaSetInput = ReadonlyArray<{ area?: string | null; laterality?: string | null }>;
-
-// Validate + canonicalize the submitted area set: each area is 1..60 chars
-// (canonical or a custom "Other" value, matching primary_area's flexibility);
-// laterality is one of the approved values; duplicate (area, laterality) pairs
-// are rejected (the DB unique enforces this too). Order is preserved.
-function normalizeAreaSet(
-  input: AreaSetInput,
-): { ok: true; value: BlockArea[] } | { ok: false; error: string } {
-  const out: BlockArea[] = [];
-  const seen = new Set<string>();
-  for (const raw of input) {
-    const area = (raw.area ?? "").trim();
-    if (area.length === 0) continue; // blank rows are dropped, not an error
-    if (area.length > AREA_MAX) {
-      return { ok: false, error: `Treatment area must be ${AREA_MAX} characters or fewer.` };
-    }
-    const lat = raw.laterality ?? "";
-    if (!isLaterality(lat)) {
-      return { ok: false, error: "Choose a side for every selected area." };
-    }
-    const key = area.toLowerCase() + ":" + lat;
-    if (seen.has(key)) {
-      return { ok: false, error: `"${area}" is selected twice with the same side.` };
-    }
-    seen.add(key);
-    out.push({ area, laterality: lat as Laterality });
-  }
-  return { ok: true, value: out };
 }
 
 // Session Logging Phase B: the eight structured probe columns
@@ -967,19 +847,6 @@ function readingsPresent(r: EntryReadingsInput): boolean {
   );
 }
 
-function normalizedComments(r: EntryReadingsInput): string | null {
-  return typeof r.comments === "string" && r.comments.trim().length > 0
-    ? r.comments.trim()
-    : null;
-}
-
-// Structured observation chips for the DB write: always a canonical, deduped
-// array (never null: the column is jsonb NOT NULL default []). Unknown/garbage
-// values collapse to [] rather than corrupting the clinical record.
-function normalizedChips(r: EntryReadingsInput): string[] {
-  return normalizeChips(r.observationChips);
-}
-
 // Server-side range validation mirroring the DB CHECK (migration 0042) so
 // the practitioner gets a clean message instead of an opaque constraint
 // violation. Empty/null values are always allowed.
@@ -1460,6 +1327,13 @@ export async function createTreatmentAreaWithEntryAction(
     (!withSetup && typeof input.createKey === "string" && input.createKey.length >= 8 && !isCanonicalRetryKey(input.createKey))
   ) {
     return { ok: false, error: NON_CANONICAL_KEY_MESSAGE };
+  }
+  // THE CONVERSION KEY NAMESPACE (`mpx-convert-<area id>[-gN]`) belongs to the MultiPlex switch, which derives it on the server from a real area id. A key in that namespace that is not of that exact
+  // shape is refused here, so no other save can collide with or imitate a conversion's record.
+  for (const k of [withSetup ? input.initialSetup!.idempotencyKey : null, input.createKey]) {
+    if (typeof k === "string" && k.startsWith("mpx-convert-") && !/^mpx-convert-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-g\d+)?$/i.test(k)) {
+      return { ok: false, error: NON_CANONICAL_KEY_MESSAGE };
+    }
   }
   // A SETTINGS-FREE CREATE CARRIES A KEY TOO. 0223's command takes a key with no groups (its settings half is nullable
   // and it still writes the claim), so a retry of a bare save whose answer was lost is answered with the original area.

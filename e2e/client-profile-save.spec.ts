@@ -3,6 +3,9 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
+// Declares nothing: no test entry, no skipped row and no fixture setup (TEST AUDIT batch 1, see `narrowOnly`).
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
+
 // #1328 + 0281: the three client-save paths in a real browser, at desktop (1280) and phone (390) width.
 //   1. profile edit: the change is saved, and the database records the name revision and the audit row (0281 live);
 //   2. stale-conflict refusal: a colleague changes the phone after this page loaded; the save is refused, shows what is
@@ -48,8 +51,12 @@ async function noHorizontalScroll(page: Page) {
 for (const vp of VIEWPORTS) {
   test.describe(`client save paths, ${vp.label}`, () => {
     test.use({ viewport: { width: vp.width, height: vp.height } });
+    // TEST AUDIT batch 1 (Dec 2026): a test declared with `narrowOnly` runs at 390 only. For each one, a planted
+    // regression failed this copy and the wider copy at the same assertion, so the wider copy only repeated it.
+    // Every test still declared with `test` runs at every width. The proof table is in the PR that added this.
+    const narrowOnly: typeof test = vp.label === "phone 390" ? test : DECLARE_NOTHING;
 
-    test("the preferred name is cleared only by pressing Remove, and the clear survives a reload", async ({ page }) => {
+    narrowOnly("the preferred name is cleared only by pressing Remove, and the clear survives a reload", async ({ page }) => {
       test.setTimeout(120_000);
       const seed = await seedE2eStudio();
       const id = await openEdit(page, seed);

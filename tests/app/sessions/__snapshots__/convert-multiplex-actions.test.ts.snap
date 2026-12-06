@@ -1,0 +1,66 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`recovery after an interrupted Save: the replacement's version token > FIRST PRESS fixture: the create is called with exactly this input (a canon refactor must not change what the first press sends) 1`] = `
+{
+  "apilusModality": null,
+  "areas": [
+    {
+      "area": "Chin",
+      "laterality": "left",
+    },
+  ],
+  "cautionForNextSession": false,
+  "cautionNote": null,
+  "clientId": "c1",
+  "createKey": "mpx-convert-old-1111-aaaa",
+  "energyLevel": null,
+  "initialSetup": {
+    "groups": [
+      {
+        "channels": [],
+        "groupKey": null,
+        "newGroupRef": "g1",
+        "readings": [
+          {
+            "fieldKey": "displayed_el",
+            "observationSource": "machine-displayed",
+            "stageKey": null,
+            "value": {
+              "kind": "value",
+              "value": 12,
+            },
+          },
+        ],
+      },
+    ],
+    "idempotencyKey": "mpx-convert-old-1111-aaaa",
+    "machineId": "unit-pur",
+    "modeKey": "multiplex",
+  },
+  "machineFrequency": null,
+  "machineIdentity": {
+    "machineId": "unit-pur",
+    "modeKey": "multiplex",
+    "profileId": "dectro-apilus:xcell-pur",
+  },
+  "minutesPerformed": 15,
+  "mode": null,
+  "numbingNotes": "cream",
+  "numbingStatus": "used",
+  "probeInventoryItemId": null,
+  "probeLotConfirmed": true,
+  "probeLotNumber": " LOT-SYN-77 ",
+  "probeOptionKey": "sterex-gold-two-piece-f3-short",
+  "reactionNotes": null,
+  "reactionType": null,
+  "readings": {
+    "comments": "note",
+    "hairsTreated": 12,
+    "observationChips": [
+      "Fine hair",
+    ],
+  },
+  "sessionId": "s1",
+  "toleranceRating": 3,
+}
+`;

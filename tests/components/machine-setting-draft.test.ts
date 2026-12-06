@@ -200,9 +200,15 @@ describe("the handoff's shape, pinned on source", () => {
     // THE HANDLER, not the setter. It wraps `setMachineDraft` to drop the open
     // retry key - a changed draft is a different save - which is a rule the
     // bare setter cannot carry.
+    // A conversion editor reports through its own handler that never touches the create-operation key (an unrelated area_op must survive).
     expect(read(FORM)).toMatch(
-      /onSettingDraft=\{block \? undefined : onSettingDraftChanged\}/,
+      /onSettingDraft=\{block \? \(convertEligible \? onConversionDraftChanged : undefined\) : onSettingDraftChanged\}/,
     );
+    // HON-8: the ONE exception is a saved legacy area being switched to MultiPlex in place (it has no identity, and the panel is then in new-area mode too). A saved
+    // area with ANY machine identity is never eligible, so the saved-native path is unchanged.
+    expect(read(FORM)).toMatch(/const identityless = Boolean\(block\) && !block\?\.machine_profile_id && !block\?\.studio_machine_id && multiplexConvertOffer !== null;/);
+    // Convert mode follows the CHOICE of MultiPlex, never the area: until then the panel is the ordinary saved-area panel (it records a legacy model at once, refuses a native pick on legacy readings and says why).
+    expect(read(FORM)).toMatch(/const convertEligible = identityless && multiplexState\.phase !== "off";/);
     expect(read(FORM)).toMatch(/setMachineDraft\(next\)/);
   });
 
@@ -266,7 +272,7 @@ describe("the handoff's shape, pinned on source", () => {
     // retry key for the same save - the defect the key exists to prevent.
     const src = read(FORM);
     expect((src.match(/machineSetupForSave\(\)/g) ?? []).length).toBe(1);
-    expect(src).toMatch(/const attachedSetup = machineSetupForSave\(\)/);
+    expect(src).toMatch(/const attachedSetup = convertSave \? null : machineSetupForSave\(\)/);
     expect(src).toMatch(/initialSetup: attachedSetup/);
   });
 
