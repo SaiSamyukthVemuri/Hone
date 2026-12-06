@@ -6,7 +6,6 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { listStudioMachines, publishedModesFor, type MachineDb } from "@/lib/machines/machine-queries";
 import { listableProfiles } from "@/lib/machines/listable-profiles";
 import { activeProfiles } from "@/lib/machines/profile-contract";
-import { OWNER_INPUT_REQUEST } from "@/lib/machines/owner-input-copy";
 import { catalogueForRuntime } from "@/lib/machines/synthetic-profile";
 import { registerMachineAction } from "../../clients/[id]/sessions/[sessionId]/machine-setup-actions";
 import {
@@ -14,6 +13,10 @@ import {
   type RegisterResult,
 } from "@/components/machines/machine-register-form";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
+import { StudioMachinesForm } from "@/components/machines/studio-machines-form";
+import { readStudioMachineSwitches, STUDIO_MACHINE_MODELS } from "@/lib/machines/studio-machine-settings";
+import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
+import { setStudioMachineDefaultAction, setStudioMachineModelAction } from "./switch-actions";
 
 export default async function MachineSettingsPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
@@ -22,6 +25,40 @@ export default async function MachineSettingsPage() {
     return <OwnerOnlyNotice>Only studio owners can register machines.</OwnerOnlyNotice>;
   }
 
+  // THE OWNER'S SWITCHES (0419). Shown only while the machine_switches rollout is on for this studio; a failed read says so rather than
+  // showing every machine as off.
+  const switches = await readStudioMachineSwitches(studio.id, studioMachineRpc);
+
+  return (
+    <div className="space-y-8">
+      <section>
+        <h2 tabIndex={-1} data-settings-heading className="text-lg font-semibold outline-none">Machines</h2>
+      </section>
+
+      {switches.kind !== "off" && (
+        <section aria-labelledby="studio-machines-heading">
+          <h3 id="studio-machines-heading" className="text-sm font-semibold">Machines used in treatments</h3>
+          <div className="mt-3">
+            {switches.kind === "on" ? (
+              <StudioMachinesForm
+                models={STUDIO_MACHINE_MODELS.map((m) => ({ modelId: m.modelId, family: m.family, name: m.name, chartable: m.chartable }))}
+                initial={{ enabled: [...switches.settings.enabled], defaultModel: switches.settings.defaultModel }}
+                setModel={setStudioMachineModelAction}
+                setDefault={setStudioMachineDefaultAction}
+              />
+            ) : (
+              <p className="text-sm text-red-700 dark:text-red-400" data-testid="studio-machines-unavailable">Your machine settings could not be loaded just now. Please reload the page.</p>
+            )}
+          </div>
+        </section>
+      )}
+
+      {switches.kind === "off" && await legacyRegistration(studio.id)}
+    </div>
+  );
+}
+
+async function legacyRegistration(studioId: string) {
   // Reviewed models whose field contract is PUBLISHED. `registerMachineAction`
   // re-checks both rules; the list only avoids offering a model that would
   // then refuse. A failed contract read lists nothing.
@@ -35,11 +72,11 @@ export default async function MachineSettingsPage() {
     if (!res.ok) checkFailed = true;
     published.set(`${p.profileId}@${p.version}`, res.ok ? res.value : null);
   }
-  const listed = await listStudioMachines(db, studio.id);
+  const listed = await listStudioMachines(db, studioId);
   const models = registrableProfiles(
     listableProfiles(active, (p) => published.get(`${p.profileId}@${p.version}`) ?? null),
     listed.ok ? listed.value : [],
-    await xcellRegistrationAllowed(studio.id),
+    await xcellRegistrationAllowed(studioId),
   ).map((p) => ({
     profileId: p.profileId,
     label: machineModelLabel(p),
@@ -61,15 +98,7 @@ export default async function MachineSettingsPage() {
   }
 
   return (
-    <div className="space-y-8">
-      <section>
-        <h2 tabIndex={-1} data-settings-heading className="text-lg font-semibold outline-none">Machines</h2>
-        <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-          Register the machines in your studio so they appear when you chart.{" "}
-          {OWNER_INPUT_REQUEST}
-        </p>
-      </section>
-
+    <>
       <section aria-labelledby="register-heading">
         <h3 id="register-heading" className="text-sm font-semibold">
           Register a machine
@@ -102,6 +131,6 @@ export default async function MachineSettingsPage() {
           </ul>
         )}
       </section>
-    </div>
+    </>
   );
 }

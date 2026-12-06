@@ -79,9 +79,16 @@ describe("one xCell, one name", () => {
     expect(machineModelLabel(pur)).not.toMatch(/pur/i);
   });
   it("leaves every other model's label exactly as it was", () => {
+    // The Apilus 3G models carry their chart-facing names (lib/machines/display-name.ts); every other model is unchanged.
+    const renamed: Record<string, string> = {
+      "dectro-apilus:senior-3g": "Apilus Senior 3G",
+      "dectro-apilus:junior-3g": "Apilus Junior 3G",
+    };
     for (const p of MACHINE_CATALOGUE.filter((x) => x.profileId !== XCELL_PUR_PROFILE_ID)) {
-      expect(machineModelLabel(p), p.profileId).toBe(`${p.manufacturer} ${p.model}${p.variant ? ` (${p.variant})` : ""}`);
+      const expected = renamed[p.profileId] ?? `${p.manufacturer} ${p.model}${p.variant ? ` (${p.variant})` : ""}`;
+      expect(machineModelLabel(p), p.profileId).toBe(expected);
     }
+    expect(MACHINE_CATALOGUE.map((p) => p.profileId)).toEqual(expect.arrayContaining(Object.keys(renamed)));
   });
   it("is offered for registration while the studio has no live xCell unit, and only then (one xCell, no duplicate)", () => {
     const none = registrableProfiles(MACHINE_CATALOGUE, [], true).map((p) => p.profileId);
@@ -102,7 +109,7 @@ describe("one xCell, one name", () => {
     const page = readFileSync("app/(app)/settings/machines/page.tsx", "utf8");
     expect(page).toMatch(/registrableProfiles\(\s*listableProfiles\(/);
     expect(page).toMatch(/listed\.ok \? listed\.value : \[\]/);
-    expect(page).toContain("await xcellRegistrationAllowed(studio.id)");
+    expect(page).toContain("await xcellRegistrationAllowed(studioId)");
   });
   it("no user-facing file composes a model name by hand any more", async () => {
     const { readFileSync } = await import("node:fs");

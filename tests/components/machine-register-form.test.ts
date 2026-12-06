@@ -103,8 +103,8 @@ describe("R5: one shared owner-input wording", () => {
     expect(OWNER_INPUT_REQUEST).toContain("Today only models that have passed their evidence review can be registered.");
   });
 
-  it("the Machines page renders the constant, not its own copy", () => {
-    expect(read("app/(app)/settings/machines/page.tsx")).toMatch(/\{OWNER_INPUT_REQUEST\}/);
+  it("the Machines page omits the registration instructions", () => {
+    expect(read("app/(app)/settings/machines/page.tsx")).not.toMatch(/\{OWNER_INPUT_REQUEST\}/);
   });
 
   it("the charting panel renders the constant, not its own copy", () => {
@@ -148,11 +148,19 @@ describe("R3: a non-owner gets the refusal and nothing else", () => {
 });
 
 describe("owner page state: reviewed-active models without a published contract are not offered", () => {
-  const load = async (published: string[] | null) => {
+  const load = async (published: string[] | null, switchesOn = false) => {
     vi.resetModules();
     const registerMachineAction = vi.fn();
     vi.doMock("@/lib/supabase/queries", () => ({
       requirePractitionerWithStudio: async () => ({ practitioner: { role: "owner" }, studio: { id: "studio-synthetic" } }),
+    }));
+    vi.doMock("@/lib/machines/studio-machine-rpc", () => ({
+      studioMachineRpc: async () => ({
+        error: null,
+        data: switchesOn
+          ? [{ studio_id: "studio-synthetic", model_id: "dectro-apilus:junior-3g", enabled: true, is_default: true }]
+          : [],
+      }),
     }));
     vi.doMock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
     vi.doMock("@/lib/machines/machine-queries", () => ({
@@ -168,6 +176,15 @@ describe("owner page state: reviewed-active models without a published contract 
   };
   const SENIOR_MODES = ["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"];
 
+  it("uses switches and the default picker without registration when the rollout is on", async () => {
+    const html = await load(null, true);
+    expect(html).toContain("Machines used in treatments");
+    expect(html).toContain("Default machine");
+    expect(html).not.toContain("Register a machine");
+    expect(html).not.toContain("Registered machines");
+    expect(html).not.toContain(OWNER_INPUT_REQUEST);
+  });
+
   it("nothing published: the honest 'not available yet' message, no Apilus option", async () => {
     const html = await load([]);
     expect(html).toContain("machine-register-none");
@@ -182,8 +199,8 @@ describe("owner page state: reviewed-active models without a published contract 
     expect(html).not.toContain("machine-register-none");
     expect(html).not.toContain("Senior 3G");
   });
-  it("a partly published model is not offered", async () => {
-    expect(await load(SENIOR_MODES.slice(1))).not.toContain("Senior 3G");
+  it("a partly published 3G model is still offered: the publication gate withholds only its unpublished modes when charting (lib/machines/published-offer.ts)", async () => {
+    expect(await load(SENIOR_MODES.slice(1))).toContain("Senior 3G");
   });
   it("fully published: only that model is offered (Junior stays absent)", async () => {
     const html = await load(SENIOR_MODES);

@@ -40,6 +40,8 @@ export function xcellMultiplexRoute(input: {
   savedUnitId?: string | null;
   /** Mode keys published for the profile's CURRENT version, or null when the read failed (then no route). */
   publishedModes: readonly string[] | null;
+  /** The client's last-used unit id (owner's switch available only). Honoured only when it is a live registered unit of this model. */
+  preferredUnitId?: string | null;
 }): XcellMultiplexRoute | null {
   if (input.publishedModes === null) return null;
   const profile = currentProfile(input.catalogue, XCELL_PUR_PROFILE_ID);
@@ -50,11 +52,32 @@ export function xcellMultiplexRoute(input: {
   const saved = input.savedUnitId ? input.unspecifiedUnits.find((u) => u.deviceId === input.savedUnitId && u.profileVersion === profile.version) : undefined;
   if (saved) return { deviceId: saved.deviceId, modeKey: XCELL_MULTIPLEX_MODE_KEY, unspecified: true };
   if (input.legacyOffered && input.registeredUnitAllowed) {
-    const unit = input.devices
+    const live = input.devices
       .filter((d) => d.isUnspecified !== true && d.profileId === profile.profileId && d.profileVersion === profile.version && d.retiredAt === null)
-      .sort((a, b) => a.deviceId.localeCompare(b.deviceId))[0];
+      .sort((a, b) => a.deviceId.localeCompare(b.deviceId));
+    const unit = (input.preferredUnitId ? live.find((d) => d.deviceId === input.preferredUnitId) : undefined) ?? live[0];
     if (unit) return { deviceId: unit.deviceId, modeKey: XCELL_MULTIPLEX_MODE_KEY, unspecified: false };
   }
   const placeholder = unspecifiedDeviceFor(input.studioId, profile.version, input.unspecifiedUnits);
   return { deviceId: placeholder.deviceId, modeKey: XCELL_MULTIPLEX_MODE_KEY, unspecified: true };
+}
+
+/**
+ * THE OWNER'S XCELL PUR SWITCH, read from the studio's machine switches (0419). Unavailable (rollout off, a failed read) changes nothing.
+ * MultiPlex itself is offered under the xCell choice whatever the switch says; the switch governs ONLY the registered-unit path:
+ *  - not available: exactly the route above;
+ *  - available and OFF: the registered unit is never the route (the placeholder is);
+ *  - available and ON: a live registered unit binds (the client's last-used live unit, else the lowest id), else the placeholder.
+ */
+export type XcellModelSwitch = { available: false } | { available: true; enabled: boolean };
+
+export function resolveXcellMultiplexOffer(input: {
+  switchState: XcellModelSwitch;
+  clientLastUnitId: string | null;
+  route: Omit<Parameters<typeof xcellMultiplexRoute>[0], "preferredUnitId">;
+}): XcellMultiplexRoute | null {
+  const sw = input.switchState;
+  if (!sw.available) return xcellMultiplexRoute(input.route);
+  if (!sw.enabled) return xcellMultiplexRoute({ ...input.route, registeredUnitAllowed: false });
+  return xcellMultiplexRoute({ ...input.route, preferredUnitId: input.clientLastUnitId });
 }

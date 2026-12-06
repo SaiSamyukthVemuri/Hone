@@ -44,7 +44,6 @@ import type { MachineProfile } from "@/lib/machines/profile-contract";
 import { profileById } from "@/lib/machines/catalogue";
 import { nativeFieldGroups } from "@/lib/machines/charting";
 import { OWNER_INPUT_REQUEST } from "@/lib/machines/owner-input-copy";
-import { profileProvenance } from "@/lib/machines/profile-provenance";
 import {
   selectableDevices,
   supportedModes,
@@ -870,11 +869,15 @@ function MachineFirstSetupPanelImpl({
               // ONE xCell CHOICE: the MultiPlex unit is reached through the xCell entry's mode, never listed as a second xCell.
               // Hidden whenever the existing xCell is offered (even before a route exists), so there is never both; the exception keeps a unit that is
               // already this area's chosen identity visible when no route is active.
-              .map(({ device, profile }) => (
-              <option key={device.deviceId} value={device.deviceId} disabled={nativeLocked}>
-                {device.displayName} — {machineModelLabel(profile)}
-              </option>
-            ))}
+              .map(({ device, profile }) => {
+                const model = machineModelLabel(profile);
+                const label = device.displayName === model ? model : `${device.displayName} — ${model}`;
+                return (
+                  <option key={device.deviceId} value={device.deviceId} disabled={nativeLocked}>
+                    {label}
+                  </option>
+                );
+              })}
             {savedUnavailable && savedDeviceId !== null && (
               <option value={savedDeviceId} disabled>
                 {(unitNames[savedDeviceId] ?? "Saved machine") + " (saved on this area, no longer available)"}
@@ -938,13 +941,6 @@ function MachineFirstSetupPanelImpl({
             </button>
           </div>
         )}
-
-      {/* PROVENANCE (DEFAULT-PROFILES item 6): which manufacturer source and
-          profile version these fields come from, and whether the studio's own
-          unit has been confirmed against it. Display only. */}
-      {chosen && (
-        <ProfileProvenanceNote profile={chosen.profile} />
-      )}
 
       {/* Selection. An empty list is a legitimate answer and says why. */}
       {/*
@@ -1024,8 +1020,11 @@ function MachineFirstSetupPanelImpl({
           <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
             {xcellRouted && !routedUnspecified && chosen.device.deviceId === multiplexRoute?.deviceId ? legacyMachine?.label : chosen.device.displayName}
             <span className="ml-2 font-normal text-neutral-600 dark:text-neutral-400">
-              {xcellRouted && !routedUnspecified && chosen.device.deviceId === multiplexRoute?.deviceId ? "" : machineModelLabel(chosen.profile)}
-              {mode ? ` - ${mode.nativeLabel}` : ""}
+              {chosenModel !== chosen.device.displayName &&
+                !(xcellRouted && !routedUnspecified && chosen.device.deviceId === multiplexRoute?.deviceId)
+                ? chosenModel
+                : ""}
+              {mode ? ` · ${mode.nativeLabel}` : ""}
             </span>
             {/* AN EXPLICIT WAY TO CHANGE IT: takes the practitioner to the one
                 selector, so a machine suggested or restored is never a trap. */}
@@ -1088,7 +1087,7 @@ function MachineFirstSetupPanelImpl({
             </div>
           )}
 
-          {/* MODES THE MODEL HAS BUT HONE CANNOT CHART YET: shown, with the reason, never hidden and never capturable. */}
+          {/* MODES THE MODEL HAS BUT HONE CANNOT CHART YET: remain outside the mode picker. */}
           {unsupported.length > 0 && (
             <div className="flex flex-col gap-1" data-testid="machine-unsupported-modes">
               <SectionLabel size="caption">Not supported yet</SectionLabel>
@@ -1096,8 +1095,6 @@ function MachineFirstSetupPanelImpl({
                 {unsupported.map((u) => (
                   <li key={u.key} data-testid={`machine-unsupported-${u.key}`}>
                     <span className="font-medium text-neutral-800 dark:text-neutral-200">{u.label}</span>
-                    {" - unsupported, not capturable. "}
-                    {u.reason}
                   </li>
                 ))}
               </ul>
@@ -1438,25 +1435,5 @@ function PersistenceStatus({
         </dd>
       </div>
     </dl>
-  );
-}
-
-function ProfileProvenanceNote({ profile }: { profile: MachineProfile }) {
-  const p = profileProvenance(profile);
-  return (
-    <div
-      className="flex flex-col gap-0.5 text-xs text-neutral-600 dark:text-neutral-400"
-      data-testid="profile-provenance"
-    >
-      <p>
-        {p.title} · {p.versionLabel} ·{" "}
-        <span data-testid="profile-confirmation" data-state={p.confirmation}>
-          {p.confirmationLabel}
-        </span>
-      </p>
-      {p.sources.map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-    </div>
   );
 }

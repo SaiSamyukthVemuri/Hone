@@ -18,8 +18,22 @@ describe("HON-8 first-slice activation candidate (software profile only)", () =>
       expect(active).toEqual(p.modes.map((m) => m.key).filter((k) => FIRST_SLICE_ACTIVE_MODES[p.profileId].includes(k)));
     }
   });
-  it("keeps Junior Thermolysis and Junior OmniBlend blocked", () => {
-    for (const k of ["thermolysis", "omniblend"]) expect(junior.modes.find((m) => m.key === k)!.availability).not.toBe("active");
+  it("accepts up to hundredths for Junior Thermolysis and omits Junior OmniBlend starting order", () => {
+    const thermo = junior.modes.find((m) => m.key === "thermolysis")!;
+    expect(thermo.availability).toBe("active");
+    for (const value of [0.1, 0.12]) {
+      expect(validateReading({
+        profileId: junior.profileId,
+        version: junior.version,
+        modeKey: thermo.key,
+        fieldKey: "hf_pulse_time",
+        source: "practitioner-entered",
+        value: { kind: "value", value },
+      }, { catalogue: [junior] }).ok).toBe(true);
+    }
+    const omni = junior.modes.find((m) => m.key === "omniblend")!;
+    expect(omni.availability).toBe("active");
+    expect(modeFields(omni).map(({ field }) => field.key)).not.toContain("starting_current");
   });
   it("never prefills a value or enforces a range", () => {
     for (const p of [junior, senior]) for (const m of p.modes) for (const s of m.stages) for (const f of s.fields) {
@@ -32,7 +46,7 @@ describe("HON-8 first-slice activation candidate (software profile only)", () =>
     // Scoped to the 3G models: xCell Pur publishes its own single v1 row (pinned in xcell-pur-profile.test.ts).
     const threeG = plan.publish.filter((m) => m.p_machine_profile_id.match(/apilus:(senior|junior)-3g/));
     expect(threeG.every((m) => m.p_machine_profile_version === 3)).toBe(true);
-    expect(threeG).toHaveLength(10);
+    expect(threeG).toHaveLength(12);
   });
   it("leaves older versions of both models blocked", () => {
     for (const p of MACHINE_CATALOGUE.filter((x) => x.profileId.match(/apilus:(senior|junior)-3g/) && x.version < 3)) expect(p.availability).toBe("blocked");
@@ -42,7 +56,7 @@ describe("HON-8 first-slice activation candidate (software profile only)", () =>
       const active = new Set(p.modes.filter((m) => m.availability === "active").map((m) => m.key));
       expect(sliceViolations(p).filter((v) => active.has(v.modeKey))).toEqual([]);
     }
-    expect([...new Set(sliceViolations(junior).map((v) => v.modeKey))].sort()).toEqual(["omniblend", "thermolysis"]);
+    expect([...new Set(sliceViolations(junior).map((v) => v.modeKey))].sort()).toEqual([]);
   });
 
   describe("the allowlist can never override a hold (intersected with the slice gate)", () => {

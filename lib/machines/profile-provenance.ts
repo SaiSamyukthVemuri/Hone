@@ -16,7 +16,7 @@ import type { EvidenceRef, MachineProfile } from "./profile-contract";
  * alone.
  */
 export type ProfileProvenance = {
-  /** "Dectro Senior 3G", the manufacturer's own model naming. */
+  /** "Apilus Senior 3G", the chart-facing model name. */
   title: string;
   /** "Profile version 2". A change to a profile is a new version. */
   versionLabel: string;
