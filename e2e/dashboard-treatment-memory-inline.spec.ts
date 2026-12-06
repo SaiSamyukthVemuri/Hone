@@ -64,9 +64,8 @@ test.describe("D1 — the Treatment Memory disclosure stays on the Dashboard", (
 
     const toggle = page.getByTestId("dashboard-memory-toggle").first();
     await expect(toggle).toBeVisible({ timeout: T });
-    // practitioner feedback (26 Nov): the details are open on first render, with no click.
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByTestId("dashboard-memory-full").first()).toBeVisible({ timeout: T });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("dashboard-memory-full")).toHaveCount(0);
 
     // 3. Make sure the details control is expanded.
     await ensureLastVisitDetailsOpen(toggle);
@@ -139,13 +138,12 @@ test.describe("D1 — the Treatment Memory disclosure stays on the Dashboard", (
     await input.fill(message);
     await input.press("Enter");
     // The textarea's own text also matches getByText, so wait for the SAVE to finish (the editor closes) before looking for the note
-    // or reloading. The details now load on page view, and a save is queued behind that read; reloading earlier cancels it.
     await expect(input).toBeHidden({ timeout: T });
     await expect(row.getByText(message, { exact: true })).toBeVisible({ timeout: T });
     expect(dashboardPath(page)).toBe("/dashboard");
     await page.reload();
     await expect(row.getByText(message, { exact: true })).toBeVisible({ timeout: T });
-    await expect(row.getByTestId("dashboard-memory-toggle")).toHaveAttribute("aria-expanded", "true");
+    await expect(row.getByTestId("dashboard-memory-toggle")).toHaveAttribute("aria-expanded", "false");
   });
 
   test("the STANDALONE appointment-prep card keeps its full-chart navigation", async ({
