@@ -1,4 +1,4 @@
-import { ledgerPhoneArgs } from "./phone-hash-core";
+import { ledgerPhoneArgs, loadPhoneHashKeyring } from "./phone-hash-core";
 
 // HON-93 / 0423 -- the one-time backfill of the keyed hash onto ledger rows written before the hash existed, and the verification that gates
 // dropping the plaintext. PURE: rows in, plans and counts out. The operator script (scripts/sms-keyword-hash-backfill.mjs) does the I/O.
@@ -46,15 +46,25 @@ export type VerificationCounts = {
   differing: number;
   /** Plaintext rows still carrying no hash. */
   null_hash: number;
-  /** A row hashed under a key id the keyring does not hold (cannot be recomputed). */
+  /** A row hashed under a key id the keyring does not hold (cannot be recomputed), hash-only rows included. */
   unknown_key: number;
+  /** Hash-only rows seen (nothing to recompute; their key id is still checked against the keyring). */
+  hash_only: number;
 };
 
 /** Recomputes every hash from the retained plaintext, through the send path's own module, and counts. Never returns a number or a hash. */
 export function verifyBackfill(rows: ReadonlyArray<HashedLedgerRow>, env: Env = process.env): { ok: true; counts: VerificationCounts } | { ok: false; reason: string } {
-  const counts: VerificationCounts = { checked: 0, matching: 0, differing: 0, null_hash: 0, unknown_key: 0 };
+  const counts: VerificationCounts = { checked: 0, matching: 0, differing: 0, null_hash: 0, unknown_key: 0, hash_only: 0 };
+  const keyring = loadPhoneHashKeyring(env);
+  if (!keyring.ok) return { ok: false, reason: keyring.reason };
+  const keyIds = new Set(keyring.keyring.keys.map((k) => k.id));
   for (const row of rows) {
-    if (row.phone_e164 === null) continue; // a hash-only row has nothing to recompute from
+    if (row.phone_e164 === null) {
+      // Codex 4817536069: a hash-only row has nothing to recompute from, but a key the keyring lacks is missing coverage all the same.
+      counts.hash_only += 1;
+      if (row.hash_key_id === null || !keyIds.has(row.hash_key_id)) counts.unknown_key += 1;
+      continue;
+    }
     if (row.phone_hash_hex === null || row.hash_key_id === null) {
       counts.null_hash += 1;
       continue;
@@ -86,6 +96,7 @@ export function contractGate(db: DbBackfillCounts, v: VerificationCounts): { all
   if (v.null_hash > 0 || db.plaintext_only > 0) blockers.push(`${Math.max(v.null_hash, db.plaintext_only)} plaintext row(s) still have no hash`);
   if (v.unknown_key > 0) blockers.push(`${v.unknown_key} row(s) are hashed under a key that is not in the keyring`);
   if (v.checked !== db.both) blockers.push(`verified ${v.checked} rows but the database holds ${db.both} with both`);
+  if (v.hash_only !== db.hash_only) blockers.push(`saw ${v.hash_only} hash-only rows but the database holds ${db.hash_only}`);
   if (v.matching !== v.checked) blockers.push("not every verified row matched");
   return { allowed: blockers.length === 0, blockers };
 }

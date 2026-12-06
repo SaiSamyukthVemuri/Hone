@@ -27,6 +27,8 @@ const h = vi.hoisted(() => ({
   /** The ledger's per-sender keyword facts for the phone, and the purposes each studio holds a worded consent for. */
   keywords: [] as Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null }>,
   purposesByStudio: {} as Record<string, string[]>,
+  /** Each studio's APPROVED sender number (0423), or "fail" for an unreadable answer. Absent: no approved sender. */
+  senders: {} as Record<string, string | "fail">,
 }));
 
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
@@ -79,6 +81,11 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       rpc(fn: string, args: Record<string, unknown>) {
         h.calls.push(`rpc:${fn}`);
         if (fn === "sms_stop_event_state") return Promise.resolve({ data: h.stopState, error: null });
+        if (fn === "resolve_approved_studio_sms_sender") {
+          const number = h.senders[args.p_studio_id as string];
+          if (number === "fail") return Promise.resolve({ data: null, error: { code: "XX" } });
+          return Promise.resolve({ data: number ? [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: number }] : [], error: null });
+        }
         if (fn === "sms_send_permission_facts") {
           const studio = args.p_studio_id as string | null;
           return Promise.resolve({
@@ -131,6 +138,7 @@ beforeEach(() => {
   h.phoneRows = [];
   h.keywords = [];
   h.purposesByStudio = {};
+  h.senders = { s1: TO };
   // Today's outbound sender is the number the client writes to.
   process.env.TWILIO_FROM_NUMBER = TO;
   delete process.env.TWILIO_MESSAGING_SERVICE_SID;
@@ -323,6 +331,39 @@ describe("START", () => {
       if (saved === undefined) delete process.env.TWILIO_FROM_NUMBER;
       else process.env.TWILIO_FROM_NUMBER = saved;
     }
+  });
+
+  // Codex 4817536064: the read-back counts only studios whose approved sender IS the number texted. A START to studio A's number must not
+  // let studio B's consent read "back on" while B is still stopped on B's own number.
+  it("a START to studio A's number never reads studio B's consent as resumed (B sends from another number)", async () => {
+    h.keywordAnswer = "restored";
+    h.senders = { s1: TO, s2: "+16045550999" };
+    h.phoneRows = [consentingRow("s2")];
+    h.keywords = [lifted, { sender: "+16045550999", last_stop_at: "2026-12-01T10:00:00Z", last_start_at: null }];
+    h.purposesByStudio = { s2: ["appointment_reminders"] };
+    const xml = await (await say("START")).text();
+    expect(xml).not.toContain(START_RESUMED_REPLY);
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+
+  it("a studio with no approved sender is not counted either", async () => {
+    h.keywordAnswer = "restored";
+    h.senders = {};
+    h.phoneRows = [consentingRow()];
+    h.keywords = [lifted];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    expect(await (await say("START")).text()).not.toContain(START_RESUMED_REPLY);
+  });
+
+  it("an unreadable approved sender: the read-back fails closed and says nothing", async () => {
+    h.keywordAnswer = "restored";
+    h.senders = { s1: "fail" };
+    h.phoneRows = [consentingRow()];
+    h.keywords = [lifted];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    const xml = await (await say("START")).text();
+    expect(xml).not.toContain(START_RESUMED_REPLY);
+    expect(xml).not.toContain(START_STILL_BLOCKED_REPLY);
   });
 
   it("restored but a legacy (unknown-sender) STOP still stands: the email line, never 'back on'", async () => {

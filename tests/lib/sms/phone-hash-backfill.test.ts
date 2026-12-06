@@ -38,16 +38,22 @@ describe("the verification pass", () => {
   const row = (id: string, phone: string | null, keyId: string | null, hex: string | null): HashedLedgerRow => ({ id, phone_e164: phone, hash_key_id: keyId, phone_hash_hex: hex });
   it("counts every correctly hashed row as matching and none as differing", () => {
     const v = verifyBackfill([row("a", P1, "k1", hashOf(P1)), row("b", P2, "k1", hashOf(P2))], ENV);
-    expect(v).toEqual({ ok: true, counts: { checked: 2, matching: 2, differing: 0, null_hash: 0, unknown_key: 0 } });
+    expect(v).toEqual({ ok: true, counts: { checked: 2, matching: 2, differing: 0, null_hash: 0, unknown_key: 0, hash_only: 0 } });
   });
   it("a deliberately wrong stored hash shows as 1 differing (so the gate can fail)", () => {
     const wrong = hashPhoneUnderKey(Buffer.from(SMS_HASH_TEST_KEY_2, "base64"), P2);
     const v = verifyBackfill([row("a", P1, "k1", hashOf(P1)), row("b", P2, "k1", wrong)], ENV);
-    expect(v.ok && v.counts).toEqual({ checked: 2, matching: 1, differing: 1, null_hash: 0, unknown_key: 0 });
+    expect(v.ok && v.counts).toEqual({ checked: 2, matching: 1, differing: 1, null_hash: 0, unknown_key: 0, hash_only: 0 });
   });
-  it("a plaintext row with no hash is null_hash; a row under a key not in the keyring is unknown_key; a hash-only row is skipped", () => {
+  it("a plaintext row with no hash is null_hash; a row under a key not in the keyring is unknown_key; a hash-only row is counted, not recomputed", () => {
     const v = verifyBackfill([row("a", P1, null, null), row("b", P2, "k9", "00".repeat(32)), row("c", null, "k1", hashOf(P1))], ENV);
-    expect(v.ok && v.counts).toEqual({ checked: 0, matching: 0, differing: 0, null_hash: 1, unknown_key: 1 });
+    expect(v.ok && v.counts).toEqual({ checked: 0, matching: 0, differing: 0, null_hash: 1, unknown_key: 1, hash_only: 1 });
+  });
+  // Codex 4817536069: a hash-only row under a key the operator's keyring lacks is unknown-key coverage too; it must shut the gate.
+  it("a HASH-ONLY row under a key not in the keyring is unknown_key", () => {
+    const v = verifyBackfill([row("a", P1, "k1", hashOf(P1)), row("h", null, "k9", "00".repeat(32))], ENV);
+    expect(v.ok && v.counts).toEqual({ checked: 1, matching: 1, differing: 0, null_hash: 0, unknown_key: 1, hash_only: 1 });
+    expect(contractGate({ total: 2, plaintext_only: 0, hash_only: 1, both: 1 }, (v as { ok: true; counts: Parameters<typeof contractGate>[1] }).counts).allowed).toBe(false);
   });
   it("rows hashed under an older key still verify after a rotation (the keyring keeps it)", () => {
     const v = verifyBackfill([row("a", P1, "k1", hashOf(P1))], ROTATED);
@@ -59,7 +65,7 @@ describe("the verification pass", () => {
 });
 
 describe("the contract gate (dropping the plaintext is proposed only after a verified backfill)", () => {
-  const clean = { checked: 2, matching: 2, differing: 0, null_hash: 0, unknown_key: 0 };
+  const clean = { checked: 2, matching: 2, differing: 0, null_hash: 0, unknown_key: 0, hash_only: 0 };
   const db = { total: 2, plaintext_only: 0, hash_only: 0, both: 2 };
   it("opens only on a clean pass whose counts agree with the database's", () => {
     expect(contractGate(db, clean)).toEqual({ allowed: true, blockers: [] });
@@ -70,6 +76,7 @@ describe("the contract gate (dropping the plaintext is proposed only after a ver
     ["a plaintext-only row in the database counts", clean, { ...db, plaintext_only: 1, total: 3 }],
     ["an unknown key", { ...clean, unknown_key: 1 }, db],
     ["a pass that checked fewer rows than the database holds", { ...clean, checked: 1, matching: 1 }, db],
+    ["a pass that did not see every hash-only row the database holds", clean, { ...db, hash_only: 1, total: 3 }],
   ])("stays shut on %s", (_label, v, counts) => {
     const r = contractGate(counts, v);
     expect(r.allowed).toBe(false);

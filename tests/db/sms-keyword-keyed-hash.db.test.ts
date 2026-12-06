@@ -296,7 +296,7 @@ describe("PROOF 4: the backfill is verified before plaintext removal is proposed
     ).rows[0].id as string;
   const counts = async (q: UserQuery) => (await q(`select public.sms_keyword_backfill_counts() as c`)).rows[0].c;
   const fetchRows = async (q: UserQuery) =>
-    (await q(`select id::text as id, phone_e164, hash_key_id, encode(phone_hash, 'hex') as phone_hash_hex from public.sms_keyword_events where phone_e164 is not null order by id`)).rows;
+    (await q(`select id::text as id, phone_e164, hash_key_id, encode(phone_hash, 'hex') as phone_hash_hex from public.sms_keyword_events order by id`)).rows; // every row, as the operator script reads them
 
   it("a plaintext STOP is still found before it is backfilled, and exactly once after it", async () => {
     await rolledBack(async (q) => {
@@ -332,6 +332,23 @@ describe("PROOF 4: the backfill is verified before plaintext removal is proposed
       expect(v.ok && v.counts.differing).toBe(0);
       expect(v.ok && v.counts.null_hash).toBe(0);
       if (v.ok) expect(contractGate(after, v.counts).allowed).toBe(true);
+    });
+  });
+  // Codex 4817536069: a HASH-ONLY row under a key the operator's keyring lacks is missing key coverage; the gate must stay shut.
+  it("a hash-only row under a key not in the operator's keyring is unknown_key, and the contract gate stays shut", async () => {
+    await rolledBack(async (q) => {
+      const k2Hash = hashArgs(K2_ONLY, Q).p_phone_hashes[0].hash;
+      await q(
+        `insert into public.sms_keyword_events (sender_e164, phone_e164, phone_hash, hash_key_id, kind, source)
+         values ($1, null, decode($2, 'hex'), 'k2', 'stop', 'twilio_inbound')`,
+        [A, k2Hash],
+      );
+      const db = await counts(q);
+      expect(db.hash_only).toBeGreaterThanOrEqual(1);
+      const v = verifyBackfill(await fetchRows(q), K1);
+      expect(v.ok && v.counts.unknown_key).toBeGreaterThanOrEqual(1);
+      expect(v.ok && v.counts.hash_only).toBe(db.hash_only);
+      if (v.ok) expect(contractGate(db, v.counts).allowed).toBe(false);
     });
   });
   it("a WRONG stored hash makes verification fail and the contract gate stay shut", async () => {
