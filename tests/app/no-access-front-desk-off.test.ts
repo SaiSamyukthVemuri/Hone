@@ -262,3 +262,38 @@ describe("the service-role switch read has one caller, which hands it only the u
     expect(page).toMatch(/receptionistRefusal\(supabase as unknown as EntrySupabase, user\.id, frontDeskSwitchOnForAny\)/);
   });
 });
+
+// TWIN INTEGRATION (#1878 + the Front Desk pages): with paid self-serve checkout on, a receptionist's own page still wins. Rule (b) of
+// tests/app/settings/team-desk-flag-copy.test.ts: a receptionist whose desk is off sees a clear page, never "Start your studio" or the payment form.
+describe("with self-serve checkout on, a receptionist never sees the paid-signup form", () => {
+  const PURCHASE = /Start your studio|name="studio"/;
+  beforeEach(() => vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true"));
+
+  it("desk flag off (front-desk-not-enabled): the Front Desk words, no purchase form", async () => {
+    vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
+    S.rows = [row("s1", true)];
+    const html = await render("front-desk-not-enabled");
+    expect(html).toContain("Front Desk isn&#x27;t available yet");
+    expect(html).not.toMatch(PURCHASE);
+  });
+
+  it.each([
+    ["front_desk_off", () => { S.rows = [row("s1", true)]; }, OFF],
+    ["no_seat", () => { S.rows = [row("s1", true)]; S.switchOn = ["s1"]; }, NO_SEAT],
+    ["desk_only", () => { S.rows = [row("s1", true)]; S.allowed = ["s1"]; }, DESK_ONLY],
+    ["ended", () => { S.rows = [row("s1", false)]; }, "Your front desk access has ended"],
+  ])("refusal %s: its own words, no purchase form", async (_code, setup, words) => {
+    setup();
+    const html = await render("front-desk-off");
+    expect(html).toContain(words);
+    expect(html).not.toMatch(PURCHASE);
+  });
+
+  it("an invitation the Front Desk cannot take yet (front-desk-unavailable): no purchase form", async () => {
+    expect(await render("front-desk-unavailable")).not.toMatch(PURCHASE);
+  });
+
+  it("a user with no studio and no receptionist row still gets the purchase form (the control)", async () => {
+    expect(await render()).toMatch(PURCHASE);
+  });
+});

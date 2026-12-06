@@ -129,8 +129,11 @@ export default async function NoAccessPage({
           ? "Your front desk access has ended. Ask the studio owner if you think this is a mistake."
         : "Hone is currently invite-only for supervised studios. Use the email address your studio invitation was sent to, or contact Hone if you believe you should have access.";
 
+  // TWIN INTEGRATION (#1878 + the Front Desk pages): a receptionist's own page always wins over the paid-signup form, so a receptionist whose
+  // desk is off, refused or ended never sees "Start your studio" (tests/app/no-access-front-desk-off.test.ts).
+  const receptionistPage = deskOff || deskOpen || deskPaused || deskNoSeat || deskEnded;
   const purchase =
-    !multiple && !inviteIssue && isSelfServeCheckoutEnabled(process.env);
+    !multiple && !inviteIssue && !receptionistPage && isSelfServeCheckoutEnabled(process.env);
   const pending = purchase && reason === "confirming-payment";
   const checkoutMessage: Record<string, string> = {
     "checkout-input": "Enter your name and studio name.",
