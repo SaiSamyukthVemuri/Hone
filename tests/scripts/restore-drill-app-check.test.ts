@@ -11,7 +11,16 @@ import { RECORD_TAB, SEED, answered, appEnv, assertDrillOnly, clientListShowsCli
 const API = "http://127.0.0.1:56521";
 const env = () =>
   appEnv({ api: API, anonKey: "anon", serviceKey: "service", egressLog: "/tmp/x.jsonl", runId: "drill-abcdef123456" });
+function inTmp<T>(prefix: string, fn: (dir: string) => T): T {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
+  try {
+    return fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 describe("the server environment is closed and every provider is fenced", () => {
+  afterEach(() => vi.unstubAllEnvs());
   it("is fenced as built: no Twilio, no Google, fakes armed, guard preloaded", () => {
     const e = env();
     expect(providerFenceViolations(e)).toEqual([]);
@@ -21,12 +30,8 @@ describe("the server environment is closed and every provider is fenced", () => 
   it("inherits nothing from the shell but PATH and HOME", () => {
     vi.stubEnv("TWILIO_ACCOUNT_SID", "AC0");
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_x");
-    try {
-      expect(env().TWILIO_ACCOUNT_SID).toBeUndefined();
-      expect(env().STRIPE_SECRET_KEY).toBe("sk_test_dummy");
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    expect(env().TWILIO_ACCOUNT_SID).toBeUndefined();
+    expect(env().STRIPE_SECRET_KEY).toBe("sk_test_dummy");
   });
   it.each([
     ["Twilio set", { TWILIO_ACCOUNT_SID: "AC0" }, /TWILIO_ACCOUNT_SID is set/],
@@ -68,14 +73,11 @@ describe("the three reads", () => {
     expect(photoBytesMatch(200, url, 400, bytes, sha)).toMatch(/signed URL answered 400/);
   });
   it("reads the original hash of obj-1.bin from the drill's evidence", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "drill-sha-"));
-    try {
+    inTmp("drill-sha-", (dir) => {
       const f = path.join(dir, "objects-before.sha256");
       writeFileSync(f, `${"a".repeat(64)}  obj-1.bin\n${"b".repeat(64)}  obj-2.bin\n`);
       expect(originalSha256(f)).toBe("a".repeat(64));
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
   });
   it("Sentry guard records count as contained only when sunk or refused", () => {
     const log = [{ kind: "envelope" }, { kind: "refused" }].map((r) => JSON.stringify(r)).join("\n") + "\n";
@@ -133,6 +135,15 @@ describe("sign-in", () => {
     const result = await signIn(API, "anon", "service");
     expect(result.error).toMatch(/^verifyOtp: /);
   });
+  it("refuses a hosted URL BEFORE any network call (nothing is minted or sent)", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      calls.push(String(input instanceof Request ? input.url : input));
+      return new Response("{}", { status: 200 });
+    });
+    await expect(signIn("https://abcdefghij.supabase.co", "anon", "service")).rejects.toThrow(/refusing/);
+    expect(calls).toEqual([]);
+  });
   it("fails as a MISS, not a crash, when the user does not exist (the negative control)", async () => {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }));
     expect((await signIn(API, "anon", "service")).error).toMatch(/generate_link answered 404/);
@@ -145,8 +156,7 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
   const postCase = script.match(/^ {2}case "\$\(app_check post-restore\)" in .*esac$/m)?.[0];
   const gate = script.match(/^ {2}if \[ "\$APP_NEGATIVE" = failed \] && ! control_reasons_ok .*; then APP_NEGATIVE=error; fi$/m)?.[0];
   function outcome(lines: Array<string | undefined>, exitCode: number, text = ""): string {
-    const dir = mkdtempSync(path.join(tmpdir(), "drill-hook-"));
-    try {
+    return inTmp("drill-hook-", (dir) => {
       const check = path.join(dir, "check");
       writeFileSync(check, `#!/bin/sh\ncat <<'EOF'\n${text}\nEOF\nexit ${exitCode}\n`, { mode: 0o755 });
       const body = [
@@ -158,9 +168,7 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
         'echo "$OUT"',
       ].join("\n");
       return execFileSync("bash", ["-c", body], { encoding: "utf8" }).trim();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
   }
   const pre = (code: number, text?: string) => outcome([preCase, gate], code, text);
   it("the hook lines exist", () => {
@@ -219,16 +227,12 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
   });
 });
 describe("restore-drill-lib.sh: storage.objects projection and object count (F2)", () => {
-  const lib = (body: string, files: Record<string, string>) => {
-    const dir = mkdtempSync(path.join(tmpdir(), "drill-lib-"));
-    try {
+  const lib = (body: string, files: Record<string, string>) =>
+    inTmp("drill-lib-", (dir) => {
       for (const [name, text] of Object.entries(files)) writeFileSync(path.join(dir, name), text);
       const r = spawnSync("bash", ["-c", `set -uo pipefail; . scripts/ops/restore-drill-lib.sh; cd ${dir}; ${body}`], { encoding: "utf8" });
       return { code: r.status, out: `${r.stdout}${r.stderr}` };
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
+    });
   const ROWS = "treatment-images|d0/c0/synthetic-1.png|4096|image/png\ntreatment-images|d0/c0/synthetic-2.png|8192|image/png\ntreatment-images|d0/c0/synthetic-3.png|12288|image/png\n";
   const HASHES = `${"a".repeat(64)}  obj-1.bin\n${"b".repeat(64)}  obj-2.bin\n${"c".repeat(64)}  obj-3.bin\n`;
   it("objects_hashed counts the hash file's lines, not a constant", () => {
@@ -294,13 +298,10 @@ describe("the negative control's reasons (F3)", () => {
 const SCRIPT_PATH = "scripts/ops/restore-drill-app-check.mjs";
 const CLEAN_ENV = Object.assign(Object.create(null), { PATH: process.env.PATH ?? "" }) as NodeJS.ProcessEnv;
 describe("the check never exits 1 for anything but a read MISS", () => {
-  const SCRIPT = "scripts/ops/restore-drill-app-check.mjs";
-  const API = "http://127.0.0.1:56521";
   function run(args: string[], stamp?: string): { code: number | null; stderr: string } {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "drill-entry-")));
-    try {
+    return inTmp("drill-entry-", (root) => {
       mkdirSync(path.join(root, "scripts", "ops"), { recursive: true });
-      copyFileSync(SCRIPT, path.join(root, "scripts", "ops", "restore-drill-app-check.mjs"));
+      copyFileSync(SCRIPT_PATH, path.join(root, "scripts", "ops", "restore-drill-app-check.mjs"));
       if (stamp !== undefined) {
         mkdirSync(path.join(root, ".next"), { recursive: true });
         writeFileSync(path.join(root, ".next", "restore-drill-app.json"), stamp);
@@ -310,9 +311,7 @@ describe("the check never exits 1 for anything but a read MISS", () => {
         env: CLEAN_ENV,
       });
       return { code: r.status, stderr: r.stderr };
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    });
   }
   it("an UNCAUGHT error (a corrupt build stamp) exits 2 with the error logged", () => {
     const r = run(["post-restore", API, tmpdir()], "{ not json");
@@ -331,19 +330,16 @@ describe("the check never exits 1 for anything but a read MISS", () => {
     expect(r.stderr).toMatch(/HARNESS ERROR/);
   });
   it("an error thrown OUTSIDE main() still exits 2, not Node's own 1", () => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "drill-late-")));
-    try {
+    inTmp("drill-late-", (root) => {
       mkdirSync(path.join(root, "scripts", "ops"), { recursive: true });
       const copy = path.join(root, "scripts", "ops", "restore-drill-app-check.mjs");
-      const source = readFileSync(SCRIPT, "utf8");
+      const source = readFileSync(SCRIPT_PATH, "utf8");
       const entry = "  process.exit(await main(process.argv.slice(2)));";
       expect(source).toContain(entry);
       writeFileSync(copy, source.replace(entry, `  queueMicrotask(() => { throw new Error("late"); });\n${entry}`));
       const r = spawnSync(process.execPath, [copy, "bogus"], { encoding: "utf8", env: CLEAN_ENV });
       expect(r.status).toBe(2);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    });
   });
 });
 describe("token isolation: the API must be exactly the drill's loopback stack", () => {
@@ -368,22 +364,8 @@ describe("token isolation: the API must be exactly the drill's loopback stack", 
   ])("refuses %s", (_name, api) => {
     expect(() => assertDrillOnly(api)).toThrow(/refusing/);
   });
-  it("signIn refuses a hosted URL BEFORE any network call (nothing is minted or sent)", async () => {
-    const calls: string[] = [];
-    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
-      calls.push(String(input instanceof Request ? input.url : input));
-      return new Response("{}", { status: 200 });
-    });
-    try {
-      await expect(signIn("https://abcdefghij.supabase.co", "anon", "service")).rejects.toThrow(/refusing/);
-      expect(calls).toEqual([]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
   it("every entry point exits 2 for a hosted URL with ZERO network attempts (real child process, traps on fetch, net, tls, dns, http)", () => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "drill-trap-")));
-    try {
+    inTmp("drill-trap-", (root) => {
       const trap = path.join(root, "trap.cjs");
       const log = path.join(root, "attempts.log");
       writeFileSync(
@@ -409,18 +391,13 @@ describe("token isolation: the API must be exactly the drill's loopback stack", 
         }
       }
       expect(existsSync(log), "a network call was attempted").toBe(false);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    });
   });
 });
 describe("token isolation: the credentials are the CLI's PUBLIC demo keys, never a project's", () => {
   const jwt = (claims: object) => `${Buffer.from("{}").toString("base64url")}.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
   const source = (anon: object, service: object) =>
     `const LOCAL_ANON_KEY =\n  "${jwt(anon)}";\nconst LOCAL_SERVICE_ROLE_KEY =\n  "${jwt(service)}";\n`;
-  it("the repository's keys are issued by supabase-demo with no project ref", () => {
-    expect(() => localDemoKeys()).not.toThrow();
-  });
   it.each([
     ["a hosted issuer", { iss: "supabase", ref: "abcdefghij", role: "service_role" }],
     ["a project ref under the demo issuer", { iss: "supabase-demo", ref: "abcdefghij", role: "service_role" }],
@@ -461,12 +438,10 @@ describe("the egress fence probes IPv6 through the same fenced process, or says 
   const wf = readFileSync(".github/workflows/restore-drill.yml", "utf8");
   const fence = wf.slice(wf.indexOf("- name: Fence the check's egress"), wf.indexOf("- name: Restore drill with the application check"));
   const assertStep = wf.slice(wf.indexOf("- name: Assert zero real egress from the check"), wf.indexOf("- name: Upload drill evidence"));
-  it("both probes run through one fenced() helper (setpriv, the check's gid, no supplementary groups)", () => {
+  it("both probes run through one fenced() helper, and the IPv6 probe has a route on any runner (a dummy interface)", () => {
     expect(fence).toMatch(/fenced\(\) \{ sudo -n setpriv --reuid="\$\(id -u\)" --regid="\$GID" --clear-groups -- "\$@"; \}/);
     expect(fence).toMatch(/fenced curl -sS -m 5 -o \/dev\/null https:\/\/1\.1\.1\.1\//);
     expect(fence).toMatch(/fenced curl -6 -sS -m 5 -o \/dev\/null "\$probe6"/);
-  });
-  it("the IPv6 probe has a route on any runner (a dummy interface) and leaves on a non-loopback interface", () => {
     expect(fence).toMatch(/ip link add hone-probe0 type dummy/);
     expect(fence).toMatch(/ip -6 addr add fd00:dead:beef::1\/64 dev hone-probe0/);
     expect(fence).toMatch(/probe6="http:\/\/\[fd00:dead:beef::2\]:9\/"/);
@@ -482,8 +457,6 @@ describe("the egress fence probes IPv6 through the same fenced process, or says 
     expect(fence).toMatch(/ipv6 fence: \$\{v6_state\}/);
     expect(fence).toMatch(/GITHUB_STEP_SUMMARY/);
     expect(fence).toMatch(/the fence let an IPv6 probe connection through"; exit 1/);
-  });
-  it("the final assertion repeats how much of the IPv6 zero is evidence", () => {
     expect(assertStep).toMatch(/grep '\^ipv6 fence:' "\$RUNNER_TEMP\/drill-evidence\/egress\.txt"/);
     expect(assertStep).toMatch(/\[ "\$v4" = 0 \] && \[ "\$v6" = 0 \]/);
   });
@@ -495,16 +468,14 @@ describe("the egress fence probes IPv6 through the same fenced process, or says 
   });
 });
 describe("the record read asks for a tab the app serves, not a redirected alias", () => {
-  it("RECORD_TAB is not a legacy alias and resolves to itself for a practitioner", () => {
+  it("RECORD_TAB is not a legacy alias and resolves to itself; the previous request values are refused", () => {
     expect(isLegacyProfileTab(RECORD_TAB)).toBe(false);
     expect(resolveProfileTab(RECORD_TAB, { isOwner: false })).toEqual({ tab: RECORD_TAB, denied: false });
-  });
-  it("the previous request value would be refused by this guard", () => {
     expect(isLegacyProfileTab("consultation")).toBe(true);
     expect(isLegacyProfileTab("personal")).toBe(true);
   });
   it("the script builds the record URL from RECORD_TAB and names no other ?tab= literal", () => {
-    const src = readFileSync("scripts/ops/restore-drill-app-check.mjs", "utf8");
+    const src = readFileSync(SCRIPT_PATH, "utf8");
     expect(src).toContain("?tab=${RECORD_TAB}");
     const literals = [...src.matchAll(/\?tab=([a-z]+)/g)].map((m) => m[1]);
     for (const t of literals) expect(isLegacyProfileTab(t), `legacy tab '${t}' requested`).toBe(false);

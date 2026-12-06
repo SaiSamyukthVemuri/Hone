@@ -104,21 +104,18 @@ const ON = () => { process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_ENABLED = "true
 beforeEach(ON);
 afterEach(() => { delete process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_ENABLED; delete process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_SINCE; vi.restoreAllMocks(); });
 describe("activation", () => {
-  it.each([[undefined], ["TRUE"], ["1"], ["yes"], [" true"], [""]])("flag value %j sends nothing", async (v) => {
-    if (v === undefined) delete process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_ENABLED; else process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_ENABLED = v;
+  it.each([
+    ...[undefined, "TRUE", "1", "yes", " true", ""].map((v) => ["HONE_WAITLIST_DECLINE_OWNER_EMAIL_ENABLED", v]),
+    ...[undefined, "", "yesterday", "2026-13-45T00:00:00Z"].map((v) => ["HONE_WAITLIST_DECLINE_OWNER_EMAIL_SINCE", v]),
+  ] as Array<[string, string | undefined]>)("%s=%j sends nothing", async (name, v) => {
+    if (v === undefined) delete process.env[name]; else process.env[name] = v;
     const w = world(); w.owner();
     expect(await w.run()).toEqual({ sent: 0, failed: 0, cancelled: 0, skipped: 0, remaining: 0 });
     expect(w.sends).toHaveLength(0);
     expect(w.outbox[0].status).toBe("held");
   });
-  it.each([[undefined], [""], ["yesterday"], ["2026-13-45T00:00:00Z"]])("a missing or malformed SINCE %j sends nothing", async (v) => {
-    if (v === undefined) delete process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_SINCE; else process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_SINCE = v;
-    const w = world(); w.owner();
-    await w.run();
-    expect(w.sends).toHaveLength(0);
-  });
-  it("a row held from before activation is never sent, even later", async () => {
-    const w = world(); w.owner({ created: "2026-11-08T23:59:59.000Z" });
+  it.each(["2026-11-08T23:59:59.000Z", "2026-11-01T00:00:00.000Z"])("a row held from before activation (%s) is never sent nor expired", async (created) => {
+    const w = world(); w.owner({ created });
     await w.run();
     expect(w.sends).toHaveLength(0);
     expect(w.outbox[0].status).toBe("held");
@@ -133,15 +130,18 @@ describe("one email to each current verified owner", () => {
     expect(a.row).toMatchObject({ status: "sent", attempt_count: 1, provider_message_id: "msg-1" });
     expect(b.row.status).toBe("sent");
     expect(new Set(w.sends.map((s) => s.key)).size).toBe(2);
+    expect(JSON.stringify(w.writes), "the outbox patch carries an address or body text").not.toMatch(/@example\.test|Someone responded|Review response/);
   });
-  it("the idempotency key names the invitation AND the recipient, not only the payload", async () => {
-    const w = world(); const a = w.owner();
+  it("the idempotency key names the invitation AND the recipient, and carries no hash of the payload", async () => {
+    const w = world(); const a = w.owner(); w.owner();
     await w.run();
-    expect(w.sends[0].key).toContain(`decline-owner/${INV}/${a.pid}`);
+    expect(w.sends.find((m) => m.to === "owner1@example.test")!.key).toContain(`decline-owner/${INV}/${a.pid}`);
+    for (const m of w.sends) expect(m.key).not.toMatch(/[0-9a-f]{64}/);
   });
   it("a changed address or app origin between an ambiguous send and its retry keeps the SAME key", async () => {
     const w = world(); const o = w.owner(); w.setMode("ambiguous");
     await w.run();
+    expect(o.row).toMatchObject({ status: "failed", last_error_code: "timeout" });
     const firstKey = w.sends[0].key;
     expect(firstKey).toMatch(/\/no-payload-digest$/);
     w.users.get(o.uid)!.email = "changed-address@example.test";
@@ -152,11 +152,7 @@ describe("one email to each current verified owner", () => {
     expect(last.text).toContain("other-origin.example.test");
     expect(last.key).toBe(firstKey);
     expect(w.sends.every((x) => x.key === firstKey)).toBe(true);
-  });
-  it("the key carries no hash of the payload (nothing in it varies with the address or text)", async () => {
-    const w = world(); w.owner(); w.owner();
-    await w.run();
-    for (const m of w.sends) expect(m.key).not.toMatch(/[0-9a-f]{64}/);
+    expect(o.row.status).toBe("sent");
   });
   it("a provider refusal of a changed payload under the same key is a closed failure: no new send, no retry", async () => {
     const w = world(); const o = w.owner(); w.setMode("conflict");
@@ -196,12 +192,6 @@ describe("one email to each current verified owner", () => {
     expect(w.sends).toHaveLength(120);
     expect(new Set(w.sends.map((x) => x.key)).size).toBe(120);
   });
-  it("a row that fails in this run is not picked up again in the same run", async () => {
-    const w = world(); w.owner(); w.owner(); w.owner(); w.setMode("reject");
-    await w.run();
-    expect(w.sends).toHaveLength(3);
-    expect(w.outbox.every((r) => r.attempt_count === 1)).toBe(true);
-  });
   it("with more failing rows than one batch, each is still tried once in a run (the walk is keyset, not 'whatever is eligible next')", async () => {
     const w = world();
     for (let i = 0; i < 60; i++) w.owner();
@@ -210,14 +200,12 @@ describe("one email to each current verified owner", () => {
     expect(w.sends).toHaveLength(60);
     expect(w.outbox.every((r) => r.attempt_count === 1 && r.status === "failed")).toBe(true);
   });
-  it("two overlapping invocations send once per row", async () => {
+  it.each([
+    ["two overlapping invocations", (w: ReturnType<typeof world>) => Promise.all([w.run(), w.run()])],
+    ["a second sweep", async (w: ReturnType<typeof world>) => { await w.run(); await w.run(); }],
+  ])("%s send once per row", async (_n, go) => {
     const w = world(); w.owner(); w.owner();
-    await Promise.all([w.run(), w.run()]);
-    expect(w.sends).toHaveLength(2);
-  });
-  it("a second sweep sends nothing more", async () => {
-    const w = world(); w.owner(); w.owner();
-    await w.run(); await w.run();
+    await go(w);
     expect(w.sends).toHaveLength(2);
   });
   it("the email says only what Sam approved and names no one", async () => {
@@ -239,16 +227,13 @@ describe("the recipient is re-checked at send time", () => {
     ["deactivated", { active: false }, "not_owner"],
     ["now in another studio", { studio: "99999999-9999-4999-8999-999999999999" }, "not_owner"],
     ["email not confirmed", { confirmed: false }, "unverified"],
-  ])("%s: cancelled, nothing sent", async (_n, opts, code) => {
+    ["deleted", { deleted: true }, "no_recipient"],
+  ])("%s: cancelled, nothing sent", async (_n, { deleted, ...opts }: { deleted?: boolean; role?: string; active?: boolean; studio?: string; confirmed?: boolean }, code) => {
     const w = world(); const o = w.owner(opts);
+    if (deleted) w.pracs.delete(o.pid);
     expect(await w.run()).toMatchObject({ cancelled: 1, sent: 0 });
     expect(w.sends).toHaveLength(0);
     expect(o.row).toMatchObject({ status: "cancelled", last_error_code: code });
-  });
-  it("a deleted practitioner is cancelled as no_recipient", async () => {
-    const w = world(); const o = w.owner(); w.pracs.delete(o.pid);
-    await w.run();
-    expect(o.row).toMatchObject({ status: "cancelled", last_error_code: "no_recipient" });
   });
   it("one ineligible owner does not stop the other", async () => {
     const w = world(); w.owner({ confirmed: false }); const ok = w.owner();
@@ -257,45 +242,29 @@ describe("the recipient is re-checked at send time", () => {
   });
 });
 describe("failure, retry, and no duplicates", () => {
-  it("a provider rejection is recorded with a closed code and no provider text", async () => {
+  it("a provider rejection is recorded with a closed code; no provider text is written or logged", async () => {
     const w = world(); const o = w.owner(); w.setMode("reject");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await w.run()).toMatchObject({ failed: 1 });
     expect(o.row).toMatchObject({ status: "failed", last_error_code: "provider_rejected" });
     expect(JSON.stringify(w.writes)).not.toContain("synthetic");
-  });
-  it("an ambiguous send is a retryable timeout and retries under the SAME key", async () => {
-    const w = world(); const o = w.owner(); w.setMode("ambiguous");
-    await w.run();
-    expect(o.row).toMatchObject({ status: "failed", last_error_code: "timeout" });
-    const firstKey = w.sends[0].key;
-    w.setMode("accept");
-    await w.run();
-    expect(o.row.status).toBe("sent");
-    expect(w.sends[w.sends.length - 1].key).toBe(firstKey);
+    const lines = spy.mock.calls.map((c) => String(c[0]));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const l of lines) expect(l).not.toMatch(/@|owner\d|synthetic|aaaaaaaa|bbbbbbbb/);
   });
   it("the reviewed retry budget is 3 attempts within 23 hours (inside the provider's ~24h key life), as single constants", () => {
     expect(DECLINE_OWNER_EMAIL_MAX_ATTEMPTS).toBe(3);
     expect(DECLINE_OWNER_EMAIL_RETRY_WINDOW_HOURS).toBe(23);
   });
-  it("stops after 3 attempts however many sweeps run, and stays failed", async () => {
-    const w = world(); const o = w.owner(); w.setMode("reject");
-    for (let i = 0; i < 12; i++) await w.run();
-    expect(o.row.attempt_count).toBe(3);
-    expect(o.row.status).toBe("failed");
-    expect(w.sends).toHaveLength(3);
-  });
-  it("makes no attempt after 23 hours from the row's creation, and a never-sent held row becomes failed", async () => {
+  it.each([
+    ["just outside the 23-hour window: no attempt, and the held row becomes failed", "2026-11-08T12:59:00.000Z", 0, { status: "failed", attempt_count: 0 }],
+    ["just inside the window: still attempted", "2026-11-08T13:01:00.000Z", 1, { status: "sent" }],
+  ])("a row created %s", async (_n, created, sends, row) => {
     process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_SINCE = "2026-11-01T00:00:00.000Z";
-    const w = world(); const o = w.owner({ created: "2026-11-08T12:59:00.000Z" });
+    const w = world(); const o = w.owner({ created });
     await w.run();
-    expect(w.sends).toHaveLength(0);
-    expect(o.row).toMatchObject({ status: "failed", attempt_count: 0 });
-  });
-  it("a row just inside the window is still attempted", async () => {
-    process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_SINCE = "2026-11-01T00:00:00.000Z";
-    const w = world(); const o = w.owner({ created: "2026-11-08T13:01:00.000Z" });
-    await w.run();
-    expect(o.row.status).toBe("sent");
+    expect(w.sends).toHaveLength(sends);
+    expect(o.row).toMatchObject(row);
   });
   it("a failed row older than the window is not retried", async () => {
     process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_SINCE = "2026-11-01T00:00:00.000Z";
@@ -312,16 +281,13 @@ describe("failure, retry, and no duplicates", () => {
     expect(w.sends).toHaveLength(0);
     expect(o.row.status).toBe("failed");
   });
-  it("rows from before activation are not expired either", async () => {
-    const w = world(); const o = w.owner({ created: "2026-11-01T00:00:00.000Z" });
-    await w.run();
-    expect(o.row.status).toBe("held");
-  });
-  it("is the same at any cadence: the outcome depends on the row, not on how many sweeps ran", async () => {
+  it("stops after 3 attempts however many sweeps run: the outcome depends on the row, not the cadence", async () => {
     const a = world(); const oa = a.owner(); a.setMode("reject");
     for (let i = 0; i < 3; i++) await a.run();
     const b = world(); const ob = b.owner(); b.setMode("reject");
     for (let i = 0; i < 40; i++) await b.run();
+    expect(ob.row).toMatchObject({ status: "failed", attempt_count: 3 });
+    expect(b.sends).toHaveLength(3);
     expect([oa.row.status, oa.row.attempt_count]).toEqual([ob.row.status, ob.row.attempt_count]);
   });
   it("a row abandoned mid-send is reclaimed only after the stale window", async () => {
@@ -344,22 +310,6 @@ describe("failure, retry, and no duplicates", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(dispatchDeclineOwnerEmail({ admin: boom })).resolves.toEqual({ sent: 0, failed: 0, cancelled: 0, skipped: 0, remaining: 0 });
     expect(spy).toHaveBeenCalled();
-  });
-});
-describe("what is written and logged", () => {
-  it("log lines carry only a fixed event and a code or count", async () => {
-    const w = world(); w.owner(); w.setMode("reject");
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    await w.run();
-    const lines = spy.mock.calls.map((c) => String(c[0]));
-    expect(lines.length).toBeGreaterThan(0);
-    for (const l of lines) expect(l).not.toMatch(/@|owner\d|synthetic|aaaaaaaa|bbbbbbbb/);
-  });
-  it("the outbox patch never carries an address or any body text", async () => {
-    const w = world(); w.owner();
-    await w.run();
-    const s = JSON.stringify(w.writes);
-    expect(s).not.toMatch(/@example\.test|Someone responded|Review response/);
   });
 });
 describe("status shown in Hone, answers flag ON (tied to the OPEN follow-up, via ONE status-only read)", () => {
@@ -388,15 +338,15 @@ describe("status shown in Hone, answers flag ON (tied to the OPEN follow-up, via
     setStatus({ "inv-open": "open", "inv-handled": "handled" });
     expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR)).toEqual({ kind: "ok", failed: 1 });
   });
-  it("goes away once the response is handled, booked or removed, or has no follow-up", async () => {
-    for (const st of ["handled", "booked", "removed", undefined] as const) {
-      const w = world(); failedRow(w, "inv-1");
-      setStatus(st ? { "inv-1": st } : {});
-      expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR)).toEqual({ kind: "ok", failed: 0 });
-    }
-  });
-  it("does not call the status read when there are no failed rows", async () => {
-    const w = world(); w.owner({ status: "sent" });
+  it.each<[string, (w: ReturnType<typeof world>) => void]>([
+    ...(["handled", "booked", "removed", undefined] as const).map((st): [string, (w: ReturnType<typeof world>) => void] => [
+      `the response is ${st ?? "without a follow-up"}`,
+      (w: ReturnType<typeof world>) => { failedRow(w, "inv-1"); setStatus(st ? { "inv-1": st } : {}); },
+    ]),
+    ["there are no failed rows", (w: ReturnType<typeof world>) => { w.owner({ status: "sent" }); }],
+    ["the row predates activation", (w: ReturnType<typeof world>) => { failedRow(w, "inv-1", "2026-11-08T00:00:00.000Z"); setStatus({ "inv-1": "open" }); }],
+  ])("is zero when %s", async (_n, setup) => {
+    const w = world(); setup(w);
     expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR)).toEqual({ kind: "ok", failed: 0 });
   });
   const manyFailed = (w: ReturnType<typeof world>, n: number) => {
@@ -407,20 +357,14 @@ describe("status shown in Hone, answers flag ON (tied to the OPEN follow-up, via
       expect(ids.length).toBeLessThanOrEqual(DECLINE_OWNER_EMAIL_FAILED_NOTICE_CAP);
       return { kind: "ok", byInvitation: new Map(ids.map((id) => [id, isOpen(id) ? "open" : "handled"] as const)) };
     });
-  it("600 failed rows, 550 handled FIRST and 50 open: shows 50, not zero and not a prefix", async () => {
+  it.each([
+    ["550 handled FIRST and 50 open: shows 50, not zero and not a prefix", (id: string) => Number(id.slice(4)) >= 550, { kind: "ok", failed: 50 }],
+    ["all open: caps at 500+ without ever claiming a smaller exact number", () => true, { kind: "ok", failed: DECLINE_OWNER_EMAIL_FAILED_NOTICE_CAP, atLeast: true }],
+    ["all handled: exactly zero, with no 'at least'", () => false, { kind: "ok", failed: 0 }],
+  ])("600 failed rows, %s", async (_n, isOpen, expected) => {
     const w = world(); manyFailed(w, 600);
-    statusBy((id) => Number(id.slice(4)) >= 550);
-    expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR)).toEqual({ kind: "ok", failed: 50 });
-  });
-  it("600 failed rows all open: caps at 500+ without ever claiming a smaller exact number", async () => {
-    const w = world(); manyFailed(w, 600);
-    statusBy(() => true);
-    expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR)).toEqual({ kind: "ok", failed: DECLINE_OWNER_EMAIL_FAILED_NOTICE_CAP, atLeast: true });
-  });
-  it("600 failed rows all handled: exactly zero, with no 'at least'", async () => {
-    const w = world(); manyFailed(w, 600);
-    statusBy(() => false);
-    expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR)).toEqual({ kind: "ok", failed: 0 });
+    statusBy(isOpen);
+    expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR)).toEqual(expected);
   });
   it("never renders zero beside 'at least': if the page budget runs out with nothing open it is unknown", async () => {
     const w = world(); manyFailed(w, DECLINE_OWNER_EMAIL_FAILED_NOTICE_PAGE_ROWS * DECLINE_OWNER_EMAIL_FAILED_NOTICE_MAX_PAGES + 1);
@@ -431,11 +375,6 @@ describe("status shown in Hone, answers flag ON (tied to the OPEN follow-up, via
     const w = world(); failedRow(w, "inv-1");
     status.mockResolvedValue({ kind: "too_many" });
     expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR)).toEqual({ kind: "unknown" });
-  });
-  it("ignores rows from before activation", async () => {
-    const w = world(); failedRow(w, "inv-1", "2026-11-08T00:00:00.000Z");
-    setStatus({ "inv-1": "open" });
-    expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR)).toEqual({ kind: "ok", failed: 0 });
   });
   it("is zero while the feature is off", async () => {
     delete process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_ENABLED;
@@ -459,6 +398,7 @@ describe("status shown in Hone, answers flag OFF (exactly as shipped in #1407; 0
     delete process.env.WAITLIST_DECLINE_ANSWERS;
   });
   it("counts failed rows only, since activation, and nothing else, without calling the 0325 function or needing an actor", async () => {
+    status.mockResolvedValue({ kind: "unknown" });
     const w = world(); w.owner({ status: "failed" }); w.owner({ status: "sent" }); w.owner({ status: "cancelled" }); w.owner({ status: "held" }); w.owner({ status: "failed", created: "2026-11-08T00:00:00.000Z" });
     expect(await getDeclineEmailStatus(w.admin, STUDIO, null, NOW)).toEqual({ kind: "ok", failed: 1 });
     expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR, NOW)).toEqual({ kind: "ok", failed: 1 });
@@ -469,13 +409,6 @@ describe("status shown in Hone, answers flag OFF (exactly as shipped in #1407; 0
     const w = world(); w.owner({ status: "failed", created: "2026-10-26T11:00:00.000Z" }); w.owner({ status: "failed", created: "2026-10-27T12:00:00.000Z" });
     expect(await getDeclineEmailStatus(w.admin, STUDIO, ACTOR, NOW)).toEqual({ kind: "ok", failed: 1 });
     expect(DECLINE_OWNER_EMAIL_FAILED_NOTICE_DAYS).toBe(14);
-  });
-  it("owner email on, answers off, 0325 absent: no 'unknown' and no call to the 0325 function", async () => {
-    status.mockResolvedValue({ kind: "unknown" });
-    const w = world(); w.owner({ status: "failed" });
-    const out = await getDeclineEmailStatus(w.admin, STUDIO, ACTOR, NOW);
-    expect(out.kind).toBe("ok");
-    expect(status).not.toHaveBeenCalled();
   });
   it("a read error is still unknown, not zero", async () => {
     const bad = { from: () => { throw new Error("x"); } } as unknown as SupabaseClient;

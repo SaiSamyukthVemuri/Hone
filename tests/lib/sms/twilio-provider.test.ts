@@ -36,55 +36,37 @@ async function adapter() {
 }
 const MG = (c: string) => `MG${c.repeat(32)}`;
 describe("isNumberAvailable", () => {
-  it("sends DIGITS to Contains, never the E.164 plus", async () => {
-    stubFetch([
-      { status: 200, json: { available_phone_numbers: [{ phone_number: "+14165550100" }] } },
-    ]);
+  it.each([
+    ["+14165550100", true],
+    ["+14165550999", false],
+  ])("sends DIGITS to Contains, never the token, and compares the E.164 response %s", async (listed, available) => {
+    stubFetch([{ status: 200, json: { available_phone_numbers: [{ phone_number: listed }] } }]);
     const provider = await adapter();
     const res = await provider.isNumberAvailable({
       country: "CA",
       phoneNumber: "+14165550100",
     });
     expect(res.ok).toBe(true);
-    if (res.ok) expect(res.available).toBe(true);
+    if (res.ok) expect(res.available).toBe(available);
     const url = new URL(calls[0].url);
     expect(url.searchParams.get("Contains")).toBe("14165550100");
-    expect(url.searchParams.get("Contains")).not.toContain("+");
-  });
-  it("still compares the RESPONSE in E.164, where the provider does speak it", async () => {
-    stubFetch([
-      { status: 200, json: { available_phone_numbers: [{ phone_number: "+14165550999" }] } },
-    ]);
-    const provider = await adapter();
-    const res = await provider.isNumberAvailable({
-      country: "CA",
-      phoneNumber: "+14165550100",
-    });
-    expect(res.ok).toBe(true);
-    if (res.ok) expect(res.available).toBe(false);
+    for (const call of calls) expect(`${call.url} ${call.body ?? ""}`).not.toContain("sekrit");
   });
 });
 describe("purchaseNumber", () => {
-  it.each([21421, 21422, 21452])(
-    "maps Twilio code %i to number_no_longer_available",
-    async (code) => {
-      stubFetch([{ status: 400, json: { code } }]);
-      const provider = await adapter();
-      const res = await provider.purchaseNumber({
-        claimKey: `hone-sms-${"a".repeat(32)}`,
-        phoneNumber: "+14165550100",
-      });
-      expect(res).toMatchObject({ ok: false, code: "number_no_longer_available" });
-    },
-  );
-  it("does NOT tell the owner to pick another number for an unrelated 400", async () => {
-    stubFetch([{ status: 400, json: { code: 21649 } }]);
+  it.each([
+    [21421, "number_no_longer_available"],
+    [21422, "number_no_longer_available"],
+    [21452, "number_no_longer_available"],
+    [21649, "provider_rejected"],
+  ])("maps Twilio code %i to %s", async (code, expected) => {
+    stubFetch([{ status: 400, json: { code } }]);
     const provider = await adapter();
     const res = await provider.purchaseNumber({
       claimKey: `hone-sms-${"a".repeat(32)}`,
       phoneNumber: "+14165550100",
     });
-    expect(res).toMatchObject({ ok: false, code: "provider_rejected" });
+    expect(res).toMatchObject({ ok: false, code: expected });
   });
   it("asks for the EXACT number and never an area code", async () => {
     stubFetch([
@@ -128,23 +110,11 @@ describe("lookupResourcesByClaim", () => {
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.found.messagingServiceSid).toBe(MG("2"));
   });
-  it("FAILS CLOSED on malformed pagination metadata rather than calling it the end", async () => {
-    stubFetch([
-      noNumbers,
-      { status: 200, json: { services: [] } }, // no meta at all
-    ]);
-    const provider = await adapter();
-    const res = await provider.lookupResourcesByClaim(claimKey);
-    expect(res).toMatchObject({ ok: false, code: "provider_response_unparseable" });
-  });
-  it("FAILS CLOSED on a cursor pointing off Twilio's host", async () => {
-    stubFetch([
-      noNumbers,
-      {
-        status: 200,
-        json: { services: [], meta: { next_page_url: "https://elsewhere.example/Services" } },
-      },
-    ]);
+  it.each([
+    ["no pagination metadata", { services: [] }],
+    ["a cursor off Twilio's host", { services: [], meta: { next_page_url: "https://elsewhere.example/Services" } }],
+  ])("FAILS CLOSED on %s rather than calling it the end", async (_name, page) => {
+    stubFetch([noNumbers, { status: 200, json: page }]);
     const provider = await adapter();
     expect(await provider.lookupResourcesByClaim(claimKey)).toMatchObject({
       ok: false,
@@ -178,15 +148,6 @@ describe("lookupResourcesByClaim", () => {
   });
 });
 describe("credentials", () => {
-  it("never puts the Auth Token in a URL or a body", async () => {
-    stubFetch([{ status: 200, json: { available_phone_numbers: [] } }]);
-    const provider = await adapter();
-    await provider.isNumberAvailable({ country: "CA", phoneNumber: "+14165550100" });
-    for (const call of calls) {
-      expect(call.url).not.toContain("sekrit");
-      expect(call.body ?? "").not.toContain("sekrit");
-    }
-  });
   it("refuses to call anything at all when unconfigured", async () => {
     vi.stubEnv("TWILIO_ACCOUNT_SID", "");
     vi.stubEnv("TWILIO_AUTH_TOKEN", "");
@@ -200,141 +161,54 @@ describe("credentials", () => {
 });
 const PN = (c: string) => `PN${c.repeat(32)}`;
 const NUMBER = "+14165550100";
-function ownedThen(...rest: Array<{ status: number; json: unknown }>) {
-  return [
-    { status: 200, json: { incoming_phone_numbers: [{ sid: PN("a"), phone_number: NUMBER }] } },
-    ...rest,
-  ];
-}
+const ownedOk = { status: 200, json: { incoming_phone_numbers: [{ sid: PN("a"), phone_number: NUMBER }] } };
+const memberPage = { status: 200, json: { services: [{ sid: MG("b") }], meta: { next_page_url: null } } };
+const lookup = async () =>
+  (await adapter()).lookupOwnedNumber({
+    phoneNumber: NUMBER,
+    expectedMessagingServiceSid: MG("b"),
+  });
 describe("lookupOwnedNumber: read-only census", () => {
-  it("issues GETs only — it can never purchase, attach or move", async () => {
-    stubFetch(
-      ownedThen(
-        { status: 200, json: { services: [{ sid: MG("b") }], meta: { next_page_url: null } } },
-        { status: 200, json: {} },
-      ),
-    );
-    await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
+  it("IN_EXPECTED_SERVICE when the probe says the number is a member, using GETs only", async () => {
+    stubFetch([ownedOk, memberPage, { status: 200, json: {} }]);
+    const r = await lookup();
+    expect(r.ok && r.facts.association).toEqual({
+      kind: "in_expected_service",
+      messagingServiceSid: MG("b"),
     });
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every((c) => c.method === "GET")).toBe(true);
     expect(calls.every((c) => c.body === null)).toBe(true);
   });
-  it("IN_EXPECTED_SERVICE when the probe says the number is a member", async () => {
-    stubFetch(
-      ownedThen(
-        { status: 200, json: { services: [{ sid: MG("b") }], meta: { next_page_url: null } } },
-        { status: 200, json: {} },
-      ),
-    );
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
-    expect(r.ok && r.facts.association).toEqual({
-      kind: "in_expected_service",
-      messagingServiceSid: MG("b"),
-    });
-  });
-  it("A MALFORMED SERVICE ENTRY FAILS THE CENSUS CLOSED", async () => {
-    stubFetch(
-      ownedThen({
-        status: 200,
-        json: { services: [{ sid: MG("b") }, { sid: "MG-not-a-sid" }], meta: { next_page_url: null } },
-      }),
-    );
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
+  it.each([
+    ["a malformed SID", [{ sid: MG("b") }, { sid: "MG-not-a-sid" }]],
+    ["an entry that is not an object", [{ sid: MG("b") }, "not-an-object"]],
+    ["a missing SID", [{ sid: MG("b") }, { friendly_name: "no sid here" }]],
+    ["only a garbage entry", [{ sid: "garbage" }]],
+  ])("%s fails the census closed, never not_associated", async (_name, services) => {
+    stubFetch([ownedOk, { status: 200, json: { services, meta: { next_page_url: null } } }]);
+    const r = await lookup();
     expect(r.ok && r.facts.association).toEqual({
       kind: "unavailable",
       reason: "service_page_unparseable",
     });
   });
-  it("an entry that is not an object fails closed too", async () => {
-    stubFetch(
-      ownedThen({
-        status: 200,
-        json: { services: [{ sid: MG("b") }, "not-an-object"], meta: { next_page_url: null } },
-      }),
-    );
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
-    expect(r.ok && r.facts.association.kind).toBe("unavailable");
-  });
-  it("a missing SID fails closed", async () => {
-    stubFetch(
-      ownedThen({
-        status: 200,
-        json: { services: [{ sid: MG("b") }, { friendly_name: "no sid here" }], meta: { next_page_url: null } },
-      }),
-    );
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
-    expect(r.ok && r.facts.association.kind).toBe("unavailable");
-  });
-  it("A MALFORMED ENTRY NEVER YIELDS not_associated", async () => {
-    stubFetch(
-      ownedThen({
-        status: 200,
-        json: { services: [{ sid: "garbage" }], meta: { next_page_url: null } },
-      }),
-    );
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
-    expect(r.ok && r.facts.association.kind).not.toBe("not_associated");
-    expect(r.ok && r.facts.association.kind).toBe("unavailable");
-  });
-  it("a failed services page is a PROVIDER FAILURE, and never absence", async () => {
-    stubFetch(ownedThen({ status: 500, json: {} }));
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
-    expect(r.ok).toBe(false);
-    expect(!r.ok && r.code).toBe("provider_unavailable");
-  });
   it("an unreadable pagination cursor is UNAVAILABLE, never absence", async () => {
-    stubFetch(
-      ownedThen({ status: 200, json: { services: [], meta: { next_page_url: 12345 } } }),
-    );
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
+    stubFetch([ownedOk, { status: 200, json: { services: [], meta: { next_page_url: 12345 } } }]);
+    const r = await lookup();
     expect(r.ok && r.facts.association).toEqual({
       kind: "unavailable",
       reason: "service_pagination_unreadable",
     });
   });
   it("NOT_ASSOCIATED only after a complete, fully-readable census", async () => {
-    stubFetch(
-      ownedThen(
-        { status: 200, json: { services: [{ sid: MG("b") }], meta: { next_page_url: null } } },
-        { status: 404, json: {} },
-      ),
-    );
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
+    stubFetch([ownedOk, memberPage, { status: 404, json: {} }]);
+    const r = await lookup();
     expect(r.ok && r.facts.association).toEqual({ kind: "not_associated" });
   });
   it("a number this account does not own reports no SID", async () => {
     stubFetch([{ status: 200, json: { incoming_phone_numbers: [] } }]);
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
+    const r = await lookup();
     expect(r.ok && r.facts.phoneNumberSid).toBeNull();
   });
 });
@@ -351,153 +225,60 @@ describe("readMessagingServiceConfig: read-only", () => {
     });
   });
 });
+const send = async (fromPhoneNumber?: string) =>
+  (await adapter()).sendProvisioningTest({
+    messagingServiceSid: MG("b"),
+    to: "+14165559999",
+    body: "test",
+    ...(fromPhoneNumber ? { fromPhoneNumber } : {}),
+  });
 describe("sendProvisioningTest: naming the sender on the wire (WILLOW ADOPTION)", () => {
-  it("sends BOTH MessagingServiceSid and From when a sender is named", async () => {
+  it.each([NUMBER, undefined])("POSTs From only when a sender is named (%s)", async (from) => {
     stubFetch([{ status: 201, json: { sid: "SM1", from: NUMBER } }]);
-    await (await adapter()).sendProvisioningTest({
-      messagingServiceSid: MG("b"),
-      to: "+14165559999",
-      body: "test",
-      fromPhoneNumber: NUMBER,
-    });
+    await send(from);
     const body = new URLSearchParams(calls[0].body ?? "");
     expect(body.get("MessagingServiceSid")).toBe(MG("b"));
-    expect(body.get("From")).toBe(NUMBER);
+    expect(body.get("From")).toBe(from ?? null);
     expect(body.get("To")).toBe("+14165559999");
     expect(calls[0].method).toBe("POST");
   });
-  it("OMITS From entirely when no sender is named — the purchase path", async () => {
-    stubFetch([{ status: 201, json: { sid: "SM1", from: NUMBER } }]);
-    await (await adapter()).sendProvisioningTest({
-      messagingServiceSid: MG("b"),
-      to: "+14165559999",
-      body: "test",
-    });
-    const body = new URLSearchParams(calls[0].body ?? "");
-    expect(body.has("From")).toBe(false);
-    expect(body.get("MessagingServiceSid")).toBe(MG("b"));
-  });
   it("a provider rejection of the named From surfaces as a failure", async () => {
     stubFetch([{ status: 400, json: { code: 21606, message: "From not in pool" } }]);
-    const r = await (await adapter()).sendProvisioningTest({
-      messagingServiceSid: MG("b"),
-      to: "+14165559999",
-      body: "test",
-      fromPhoneNumber: NUMBER,
-    });
-    expect(r.ok).toBe(false);
+    expect((await send(NUMBER)).ok).toBe(false);
   });
 });
 describe("sendProvisioningTest: the reported sender is secondary", () => {
-  it("returns the sender Twilio reports, so exact-number proof needs no second send", async () => {
-    stubFetch([{ status: 201, json: { sid: "SM1", from: NUMBER } }]);
-    const r = await (await adapter()).sendProvisioningTest({
-      messagingServiceSid: MG("b"),
-      to: "+14165559999",
-      body: "test",
-    });
-    expect(r.ok && r.sentFrom).toBe(NUMBER);
+  it.each([NUMBER, "+14165550777"])("returns the reported sender %s, not the request", async (from) => {
+    stubFetch([{ status: 201, json: { sid: "SM1", from } }]);
+    const r = await send();
+    expect(r.ok && r.sentFrom).toBe(from);
     expect(calls).toHaveLength(1);
-  });
-  it("reports a DIFFERENT pool sender truthfully rather than echoing the request", async () => {
-    stubFetch([{ status: 201, json: { sid: "SM1", from: "+14165550777" } }]);
-    const r = await (await adapter()).sendProvisioningTest({
-      messagingServiceSid: MG("b"),
-      to: "+14165559999",
-      body: "test",
-    });
-    expect(r.ok && r.sentFrom).toBe("+14165550777");
   });
   it("an absent or unparseable sender is null, never invented", async () => {
     for (const from of [undefined, null, "", "not-a-number", 42]) {
       stubFetch([{ status: 201, json: { sid: "SM1", from } }]);
-      const r = await (await adapter()).sendProvisioningTest({
-        messagingServiceSid: MG("b"),
-        to: "+14165559999",
-        body: "test",
-      });
+      const r = await send();
       expect(r.ok && r.sentFrom, String(from)).toBeNull();
     }
   });
 });
 describe("lookupOwnedNumber: provider failures keep their classification", () => {
-  const ownedOk = { status: 200, json: { incoming_phone_numbers: [{ sid: PN("a"), phone_number: NUMBER }] } };
-  for (const status of [401, 403] as const) {
-    it(`service-list ${status} -> provider_unauthorized, NON-retryable`, async () => {
-      stubFetch([ownedOk, { status, json: {} }]);
-      const r = await (await adapter()).lookupOwnedNumber({
-        phoneNumber: NUMBER,
-        expectedMessagingServiceSid: MG("b"),
-      });
-      expect(r.ok).toBe(false);
-      expect(!r.ok && r.code).toBe("provider_unauthorized");
-      expect(!r.ok && r.retryable).toBe(false);
-    });
-    it(`membership-probe ${status} -> provider_unauthorized, NON-retryable`, async () => {
-      stubFetch([
-        ownedOk,
-        { status: 200, json: { services: [{ sid: MG("b") }], meta: { next_page_url: null } } },
-        { status, json: {} },
-      ]);
-      const r = await (await adapter()).lookupOwnedNumber({
-        phoneNumber: NUMBER,
-        expectedMessagingServiceSid: MG("b"),
-      });
-      expect(r.ok).toBe(false);
-      expect(!r.ok && r.code).toBe("provider_unauthorized");
-      expect(!r.ok && r.retryable).toBe(false);
-    });
-  }
-  it("service-list 500 keeps its transport classification (retryable)", async () => {
-    stubFetch([ownedOk, { status: 500, json: {} }]);
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
+  it.each([
+    ["service-list 401", [{ status: 401, json: {} }], "provider_unauthorized", false],
+    ["service-list 403", [{ status: 403, json: {} }], "provider_unauthorized", false],
+    ["membership-probe 401", [memberPage, { status: 401, json: {} }], "provider_unauthorized", false],
+    ["membership-probe 403", [memberPage, { status: 403, json: {} }], "provider_unauthorized", false],
+    ["service-list 500", [{ status: 500, json: {} }], "provider_unavailable", true],
+  ])("%s -> %s (retryable: %s), never absence", async (_name, rest, code, retryable) => {
+    stubFetch([ownedOk, ...rest]);
+    const r = await lookup();
     expect(r.ok).toBe(false);
-    expect(!r.ok && r.code).toBe("provider_unavailable");
-    expect(!r.ok && r.retryable).toBe(true);
+    expect(!r.ok && r.code).toBe(code);
+    expect(!r.ok && r.retryable).toBe(retryable);
   });
   it("service-list 429 stays rate-limited, not an incomplete census", async () => {
     stubFetch([ownedOk, { status: 429, json: {} }]);
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
+    const r = await lookup();
     expect(!r.ok && r.code).toBe("provider_rate_limited");
-  });
-  it("a 404 membership probe still means 'not in this service'", async () => {
-    stubFetch([
-      ownedOk,
-      { status: 200, json: { services: [{ sid: MG("b") }], meta: { next_page_url: null } } },
-      { status: 404, json: {} },
-    ]);
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
-    expect(r.ok && r.facts.association).toEqual({ kind: "not_associated" });
-  });
-  it("a SUCCESSFUL but incomplete census is still unavailable", async () => {
-    stubFetch([ownedOk, { status: 200, json: { services: [], meta: { next_page_url: 7 } } }]);
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
-    expect(r.ok && r.facts.association).toEqual({
-      kind: "unavailable",
-      reason: "service_pagination_unreadable",
-    });
-  });
-  it("a malformed entry on a 200 page is still unavailable, not a provider error", async () => {
-    stubFetch([
-      ownedOk,
-      { status: 200, json: { services: [{ sid: "garbage" }], meta: { next_page_url: null } } },
-    ]);
-    const r = await (await adapter()).lookupOwnedNumber({
-      phoneNumber: NUMBER,
-      expectedMessagingServiceSid: MG("b"),
-    });
-    expect(r.ok && r.facts.association.kind).toBe("unavailable");
   });
 });
