@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { requestSmsConsentAction } from "./sms-consent-request-actions";
+import { useActionState } from "react";
+import { requestSmsConsentFormAction } from "./sms-consent-request-actions";
 
 // HON-93: shown only while a client's texts are paused for want of a current agreement. The button REQUESTS: the client agrees (or not)
 // on their own page; nothing here records consent.
@@ -19,8 +19,8 @@ export function TextConsentRequestCard({
   state: keyof typeof STATE_TEXT | null;
   clientHasEmail: boolean;
 }) {
-  const [result, setResult] = useState<{ ok: boolean; error?: string } | null>(null);
-  const [pending, start] = useTransition();
+  // A server action attached directly to the form (tests/source-guards/form-actions-stay-server-actions.test.ts).
+  const [result, formAction, pending] = useActionState(requestSmsConsentFormAction, null);
   if (!state) return null;
   return (
     <section id="text-consent" data-testid="text-consent-request" className="rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
@@ -29,13 +29,8 @@ export function TextConsentRequestCard({
       {result?.ok ? (
         <p className="mt-3">Request sent. Nothing changes until the client agrees on their own page.</p>
       ) : clientHasEmail ? (
-        <form
-          className="mt-3"
-          action={(fd) => {
-            fd.set("client_id", clientId);
-            start(async () => setResult(await requestSmsConsentAction(fd)));
-          }}
-        >
+        <form className="mt-3" action={formAction}>
+          <input type="hidden" name="client_id" value={clientId} />
           <button type="submit" disabled={pending} className="rounded-md border border-neutral-300 px-3 py-1.5 font-medium disabled:opacity-60 dark:border-neutral-700">
             {pending ? "Sending…" : "Request text consent"}
           </button>

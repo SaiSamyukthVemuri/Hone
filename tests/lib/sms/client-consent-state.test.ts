@@ -4,7 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readClientTextConsentState } from "@/lib/sms/client-consent-state";
 import type { SmsPermissionFacts } from "@/lib/sms/consent-ledger";
 
-vi.mock("@/app/(app)/clients/[id]/sms-consent-request-actions", () => ({ requestSmsConsentAction: async () => ({ ok: true }) }));
+vi.mock("@/app/(app)/clients/[id]/sms-consent-request-actions", () => ({
+  requestSmsConsentFormAction: async () => ({ ok: true }),
+}));
 const { TextConsentRequestCard } = await import("@/app/(app)/clients/[id]/TextConsentRequestCard");
 
 // HON-93: the chart shows "Request text consent" only while texts are paused for want of a current agreement.

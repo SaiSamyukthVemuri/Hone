@@ -1,15 +1,16 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useActionState, useState } from "react";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
 import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
-import { confirmTextConsentAction } from "./actions";
+import { confirmTextConsentFormAction } from "./actions";
 
 // The real opt-in box (the same component as the booking form), never pre-ticked. Submitting without ticking records nothing.
 export function TextConsentForm({ token, studioName }: { token: string; studioName: string }) {
   const [checked, setChecked] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; error?: string } | null>(null);
-  const [pending, start] = useTransition();
+  // A server action attached directly to the form, so it works before hydration and without JS
+  // (tests/source-guards/form-actions-stay-server-actions.test.ts). The token and the rendered wording version ride as hidden fields.
+  const [result, formAction, pending] = useActionState(confirmTextConsentFormAction, null);
   if (result?.ok) {
     return (
       <p data-testid="text-consent-done" className="text-[16px]">
@@ -19,13 +20,9 @@ export function TextConsentForm({ token, studioName }: { token: string; studioNa
     );
   }
   return (
-    <form
-      className="flex flex-col gap-4"
-      action={(fd) => {
-        fd.set(APPOINTMENT_SMS_CONSENT_VERSION_FIELD, APPOINTMENT_SMS_CONSENT_VERSION);
-        start(async () => setResult(await confirmTextConsentAction(token, fd)));
-      }}
-    >
+    <form className="flex flex-col gap-4" action={formAction}>
+      <input type="hidden" name="token" value={token} />
+      <input type="hidden" name={APPOINTMENT_SMS_CONSENT_VERSION_FIELD} value={APPOINTMENT_SMS_CONSENT_VERSION} />
       <AppointmentSmsConsent studioName={studioName} checked={checked} onChange={setChecked} />
       <p className="text-[14px]">
         <a href="/sms-terms" className="underline">

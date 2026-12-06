@@ -145,7 +145,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   // HON-93: emails the client a link to agree themselves; records nothing (the same gate as Send portal link).
   "app/(app)/clients/[id]/sms-consent-request-actions.ts": {
-    requestSmsConsentAction: "staff+admin",
+    requestSmsConsentFormAction: "staff+admin",
   },
   "app/(app)/clients/[id]/portal-messages-actions.ts": {
     createPortalMessageAction: "staff+admin",
@@ -569,7 +569,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   // HON-93: the client's own agreement from a signed renewal link (service_role write through record_sms_consent).
   "app/text-consent/[token]/actions.ts": {
-    confirmTextConsentAction: "not_staff(token_link)+admin",
+    confirmTextConsentFormAction: "not_staff(token_link)+admin",
   },
   "app/manage/[token]/actions.ts": {
     fetchAppointmentForManageAction: "not_staff(token_link)+admin",
