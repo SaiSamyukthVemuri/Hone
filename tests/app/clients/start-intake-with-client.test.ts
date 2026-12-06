@@ -159,25 +159,17 @@ beforeEach(() => {
   ];
   state.intakes = [];
   state.failIntakeSelectWith = null;
-  revalidatePath.mockClear();
-  createClientSpy.mockReset();
+  vi.resetAllMocks();
   createClientSpy.mockImplementation(async () => makeFakeSupabase(state));
-  createAdminClientSpy.mockReset();
   createAdminClientSpy.mockReturnValue({});
-  createIntakeRequestForClient.mockReset();
   createIntakeRequestForClient.mockResolvedValue({
     id: NEW_INTAKE,
     url: "https://app.example.test/intake/tok-secret",
   });
-  generateIntakeLinkUrl.mockReset();
   generateIntakeLinkUrl.mockReturnValue("https://app.example.test/intake/tok-secret");
-  stampIntakeLinkIssued.mockReset();
   stampIntakeLinkIssued.mockResolvedValue(undefined);
-  sendIntakeUpdateRequestToClient.mockReset();
   sendIntakeUpdateRequestToClient.mockResolvedValue({ ok: true });
-  limitPractitionerClientEmail.mockReset();
   limitPractitionerClientEmail.mockResolvedValue({ allowed: true });
-  getCurrentPractitionerWithStudio.mockReset();
   asPractitioner();
 });
 describe("1. starting an intake with the client present", () => {
@@ -247,68 +239,44 @@ describe("2. duplicate safety", () => {
     if (!res.ok) return;
     expect(res.intakeId).toBe("newer");
   });
-  it("a submitted or reviewed record is not reused — a fresh one is created", async () => {
-    for (const status of ["submitted", "reviewed"]) {
-      createIntakeRequestForClient.mockClear();
-      state.intakes = [intakeRow({ status })];
-      const res = await startAssistedIntakeAction(fd());
-      expect(res.ok, status).toBe(true);
-      if (!res.ok) continue;
-      expect(res.intakeId, status).toBe(NEW_INTAKE);
-      expect(createIntakeRequestForClient, status).toHaveBeenCalledTimes(1);
-    }
-  });
-  it("a soft-deleted in-progress row is not reused", async () => {
-    state.intakes = [intakeRow({ deleted_at: "2026-08-01T00:00:00.000Z" })];
+  it.each<{ name: string; row: Partial<Row> }>([
+    {
+      name: "a submitted record is not reused — a fresh one is created",
+      row: { status: "submitted" },
+    },
+    { name: "a reviewed record is not reused — a fresh one is created", row: { status: "reviewed" } },
+    { name: "a soft-deleted in-progress row is not reused", row: { deleted_at: "2026-08-01T00:00:00.000Z" } },
+    { name: "another client's in-progress row is not reused", row: { client_id: OTHER_CLIENT } },
+    { name: "another studio's in-progress row is not reused", row: { studio_id: "studio-other" } },
+  ])("$name", async ({ row }) => {
+    state.clients.push({ id: OTHER_CLIENT, studio_id: STUDIO, name: "Someone else", email: null });
+    state.intakes = [intakeRow(row)];
     const res = await startAssistedIntakeAction(fd());
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.intakeId).toBe(NEW_INTAKE);
-  });
-  it("another client's in-progress row is not reused", async () => {
-    state.clients.push({
-      id: OTHER_CLIENT,
-      studio_id: STUDIO,
-      name: "Someone else",
-      email: null,
-    });
-    state.intakes = [intakeRow({ client_id: OTHER_CLIENT })];
-    const res = await startAssistedIntakeAction(fd());
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    expect(res.intakeId).toBe(NEW_INTAKE);
-  });
-  it("another studio's in-progress row is not reused", async () => {
-    state.intakes = [intakeRow({ studio_id: "studio-other" })];
-    const res = await startAssistedIntakeAction(fd());
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    expect(res.intakeId).toBe(NEW_INTAKE);
+    expect(createIntakeRequestForClient).toHaveBeenCalledTimes(1);
   });
 });
 describe("3. authorization", () => {
-  it("an inactive practitioner is denied and nothing is created", async () => {
-    asPractitioner(false);
-    const res = await startAssistedIntakeAction(fd());
-    expect(res.ok).toBe(false);
-    expect(createIntakeRequestForClient).not.toHaveBeenCalled();
-  });
-  it("a practitioner from another studio is denied", async () => {
-    getCurrentPractitionerWithStudio.mockResolvedValue({
-      practitioner: { id: "prac-b", active: true, display_name: "Other", email: "o@x" },
-      studio: { id: "studio-other" },
-    });
-    const res = await startAssistedIntakeAction(fd());
-    expect(res.ok).toBe(false);
-    expect(createIntakeRequestForClient).not.toHaveBeenCalled();
-  });
-  it("an absent client is denied", async () => {
-    const res = await startAssistedIntakeAction(fd("client-nope"));
-    expect(res.ok).toBe(false);
-    expect(createIntakeRequestForClient).not.toHaveBeenCalled();
-  });
-  it("a missing client id is denied", async () => {
-    const res = await startAssistedIntakeAction(new FormData());
+  it.each<{ name: string; arrange?: () => void; form?: () => FormData }>([
+    {
+      name: "an inactive practitioner is denied and nothing is created",
+      arrange: () => asPractitioner(false),
+    },
+    {
+      name: "a practitioner from another studio is denied",
+      arrange: () =>
+        getCurrentPractitionerWithStudio.mockResolvedValue({
+          practitioner: { id: "prac-b", active: true, display_name: "Other", email: "o@x" },
+          studio: { id: "studio-other" },
+        }),
+    },
+    { name: "an absent client is denied", form: () => fd("client-nope") },
+    { name: "a missing client id is denied", form: () => new FormData() },
+  ])("$name", async ({ arrange, form = () => fd() }) => {
+    arrange?.();
+    const res = await startAssistedIntakeAction(form());
     expect(res.ok).toBe(false);
     expect(createIntakeRequestForClient).not.toHaveBeenCalled();
   });
@@ -473,17 +441,8 @@ describe("6. the Health & Forms card", () => {
   it("there is exactly one Start intake with client control", () => {
     expect(PROFILE_CODE.match(/<StartAssistedIntakeButton/g) ?? []).toHaveLength(1);
   });
-  it("the submitted branch offers no start control", () => {
-    const branch = healthBranch(
-      '{intake?.status === "submitted" && intake.submitted_at && (',
-    );
-    expect(branch).toContain("View intake");
-    expect(branch).not.toContain("StartAssistedIntakeButton");
-  });
-  it("the reviewed branch offers no start control", () => {
-    const branch = healthBranch(
-      '{intake?.status === "reviewed" && intake.reviewed_at && (',
-    );
+  it.each(["submitted", "reviewed"])("the %s branch offers no start control", (status) => {
+    const branch = healthBranch(`{intake?.status === "${status}" && intake.${status}_at && (`);
     expect(branch).toContain("View intake");
     expect(branch).not.toContain("StartAssistedIntakeButton");
   });

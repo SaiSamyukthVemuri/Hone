@@ -52,9 +52,23 @@ const CONTEXT: ResolvedVerificationContext = {
 };
 const resolves: VerificationContextResolver = async () => CONTEXT;
 const resolvesNothing: VerificationContextResolver = async () => null;
+const noPhone: VerificationContextResolver = async () => ({ ...CONTEXT, storedPhone: null });
 const CLAIMED_STUDIO_ID = "33333333-3333-4333-8333-333333333333";
 const AUTH = { capability: "a".repeat(64), studioId: CLAIMED_STUDIO_ID };
 const H = new Headers();
+const COARSE = { ok: false, code: "not_proved" } as const;
+const start = (resolver: VerificationContextResolver = resolves) =>
+  runStartMobileVerification(AUTH, resolver, H, fake);
+const check = (code: string, resolver: VerificationContextResolver = resolves) =>
+  runCheckMobileVerification(AUTH, code, resolver, H, fake);
+const throwingProvider = {
+  async start() {
+    throw new Error("network down");
+  },
+  async check() {
+    throw new Error("network down");
+  },
+};
 beforeEach(() => {
   vi.restoreAllMocks();
   rpc.calls = [];
@@ -66,23 +80,9 @@ beforeEach(() => {
   gates.entryCalls = [];
 });
 describe("an authorization is required, and nothing else identifies the entry", () => {
-  it("start refuses when the authorization resolves to nothing", async () => {
-    const out = await runStartMobileVerification(AUTH, resolvesNothing, H, fake);
-    expect(out.ok).toBe(false);
-  });
-  it("check refuses when the authorization resolves to nothing, and asks no provider", async () => {
-    const spy = vi.spyOn(fake, "check");
-    const out = await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolvesNothing, H, fake);
-    expect(out.ok).toBe(false);
-    expect(spy, "an unauthorized check must not reach the provider").not.toHaveBeenCalled();
-    expect(rpc.calls, "and must not reach the promotion command").toEqual([]);
-    spy.mockRestore();
-  });
   it("THE FLOW ACCEPTS NO PHONE NUMBER, at any layer", () => {
-    const start = runStartMobileVerification.length;
-    const check = runCheckMobileVerification.length;
-    expect(start).toBe(4);
-    expect(check).toBe(5);
+    expect(runStartMobileVerification.length).toBe(4);
+    expect(runCheckMobileVerification.length).toBe(5);
     const src = (String(runStartMobileVerification) + String(runCheckMobileVerification))
       .replace(/\/\*[\s\S]*?\*\//g, " ")
       .replace(/\/\/.*$/gm, " ");
@@ -97,19 +97,21 @@ describe("an authorization is required, and nothing else identifies the entry", 
       );
     }
   });
+  it("there is NO default resolver: a caller must name its authorization", () => {
+    const source = String(runStartMobileVerification);
+    expect(source).not.toMatch(/resolve\s*=/);
+    expect(source).not.toMatch(/resolve\s*\?\?/);
+  });
 });
 describe("the happy path still runs through the state machine", () => {
   it("start reaches the provider with the ROW's destination", async () => {
     const spy = vi.spyOn(fake, "start");
-    const out = await runStartMobileVerification(AUTH, resolves, H, fake);
-    expect(out).toEqual({ ok: true });
+    expect(await start()).toEqual({ ok: true });
     expect(spy).toHaveBeenCalledWith({ e164: STORED });
-    spy.mockRestore();
   });
   it("an approved check promotes, and passes the phone AS STORED", async () => {
-    await runStartMobileVerification(AUTH, resolves, H, fake);
-    const out = await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolves, H, fake);
-    expect(out).toEqual({ ok: true });
+    await start();
+    expect(await check(FAKE_VERIFICATION_CODE)).toEqual({ ok: true });
     expect(rpc.calls).toEqual([
       {
         fn: "mark_waitlist_mobile_verified",
@@ -118,36 +120,36 @@ describe("the happy path still runs through the state machine", () => {
     ]);
   });
   it("a WRONG code refuses and writes nothing", async () => {
-    await runStartMobileVerification(AUTH, resolves, H, fake);
-    const out = await runCheckMobileVerification(AUTH, "999999", resolves, H, fake);
-    expect(out).toEqual({ ok: false, code: "not_proved" });
+    await start();
+    expect(await check("999999")).toEqual(COARSE);
     expect(rpc.calls).toEqual([]);
   });
   it("a check BEFORE a start refuses and writes nothing", async () => {
-    const out = await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolves, H, fake);
-    expect(out.ok).toBe(false);
+    expect((await check(FAKE_VERIFICATION_CODE)).ok).toBe(false);
     expect(rpc.calls).toEqual([]);
   });
   it("an entry with no stored mobile refuses before any provider call", async () => {
     const spy = vi.spyOn(fake, "start");
-    const out = await runStartMobileVerification(
-      AUTH,
-      async () => ({ ...CONTEXT, storedPhone: null }),
-      H,
-      fake,
-    );
-    expect(out).toEqual({ ok: false, code: "not_proved" });
+    expect(await start(noPhone)).toEqual(COARSE);
     expect(spy).not.toHaveBeenCalled();
-    spy.mockRestore();
+  });
+  it("the promotion RPC happens ONLY on provider approval", async () => {
+    for (const script of ["rejected", "rate_limited", "unavailable"] as const) {
+      rpc.calls = [];
+      fake.scriptCheck(script);
+      await check("1");
+      fake.reset();
+      expect(rpc.calls, `${script} reached the promotion command`).toEqual([]);
+    }
   });
 });
 describe("MEMBERSHIP-ORACLE RESISTANCE", () => {
   it("every refusal is one of the four coarse codes, and none names a cause", async () => {
     const outcomes = [
-      await runStartMobileVerification(AUTH, resolvesNothing, H, fake),
-      await runStartMobileVerification(AUTH, async () => ({ ...CONTEXT, storedPhone: null }), H, fake),
-      await runCheckMobileVerification(AUTH, "999999", resolves, H, fake),
-      await runCheckMobileVerification(AUTH, "", resolves, H, fake),
+      await start(resolvesNothing),
+      await start(noPhone),
+      await check("999999"),
+      await check(""),
     ];
     const allowed = new Set(["no_destination", "not_proved", "rate_limited", "unavailable"]);
     for (const o of outcomes) {
@@ -155,219 +157,124 @@ describe("MEMBERSHIP-ORACLE RESISTANCE", () => {
       if (!o.ok) expect(allowed.has(o.code), `leaked code ${o.code}`).toBe(true);
     }
   });
-  it("a refusal never carries the capability, the code or the number", async () => {
-    const out = JSON.stringify([
-      await runStartMobileVerification(AUTH, resolvesNothing, H, fake),
-      await runCheckMobileVerification(AUTH, "999999", resolves, H, fake),
-    ]);
-    expect(out).not.toContain(AUTH.capability);
-    expect(out).not.toContain(STORED);
-    expect(out).not.toContain("999999");
-    expect(out).not.toContain(CONTEXT.entryId);
-  });
-  it("START: unauthorized is VALUE-IDENTICAL to a provider refusal", async () => {
-    const unauthorized = await runStartMobileVerification(AUTH, resolvesNothing, H, fake);
-    fake.scriptStart("refused");
-    const refused = await runStartMobileVerification(AUTH, resolves, H, fake);
-    fake.reset();
-    expect(unauthorized).toEqual(refused);
-    expect(unauthorized).toEqual({ ok: false, code: "not_proved" });
-    expect((unauthorized as { code: string }).code).toBe((refused as { code: string }).code);
-  });
-  it("CHECK: unauthorized is VALUE-IDENTICAL to a rejected code", async () => {
-    const unauthorized = await runCheckMobileVerification(
-      AUTH,
-      FAKE_VERIFICATION_CODE,
-      resolvesNothing,
-      H,
-      fake,
-    );
-    await runStartMobileVerification(AUTH, resolves, H, fake);
-    const rejected = await runCheckMobileVerification(AUTH, "999999", resolves, H, fake);
-    expect(unauthorized).toEqual(rejected);
-    expect(unauthorized).toEqual({ ok: false, code: "not_proved" });
-    expect((unauthorized as { code: string }).code).toBe((rejected as { code: string }).code);
-  });
-  it("NEGATIVE CONTROL: the equality is not vacuous — the PRE-AUTH gate still differs", async () => {
-    gates.denyIp = true;
-    const preAuth = await runStartMobileVerification(AUTH, resolves, H, fake);
-    gates.denyIp = false;
-    fake.scriptStart("unavailable");
-    const postResolution = await runStartMobileVerification(AUTH, resolves, H, fake);
-    fake.reset();
-    expect(preAuth).toEqual({ ok: false, code: "rate_limited" });
-    expect(postResolution).toEqual({ ok: false, code: "not_proved" });
-    expect(preAuth).not.toEqual(postResolution);
-  });
-});
-describe("AN UNAUTHORIZED FLOW TOUCHES NOTHING", () => {
-  it("never calls the provider, on either operation", async () => {
-    const start = vi.spyOn(fake, "start");
-    const check = vi.spyOn(fake, "check");
-    await runStartMobileVerification(AUTH, resolvesNothing, H, fake);
-    await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolvesNothing, H, fake);
-    expect(start, "an unauthorized start reached the provider").not.toHaveBeenCalled();
-    expect(check, "an unauthorized check reached the provider").not.toHaveBeenCalled();
-    start.mockRestore();
-    check.mockRestore();
-  });
-  it("never calls mark_waitlist_mobile_verified", async () => {
-    await runStartMobileVerification(AUTH, resolvesNothing, H, fake);
-    await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolvesNothing, H, fake);
-    expect(rpc.calls, "an unauthorized flow reached the promotion command").toEqual([]);
-  });
-  it("never exposes the capability, the phone, the entry id or the code", async () => {
+  it("a refusal never carries the capability, the phone, the entry id or the code", async () => {
     const secrets = {
       capability: AUTH.capability,
       phone: STORED,
       entryId: CONTEXT.entryId,
       studioId: CONTEXT.studioId,
       code: "424242",
+      rejectedCode: "999999",
     };
     const outcomes = JSON.stringify([
-      await runStartMobileVerification(AUTH, resolvesNothing, H, fake),
-      await runCheckMobileVerification(AUTH, secrets.code, resolvesNothing, H, fake),
+      await start(resolvesNothing),
+      await check(secrets.code, resolvesNothing),
+      await check(secrets.rejectedCode),
     ]);
     for (const [name, value] of Object.entries(secrets)) {
-      expect(outcomes, `an unauthorized refusal carried the ${name}`).not.toContain(value);
+      expect(outcomes, `a refusal carried the ${name}`).not.toContain(value);
     }
     expect(outcomes).toContain("not_proved");
   });
-  it("an unauthorized attempt is indistinguishable from an authorized refusal in TIMING of side effects", async () => {
-    const spy = vi.spyOn(fake, "check");
-    await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolvesNothing, H, fake);
-    const unauthorizedRpc = [...rpc.calls];
-    const unauthorizedProviderCalls = spy.mock.calls.length;
-    rpc.calls = [];
-    spy.mockClear();
-    await runStartMobileVerification(AUTH, resolves, H, fake);
-    await runCheckMobileVerification(AUTH, "999999", resolves, H, fake);
-    expect(rpc.calls, "a rejected check wrote something").toEqual([]);
-    expect(unauthorizedRpc).toEqual([]);
-    expect(unauthorizedProviderCalls).toBe(0);
-    spy.mockRestore();
+  it("START: unauthorized is VALUE-IDENTICAL to a provider refusal", async () => {
+    const unauthorized = await start(resolvesNothing);
+    fake.scriptStart("refused");
+    expect(unauthorized).toEqual(await start());
+    expect(unauthorized).toEqual(COARSE);
+  });
+  it("CHECK: unauthorized is VALUE-IDENTICAL to a rejected code", async () => {
+    const unauthorized = await check(FAKE_VERIFICATION_CODE, resolvesNothing);
+    await start();
+    expect(unauthorized).toEqual(await check("999999"));
+    expect(unauthorized).toEqual(COARSE);
+  });
+  it("NEGATIVE CONTROL: the equality is not vacuous — the PRE-AUTH gate still differs", async () => {
+    gates.denyIp = true;
+    const preAuth = await start();
+    gates.denyIp = false;
+    fake.scriptStart("unavailable");
+    const postResolution = await start();
+    expect(preAuth).toEqual({ ok: false, code: "rate_limited" });
+    expect(postResolution).toEqual(COARSE);
+    expect(preAuth).not.toEqual(postResolution);
   });
 });
-describe("the D1 seam", () => {
-  it("there is NO default resolver: a caller must name its authorization", () => {
-    const start = String(runStartMobileVerification);
-    expect(start).not.toMatch(/resolve\s*=/);
-    expect(start).not.toMatch(/resolve\s*\?\?/);
-  });
-  it("a resolver that DECLINES yields not_proved, on both operations", async () => {
-    const out = await runStartMobileVerification(AUTH, resolvesNothing, H, fake);
-    expect(out).toEqual({ ok: false, code: "not_proved" });
-    const checked = await runCheckMobileVerification(AUTH, "123456", resolvesNothing, H, fake);
-    expect(checked).toEqual({ ok: false, code: "not_proved" });
+describe("A REFUSED FLOW TOUCHES NOTHING", () => {
+  it.each<{ name: string; gate: "none" | "ip" | "entry"; resolved: boolean }>([
+    { name: "an unauthorized flow", gate: "none", resolved: false },
+    { name: "a stage-1 (IP) denial", gate: "ip", resolved: true },
+    { name: "an entry denial", gate: "entry", resolved: true },
+  ])("$name calls no provider and no promotion RPC", async ({ gate, resolved }) => {
+    gates.denyIp = gate === "ip";
+    gates.denyEntry = gate === "entry";
+    const resolver = vi.fn<VerificationContextResolver>(async () => (resolved ? CONTEXT : null));
+    const startSpy = vi.spyOn(fake, "start");
+    const checkSpy = vi.spyOn(fake, "check");
+    await start(resolver);
+    await check(FAKE_VERIFICATION_CODE, resolver);
+    expect(startSpy, "a refused start reached the provider").not.toHaveBeenCalled();
+    expect(checkSpy, "a refused check reached the provider").not.toHaveBeenCalled();
+    expect(rpc.calls, "a refused flow reached the promotion command").toEqual([]);
+    if (gate === "ip") {
+      expect(resolver, "the resolver ran behind an exhausted IP gate").not.toHaveBeenCalled();
+      expect(gates.entryCalls).toEqual([]);
+    }
   });
 });
 describe("STAGE 1: an exhausted IP is indistinguishable, valid capability or not", () => {
-  it("exhausted IP + INVALID capability -> rate_limited", async () => {
+  it("rate_limited is STILL reachable, and only from the pre-auth IP gate", async () => {
     gates.denyIp = true;
-    expect(await runStartMobileVerification(AUTH, resolvesNothing, H, fake)).toEqual({
-      ok: false,
-      code: "rate_limited",
-    });
-    expect(await runCheckMobileVerification(AUTH, "123456", resolvesNothing, H, fake)).toEqual({
-      ok: false,
-      code: "rate_limited",
-    });
-  });
-  it("exhausted IP + VALID capability -> IDENTICAL rate_limited", async () => {
-    gates.denyIp = true;
-    const invalidStart = await runStartMobileVerification(AUTH, resolvesNothing, H, fake);
-    const validStart = await runStartMobileVerification(AUTH, resolves, H, fake);
-    const invalidCheck = await runCheckMobileVerification(AUTH, "1", resolvesNothing, H, fake);
-    const validCheck = await runCheckMobileVerification(AUTH, "1", resolves, H, fake);
-    expect(validStart).toEqual(invalidStart);
+    const invalid = await start(resolvesNothing);
+    const valid = await start();
+    const invalidCheck = await check("1", resolvesNothing);
+    const validCheck = await check("1");
+    for (const o of [invalid, valid, invalidCheck, validCheck]) {
+      expect(o).toEqual({ ok: false, code: "rate_limited" });
+    }
+    expect(valid).toEqual(invalid);
     expect(validCheck).toEqual(invalidCheck);
-    expect(validStart).toEqual({ ok: false, code: "rate_limited" });
   });
-  it("a stage-1 denial does NOT call the resolver", async () => {
+  it("the two gates report DIFFERENT things, which is the whole design", async () => {
     gates.denyIp = true;
-    let resolverCalls = 0;
-    const counting: VerificationContextResolver = async () => {
-      resolverCalls += 1;
-      return CONTEXT;
-    };
-    await runStartMobileVerification(AUTH, counting, H, fake);
-    await runCheckMobileVerification(AUTH, "123456", counting, H, fake);
-    expect(resolverCalls, "the resolver ran behind an exhausted IP gate").toBe(0);
-  });
-  it("a stage-1 denial does NOT call the provider", async () => {
-    gates.denyIp = true;
-    const start = vi.spyOn(fake, "start");
-    const check = vi.spyOn(fake, "check");
-    await runStartMobileVerification(AUTH, resolves, H, fake);
-    await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolves, H, fake);
-    expect(start).not.toHaveBeenCalled();
-    expect(check).not.toHaveBeenCalled();
-    start.mockRestore();
-    check.mockRestore();
-  });
-  it("a stage-1 denial does NOT call the promotion RPC", async () => {
-    gates.denyIp = true;
-    await runStartMobileVerification(AUTH, resolves, H, fake);
-    await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolves, H, fake);
-    expect(rpc.calls).toEqual([]);
-  });
-  it("a stage-1 denial spends no entry budget", async () => {
-    gates.denyIp = true;
-    await runStartMobileVerification(AUTH, resolves, H, fake);
-    expect(gates.entryCalls).toEqual([]);
+    const ipDenied = await start();
+    gates.denyIp = false;
+    gates.denyEntry = true;
+    const entryDenied = await start();
+    expect(ipDenied).toEqual({ ok: false, code: "rate_limited" });
+    expect(entryDenied).toEqual(COARSE);
+    expect(ipDenied).not.toEqual(entryDenied);
   });
 });
-describe("UNDER BUDGET the refusals stay collapsed", () => {
-  it("invalid capability -> not_proved; valid provider refusal -> the same", async () => {
-    const unauthorized = await runStartMobileVerification(AUTH, resolvesNothing, H, fake);
-    fake.scriptStart("refused");
-    const refused = await runStartMobileVerification(AUTH, resolves, H, fake);
-    fake.reset();
-    expect(unauthorized).toEqual(refused);
-    expect(unauthorized).toEqual({ ok: false, code: "not_proved" });
-  });
-  it("a resolved context still receives per-entry limiting, and it can deny", async () => {
-    gates.denyEntry = true;
-    expect(await runStartMobileVerification(AUTH, resolves, H, fake)).toEqual({
-      ok: false,
-      code: "not_proved",
-    });
-    expect(gates.entryCalls).toHaveLength(1);
-    expect(gates.entryCalls[0].operation).toBe("start");
-    expect(gates.entryCalls[0].args).toEqual({
-      studioId: CONTEXT.studioId,
-      entryId: CONTEXT.entryId,
-    });
-    expect(
-      gates.entryCalls[0].args.studioId,
-      "the entry gate was keyed on the caller-supplied studio",
-    ).not.toBe(CLAIMED_STUDIO_ID);
-  });
-  it("CHECK's entry gate is keyed on the RESOLVED studio too", async () => {
-    gates.denyEntry = true;
-    expect(
-      await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolves, H, fake),
-    ).toEqual({ ok: false, code: "not_proved" });
-    expect(gates.entryCalls).toHaveLength(1);
-    expect(gates.entryCalls[0].operation).toBe("check");
-    expect(gates.entryCalls[0].args).toEqual({
-      studioId: CONTEXT.studioId,
-      entryId: CONTEXT.entryId,
-    });
-    expect(
-      gates.entryCalls[0].args.studioId,
-      "the check entry gate was keyed on the caller-supplied studio",
-    ).not.toBe(CLAIMED_STUDIO_ID);
-  });
+describe("the per-entry gate", () => {
+  it.each<{ op: "start" | "check" }>([{ op: "start" }, { op: "check" }])(
+    "$op: an exhausted entry is keyed on the RESOLVED studio and equals an unresolved refusal",
+    async ({ op }) => {
+      gates.denyEntry = true;
+      const run = (resolver: VerificationContextResolver) =>
+        op === "start" ? start(resolver) : check(FAKE_VERIFICATION_CODE, resolver);
+      const exhausted = await run(resolves);
+      expect(gates.entryCalls).toEqual([
+        { operation: op, args: { studioId: CONTEXT.studioId, entryId: CONTEXT.entryId } },
+      ]);
+      expect(
+        gates.entryCalls[0].args.studioId,
+        "the entry gate was keyed on the caller-supplied studio",
+      ).not.toBe(CLAIMED_STUDIO_ID);
+      expect(exhausted).toEqual(await run(resolvesNothing));
+      expect(exhausted).toEqual(COARSE);
+      expect(gates.ipCalls).toHaveLength(2);
+      expect(gates.denyIp).toBe(false);
+    },
+  );
   it("one request spends each budget ONCE", async () => {
-    await runStartMobileVerification(AUTH, resolves, H, fake);
+    await start();
     expect(gates.ipCalls, "the IP budget was charged more than once").toHaveLength(1);
     expect(gates.entryCalls, "the entry budget was charged more than once").toHaveLength(1);
   });
 });
 describe("STAGE 1 IS KEYED ON NOTHING THE CALLER CONTROLS", () => {
   it("the gate receives headers and nothing else", async () => {
-    await runStartMobileVerification(AUTH, resolves, H, fake);
+    await start();
     expect(gates.ipCalls).toHaveLength(1);
     expect(Object.keys(gates.ipCalls[0].args)).toEqual(["headers"]);
     for (const forbidden of ["studioId", "entryId", "capability", "code", "phone"]) {
@@ -387,214 +294,75 @@ describe("STAGE 1 IS KEYED ON NOTHING THE CALLER CONTROLS", () => {
     expect(c).toEqual(a);
   });
   it("start and check spend SEPARATE budgets", async () => {
-    await runStartMobileVerification(AUTH, resolves, H, fake);
-    await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolves, H, fake);
+    await start();
+    await check(FAKE_VERIFICATION_CODE);
     expect(gates.ipCalls.map((c) => c.operation)).toEqual(["start", "check"]);
     expect(gates.entryCalls.map((c) => c.operation)).toEqual(["start", "check"]);
   });
 });
-describe("an exhausted ENTRY bucket is indistinguishable from an unresolved capability", () => {
-  it("START: exhausted entry == unresolved, exact deep equality", async () => {
-    gates.denyEntry = true;
-    const validExhausted = await runStartMobileVerification(AUTH, resolves, H, fake);
-    const unresolved = await runStartMobileVerification(AUTH, resolvesNothing, H, fake);
-    expect(validExhausted).toEqual(unresolved);
-    expect(validExhausted).toEqual({ ok: false, code: "not_proved" });
-    expect((validExhausted as { code: string }).code).toBe((unresolved as { code: string }).code);
-    expect(gates.ipCalls).toHaveLength(2);
-    expect(gates.denyIp).toBe(false);
-  });
-  it("CHECK: exhausted entry == unresolved, exact deep equality", async () => {
-    gates.denyEntry = true;
-    const validExhausted = await runCheckMobileVerification(
-      AUTH,
-      FAKE_VERIFICATION_CODE,
-      resolves,
-      H,
-      fake,
-    );
-    const unresolved = await runCheckMobileVerification(
-      AUTH,
-      FAKE_VERIFICATION_CODE,
-      resolvesNothing,
-      H,
-      fake,
-    );
-    expect(validExhausted).toEqual(unresolved);
-    expect(validExhausted).toEqual({ ok: false, code: "not_proved" });
-    expect(gates.denyIp).toBe(false);
-  });
-  it("an entry denial calls ZERO provider operations", async () => {
-    gates.denyEntry = true;
-    const start = vi.spyOn(fake, "start");
-    const check = vi.spyOn(fake, "check");
-    await runStartMobileVerification(AUTH, resolves, H, fake);
-    await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolves, H, fake);
-    expect(start, "a denied entry still reached the provider").not.toHaveBeenCalled();
-    expect(check, "a denied entry still reached the provider").not.toHaveBeenCalled();
-    start.mockRestore();
-    check.mockRestore();
-  });
-  it("an entry denial calls ZERO promotion RPCs", async () => {
-    gates.denyEntry = true;
-    await runStartMobileVerification(AUTH, resolves, H, fake);
-    await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolves, H, fake);
-    expect(rpc.calls).toEqual([]);
-  });
-  it("the entry limiter is still CONSULTED, so coarsening did not disable it", () => {
-    return (async () => {
-      gates.denyEntry = true;
-      await runStartMobileVerification(AUTH, resolves, H, fake);
-      expect(gates.entryCalls).toHaveLength(1);
-      expect(gates.entryCalls[0].args).toEqual({
-        studioId: CONTEXT.studioId,
-        entryId: CONTEXT.entryId,
-      });
-      expect(gates.entryCalls[0].args.studioId).not.toBe(CLAIMED_STUDIO_ID);
-    })();
-  });
-  it("rate_limited is STILL reachable, and only from the pre-auth IP gate", async () => {
-    gates.denyIp = true;
-    const invalid = await runStartMobileVerification(AUTH, resolvesNothing, H, fake);
-    const valid = await runStartMobileVerification(AUTH, resolves, H, fake);
-    const invalidCheck = await runCheckMobileVerification(AUTH, "1", resolvesNothing, H, fake);
-    const validCheck = await runCheckMobileVerification(AUTH, "1", resolves, H, fake);
-    for (const o of [invalid, valid, invalidCheck, validCheck]) {
-      expect(o).toEqual({ ok: false, code: "rate_limited" });
-    }
-    expect(valid).toEqual(invalid);
-    expect(validCheck).toEqual(invalidCheck);
-  });
-  it("the two gates report DIFFERENT things, which is the whole design", async () => {
-    gates.denyIp = true;
-    const ipDenied = await runStartMobileVerification(AUTH, resolves, H, fake);
-    gates.denyIp = false;
-    gates.denyEntry = true;
-    const entryDenied = await runStartMobileVerification(AUTH, resolves, H, fake);
-    expect(ipDenied).toEqual({ ok: false, code: "rate_limited" });
-    expect(entryDenied).toEqual({ ok: false, code: "not_proved" });
-    expect(ipDenied).not.toEqual(entryDenied);
-  });
-});
-const throwingProvider = {
-  async start() {
-    throw new Error("network down");
-  },
-  async check() {
-    throw new Error("network down");
-  },
+const expectAllCoarse = async (
+  unresolved: unknown,
+  cases: [string, () => Promise<unknown>][],
+) => {
+  for (const [name, run] of cases) {
+    const got = await run();
+    fake.reset();
+    gates.denyEntry = false;
+    rpc.reply = "verified";
+    expect(got, `${name} is distinguishable from an unresolved capability`).toEqual(unresolved);
+    expect(got, `${name} is not the coarse refusal`).toEqual(COARSE);
+  }
+  expect(gates.denyIp).toBe(false);
 };
-const COARSE = { ok: false, code: "not_proved" } as const;
-describe("EVERY post-resolution negative is one value — START", () => {
-  it("all seven paths deep-equal the unresolved refusal", async () => {
-    const unresolved = await runStartMobileVerification(AUTH, resolvesNothing, H, fake);
-    const cases: [string, () => Promise<unknown>][] = [
-      ["per-entry exhausted", async () => {
+describe("EVERY post-resolution negative is one value", () => {
+  it("START: every path deep-equals the unresolved refusal", async () => {
+    await expectAllCoarse(await start(resolvesNothing), [
+      ["per-entry exhausted", () => {
         gates.denyEntry = true;
-        const r = await runStartMobileVerification(AUTH, resolves, H, fake);
-        gates.denyEntry = false;
-        return r;
+        return start();
       }],
-      ["no usable destination", () =>
-        runStartMobileVerification(AUTH, async () => ({ ...CONTEXT, storedPhone: null }), H, fake)],
-      ["provider refused", async () => {
+      ["no usable destination", () => start(noPhone)],
+      ["provider refused", () => {
         fake.scriptStart("refused");
-        const r = await runStartMobileVerification(AUTH, resolves, H, fake);
-        fake.reset();
-        return r;
+        return start();
       }],
-      ["provider rate_limited", async () => {
+      ["provider rate_limited", () => {
         fake.scriptStart("rate_limited");
-        const r = await runStartMobileVerification(AUTH, resolves, H, fake);
-        fake.reset();
-        return r;
+        return start();
       }],
-      ["provider unavailable", async () => {
+      ["provider unavailable", () => {
         fake.scriptStart("unavailable");
-        const r = await runStartMobileVerification(AUTH, resolves, H, fake);
-        fake.reset();
-        return r;
+        return start();
       }],
-      ["provider throws", () =>
-        runStartMobileVerification(AUTH, resolves, H, throwingProvider)],
-    ];
-    for (const [name, run] of cases) {
-      const got = await run();
-      expect(got, `${name} is distinguishable from an unresolved capability`).toEqual(unresolved);
-      expect(got, `${name} is not the coarse refusal`).toEqual(COARSE);
-    }
-    expect(gates.denyIp).toBe(false);
+      ["provider throws", () => runStartMobileVerification(AUTH, resolves, H, throwingProvider)],
+    ]);
   });
-  it("a successful start is still a success", async () => {
-    expect(await runStartMobileVerification(AUTH, resolves, H, fake)).toEqual({ ok: true });
-  });
-});
-describe("EVERY post-resolution negative is one value — CHECK", () => {
-  it("all seven paths deep-equal the unresolved refusal", async () => {
-    const unresolved = await runCheckMobileVerification(AUTH, "1", resolvesNothing, H, fake);
-    const cases: [string, () => Promise<unknown>][] = [
-      ["per-entry exhausted", async () => {
+  it("CHECK: every path deep-equals the unresolved refusal", async () => {
+    await expectAllCoarse(await check("1", resolvesNothing), [
+      ["per-entry exhausted", () => {
         gates.denyEntry = true;
-        const r = await runCheckMobileVerification(AUTH, "1", resolves, H, fake);
-        gates.denyEntry = false;
-        return r;
+        return check("1");
       }],
-      ["no usable destination", () =>
-        runCheckMobileVerification(AUTH, "1", async () => ({ ...CONTEXT, storedPhone: null }), H, fake)],
+      ["no usable destination", () => check("1", noPhone)],
       ["provider rejected (wrong code)", async () => {
-        await runStartMobileVerification(AUTH, resolves, H, fake);
-        return runCheckMobileVerification(AUTH, "999999", resolves, H, fake);
+        await start();
+        return check("999999");
       }],
-      ["provider rate_limited", async () => {
+      ["provider rate_limited", () => {
         fake.scriptCheck("rate_limited");
-        const r = await runCheckMobileVerification(AUTH, "1", resolves, H, fake);
-        fake.reset();
-        return r;
+        return check("1");
       }],
-      ["provider unavailable", async () => {
+      ["provider unavailable", () => {
         fake.scriptCheck("unavailable");
-        const r = await runCheckMobileVerification(AUTH, "1", resolves, H, fake);
-        fake.reset();
-        return r;
+        return check("1");
       }],
       ["provider throws", () =>
         runCheckMobileVerification(AUTH, "1", resolves, H, throwingProvider)],
       ["PROMOTION refused after a valid proof", async () => {
         rpc.reply = "phone_mismatch";
-        await runStartMobileVerification(AUTH, resolves, H, fake);
-        const r = await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolves, H, fake);
-        rpc.reply = "verified";
-        return r;
+        await start();
+        return check(FAKE_VERIFICATION_CODE);
       }],
-    ];
-    for (const [name, run] of cases) {
-      const got = await run();
-      expect(got, `${name} is distinguishable from an unresolved capability`).toEqual(unresolved);
-      expect(got, `${name} is not the coarse refusal`).toEqual(COARSE);
-    }
-    expect(gates.denyIp).toBe(false);
-  });
-  it("an approved check is still a success, and still promotes exactly once", async () => {
-    await runStartMobileVerification(AUTH, resolves, H, fake);
-    expect(
-      await runCheckMobileVerification(AUTH, FAKE_VERIFICATION_CODE, resolves, H, fake),
-    ).toEqual({ ok: true });
-    expect(rpc.calls).toHaveLength(1);
-    expect(rpc.calls[0].fn).toBe("mark_waitlist_mobile_verified");
-  });
-  it("the promotion RPC happens ONLY on provider approval", async () => {
-    for (const script of ["rejected", "rate_limited", "unavailable"] as const) {
-      rpc.calls = [];
-      fake.scriptCheck(script);
-      await runCheckMobileVerification(AUTH, "1", resolves, H, fake);
-      fake.reset();
-      expect(rpc.calls, `${script} reached the promotion command`).toEqual([]);
-    }
-    rpc.calls = [];
-    await runCheckMobileVerification(AUTH, "1", resolvesNothing, H, fake);
-    expect(rpc.calls).toEqual([]);
-    gates.denyEntry = true;
-    await runCheckMobileVerification(AUTH, "1", resolves, H, fake);
-    expect(rpc.calls).toEqual([]);
+    ]);
   });
 });

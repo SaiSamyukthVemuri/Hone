@@ -54,6 +54,9 @@ function form(fields: Record<string, string>): FormData {
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
   return fd;
 }
+const ada = (fields: Record<string, string> = {}) =>
+  form({ name: "Ada", email: "ada@example.com", ...fields });
+const avail = (preference: string) => form({ entry_id: ENTRY, preference });
 beforeEach(() => {
   calls = [];
   tableTouches = [];
@@ -103,41 +106,28 @@ describe("stated availability", () => {
   it("treats all THREE success codes as recorded", async () => {
     for (const code of ["stated", "changed", "confirmed"]) {
       arrangeRpc({ data: code });
-      const res = await setWaitlistAvailabilityAction(
-        form({ entry_id: ENTRY, preference: "both" }),
-      );
+      const res = await setWaitlistAvailabilityAction(avail("both"));
       expect(res, `code ${code}`).toEqual({ ok: true });
     }
   });
-  it("refuses a preference outside the three, WITHOUT calling the command", async () => {
+  it.each<{ name: string; preference: string; role?: "member" }>([
+    {
+      name: "refuses a preference outside the three, WITHOUT calling the command",
+      preference: "alternate tuesdays",
+    },
+    { name: "refuses an EMPTY preference rather than defaulting one", preference: "" },
+    { name: "a member is refused before the command is reached", preference: "both", role: "member" },
+  ])("$name", async ({ preference, role }) => {
+    arrangeActor(role);
     arrangeRpc({ data: "stated" });
-    const res = await setWaitlistAvailabilityAction(
-      form({ entry_id: ENTRY, preference: "alternate tuesdays" }),
-    );
-    expect(res.ok).toBe(false);
-    expect(calls).toEqual([]);
-  });
-  it("refuses an EMPTY preference rather than defaulting one", async () => {
-    arrangeRpc({ data: "stated" });
-    const res = await setWaitlistAvailabilityAction(form({ entry_id: ENTRY, preference: "" }));
-    expect(res.ok).toBe(false);
-    expect(calls).toEqual([]);
-  });
-  it("a member is refused before the command is reached", async () => {
-    arrangeActor("member");
-    arrangeRpc({ data: "stated" });
-    const res = await setWaitlistAvailabilityAction(
-      form({ entry_id: ENTRY, preference: "both" }),
-    );
+    const res = await setWaitlistAvailabilityAction(avail(preference));
     expect(res.ok).toBe(false);
     expect(calls).toEqual([]);
   });
   it("puts NO internal code in front of a practitioner", async () => {
     for (const code of ["entry_not_found", "entry_closed", "not_owner", "invalid_input"]) {
       arrangeRpc({ data: code });
-      const res = await setWaitlistAvailabilityAction(
-        form({ entry_id: ENTRY, preference: "both" }),
-      );
+      const res = await setWaitlistAvailabilityAction(avail("both"));
       expect(res.ok, `code ${code}`).toBe(false);
       if (!res.ok) {
         expect(res.message, `code ${code} leaked`).not.toContain(code);
@@ -147,9 +137,7 @@ describe("stated availability", () => {
   });
   it("an unrecognised code is still a refusal, not a success", async () => {
     arrangeRpc({ data: "some_future_code" });
-    const res = await setWaitlistAvailabilityAction(
-      form({ entry_id: ENTRY, preference: "both" }),
-    );
+    const res = await setWaitlistAvailabilityAction(avail("both"));
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.message).not.toContain("some_future_code");
     expect(revalidatePath).not.toHaveBeenCalled();
@@ -221,12 +209,7 @@ describe("legacy import", () => {
   it("sends the supplied date under operator_supplied provenance", async () => {
     arrangeRpc({ data: rows("imported") });
     const res = await importLegacyWaitlistEntryAction(
-      form({
-        name: "Ada",
-        email: "ada@example.com",
-        provenance: "operator_supplied",
-        joined_at: "2025-03-04",
-      }),
+      ada({ provenance: "operator_supplied", joined_at: "2025-03-04" }),
     );
     expect(res).toEqual({ ok: true });
     expect(calls[0].name).toBe("import_legacy_waitlist_entry");
@@ -239,73 +222,48 @@ describe("legacy import", () => {
   it("under UNKNOWN provenance it sends NO date, even when the field is filled", async () => {
     arrangeRpc({ data: rows("imported") });
     await importLegacyWaitlistEntryAction(
-      form({
-        name: "Ada",
-        email: "ada@example.com",
-        provenance: "unknown",
-        joined_at: "2025-03-04",
-      }),
+      ada({ provenance: "unknown", joined_at: "2025-03-04" }),
     );
     expect(calls[0].args.p_provenance).toBe("unknown");
     expect(calls[0].args.p_joined_at).toBeNull();
   });
-  it("refuses to offer 'form' provenance at all", async () => {
+  it.each<{ name: string; fields: Record<string, string>; actor?: () => void }>([
+    {
+      name: "refuses to offer 'form' provenance at all",
+      fields: { provenance: "form", joined_at: "2025-03-04" },
+    },
+    {
+      name: "requires a date when the studio says it has one",
+      fields: { provenance: "operator_supplied" },
+    },
+    { name: "requires a provenance — a blank answer is not 'unknown'", fields: {} },
+    {
+      name: "a member is refused before the command is reached",
+      fields: { provenance: "unknown" },
+      actor: () => arrangeActor("member"),
+    },
+    {
+      name: "a practitioner with no user_id is refused rather than sending null",
+      fields: { provenance: "unknown" },
+      actor: () => arrangeActor("owner", null),
+    },
+  ])("$name", async ({ fields, actor }) => {
+    actor?.();
     arrangeRpc({ data: rows("imported") });
-    const res = await importLegacyWaitlistEntryAction(
-      form({ name: "Ada", email: "ada@example.com", provenance: "form", joined_at: "2025-03-04" }),
-    );
-    expect(res.ok).toBe(false);
-    expect(calls).toEqual([]);
-  });
-  it("requires a date when the studio says it has one", async () => {
-    arrangeRpc({ data: rows("imported") });
-    const res = await importLegacyWaitlistEntryAction(
-      form({ name: "Ada", email: "ada@example.com", provenance: "operator_supplied" }),
-    );
-    expect(res.ok).toBe(false);
-    expect(calls).toEqual([]);
-  });
-  it("requires a provenance — a blank answer is not 'unknown'", async () => {
-    arrangeRpc({ data: rows("imported") });
-    const res = await importLegacyWaitlistEntryAction(
-      form({ name: "Ada", email: "ada@example.com" }),
-    );
+    const res = await importLegacyWaitlistEntryAction(ada(fields));
     expect(res.ok).toBe(false);
     expect(calls).toEqual([]);
   });
   it("explains a future date in the studio's language", async () => {
     arrangeRpc({ data: rows("joined_at_in_future") });
     const res = await importLegacyWaitlistEntryAction(
-      form({
-        name: "Ada",
-        email: "ada@example.com",
-        provenance: "operator_supplied",
-        joined_at: "2099-01-01",
-      }),
+      ada({ provenance: "operator_supplied", joined_at: "2099-01-01" }),
     );
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect(res.message).toContain("future");
       expect(res.message).not.toContain("joined_at_in_future");
     }
-  });
-  it("a member is refused before the command is reached", async () => {
-    arrangeActor("member");
-    arrangeRpc({ data: rows("imported") });
-    const res = await importLegacyWaitlistEntryAction(
-      form({ name: "Ada", email: "ada@example.com", provenance: "unknown" }),
-    );
-    expect(res.ok).toBe(false);
-    expect(calls).toEqual([]);
-  });
-  it("a practitioner with no user_id is refused rather than sending null", async () => {
-    arrangeActor("owner", null);
-    arrangeRpc({ data: rows("imported") });
-    const res = await importLegacyWaitlistEntryAction(
-      form({ name: "Ada", email: "ada@example.com", provenance: "unknown" }),
-    );
-    expect(res.ok).toBe(false);
-    expect(calls).toEqual([]);
   });
 });
 describe("source contract", () => {
@@ -393,6 +351,10 @@ describe("the earliest real instant of a local date", () => {
     }
   });
   it("POSITIVE and NEGATIVE UTC offsets both hold the property", () => {
+    expect(firstInstant("2025-03-04", "Asia/Kolkata")).toBe("2025-03-03T18:30:00.000Z");
+    expect(firstInstant("2025-03-04", "Asia/Kathmandu")).toBe("2025-03-03T18:15:00.000Z");
+  });
+  it("POSITIVE/NEGATIVE offsets, DST and HISTORICAL non-hour offsets hold the property", () => {
     for (const [tz, ymd] of [
       ["Australia/Sydney", "2025-03-04"],
       ["Pacific/Auckland", "2025-06-15"],
@@ -401,14 +363,6 @@ describe("the earliest real instant of a local date", () => {
       ["America/Toronto", "2025-07-04"],
       ["America/St_Johns", "2025-07-04"],
       ["Pacific/Marquesas", "2025-07-04"],
-    ] as const) {
-      expect(isFirstInstantOf(firstInstant(ymd, tz), ymd, tz), `${tz} ${ymd}`).toBe(true);
-    }
-    expect(firstInstant("2025-03-04", "Asia/Kolkata")).toBe("2025-03-03T18:30:00.000Z");
-    expect(firstInstant("2025-03-04", "Asia/Kathmandu")).toBe("2025-03-03T18:15:00.000Z");
-  });
-  it("DST boundaries, forward and backward, hold the property", () => {
-    for (const [tz, ymd] of [
       ["America/Toronto", "2026-03-08"],
       ["America/Toronto", "2025-11-02"],
       ["Australia/Sydney", "2025-10-05"],
@@ -417,12 +371,6 @@ describe("the earliest real instant of a local date", () => {
       ["Asia/Beirut", "2025-03-30"],
       ["Australia/Lord_Howe", "2025-10-05"],
       ["Australia/Lord_Howe", "2025-04-06"],
-    ] as const) {
-      expect(isFirstInstantOf(firstInstant(ymd, tz), ymd, tz), `${tz} ${ymd}`).toBe(true);
-    }
-  });
-  it("HISTORICAL non-hour offsets hold the property", () => {
-    for (const [tz, ymd] of [
       ["America/Toronto", "2009-05-14"],
       ["America/Toronto", "1996-01-02"],
       ["Australia/Sydney", "2001-09-11"],
@@ -513,12 +461,7 @@ describe("the earliest real instant of a local date", () => {
     arrangeActor("owner", ACTOR, null);
     arrangeRpc({ data: rows("imported") });
     const res = await importLegacyWaitlistEntryAction(
-      form({
-        name: "Ada",
-        email: "ada@example.com",
-        provenance: "operator_supplied",
-        joined_at: "2025-03-04",
-      }),
+      ada({ provenance: "operator_supplied", joined_at: "2025-03-04" }),
     );
     expect(res.ok).toBe(false);
     expect(calls).toEqual([]);
@@ -528,12 +471,7 @@ describe("the earliest real instant of a local date", () => {
     arrangeActor("owner", ACTOR, "Australia/Sydney");
     arrangeRpc({ data: rows("imported") });
     await importLegacyWaitlistEntryAction(
-      form({
-        name: "Ada",
-        email: "ada@example.com",
-        provenance: "operator_supplied",
-        joined_at: "2024-12-25",
-      }),
+      ada({ provenance: "operator_supplied", joined_at: "2024-12-25" }),
     );
     const sent = String(calls[0].args.p_joined_at);
     expect(isFirstInstantOf(sent, "2024-12-25", "Australia/Sydney")).toBe(true);
@@ -542,7 +480,7 @@ describe("the earliest real instant of a local date", () => {
     arrangeActor("owner", ACTOR, "Australia/Sydney");
     arrangeRpc({ data: rows("imported") });
     await importLegacyWaitlistEntryAction(
-      form({ name: "Ada", email: "ada@example.com", provenance: "unknown", joined_at: "2024-12-25" }),
+      ada({ provenance: "unknown", joined_at: "2024-12-25" }),
     );
     expect(calls[0].args.p_joined_at).toBeNull();
   });

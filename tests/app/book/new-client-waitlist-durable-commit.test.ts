@@ -55,6 +55,8 @@ const scenario = {
   claimThrows: false,
 };
 function reset() {
+  setEnv(NEW_CLIENT_WAITLIST_SLUGS_ENV, SLUG);
+  setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, SLUG);
   storedModeForTest = "waitlist";
   deferred.length = 0;
   sends.length = 0;
@@ -162,6 +164,19 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 const { submitNewClientBookingWaitlistAction } = await import(
   "@/app/book/[slug]/waitlist-actions"
 );
+function commandArgs(smsConsent: boolean) {
+  return {
+    p_studio_id: STUDIO_ID,
+    p_name: CANARY_NAME,
+    p_email: CANARY_EMAIL,
+    p_phone: CANARY_PHONE,
+    p_legacy_bridge_waitlist: true,
+    p_sms_consent: smsConsent,
+  };
+}
+function submit(overrides: Record<string, string | null> = {}) {
+  return submitNewClientBookingWaitlistAction(form(overrides));
+}
 function form(overrides: Record<string, string | null> = {}): FormData {
   const fd = new FormData();
   fd.set("slug", SLUG);
@@ -187,8 +202,6 @@ const UNCONFIRMED =
 let errSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   reset();
-  setEnv(NEW_CLIENT_WAITLIST_SLUGS_ENV, SLUG);
-  setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, SLUG);
   errSpy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => {
     consoleErrors.push(a.map(String).join(" "));
   });
@@ -200,7 +213,7 @@ afterEach(() => {
 });
 describe("the database is the commit point", () => {
   it("`created` -> joined, and the command ran BEFORE any email", async () => {
-    const result = await submitNewClientBookingWaitlistAction(form());
+    const result = await submit();
     expect(result).toEqual({ ok: true });
     expect(trace).toEqual(["rpc:join_new_client_waitlist_with_phone_and_sms_answer"]);
     await flushPostResponse();
@@ -208,74 +221,56 @@ describe("the database is the commit point", () => {
   });
   it("A REFUSED STUDIO NOTIFICATION STILL REPORTS JOINED", async () => {
     scenario.studioOutcome = { status: "rejected", code: "validation_error" };
-    const result = await submitNewClientBookingWaitlistAction(form());
+    const result = await submit();
     await flushPostResponse();
     expect(result).toEqual({ ok: true });
     expect(rpcCalls).toHaveLength(1);
   });
   it("an AMBIGUOUS studio notification still reports joined", async () => {
     scenario.studioOutcome = { status: "ambiguous", reason: "timeout" };
-    expect(await submitNewClientBookingWaitlistAction(form())).toEqual({ ok: true });
+    expect(await submit()).toEqual({ ok: true });
   });
   it("a THROWING studio notification still reports joined", async () => {
     scenario.studioSendThrows = true;
-    expect(await submitNewClientBookingWaitlistAction(form())).toEqual({ ok: true });
+    expect(await submit()).toEqual({ ok: true });
     await flushPostResponse();
     expect(sends.map((s) => s.namespace)).toEqual(["studio", "client"]);
   });
   it("a THROWING client acknowledgement cannot downgrade the join either", async () => {
     scenario.clientSendThrows = true;
-    expect(await submitNewClientBookingWaitlistAction(form())).toEqual({ ok: true });
+    expect(await submit()).toEqual({ ok: true });
   });
   it("NO studio recipient configured still reports joined, and sends nothing to the studio", async () => {
     scenario.ownerEmail = null;
-    const result = await submitNewClientBookingWaitlistAction(form());
+    const result = await submit();
     expect(result).toEqual({ ok: true });
     await flushPostResponse();
     expect(sends.map((s) => s.namespace)).toEqual(["client"]);
   });
   it("passes the SERVER-RESOLVED studio id and the bounded submission, nothing else", async () => {
-    await submitNewClientBookingWaitlistAction(form({ slug: "attacker-chosen-slug" }));
+    await submit({ slug: "attacker-chosen-slug" });
     expect(rpcCalls).toHaveLength(1);
     expect(rpcCalls[0].fn).toBe("join_new_client_waitlist_with_phone_and_sms_answer");
-    expect(rpcCalls[0].args).toEqual({
-      p_studio_id: STUDIO_ID,
-      p_name: CANARY_NAME,
-      p_email: CANARY_EMAIL,
-      p_phone: CANARY_PHONE,
-      p_legacy_bridge_waitlist: true,
-      p_sms_consent: false,
-    });
+    expect(rpcCalls[0].args).toEqual(commandArgs(false));
     for (const forbidden of ["p_status", "p_source", "p_joined_at", "p_entry_id", "p_id"]) {
       expect(Object.keys(rpcCalls[0].args)).not.toContain(forbidden);
     }
   });
   it("performs NO direct table access at all", async () => {
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     expect(tableAccess).toEqual([]);
     expect(rpcCalls.map((c) => c.fn)).toEqual(["join_new_client_waitlist_with_phone_and_sms_answer"]);
   });
 });
 describe("0208 — the SMS answer is the visitor's own, and explicit", () => {
   it("a Yes reaches the command as `p_sms_consent: true`, with every other field unchanged", async () => {
-    expect(await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: "yes" }))).toEqual({
-      ok: true,
-    });
+    expect(await submit({ sms_consent_answer: "yes" })).toEqual({ ok: true });
     expect(rpcCalls).toHaveLength(1);
     expect(rpcCalls[0].fn).toBe("join_new_client_waitlist_with_phone_and_sms_answer");
-    expect(rpcCalls[0].args).toEqual({
-      p_studio_id: STUDIO_ID,
-      p_name: CANARY_NAME,
-      p_email: CANARY_EMAIL,
-      p_phone: CANARY_PHONE,
-      p_legacy_bridge_waitlist: true,
-      p_sms_consent: true,
-    });
+    expect(rpcCalls[0].args).toEqual(commandArgs(true));
   });
   it("a No joins exactly like a Yes: same answer to the visitor, same emails", async () => {
-    expect(await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: "no" }))).toEqual({
-      ok: true,
-    });
+    expect(await submit({ sms_consent_answer: "no" })).toEqual({ ok: true });
     await flushPostResponse();
     expect(rpcCalls.map((c) => c.args.p_sms_consent)).toEqual([false]);
     expect(sends.map((s) => s.namespace)).toEqual(["studio", "client"]);
@@ -288,9 +283,7 @@ describe("0208 — the SMS answer is the visitor's own, and explicit", () => {
         ["   ", WAITLIST_PHONE_REQUIRED],
         ["\t\n", WAITLIST_PHONE_REQUIRED],
       ] as const) {
-        const result = await submitNewClientBookingWaitlistAction(
-          form({ sms_consent_answer: answer, phone }),
-        );
+        const result = await submit({ sms_consent_answer: answer, phone });
         expect(result, JSON.stringify(phone)).toEqual({ ok: false, error });
       }
       expect(rpcCalls).toEqual([]);
@@ -300,9 +293,7 @@ describe("0208 — the SMS answer is the visitor's own, and explicit", () => {
     });
     it(`SMS-04: a ${answer === "no" ? "No" : "Yes"} with a number the sender could not text is refused, and nothing is written`, async () => {
       for (const phone of ["555-12", "12345", "not a phone", "+123", "020 7946 0958"]) {
-        const result = await submitNewClientBookingWaitlistAction(
-          form({ sms_consent_answer: answer, phone }),
-        );
+        const result = await submit({ sms_consent_answer: answer, phone });
         expect(result, phone).toEqual({ ok: false, error: WAITLIST_PHONE_INVALID });
       }
       expect(rpcCalls).toEqual([]);
@@ -312,9 +303,7 @@ describe("0208 — the SMS answer is the visitor's own, and explicit", () => {
   }
   it("SMS-04: a No with a usable number joins, and the number reaches the command as typed", async () => {
     expect(
-      await submitNewClientBookingWaitlistAction(
-        form({ sms_consent_answer: "no", phone: "  (416) 555-0100 " }),
-      ),
+      await submit({ sms_consent_answer: "no", phone: "  (416) 555-0100 " }),
     ).toEqual({ ok: true });
     expect(rpcCalls).toHaveLength(1);
     expect(rpcCalls[0].args.p_phone).toBe("(416) 555-0100");
@@ -330,7 +319,7 @@ describe("0208 — the SMS answer is the visitor's own, and explicit", () => {
     ["a boolean spelling", "true"],
   ] as const) {
     it(`an answer that is ${label} is NOT ANSWERED: refused before the lookup, the limiter and the command`, async () => {
-      const result = await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: value }));
+      const result = await submit({ sms_consent_answer: value });
       expect(result).toEqual({ ok: false, error: NEW_CLIENT_WAITLIST_SMS_ANSWER_REQUIRED });
       expect(rpcCalls).toEqual([]);
       expect(tableAccess).toEqual([]);
@@ -350,28 +339,18 @@ describe("0208 — the SMS answer is the visitor's own, and explicit", () => {
   });
 });
 describe("duplicate submission", () => {
-  it("is calm, idempotent, and sends NOTHING", async () => {
+  it("is calm, idempotent, and creates NO second row and NO second notification", async () => {
     scenario.commandResult = "already_waiting";
-    const result = await submitNewClientBookingWaitlistAction(form());
+    const result = await submit();
     expect(result).toEqual({ ok: true });
-    expect(sends).toHaveLength(0);
-  });
-  it("is not an error, so it does not invite a third submission", async () => {
-    scenario.commandResult = "already_waiting";
-    const result = await submitNewClientBookingWaitlistAction(form());
-    expect(result.ok).toBe(true);
     expect(JSON.stringify(result)).not.toMatch(/try again|error/i);
-  });
-  it("still creates NO second row and NO second notification", async () => {
-    scenario.commandResult = "already_waiting";
-    await submitNewClientBookingWaitlistAction(form());
     expect(rpcCalls.map((c) => c.fn)).toEqual(["join_new_client_waitlist_with_phone_and_sms_answer"]);
     expect(sends).toHaveLength(0);
     expect(tableAccess).toEqual([]);
   });
   it("is still visible to the OPERATOR, in a PII-free log line", async () => {
     scenario.commandResult = "already_waiting";
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     const line = consoleErrors.find((l) =>
       l.includes("new_client_waitlist_duplicate_submission"),
     );
@@ -386,10 +365,8 @@ describe("duplicate submission", () => {
 describe("a duplicate is externally indistinguishable from a fresh join", () => {
   async function resultFor(commandResult: string) {
     reset();
-    setEnv(NEW_CLIENT_WAITLIST_SLUGS_ENV, SLUG);
-    setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, SLUG);
     scenario.commandResult = commandResult;
-    return submitNewClientBookingWaitlistAction(form());
+    return submit();
   }
   it("returns a BYTE-IDENTICAL value for `created` and `already_waiting`", async () => {
     const created = await resultFor("created");
@@ -400,11 +377,9 @@ describe("a duplicate is externally indistinguishable from a fresh join", () => 
   });
   it("stays identical even when the studio notification is NOT accepted", async () => {
     reset();
-    setEnv(NEW_CLIENT_WAITLIST_SLUGS_ENV, SLUG);
-    setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, SLUG);
     scenario.commandResult = "created";
     scenario.studioOutcome = { status: "rejected", code: "validation_error" };
-    const failedNotice = await submitNewClientBookingWaitlistAction(form());
+    const failedNotice = await submit();
     const duplicate = await resultFor("already_waiting");
     expect(JSON.stringify(failedNotice)).toBe(JSON.stringify(duplicate));
   });
@@ -420,10 +395,8 @@ describe("a duplicate is externally indistinguishable from a fresh join", () => 
   it("NEITHER outcome awaits a provider call before answering", async () => {
     for (const outcome of ["created", "already_waiting"]) {
       reset();
-      setEnv(NEW_CLIENT_WAITLIST_SLUGS_ENV, SLUG);
-      setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, SLUG);
       scenario.commandResult = outcome;
-      await submitNewClientBookingWaitlistAction(form());
+      await submit();
       expect(sends, `${outcome} sent mail before responding`).toHaveLength(0);
       expect(trace, `${outcome} awaited more than the command`).toEqual([
         "rpc:join_new_client_waitlist_with_phone_and_sms_answer",
@@ -432,18 +405,14 @@ describe("a duplicate is externally indistinguishable from a fresh join", () => 
   });
   it("only the FRESH join schedules post-response work — a duplicate mails nobody", async () => {
     reset();
-    setEnv(NEW_CLIENT_WAITLIST_SLUGS_ENV, SLUG);
-    setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, SLUG);
     scenario.commandResult = "already_waiting";
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     expect(deferred).toHaveLength(0);
     await flushPostResponse();
     expect(sends).toHaveLength(0);
     reset();
-    setEnv(NEW_CLIENT_WAITLIST_SLUGS_ENV, SLUG);
-    setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, SLUG);
     scenario.commandResult = "created";
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     expect(deferred).toHaveLength(1);
     await flushPostResponse();
     expect(sends.map((s) => s.namespace)).toEqual(["studio", "client"]);
@@ -451,12 +420,10 @@ describe("a duplicate is externally indistinguishable from a fresh join", () => 
   it("a HANGING provider cannot slow the answer for either outcome", async () => {
     for (const outcome of ["created", "already_waiting"]) {
       reset();
-      setEnv(NEW_CLIENT_WAITLIST_SLUGS_ENV, SLUG);
-      setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, SLUG);
       scenario.commandResult = outcome;
       scenario.studioSendHangs = true;
       const answered = await Promise.race([
-        submitNewClientBookingWaitlistAction(form()).then(() => "answered" as const),
+        submit().then(() => "answered" as const),
         new Promise<"hung">((r) => setTimeout(() => r("hung"), 1_000)),
       ]);
       expect(answered, `${outcome} blocked on the provider`).toBe("answered");
@@ -484,7 +451,7 @@ describe("refusals leave nothing committed and say so", () => {
     "`%s` -> the generic failure message, with no email sent",
     async (code) => {
       scenario.commandResult = code;
-      const result = await submitNewClientBookingWaitlistAction(form());
+      const result = await submit();
       expect(result).toEqual({ ok: false, error: FAILED });
       expect(sends).toHaveLength(0);
     },
@@ -494,7 +461,7 @@ describe("refusals leave nothing committed and say so", () => {
     for (const code of ["invalid_input", "studio_not_found", "unknown"]) {
       reset();
       scenario.commandResult = code;
-      const result = await submitNewClientBookingWaitlistAction(form());
+      const result = await submit();
       if (!result.ok) messages.add(result.error);
     }
     expect(messages.size).toBe(1);
@@ -510,40 +477,29 @@ describe("transport failures are classified honestly", () => {
     ["40001", "serialization_failure"],
   ])("a RETURNED database error (%s) is a definite failure, not a dead end", async (code) => {
     scenario.commandError = { code };
-    expect(await submitNewClientBookingWaitlistAction(form())).toEqual({
-      ok: false,
-      error: FAILED,
-    });
+    expect(await submit()).toEqual({ ok: false, error: FAILED });
     expect(sends).toHaveLength(0);
   });
-  it("NO error code is AMBIGUOUS: supabase-js reports a lost response that way", async () => {
-    scenario.commandError = { code: "" };
-    expect(await submitNewClientBookingWaitlistAction(form())).toEqual({
-      ok: false,
-      error: UNCONFIRMED,
-    });
+  it.each([
+    ["", "NO error code: supabase-js reports a lost response that way"],
+    ["08006", "SQLSTATE class 08, connection exception"],
+    ["08003", "SQLSTATE class 08, connection exception"],
+    ["08000", "SQLSTATE class 08, connection exception"],
+  ])("`%s` stays AMBIGUOUS (%s)", async (code) => {
+    scenario.commandError = { code };
+    expect(await submit()).toEqual({ ok: false, error: UNCONFIRMED });
     expect(sends).toHaveLength(0);
   });
-  it.each(["08006", "08003", "08000"])(
-    "SQLSTATE class 08 (%s, connection exception) stays AMBIGUOUS",
-    async (code) => {
-      scenario.commandError = { code };
-      expect(await submitNewClientBookingWaitlistAction(form())).toEqual({
-        ok: false,
-        error: UNCONFIRMED,
-      });
-    },
-  );
   it("logs which way it classified, so a misfiled code is visible", async () => {
     scenario.commandError = { code: "57014" };
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     const definite = consoleErrors.find((l) =>
       l.includes("new_client_waitlist_command_failed"),
     );
     expect(JSON.parse(definite!)).toMatchObject({ code: "57014", outcome: "definite" });
     reset();
     scenario.commandError = { code: "08006" };
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     const inDoubt = consoleErrors.find((l) =>
       l.includes("new_client_waitlist_command_failed"),
     );
@@ -551,31 +507,25 @@ describe("transport failures are classified honestly", () => {
   });
   it("still names the rollout skew distinctly — its fix is an operator action", async () => {
     scenario.commandError = { code: "42883" };
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     expect(
       consoleErrors.some((l) => l.includes("new_client_waitlist_command_not_deployed")),
     ).toBe(true);
   });
   it("a MISSING service-role key is a definite failure, not an ambiguous one", async () => {
     scenario.adminClientThrows = true;
-    expect(await submitNewClientBookingWaitlistAction(form())).toEqual({
-      ok: false,
-      error: FAILED,
-    });
+    expect(await submit()).toEqual({ ok: false, error: FAILED });
     expect(rpcCalls).toHaveLength(0);
     expect(sends).toHaveLength(0);
   });
   it("a THROW at transport level is ambiguous, never a claimed join", async () => {
     scenario.commandThrows = true;
-    expect(await submitNewClientBookingWaitlistAction(form())).toEqual({
-      ok: false,
-      error: UNCONFIRMED,
-    });
+    expect(await submit()).toEqual({ ok: false, error: UNCONFIRMED });
   });
 });
 describe("notification idempotency is scoped to the join", () => {
   it("both sends carry the durable entry id as their event scope", async () => {
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     await flushPostResponse();
     expect(sends.map((s) => [s.namespace, s.eventScope])).toEqual([
       ["studio", "entry-1"],
@@ -583,25 +533,25 @@ describe("notification idempotency is scoped to the join", () => {
     ]);
   });
   it("a REJOIN with identical details gets a DIFFERENT scope", async () => {
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     await flushPostResponse();
     const firstJoin = sends.map((s) => s.eventScope);
     reset();
     scenario.entryId = "entry-2";
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     await flushPostResponse();
     expect(firstJoin).toEqual(["entry-1", "entry-1"]);
     expect(sends.map((s) => s.eventScope)).toEqual(["entry-2", "entry-2"]);
   });
   it("the MESSAGE is unchanged between the two joins except the per-join subject reference", async () => {
     const REF = / · Ref [2-9A-HJKMNP-Z]{6}$/;
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     await flushPostResponse();
     const first = sends.map((s) => ({ to: s.to, subject: s.subject.replace(REF, ""), text: s.text }));
     const firstSubjects = sends.map((s) => s.subject);
     reset();
     scenario.entryId = "entry-2";
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     await flushPostResponse();
     expect(sends.map((s) => ({ to: s.to, subject: s.subject.replace(REF, ""), text: s.text }))).toEqual(first);
     for (const [i, s] of sends.entries()) {
@@ -611,7 +561,7 @@ describe("notification idempotency is scoped to the join", () => {
   });
   it("no entry id means NO scope, never a wrong one", async () => {
     scenario.entryId = null;
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     await flushPostResponse();
     expect(sends.map((s) => s.eventScope)).toEqual([null, null]);
   });
@@ -620,20 +570,17 @@ describe("the gate still governs everything", () => {
   it("a studio NOT in the waitlist gate never reaches the command", async () => {
     storedModeForTest = null;
     setEnv(NEW_CLIENT_WAITLIST_SLUGS_ENV, "some-other-studio");
-    expect(await submitNewClientBookingWaitlistAction(form())).toEqual({
-      ok: false,
-      error: FAILED,
-    });
+    expect(await submit()).toEqual({ ok: false, error: FAILED });
     expect(rpcCalls).toHaveLength(0);
   });
   it("a rate-limited submission never reaches the command", async () => {
     scenario.rateLimited = true;
-    const result = await submitNewClientBookingWaitlistAction(form());
+    const result = await submit();
     expect(result.ok).toBe(false);
     expect(rpcCalls).toHaveLength(0);
   });
   it("invalid input never reaches the command", async () => {
-    const result = await submitNewClientBookingWaitlistAction(form({ email: "nope" }));
+    const result = await submit({ email: "nope" });
     expect(result).toEqual({ ok: false, error: "Enter a valid email address." });
     expect(rpcCalls).toHaveLength(0);
   });
@@ -641,7 +588,7 @@ describe("the gate still governs everything", () => {
     for (const value of [undefined, "", "   ", `${SLUG}-archive,other-studio`, "attacker-chosen-slug"]) {
       reset();
       setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, value);
-      const result = await submitNewClientBookingWaitlistAction(form());
+      const result = await submit();
       expect(
         rpcCalls.length,
         `durable list ${JSON.stringify(value)} must not stop the command`,
@@ -651,12 +598,11 @@ describe("the gate still governs everything", () => {
   });
   it("REGRESSION: dropping the durable slug cannot make a CUT-OVER join email-only", async () => {
     reset();
-    setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, SLUG);
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     const withFlag = rpcCalls.length;
     reset();
     setEnv(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, undefined);
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     expect(rpcCalls.length, "the row is written either way").toBe(withFlag);
     expect(withFlag).toBe(1);
   });
@@ -684,7 +630,7 @@ describe("PII never leaves the emails and the row", () => {
     for (const apply of outcomes) {
       reset();
       apply();
-      await submitNewClientBookingWaitlistAction(form());
+      await submit();
       await flushPostResponse();
       const logs = consoleErrors.join("\n");
       expect(logs).not.toContain(CANARY_NAME);
@@ -694,7 +640,7 @@ describe("PII never leaves the emails and the row", () => {
   });
   it("logs the studio id and a non-identifying classification instead", async () => {
     scenario.commandResult = "invalid_input";
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     const line = consoleErrors.find((l) => l.includes("new_client_waitlist_command_refused"));
     expect(line).toBeDefined();
     const parsed = JSON.parse(line!);
@@ -703,7 +649,7 @@ describe("PII never leaves the emails and the row", () => {
   });
   it("a provider error NAME is logged, never its message", async () => {
     scenario.studioOutcome = { status: "rejected", code: "validation_error" };
-    await submitNewClientBookingWaitlistAction(form());
+    await submit();
     await flushPostResponse();
     const line = consoleErrors.find((l) =>
       l.includes("new_client_waitlist_studio_email_not_accepted"),
@@ -719,6 +665,10 @@ describe("Stage B records what closed, and what is still open", () => {
   );
   const ENV_DOC = readFileSync(
     path.resolve(__dirname, "../../../docs/10_DEPLOYMENT_AND_ENV.md"),
+    "utf8",
+  );
+  const GATE = readFileSync(
+    path.resolve(__dirname, "../../../scripts/check-production-env-gates.mjs"),
     "utf8",
   );
   const ACTION = readFileSync(
@@ -742,23 +692,15 @@ describe("Stage B records what closed, and what is still open", () => {
     expect(ENV_DOC).toContain("A green check is not proof of activation.");
     expect(ENV_DOC).toContain("CONFIGURED NORMALISED ENTRIES");
     expect(ENV_DOC).toContain("upper bound on what could activate");
-    const gate = readFileSync(
-      path.resolve(__dirname, "../../../scripts/check-production-env-gates.mjs"),
-      "utf8",
-    );
-    expect(gate).toContain("distinct normalised configuration");
-    expect(gate).not.toMatch(/explicitly enables/);
+    expect(GATE).toContain("distinct normalised configuration");
+    expect(GATE).not.toMatch(/explicitly enables/);
   });
   it("records that the deploy-time check is report-only, not an adjudicator", () => {
     expect(ENV_DOC).toContain("report-only");
     expect(ENV_DOC).toContain("not the domain of `studios.slug`");
     expect(ENV_DOC).toContain("non-blocking WARNING");
     expect(RISKS).toContain("report-only");
-    const gate = readFileSync(
-      path.resolve(__dirname, "../../../scripts/check-production-env-gates.mjs"),
-      "utf8",
-    );
-    const guard = gate.slice(gate.indexOf("Gate 4, WAIT-02B Stage-B durable waitlist"));
+    const guard = GATE.slice(GATE.indexOf("Gate 4, WAIT-02B Stage-B durable waitlist"));
     expect(guard).toMatch(/WARN stage-b-durable-waitlist-env/);
     expect(guard).not.toMatch(/failed = true/);
     expect(guard).not.toMatch(/FAIL stage-b-durable-waitlist-env/);
@@ -842,9 +784,7 @@ describe("no studio is enabled at merge time", () => {
 describe("SMS-04 — the join text is asked for once, and only for a new Yes", () => {
   const claims = () => rpcCalls.filter((c) => c.fn === "claim_waitlist_join_ack_sms");
   it("a created Yes: nothing before the response; afterwards exactly ONE claim, for THIS entry", async () => {
-    expect(await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: "yes" }))).toEqual({
-      ok: true,
-    });
+    expect(await submit({ sms_consent_answer: "yes" })).toEqual({ ok: true });
     expect(claims(), "the claim must not run before the response").toEqual([]);
     await flushPostResponse();
     expect(claims()).toEqual([
@@ -852,7 +792,7 @@ describe("SMS-04 — the join text is asked for once, and only for a new Yes", (
     ]);
   });
   it("is started BEFORE the two emails", async () => {
-    await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: "yes" }));
+    await submit({ sms_consent_answer: "yes" });
     await flushPostResponse();
     expect(trace).toEqual([
       "rpc:join_new_client_waitlist_with_phone_and_sms_answer",
@@ -863,7 +803,7 @@ describe("SMS-04 — the join text is asked for once, and only for a new Yes", (
   });
   it("a studio email that never answers cannot hold the text back", async () => {
     scenario.studioSendHangs = true;
-    await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: "yes" }));
+    await submit({ sms_consent_answer: "yes" });
     const queued = deferred.splice(0, deferred.length);
     expect(queued).toHaveLength(1);
     void queued[0]!();
@@ -871,18 +811,14 @@ describe("SMS-04 — the join text is asked for once, and only for a new Yes", (
     expect(claims()).toHaveLength(1);
   });
   it("a No: the person joins and is emailed, and NO claim is made", async () => {
-    expect(await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: "no" }))).toEqual({
-      ok: true,
-    });
+    expect(await submit({ sms_consent_answer: "no" })).toEqual({ ok: true });
     await flushPostResponse();
     expect(claims()).toEqual([]);
     expect(sends.map((s) => s.namespace)).toEqual(["studio", "client"]);
   });
   it("a DUPLICATE submission with a Yes: no claim, nothing scheduled, the same answer", async () => {
     scenario.commandResult = "already_waiting";
-    expect(await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: "yes" }))).toEqual({
-      ok: true,
-    });
+    expect(await submit({ sms_consent_answer: "yes" })).toEqual({ ok: true });
     expect(deferred).toHaveLength(0);
     await flushPostResponse();
     expect(claims()).toEqual([]);
@@ -898,14 +834,14 @@ describe("SMS-04 — the join text is asked for once, and only for a new Yes", (
     ]) {
       reset();
       set();
-      await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: "yes" }));
+      await submit({ sms_consent_answer: "yes" });
       await flushPostResponse();
       expect(claims()).toEqual([]);
     }
   });
   it("a created entry with no id from the command: no claim (nothing to name)", async () => {
     scenario.entryId = null;
-    await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: "yes" }));
+    await submit({ sms_consent_answer: "yes" });
     await flushPostResponse();
     expect(claims()).toEqual([]);
   });
@@ -916,9 +852,7 @@ describe("SMS-04 — the join text is asked for once, and only for a new Yes", (
       logs.push(a.map(String).join(" "));
     });
     try {
-      expect(await submitNewClientBookingWaitlistAction(form({ sms_consent_answer: "yes" }))).toEqual({
-        ok: true,
-      });
+      expect(await submit({ sms_consent_answer: "yes" })).toEqual({ ok: true });
       await flushPostResponse();
     } finally {
       logSpy.mockRestore();

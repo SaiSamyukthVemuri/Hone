@@ -146,22 +146,16 @@ describe("guard 3: the archive and the registry agree, both ways", () => {
     auditInsert = null;
     failingTables = new Set();
   });
-  it("every file the registry declares exported is in the archive", async () => {
-    const zip = await buildArchive();
-    const emitted = new Set(csvNames(zip));
-    for (const file of expectedCsvFiles()) {
-      expect(emitted.has(file), `${file} declared exported but absent`).toBe(true);
-    }
-  });
-  it("the archive contains no CSV the registry does not declare", async () => {
-    const zip = await buildArchive();
-    for (const name of csvNames(zip)) {
-      expect(expectedCsvFiles().has(name), `${name} emitted but undeclared`).toBe(true);
-    }
-  });
   it("the two sets are equal, and the archive also carries the manifest and README", async () => {
     const zip = await buildArchive();
-    expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
+    const emitted = csvNames(zip);
+    for (const file of expectedCsvFiles()) {
+      expect(emitted, `${file} declared exported but absent`).toContain(file);
+    }
+    for (const name of emitted) {
+      expect(expectedCsvFiles().has(name), `${name} emitted but undeclared`).toBe(true);
+    }
+    expect(emitted).toEqual([...expectedCsvFiles()].sort());
     expect(zip.files["manifest.json"]).toBeDefined();
     expect(zip.files["README.txt"]).toBeDefined();
   });
@@ -176,7 +170,7 @@ describe("the chain: the query that ran must ask for what its file carries", () 
     const audit = auditEmissionContract();
     expect(audit.problems, JSON.stringify(audit.problems, null, 2)).toEqual([]);
   });
-  it("CONTROL E — the real export, unmutated, succeeds", async () => {
+  it("CONTROL E/D — the real export, unmutated, succeeds", async () => {
     const zip = await buildArchive();
     expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
   });
@@ -201,11 +195,6 @@ describe("the chain: the query that ran must ask for what its file carries", () 
   it("CONTROL C — practitioners EXPORT drops display_name while the LOOKUP still selects it", async () => {
     mutateSelect = dropColumn("practitioners", "display_name", "role");
     await expect(buildArchive()).rejects.toThrow(/practitioners\.display_name/);
-  });
-  it("CONTROL D — the correct final query still succeeds", async () => {
-    mutateSelect = null;
-    const zip = await buildArchive();
-    expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
   });
   it("CONTROL F — an unreadable request FAILS CLOSED rather than auditing nothing", async () => {
     const { fetchExportRows } = await import("@/lib/export/provenance");
@@ -424,18 +413,7 @@ describe("a failed session_block_areas read fails closed", () => {
     auditInsert = null;
     failingTables = new Set();
   });
-  it("refuses, and says nothing partial was written", async () => {
-    failingTables = new Set(["session_block_areas"]);
-    const { exportStudioDataAction } = await import(
-      "@/app/(app)/settings/data/actions"
-    );
-    const result = await exportStudioDataAction();
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toMatch(/treatment areas recorded against your session blocks/i);
-    expect(result.error).toMatch(/Nothing partial was written/i);
-  });
-  it("emits no archive and no audit claim for that run", async () => {
+  it("refuses, says nothing partial was written, and emits no archive and no audit claim", async () => {
     failingTables = new Set(["session_block_areas"]);
     const { exportStudioDataAction } = await import(
       "@/app/(app)/settings/data/actions"
@@ -444,6 +422,9 @@ describe("a failed session_block_areas read fails closed", () => {
     expect(result.ok).toBe(false);
     expect((result as { base64?: string }).base64).toBeUndefined();
     expect(auditInsert).toBeNull();
+    if (result.ok) return;
+    expect(result.error).toMatch(/treatment areas recorded against your session blocks/i);
+    expect(result.error).toMatch(/Nothing partial was written/i);
   });
   it("and the SUCCESS path is unchanged: the same archive is still produced", async () => {
     const zip = await buildArchive();
@@ -528,12 +509,12 @@ describe("the decline answers export", () => {
     return zip.file("waitlist-decline-answers.csv")!.async("string");
   };
   const withFlag = async (fn: () => Promise<void>) => {
+    reset();
     const was = process.env.WAITLIST_DECLINE_ANSWERS;
     process.env.WAITLIST_DECLINE_ANSWERS = "1";
     try { await fn(); } finally { if (was === undefined) delete process.env.WAITLIST_DECLINE_ANSWERS; else process.env.WAITLIST_DECLINE_ANSWERS = was; reset(); }
   };
   it("calls the function only after the owner check, with the studio and the SESSION user, and never reads the table", async () => {
-    reset();
     await withFlag(async () => {
       declineHandler = () => ({ data: [answer(1)], error: null });
       const out = await csv(await run());
@@ -547,7 +528,6 @@ describe("the decline answers export", () => {
     });
   });
   it("a non-owner session never reaches the function", async () => {
-    reset();
     await withFlag(async () => {
       actorRole = "practitioner";
       const r = await run();
@@ -557,14 +537,12 @@ describe("the decline answers export", () => {
     });
   });
   it("an owner whose function returns nothing (a non-owner per the database) gets a header-only file", async () => {
-    reset();
     await withFlag(async () => {
       const out = await csv(await run());
       expect(out.trim()).toBe("answer_id,followup_id,entry_id,invitation_id,client_id,kind,why_not_work,better_times,submitted_at,answers_erased_at");
     });
   });
   it("an erased answer exports as a marker with no text", async () => {
-    reset();
     await withFlag(async () => {
       declineHandler = () => ({ data: [answer(1, "studio-1", { why_not_work: null, better_times: null, answers_erased_at: "2026-11-05T10:00:00Z" })], error: null });
       const out = await csv(await run());
@@ -573,7 +551,6 @@ describe("the decline answers export", () => {
     });
   });
   it("covers every page: follows p_after_id until a short page", async () => {
-    reset();
     await withFlag(async () => {
       const table = Array.from({ length: 2001 }, (_, i) => answer(i + 1));
       declineHandler = (args) => {
@@ -586,7 +563,6 @@ describe("the decline answers export", () => {
     });
   });
   it("contains this studio's answers only", async () => {
-    reset();
     await withFlag(async () => {
       const table = [answer(1), answer(2, "studio-2"), answer(3)];
       declineHandler = (args) => ({ data: table.filter((r) => (r.answer_id.startsWith("a") ? "studio-1" : "studio-2") === args.p_studio_id), error: null });
@@ -596,7 +572,6 @@ describe("the decline answers export", () => {
     });
   });
   it("a failed page fails the whole export; no partial archive", async () => {
-    reset();
     await withFlag(async () => {
       declineHandler = () => ({ data: null, error: { message: "SYNTHETIC-PRIVATE-ERROR" } });
       const r = await run();

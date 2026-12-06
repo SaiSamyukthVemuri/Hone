@@ -55,6 +55,23 @@ class InMemoryStore implements ProvisioningStore {
   live(studioId: string): Row | undefined {
     return this.rows.find((r) => r.studioId === studioId && r.status !== "released");
   }
+  private held(input: { studioId: string; claimKey: string }): Row | undefined {
+    return this.rows.find(
+      (r) =>
+        r.studioId === input.studioId &&
+        r.claimKey === input.claimKey &&
+        r.status !== "released",
+    );
+  }
+  private answer(result: ClaimRow["result"], row: Row, granted: boolean): ClaimRow {
+    return {
+      result,
+      senderId: row.id,
+      claimKey: granted ? row.claimKey : null,
+      senderStatus: row.status,
+      leaseGeneration: granted ? row.leaseGeneration : null,
+    };
+  }
   async claim(input: {
     studioId: string;
     actorUserId: string;
@@ -98,85 +115,35 @@ class InMemoryStore implements ProvisioningStore {
         leaseGeneration: 1,
       };
       this.rows.push(row);
-      return {
-        result: "claimed",
-        senderId: row.id,
-        claimKey: row.claimKey,
-        senderStatus: row.status,
-        leaseGeneration: row.leaseGeneration,
-      };
+      return this.answer("claimed", row, true);
     }
     if (
       !this.options.ignoreNumberBinding &&
       existing.claimedPhoneNumber !== input.phoneNumber
     ) {
-      return {
-        result: "number_mismatch",
-        senderId: existing.id,
-        claimKey: null,
-        senderStatus: existing.status,
-        leaseGeneration: null,
-      };
+      return this.answer("number_mismatch", existing, false);
     }
-    if (existing.status === "active") {
-      return {
-        result: "already_active",
-        senderId: existing.id,
-        claimKey: existing.claimKey,
-        senderStatus: existing.status,
-        leaseGeneration: existing.leaseGeneration,
-      };
-    }
+    if (existing.status === "active") return this.answer("already_active", existing, true);
     if (existing.status === "provisioning") {
       if (this.now - existing.claimAt < this.leaseMs) {
         if (this.options.liveClaimSharesInsteadOfExcluding) {
-          return {
-            result: "claimed",
-            senderId: existing.id,
-            claimKey: existing.claimKey,
-            senderStatus: existing.status,
-            leaseGeneration: existing.leaseGeneration,
-          };
+          return this.answer("claimed", existing, true);
         }
-        return {
-          result: "claim_held",
-          senderId: existing.id,
-          claimKey: null,
-          senderStatus: existing.status,
-          leaseGeneration: null,
-        };
+        return this.answer("claim_held", existing, false);
       }
       if (this.options.remintClaimKeyEveryCall) existing.claimKey = this.nextKey();
       existing.claimAt = this.now;
       existing.leaseGeneration += 1;
-      return {
-        result: "claimed",
-        senderId: existing.id,
-        claimKey: existing.claimKey,
-        senderStatus: existing.status,
-        leaseGeneration: existing.leaseGeneration,
-      };
+      return this.answer("claimed", existing, true);
     }
     if (existing.status === "off" || existing.status === "error") {
       if (this.options.remintClaimKeyEveryCall) existing.claimKey = this.nextKey();
       existing.status = "provisioning";
       existing.claimAt = this.now;
       existing.leaseGeneration += 1;
-      return {
-        result: "claimed",
-        senderId: existing.id,
-        claimKey: existing.claimKey,
-        senderStatus: existing.status,
-        leaseGeneration: existing.leaseGeneration,
-      };
+      return this.answer("claimed", existing, true);
     }
-    return {
-      result: "not_claimable",
-      senderId: existing.id,
-      claimKey: null,
-      senderStatus: existing.status,
-      leaseGeneration: null,
-    };
+    return this.answer("not_claimable", existing, false);
   }
   async finalize(input: {
     studioId: string;
@@ -190,32 +157,18 @@ class InMemoryStore implements ProvisioningStore {
     if (this.options.failNextFinalize) {
       return "invalid_input";
     }
-    const row = this.rows.find(
-      (r) =>
-        r.studioId === input.studioId &&
-        r.claimKey === input.claimKey &&
-        r.status !== "released",
-    );
+    const row = this.held(input);
     if (!row) return "claim_not_found";
     if (!this.options.ignoreFence && row.leaseGeneration !== input.leaseGeneration) {
       return "lease_lost";
     }
-    if (row.status === "active") {
-      return row.phoneNumberSid === input.phoneNumberSid &&
-        row.messagingServiceSid === input.messagingServiceSid &&
-        row.phoneNumber === input.phoneNumber
-        ? "already_active"
-        : "conflict";
-    }
+    const sameResources =
+      row.phoneNumberSid === input.phoneNumberSid &&
+      row.messagingServiceSid === input.messagingServiceSid &&
+      row.phoneNumber === input.phoneNumber;
+    if (row.status === "active") return sameResources ? "already_active" : "conflict";
     if (row.status !== "provisioning") return "not_provisioning";
-    if (
-      row.phoneNumberSid !== null &&
-      (row.phoneNumberSid !== input.phoneNumberSid ||
-        row.messagingServiceSid !== input.messagingServiceSid ||
-        row.phoneNumber !== input.phoneNumber)
-    ) {
-      return "conflict";
-    }
+    if (row.phoneNumberSid !== null && !sameResources) return "conflict";
     row.phoneNumber ??= input.phoneNumber;
     row.phoneNumberSid ??= input.phoneNumberSid;
     row.messagingServiceSid ??= input.messagingServiceSid;
@@ -240,12 +193,7 @@ class InMemoryStore implements ProvisioningStore {
     leaseGeneration: number;
     errorCode: AttemptErrorCode;
   }): Promise<FailResult> {
-    const row = this.rows.find(
-      (r) =>
-        r.studioId === input.studioId &&
-        r.claimKey === input.claimKey &&
-        r.status !== "released",
-    );
+    const row = this.held(input);
     if (!row) return "claim_not_found";
     if (!this.options.ignoreFence && row.leaseGeneration !== input.leaseGeneration) {
       return "lease_lost";
@@ -263,12 +211,7 @@ class InMemoryStore implements ProvisioningStore {
     phoneNumber: string;
   }): Promise<boolean> {
     if (this.options.ignoreFence) return true;
-    const row = this.rows.find(
-      (r) =>
-        r.studioId === input.studioId &&
-        r.claimKey === input.claimKey &&
-        r.status !== "released",
-    );
+    const row = this.held(input);
     if (
       row === undefined ||
       row.status !== "provisioning" ||
@@ -289,6 +232,7 @@ const OWNER_A = "user-owner-a";
 const STAFF_A = "user-staff-a";
 const OWNER_B = "user-owner-b";
 const CHOSEN = "+14165550100";
+const OTHER = "+14165550101";
 const MEMBERS: Membership[] = [
   { userId: OWNER_A, studioId: STUDIO_A, role: "owner" },
   { userId: STAFF_A, studioId: STUDIO_A, role: "practitioner" },
@@ -296,8 +240,9 @@ const MEMBERS: Membership[] = [
 ];
 let provider: FakeSmsProvisioningProvider;
 let store: InMemoryStore;
-function attempt(overrides: Partial<Parameters<typeof provisionStudioSmsSender>[0]> = {}) {
-  return provisionStudioSmsSender({
+type AttemptInput = Parameters<typeof provisionStudioSmsSender>[0];
+function attemptInput(overrides: Partial<AttemptInput> = {}): AttemptInput {
+  return {
     store,
     provider,
     studioId: STUDIO_A,
@@ -311,7 +256,44 @@ function attempt(overrides: Partial<Parameters<typeof provisionStudioSmsSender>[
     serviceLabel: "Studio A",
     testBody: "Hone provisioning test.",
     ...overrides,
+  };
+}
+function attempt(overrides: Partial<AttemptInput> = {}) {
+  return provisionStudioSmsSender(attemptInput(overrides));
+}
+function claimFor(phoneNumber = CHOSEN, areaCode: string | null = "416") {
+  return store.claim({
+    studioId: STUDIO_A,
+    actorUserId: OWNER_A,
+    country: "CA",
+    areaCode,
+    phoneNumber,
   });
+}
+async function claimThenTakeOver(phoneNumber = CHOSEN) {
+  const claim = await claimFor();
+  store.now += store.leaseMs + 1;
+  const takeover = await claimFor(phoneNumber);
+  return { claim, takeover };
+}
+function renew(claim: ClaimRow, phoneNumber = CHOSEN) {
+  return store.renewLease({
+    studioId: STUDIO_A,
+    claimKey: claim.claimKey!,
+    leaseGeneration: claim.leaseGeneration!,
+    phoneNumber,
+  });
+}
+function displacedStore(
+  claim: ClaimRow,
+  renewLease: ProvisioningStore["renewLease"] = store.renewLease.bind(store),
+): ProvisioningStore {
+  return {
+    claim: async () => ({ ...claim, result: "claimed" as const }),
+    finalize: store.finalize.bind(store),
+    fail: store.fail.bind(store),
+    renewLease,
+  };
 }
 beforeEach(() => {
   provider = new FakeSmsProvisioningProvider();
@@ -352,15 +334,8 @@ describe("authorization is re-derived, never supplied", () => {
 });
 describe("at most one purchase per studio attempt", () => {
   it("DOUBLE_SUBMIT_ONE_CLAIM: a second submit gets no second claim", async () => {
-    const claimArgs = {
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    };
-    const first = await store.claim(claimArgs);
-    const second = await store.claim(claimArgs);
+    const first = await claimFor();
+    const second = await claimFor();
     expect(first.result).toBe("claimed");
     expect(first.claimKey).toBeTruthy();
     expect(second.result).toBe("claim_held");
@@ -381,13 +356,7 @@ describe("at most one purchase per studio attempt", () => {
     expect(store.live(STUDIO_A)?.status).toBe("active");
   });
   it("the excluded request performs NO provider effect whatsoever", async () => {
-    await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
+    await claimFor();
     provider.reset();
     const outcome = await attempt();
     expect(outcome).toMatchObject({ ok: false, result: "in_progress" });
@@ -400,23 +369,10 @@ describe("at most one purchase per studio attempt", () => {
     });
   });
   it("a crashed attempt's stale claim is taken over on the SAME key", async () => {
-    const first = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
-    store.now += store.leaseMs + 1;
-    const second = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
-    expect(second.result).toBe("claimed");
-    expect(second.claimKey).toBe(first.claimKey);
+    const { claim, takeover } = await claimThenTakeOver();
+    expect(takeover.result).toBe("claimed");
+    expect(takeover.claimKey).toBe(claim.claimKey);
+    expect(takeover.leaseGeneration).toBe(claim.leaseGeneration! + 1);
     expect(store.rows).toHaveLength(1);
   });
   it("a third attempt after activation buys nothing and reports already_active", async () => {
@@ -426,140 +382,42 @@ describe("at most one purchase per studio attempt", () => {
     expect(provider.calls.purchase).toBe(1);
   });
   it("STALLED_WORKER_FENCED: a worker displaced by a takeover stops before spending", async () => {
-    const claim = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
+    const { claim, takeover } = await claimThenTakeOver();
     expect(claim.result).toBe("claimed");
-    const stalled = claim.leaseGeneration!;
-    store.now += store.leaseMs + 1;
-    const takeover = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
     expect(takeover.result).toBe("claimed");
-    expect(takeover.claimKey).toBe(claim.claimKey);
-    expect(takeover.leaseGeneration).toBe(stalled + 1);
-    expect(
-      await store.renewLease({
-        studioId: STUDIO_A,
-        claimKey: claim.claimKey!,
-        leaseGeneration: stalled,
-        phoneNumber: CHOSEN,
-      }),
-    ).toBe(false);
+    const stalled = {
+      studioId: STUDIO_A,
+      claimKey: claim.claimKey!,
+      leaseGeneration: claim.leaseGeneration!,
+    };
+    expect(await renew(claim)).toBe(false);
     expect(
       await store.finalize({
-        studioId: STUDIO_A,
-        claimKey: claim.claimKey!,
-        leaseGeneration: stalled,
-        phoneNumber: "+14165550101",
+        ...stalled,
+        phoneNumber: OTHER,
         phoneNumberSid: `PN${"a".repeat(32)}`,
         messagingServiceSid: `MG${"a".repeat(32)}`,
         testOk: true,
       }),
     ).toBe("lease_lost");
-    expect(
-      await store.fail({
-        studioId: STUDIO_A,
-        claimKey: claim.claimKey!,
-        leaseGeneration: stalled,
-        errorCode: "provider_timeout",
-      }),
-    ).toBe("lease_lost");
-    expect(
-      await store.renewLease({
-        studioId: STUDIO_A,
-        claimKey: takeover.claimKey!,
-        leaseGeneration: takeover.leaseGeneration!,
-        phoneNumber: CHOSEN,
-      }),
-    ).toBe(true);
+    expect(await store.fail({ ...stalled, errorCode: "provider_timeout" })).toBe("lease_lost");
+    expect(await renew(takeover)).toBe(true);
   });
   it("the fence is checked immediately before the purchase, and refuses to spend", async () => {
-    const claim = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
-    store.now += store.leaseMs + 1;
-    await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
+    const { claim } = await claimThenTakeOver();
     provider.reset();
-    const displaced = await provisionStudioSmsSender({
-      store: {
-        ...store,
-        claim: async () => ({ ...claim, result: "claimed" as const }),
-        finalize: store.finalize.bind(store),
-        fail: store.fail.bind(store),
-        renewLease: store.renewLease.bind(store),
-      },
-      provider,
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-      inboundWebhookUrl: "https://hone.care/api/twilio/inbound-sms",
-      statusCallbackUrl: "https://hone.care/api/twilio/status",
-      testDestination: "+14165559999",
-      serviceLabel: "Studio A",
-      testBody: "Hone provisioning test.",
-    });
+    const displaced = await attempt({ store: displacedStore(claim) });
     expect(displaced).toMatchObject({ ok: false, result: "lease_lost" });
     expect(provider.calls.purchase).toBe(0);
     expect(provider.ownedNumbers()).toEqual([]);
   });
   it("ADOPTED_PATH_FENCED: a worker that stalled AFTER buying is still stopped", async () => {
-    const claim = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
+    const claim = await claimFor();
     await provider.purchaseNumber({ claimKey: claim.claimKey!, phoneNumber: CHOSEN });
     const purchasesBefore = provider.calls.purchase;
     store.now += store.leaseMs + 1;
-    await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
-    const outcome = await provisionStudioSmsSender({
-      store: {
-        claim: async () => ({ ...claim, result: "claimed" as const }),
-        finalize: store.finalize.bind(store),
-        fail: store.fail.bind(store),
-        renewLease: store.renewLease.bind(store),
-      },
-      provider,
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-      inboundWebhookUrl: "https://hone.care/api/twilio/inbound-sms",
-      statusCallbackUrl: "https://hone.care/api/twilio/status",
-      testDestination: "+14165559999",
-      serviceLabel: "Studio A",
-      testBody: "Hone provisioning test.",
-    });
+    await claimFor();
+    const outcome = await attempt({ store: displacedStore(claim) });
     expect(outcome).toMatchObject({ ok: false, result: "lease_lost" });
     expect(provider.calls.purchase).toBe(purchasesBefore);
     expect(provider.calls.createService).toBe(0);
@@ -567,81 +425,17 @@ describe("at most one purchase per studio attempt", () => {
     expect(provider.calls.testSend).toBe(0);
   });
   it("LEASE_LOST_OUTRANKS_A_STALE_ERROR: the owner is not told a live number is gone", async () => {
-    const claim = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
-    store.now += store.leaseMs + 1;
-    await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
+    const { claim } = await claimThenTakeOver();
     provider.reset({ availabilityFails: undefined, unavailableNumbers: [CHOSEN] });
-    const outcome = await provisionStudioSmsSender({
-      store: {
-        claim: async () => ({ ...claim, result: "claimed" as const }),
-        finalize: store.finalize.bind(store),
-        fail: store.fail.bind(store),
-        renewLease: async () => true,
-      },
-      provider,
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-      inboundWebhookUrl: "https://hone.care/api/twilio/inbound-sms",
-      statusCallbackUrl: "https://hone.care/api/twilio/status",
-      testDestination: "+14165559999",
-      serviceLabel: "Studio A",
-      testBody: "Hone provisioning test.",
-    });
+    const outcome = await attempt({ store: displacedStore(claim, async () => true) });
     expect(outcome).toMatchObject({ ok: false, result: "lease_lost" });
     expect(outcome).not.toMatchObject({ reason: "number_no_longer_available" });
     expect(store.live(STUDIO_A)?.status).toBe("provisioning");
   });
   it("MUTATION CONTROL (fencing): without the fence, a displaced worker buys a second number", async () => {
     store = new InMemoryStore(MEMBERS, { ignoreFence: true });
-    const claim = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
-    store.now += store.leaseMs + 1;
-    await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
-    const displaced = await provisionStudioSmsSender({
-      store: {
-        claim: async () => ({ ...claim, result: "claimed" as const }),
-        finalize: store.finalize.bind(store),
-        fail: store.fail.bind(store),
-        renewLease: store.renewLease.bind(store),
-      },
-      provider,
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-      inboundWebhookUrl: "https://hone.care/api/twilio/inbound-sms",
-      statusCallbackUrl: "https://hone.care/api/twilio/status",
-      testDestination: "+14165559999",
-      serviceLabel: "Studio A",
-      testBody: "Hone provisioning test.",
-    });
+    const { claim } = await claimThenTakeOver();
+    const displaced = await attempt({ store: displacedStore(claim) });
     expect(displaced.result).not.toBe("lease_lost");
     expect(provider.calls.purchase).toBe(1);
     expect(provider.ownedNumbers()).toEqual([CHOSEN]);
@@ -653,10 +447,10 @@ describe("at most one purchase per studio attempt", () => {
     });
     await Promise.all([
       attempt(),
-      attempt({ phoneNumber: "+14165550101" }),
+      attempt({ phoneNumber: OTHER }),
     ]);
     expect(provider.calls.purchase).toBe(2);
-    expect(provider.ownedNumbers().sort()).toEqual(["+14165550100", "+14165550101"]);
+    expect(provider.ownedNumbers().sort()).toEqual([CHOSEN, OTHER]);
   });
   it("MUTATION CONTROL (claim uniqueness): reminting the key on retry buys a second number", async () => {
     store = new InMemoryStore(MEMBERS, {
@@ -666,30 +460,15 @@ describe("at most one purchase per studio attempt", () => {
     });
     await attempt();
     store.options.failNextFinalize = false;
-    await attempt({ phoneNumber: "+14165550101" });
+    await attempt({ phoneNumber: OTHER });
     expect(provider.calls.purchase).toBe(2);
-    expect(provider.ownedNumbers().sort()).toEqual(["+14165550100", "+14165550101"]);
+    expect(provider.ownedNumbers().sort()).toEqual([CHOSEN, OTHER]);
   });
 });
 describe("one claim, one number", () => {
-  const OTHER = "+14165550101";
   it("CROSS_NUMBER_TAKEOVER: G starts with A, lease expires, G2 asks for B -> B is refused", async () => {
-    const g1 = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
+    const { claim: g1, takeover: g2 } = await claimThenTakeOver(OTHER);
     expect(g1.result).toBe("claimed");
-    store.now += store.leaseMs + 1;
-    const g2 = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: OTHER,
-    });
     expect(g2.result).toBe("number_mismatch");
     expect(g2.claimKey).toBeNull();
     expect(g2.leaseGeneration).toBeNull();
@@ -697,13 +476,7 @@ describe("one claim, one number", () => {
     expect(store.live(STUDIO_A)?.claimedPhoneNumber).toBe(CHOSEN);
   });
   it("a full attempt for a different number performs NO provider effect", async () => {
-    await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
+    await claimFor();
     store.now += store.leaseMs + 1;
     provider.reset();
     const outcome = await attempt({ phoneNumber: OTHER });
@@ -711,43 +484,10 @@ describe("one claim, one number", () => {
     expect(provider.calls.purchase).toBe(0);
     expect(provider.ownedNumbers()).toEqual([]);
   });
-  it("a takeover carrying the BOUND number is allowed, and adopts", async () => {
-    const g1 = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
-    store.now += store.leaseMs + 1;
-    const g2 = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
-    expect(g2.result).toBe("claimed");
-    expect(g2.claimKey).toBe(g1.claimKey);
-    expect(g2.leaseGeneration).toBe(g1.leaseGeneration! + 1);
-  });
   it("MUTATION CONTROL (number binding): without it, one claim buys two numbers", async () => {
     store = new InMemoryStore(MEMBERS, { ignoreNumberBinding: true });
-    const g1 = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
-    expect(
-      await store.renewLease({
-        studioId: STUDIO_A,
-        claimKey: g1.claimKey!,
-        leaseGeneration: g1.leaseGeneration!,
-        phoneNumber: CHOSEN,
-      }),
-    ).toBe(true);
+    const g1 = await claimFor();
+    expect(await renew(g1)).toBe(true);
     store.now += store.leaseMs + 1;
     await attempt({ phoneNumber: OTHER });
     await provider.purchaseNumber({ claimKey: g1.claimKey!, phoneNumber: CHOSEN });
@@ -755,73 +495,27 @@ describe("one claim, one number", () => {
   });
 });
 describe("atomic check-and-renew", () => {
-  async function freshClaim() {
-    return store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-    });
-  }
   it("EXPIRED_LEASE_BEFORE_CALL: an expired lease is refused even with nobody displacing it", async () => {
-    const claim = await freshClaim();
+    const claim = await claimFor();
     store.now += store.leaseMs + 1;
-    expect(
-      await store.renewLease({
-        studioId: STUDIO_A,
-        claimKey: claim.claimKey!,
-        leaseGeneration: claim.leaseGeneration!,
-        phoneNumber: CHOSEN,
-      }),
-    ).toBe(false);
+    expect(await renew(claim)).toBe(false);
   });
   it("SUCCESSFUL_RENEWAL: a live lease is renewed, pushing the boundary outside the call", async () => {
-    const claim = await freshClaim();
+    const claim = await claimFor();
     const before = store.live(STUDIO_A)!.claimAt;
     store.now += store.leaseMs - 1;
-    expect(
-      await store.renewLease({
-        studioId: STUDIO_A,
-        claimKey: claim.claimKey!,
-        leaseGeneration: claim.leaseGeneration!,
-        phoneNumber: CHOSEN,
-      }),
-    ).toBe(true);
+    expect(await renew(claim)).toBe(true);
     expect(store.live(STUDIO_A)!.claimAt).toBeGreaterThan(before);
   });
   it("DISPLACED_CANNOT_RENEW: a superseded generation is refused", async () => {
-    const g1 = await freshClaim();
-    store.now += store.leaseMs + 1;
-    const g2 = await freshClaim();
+    const { claim: g1, takeover: g2 } = await claimThenTakeOver();
     expect(g2.leaseGeneration).toBe(g1.leaseGeneration! + 1);
-    expect(
-      await store.renewLease({
-        studioId: STUDIO_A,
-        claimKey: g1.claimKey!,
-        leaseGeneration: g1.leaseGeneration!,
-        phoneNumber: CHOSEN,
-      }),
-    ).toBe(false);
-    expect(
-      await store.renewLease({
-        studioId: STUDIO_A,
-        claimKey: g2.claimKey!,
-        leaseGeneration: g2.leaseGeneration!,
-        phoneNumber: CHOSEN,
-      }),
-    ).toBe(true);
+    expect(await renew(g1)).toBe(false);
+    expect(await renew(g2)).toBe(true);
   });
   it("refuses a renewal for a number the claim does not own", async () => {
-    const claim = await freshClaim();
-    expect(
-      await store.renewLease({
-        studioId: STUDIO_A,
-        claimKey: claim.claimKey!,
-        leaseGeneration: claim.leaseGeneration!,
-        phoneNumber: "+14165550101",
-      }),
-    ).toBe(false);
+    const claim = await claimFor();
+    expect(await renew(claim, OTHER)).toBe(false);
   });
 });
 describe("provider succeeded, Hone lost the write", () => {
@@ -933,11 +627,7 @@ describe("incomplete provisioning cannot become active", () => {
 });
 describe("provider identifiers come from the provider", () => {
   it("PROVIDER_IDS_BROWSER_SUPPLIED: the input type has no place to put one", () => {
-    const inputKeys = [
-      "store", "provider", "studioId", "actorUserId", "country", "areaCode",
-      "phoneNumber", "inboundWebhookUrl", "statusCallbackUrl",
-      "testDestination", "serviceLabel", "testBody",
-    ];
+    const inputKeys = Object.keys(attemptInput());
     expect(inputKeys).not.toContain("phoneNumberSid");
     expect(inputKeys).not.toContain("messagingServiceSid");
     expect(inputKeys).not.toContain("claimKey");
@@ -951,13 +641,7 @@ describe("provider identifiers come from the provider", () => {
     expect(row?.phoneNumber).toBe(CHOSEN);
   });
   it("a claim key is minted by the store, never accepted from the caller", async () => {
-    const claim = await store.claim({
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: null,
-      phoneNumber: CHOSEN,
-    });
+    const claim = await claimFor(CHOSEN, null);
     expect(claim.claimKey).toMatch(/^hone-sms-[0-9a-f]{32}$/);
   });
 });
@@ -1031,12 +715,30 @@ function writeAttemptsAfterFirstRefusal(log: StoreCall[]): string[] {
   if (firstRefusal === -1) return [];
   return mine.slice(firstRefusal + 1).map((c) => `${c.method} -> ${c.result}`);
 }
+function intercept<T extends object>(
+  target: T,
+  wrap: (method: string, call: () => Promise<unknown>) => Promise<unknown>,
+): T {
+  return new Proxy(target, {
+    get(t, prop) {
+      const value = Reflect.get(t, prop, t);
+      if (typeof value !== "function") return value;
+      const method = String(prop);
+      return (...args: unknown[]) =>
+        wrap(method, () => (value as (...a: unknown[]) => Promise<unknown>).apply(t, args));
+    },
+  });
+}
 async function runTakeoverAt(
   phase: string,
-  opts: { script?: FakeProviderScript; clearScriptBeforeTakeover?: boolean } = {},
+  opts: {
+    script?: FakeProviderScript;
+    clearScriptBeforeTakeover?: boolean;
+    storeOptions?: StoreOptions;
+  } = {},
 ): Promise<TakeoverReport> {
   const rawProvider = new FakeSmsProvisioningProvider(opts.script ?? {});
-  const rawStore = new InMemoryStore(MEMBERS);
+  const rawStore = new InMemoryStore(MEMBERS, opts.storeOptions);
   let worker: Generation = "old";
   let fired = false;
   let takeoverAtProvider = Number.POSITIVE_INFINITY;
@@ -1045,50 +747,24 @@ async function runTakeoverAt(
   const providerLog: ProviderCall[] = [];
   const storeLog: StoreCall[] = [];
   let hook: ((p: string) => Promise<void>) | null = null;
-  const provider = new Proxy(rawProvider, {
-    get(target, prop) {
-      const value = Reflect.get(target, prop, target);
-      if (typeof value !== "function") return value;
-      const method = String(prop);
-      return async (...args: unknown[]) => {
-        if (hook) await hook(`${method}:before`);
-        providerLog.push({ worker, method });
-        const out = await (value as (...a: unknown[]) => Promise<unknown>).apply(target, args);
-        if (hook) await hook(`${method}:after`);
-        return out;
-      };
-    },
-  }) as FakeSmsProvisioningProvider;
-  const store = new Proxy(rawStore, {
-    get(target, prop) {
-      const value = Reflect.get(target, prop, target);
-      if (typeof value !== "function") return value;
-      const method = String(prop);
-      return async (...args: unknown[]) => {
-        const out = await (value as (...a: unknown[]) => Promise<unknown>).apply(target, args);
-        const result =
-          out !== null && typeof out === "object" && "result" in out
-            ? String((out as { result: unknown }).result)
-            : String(out);
-        storeLog.push({ worker, method, result });
-        return out;
-      };
-    },
-  }) as ProvisioningStore;
-  const params = {
-    store,
-    provider,
-    studioId: STUDIO_A,
-    actorUserId: OWNER_A,
-    country: "CA",
-    areaCode: "416",
-    phoneNumber: CHOSEN,
-    inboundWebhookUrl: "https://hone.care/api/twilio/inbound-sms",
-    statusCallbackUrl: "https://hone.care/api/twilio/status",
-    testDestination: "+14165559999",
-    serviceLabel: "Studio A",
-    testBody: "Hone provisioning test.",
-  };
+  const params = attemptInput({
+    provider: intercept(rawProvider, async (method, call) => {
+      if (hook) await hook(`${method}:before`);
+      providerLog.push({ worker, method });
+      const out = await call();
+      if (hook) await hook(`${method}:after`);
+      return out;
+    }),
+    store: intercept<ProvisioningStore>(rawStore, async (method, call) => {
+      const out = await call();
+      const result =
+        out !== null && typeof out === "object" && "result" in out
+          ? String((out as { result: unknown }).result)
+          : String(out);
+      storeLog.push({ worker, method, result });
+      return out;
+    }),
+  });
   hook = async (p: string) => {
     if (p !== phase) return;
     hook = null;
@@ -1163,55 +839,12 @@ describe("a displaced worker has ZERO authority, at every point in the sequence"
     expect(r.ownedNumbers).toHaveLength(1);
   });
   it("MUTATION CONTROL: with the fence ignored, the displaced worker keeps acting", async () => {
-    const rawProvider = new FakeSmsProvisioningProvider();
-    const rawStore = new InMemoryStore(MEMBERS, { ignoreFence: true });
-    let worker: Generation = "old";
-    const providerLog: ProviderCall[] = [];
-    let takeoverAt = Number.POSITIVE_INFINITY;
-    let hook: ((p: string) => Promise<void>) | null = null;
-    const provider = new Proxy(rawProvider, {
-      get(target, prop) {
-        const value = Reflect.get(target, prop, target);
-        if (typeof value !== "function") return value;
-        const method = String(prop);
-        return async (...args: unknown[]) => {
-          if (hook) await hook(`${method}:before`);
-          providerLog.push({ worker, method });
-          const out = await (value as (...a: unknown[]) => Promise<unknown>).apply(target, args);
-          if (hook) await hook(`${method}:after`);
-          return out;
-        };
-      },
-    }) as FakeSmsProvisioningProvider;
-    const params = {
-      store: rawStore,
-      provider,
-      studioId: STUDIO_A,
-      actorUserId: OWNER_A,
-      country: "CA",
-      areaCode: "416",
-      phoneNumber: CHOSEN,
-      inboundWebhookUrl: "https://hone.care/api/twilio/inbound-sms",
-      statusCallbackUrl: "https://hone.care/api/twilio/status",
-      testDestination: "+14165559999",
-      serviceLabel: "Studio A",
-      testBody: "Hone provisioning test.",
-    };
-    hook = async (p: string) => {
-      if (p !== "purchaseNumber:after") return;
-      hook = null;
-      rawStore.now += rawStore.leaseMs + 1;
-      worker = "new";
-      await provisionStudioSmsSender(params);
-      worker = "old";
-      takeoverAt = providerLog.length;
-    };
-    const outcome = await provisionStudioSmsSender(params);
-    const after = providerLog
-      .slice(takeoverAt)
-      .filter((c) => c.worker === "old" && MUTATING_METHODS.has(c.method));
-    expect(after.length).toBeGreaterThan(0);
-    expect(outcome.result).not.toBe("lease_lost");
+    const r = await runTakeoverAt("purchaseNumber:after", {
+      storeOptions: { ignoreFence: true },
+    });
+    expect(r.fired).toBe(true);
+    expect(r.oldProviderMutationsAfterTakeover.length).toBeGreaterThan(0);
+    expect(r.oldResult).not.toBe("lease_lost");
   });
 });
 describe("the in-flight gap: what fencing CANNOT prevent, bounded", () => {
